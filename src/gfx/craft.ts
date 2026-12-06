@@ -17,6 +17,7 @@ import {
   ShapeGeometry,
   SphereGeometry,
   TorusGeometry,
+  Vector2,
 } from 'three';
 import {
   CABIN_SPAN,
@@ -42,6 +43,7 @@ import {
   createRimBarrelGeometry,
   createSpokesGeometry,
   createTireGeometry,
+  tirePixels,
 } from './carBody';
 import type { Rng } from '../core/rng';
 import { CAR, CRAFT } from '../game/tuning';
@@ -90,16 +92,24 @@ export function createProceduralCraft(_rng: Rng, palette: Palette): Craft {
    * 薄而光滑的清漆负责高光。clearcoatRoughness 不给 0 —— 0 是镜子,在整片
    * 天空 IBL 下车身会变成一面反光镜(glb 车模时代人类说过「过于闪亮」)。
    */
+  const flakes = flakeNormalTexture();
   const paint = new MeshPhysicalMaterial({
     color: palette.craftHull,
-    roughness: 0.42,
-    metalness: 0.35,
+    // 金属漆的底层:金属片让高光带颜色、侧光处发暗(flop),这是「车漆」和
+    // 「塑料」在照片上最大的区别;法线贴图是一层细碎的金属颗粒。
+    roughness: 0.34,
+    metalness: 0.6,
+    normalMap: flakes,
+    normalScale: new Vector2(0.05, 0.05),
+    // 清漆层不受颗粒影响(clearcoatNormalMap 留空 = 光滑),反射清晰锐利。
     clearcoat: 1,
-    clearcoatRoughness: 0.12,
+    clearcoatRoughness: 0.05,
   });
+  // 黑色塑料件:细颗粒的粗糙度起伏(皮纹),不是一块均匀的哑光黑。
   const trim = new MeshStandardMaterial({
     color: CAR_COLORS.trim,
-    roughness: 0.6,
+    roughness: 1,
+    roughnessMap: grainTexture(),
     metalness: 0,
   });
   // 前灯白天不亮,靠低粗糙度的灯罩反射读出来。
@@ -412,17 +422,56 @@ function addGrilles(parent: Group): void {
  */
 function addRearDetails(parent: Group, trim: MeshStandardMaterial, tailLamp: MeshBasicMaterial): void {
   const p = REAR_PANEL;
-  const lampHeight = 0.045;
-  const lamp = new Mesh(new BoxGeometry(p.halfWidth * 2 - 0.12, lampHeight, 0.02), tailLamp);
-  lamp.position.set(0, p.yTop - 0.07, p.z - 0.005);
+  /*
+   * 立体尾灯:一条凹进去的烟熏黑灯腔,里面是发光的灯条与分段 LED,最外层
+   * 一片透明灯罩。原来是贴在尾板上的一条红色薄片,看不出深度。
+   */
+  const span = p.halfWidth * 2 - 0.1;
+  const lampY = p.yTop - 0.075;
+  const housing = new MeshPhysicalMaterial({
+    color: new Color(0.02, 0.008, 0.008),
+    roughness: 0.15,
+    metalness: 0.3,
+    clearcoat: 1,
+  });
+  const cavity = new Mesh(new BoxGeometry(span + 0.02, 0.085, 0.05), housing);
+  cavity.position.set(0, lampY, p.z - 0.01);
+  parent.add(cavity);
+  const lamp = new Mesh(new BoxGeometry(span - 0.04, 0.016, 0.01), tailLamp);
+  lamp.position.set(0, lampY + 0.012, p.z - 0.037);
   lamp.name = 'craft-taillight';
   parent.add(lamp);
-  // 灯条两端各一块竖向灯块,夜里一眼读出「车尾」。
-  for (const sign of [-1, 1]) {
-    const end = new Mesh(new BoxGeometry(0.1, 0.09, 0.02), tailLamp);
-    end.position.set(sign * (p.halfWidth - 0.11), p.yTop - 0.08, p.z - 0.006);
-    parent.add(end);
+  // 分段 LED:灯条下面一排小方块,近看是「灯组」而不是一根灯管。
+  const led = new BoxGeometry(0.018, 0.012, 0.008);
+  for (let i = 0; i < 28; i++) {
+    const x = -span / 2 + 0.06 + ((span - 0.12) * i) / 27;
+    const m = new Mesh(led, tailLamp);
+    m.position.set(x, lampY - 0.018, p.z - 0.036);
+    parent.add(m);
   }
+  // 两端 C 形灯:三根细条围成一个开口朝内的框。
+  for (const sign of [-1, 1]) {
+    const cx = sign * (p.halfWidth - 0.12);
+    const v = new Mesh(new BoxGeometry(0.012, 0.07, 0.01), tailLamp);
+    v.position.set(cx + sign * 0.04, lampY, p.z - 0.037);
+    parent.add(v);
+    for (const dy of [-0.03, 0.03]) {
+      const hbar = new Mesh(new BoxGeometry(0.08, 0.01, 0.01), tailLamp);
+      hbar.position.set(cx, lampY + dy, p.z - 0.037);
+      parent.add(hbar);
+    }
+  }
+  const coverMaterial = new MeshPhysicalMaterial({
+    color: new Color(0.6, 0.1, 0.1),
+    roughness: 0.02,
+    clearcoat: 1,
+    transparent: true,
+    opacity: 0.25,
+    depthWrite: false,
+  });
+  const cover = new Mesh(new BoxGeometry(span + 0.02, 0.085, 0.004), coverMaterial);
+  cover.position.set(0, lampY, p.z - 0.037);
+  parent.add(cover);
   // 尾灯和扩散器之间一条散热格栅:中置发动机车尾的热风出口。
   const ventMaterial = new MeshStandardMaterial({
     map: honeycombTexture(),
@@ -455,6 +504,63 @@ function addRearDetails(parent: Group, trim: MeshStandardMaterial, tailLamp: Mes
     tip.position.set(x * 1.6, p.yBottom + 0.1, p.z - 0.03);
     parent.add(tip);
   }
+}
+
+/** 确定性的整数哈希,贴图生成用(不碰世界 RNG)。 */
+function hash2(x: number, y: number, k: number): number {
+  let h = (x * 374761393 + y * 668265263 + k * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** 金属漆颗粒法线:每个像素一片随机朝向、轻微倾斜的金属片。 */
+function flakeNormalTexture(): DataTexture {
+  const n = 128;
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const a = hash2(x, y, 1) * Math.PI * 2;
+      const t = hash2(x, y, 2) * 0.5;
+      const o = (y * n + x) * 4;
+      data[o] = Math.round((0.5 + 0.5 * Math.cos(a) * t) * 255);
+      data[o + 1] = Math.round((0.5 + 0.5 * Math.sin(a) * t) * 255);
+      data[o + 2] = 255;
+      data[o + 3] = 255;
+    }
+  }
+  const tex = new DataTexture(data, n, n);
+  tex.wrapS = RepeatWrapping;
+  tex.wrapT = RepeatWrapping;
+  // uv 按米:一片颗粒约 3 毫米,近看是闪点、远看融成均匀的金属感。
+  tex.repeat.set(2.5, 2.5);
+  tex.generateMipmaps = true;
+  tex.minFilter = LinearMipmapLinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** 塑料皮纹:粗糙度在 0.55~0.8 之间细碎起伏。 */
+function grainTexture(): DataTexture {
+  const n = 64;
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const v = Math.round((0.55 + 0.25 * hash2(x, y, 3)) * 255);
+      const o = (y * n + x) * 4;
+      data[o] = v;
+      data[o + 1] = v;
+      data[o + 2] = v;
+      data[o + 3] = 255;
+    }
+  }
+  const tex = new DataTexture(data, n, n);
+  tex.wrapS = RepeatWrapping;
+  tex.wrapT = RepeatWrapping;
+  tex.repeat.set(5, 5);
+  tex.generateMipmaps = true;
+  tex.minFilter = LinearMipmapLinearFilter;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /** 座舱内饰:深色内衬、两张桶椅、仪表台、方向盘。只做剪影级别,透过玻璃看得出就够。 */
@@ -539,9 +645,18 @@ function createWheels(parent: Group): readonly WheelNode[] {
   discGeometry.rotateZ(Math.PI / 2);
   const caliperGeometry = new BoxGeometry(0.05, 0.1, 0.16);
 
+  const tireTex = new DataTexture(tirePixels(), 512, 64);
+  tireTex.wrapS = RepeatWrapping;
+  tireTex.generateMipmaps = true;
+  tireTex.minFilter = LinearMipmapLinearFilter;
+  tireTex.needsUpdate = true;
+  // 同一张灰度图既当颜色乘数(沟底更黑)也当凹凸(沟是凹下去的)。
   const tireMaterial = new MeshStandardMaterial({
     color: CAR_COLORS.tire,
-    roughness: 0.9,
+    map: tireTex,
+    bumpMap: tireTex,
+    bumpScale: 2.5,
+    roughness: 0.88,
     metalness: 0,
   });
   /*

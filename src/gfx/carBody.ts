@@ -262,6 +262,14 @@ function gridGeometry(
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  // uv 按米(沿车长,高度 + 横向):只给车漆颗粒、塑料皮纹这类各向同性的
+  // 细节贴图用,不需要展开得精确。
+  const uvs = new Float32Array((positions.length / 3) * 2);
+  for (let i = 0; i < positions.length / 3; i++) {
+    uvs[i * 2] = positions[i * 3 + 2] ?? 0;
+    uvs[i * 2 + 1] = (positions[i * 3 + 1] ?? 0) + Math.abs(positions[i * 3] ?? 0);
+  }
+  geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
   const index: number[] = [];
   groups.forEach((g, material) => {
     if (g.length > 0) geometry.addGroup(index.length, g.length, material);
@@ -744,9 +752,58 @@ export function createTireGeometry(): BufferGeometry {
     [rimR, w * 0.86],
   ];
   for (const [px, py] of profile) pts.push(new Vector2(px, py));
-  const g = new LatheGeometry(pts, 40);
+  // 72 段:40 段时胎面侧影是看得出的多边形,轮胎是离镜头最近的圆。
+  const g = new LatheGeometry(pts, 72);
   g.rotateZ(Math.PI / 2);
   return g;
+}
+
+/** 胎面贴图的 v 坐标:LatheGeometry 的 v 按剖面点序号均分(10 个点)。 */
+const TIRE_V = (i: number): number => i / 9;
+
+/**
+ * 轮胎贴图(灰度,同时当颜色和凹凸用):x 绕一圈,y 沿剖面。
+ *
+ * 光面的黑橡胶圈是「玩具轮」的头号特征。真胎面有纵向主沟、胎肩横向花纹块,
+ * 胎侧有一圈凸起的字样带。这些全部按剖面序号落位,和 `createTireGeometry`
+ * 的点序对齐。
+ */
+export function tirePixels(width = 512, height = 64): Uint8Array {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const v = (y + 0.5) / height;
+    for (let x = 0; x < width; x++) {
+      const u = (x + 0.5) / width;
+      let lum = 150;
+      const onTread = v > TIRE_V(3.6) && v < TIRE_V(5.4);
+      const onShoulder = (v > TIRE_V(2.8) && v <= TIRE_V(3.6)) || (v >= TIRE_V(5.4) && v < TIRE_V(6.2));
+      if (onTread) {
+        // 三条纵向主沟。
+        const t = (v - TIRE_V(3.6)) / (TIRE_V(5.4) - TIRE_V(3.6));
+        for (const g of [0.22, 0.5, 0.78]) if (Math.abs(t - g) < 0.035) lum = 40;
+      } else if (onShoulder) {
+        // 胎肩横向花纹块:每圈 64 块,斜切。
+        const side = v < 0.5 ? -1 : 1;
+        const phase = (u * 64 + side * (v - 0.5) * 6) % 1;
+        if (phase < 0.18) lum = 50;
+      } else {
+        // 胎侧:靠胎肩的一圈凸起字样带,用断续的块模拟字母。
+        const band = (v > TIRE_V(1.4) && v < TIRE_V(2.0)) || (v > TIRE_V(7.0) && v < TIRE_V(7.6));
+        if (band) {
+          const k = Math.floor(u * 180);
+          const word = Math.floor(u * 6) % 2 === 0;
+          const letter = ((k * 2654435761) >>> 0) % 7 > 1;
+          if (word && letter) lum = 185;
+        }
+      }
+      const o = (y * width + x) * 4;
+      data[o] = lum;
+      data[o + 1] = lum;
+      data[o + 2] = lum;
+      data[o + 3] = 255;
+    }
+  }
+  return data;
 }
 
 /** 轮辋外圈(一圈浅碗),轴沿 X,外侧朝 +X。 */
