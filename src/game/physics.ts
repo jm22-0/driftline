@@ -1,4 +1,4 @@
-import RAPIER from '@dimforge/rapier3d-compat';
+import type { RigidBody, World as RapierWorld } from '@dimforge/rapier3d-compat';
 import { FIXED_DT } from '../core/loop';
 import { VEHICLE } from './tuning';
 
@@ -16,7 +16,22 @@ import { VEHICLE } from './tuning';
  * 确定性本身有测试守着,见 `tests/unit/physics.test.ts`。
  */
 
+type RapierModule = typeof import('@dimforge/rapier3d-compat').default;
+
+/**
+ * 引擎模块本身,`initPhysics()` 里**动态 import** 进来。
+ *
+ * 为什么不静态 import(B1,HANDOFF 第八十四节):wasm 以 base64 内联在这个包
+ * 的 JS 里,gzip 后约 1 MB,占首屏 JS 的 79%(第五十一节)。静态 import 会把它
+ * 打进主包,浏览器不下载完这 1 MB 连赛道都画不出来。动态 import 让打包器把它
+ * 拆成单独的块,首屏先画场景,物理在后台到货。
+ *
+ * 测的和跑的仍然是同一个包、同一份 wasm —— 只是加载时机变了,CLAUDE.md 那条
+ * 「单测能预测运行时行为」的前提不受影响。
+ */
+let RAPIER: RapierModule;
 let ready = false;
+let loading: Promise<void> | null = null;
 
 /**
  * 加载并初始化 wasm。**造 `Physics` 之前必须 await 它。**
@@ -24,12 +39,21 @@ let ready = false;
  * 重复调用是安全的 —— 主循环、单测、截图脚本各自都想确保初始化过,
  * 让它们各自调用比让每个调用方去记「谁负责初始化」要可靠。
  */
-export async function initPhysics(): Promise<void> {
-  if (ready) {
-    return;
-  }
-  await RAPIER.init();
-  ready = true;
+export function initPhysics(): Promise<void> {
+  // 共用同一个 Promise:首屏改成「先画场景、后台等物理」之后,`main.ts` 一开头
+  // 就发起加载而不等它,稍后再 await —— 两处同时在等,不能各自 init 一遍。
+  loading ??= (async () => {
+    const module = await import('@dimforge/rapier3d-compat');
+    RAPIER = module.default;
+    await RAPIER.init();
+    ready = true;
+  })();
+  return loading;
+}
+
+/** 物理引擎是否已经就绪,可以造 `Physics` 了。 */
+export function isPhysicsReady(): boolean {
+  return ready;
 }
 
 /** 一个刚体的只读状态,读进调用方给的对象,不分配。 */
@@ -90,7 +114,7 @@ const vecA = { x: 0, y: 0, z: 0 };
 const vecB = { x: 0, y: 0, z: 0 };
 
 export class Physics {
-  private readonly world: RAPIER.World;
+  private readonly world: RapierWorld;
 
   constructor() {
     if (!ready) {
@@ -120,11 +144,11 @@ export class Physics {
    * 只改质量会让车的转动响应和平动质量对不上 —— 表现是"车轻了但转起来还是
    * 那么沉",而且随着油量变化越来越离谱。
    */
-  setChassisMass(body: RAPIER.RigidBody, spec: ChassisSpec, mass: number): void {
+  setChassisMass(body: RigidBody, spec: ChassisSpec, mass: number): void {
     setChassisMass(body, spec, mass);
   }
 
-  createChassis(spec: ChassisSpec): RAPIER.RigidBody {
+  createChassis(spec: ChassisSpec): RigidBody {
     const body = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
         // 车永远在被驱动,让它睡着只会让第一帧输入丢失。
@@ -148,7 +172,7 @@ export class Physics {
 
   /** 在世界点上施力(牛)。力只作用一步,每步都要重新施加。 */
   addForceAtPoint(
-    body: RAPIER.RigidBody,
+    body: RigidBody,
     fx: number, fy: number, fz: number,
     px: number, py: number, pz: number,
   ): void {
@@ -158,14 +182,14 @@ export class Physics {
   }
 
   /** 在刚体上施加力矩(牛·米,世界坐标系)。力矩只作用一步,每步重置。 */
-  addTorque(body: RAPIER.RigidBody, tx: number, ty: number, tz: number): void {
+  addTorque(body: RigidBody, tx: number, ty: number, tz: number): void {
     vecA.x = tx; vecA.y = ty; vecA.z = tz;
     body.addTorque(vecA, true);
   }
 
   /** 在世界点上施加冲量(牛·秒)。撞墙这种瞬时事件用它,不用力。 */
   applyImpulseAtPoint(
-    body: RAPIER.RigidBody,
+    body: RigidBody,
     ix: number, iy: number, iz: number,
     px: number, py: number, pz: number,
   ): void {
@@ -175,7 +199,7 @@ export class Physics {
   }
 
   setTransform(
-    body: RAPIER.RigidBody,
+    body: RigidBody,
     x: number, y: number, z: number,
     qx: number, qy: number, qz: number, qw: number,
   ): void {
@@ -185,7 +209,7 @@ export class Physics {
   }
 
   setVelocity(
-    body: RAPIER.RigidBody,
+    body: RigidBody,
     vx: number, vy: number, vz: number,
     wx: number, wy: number, wz: number,
   ): void {
@@ -195,7 +219,7 @@ export class Physics {
     body.setAngvel(vecB, true);
   }
 
-  read(body: RAPIER.RigidBody, out: BodyState): BodyState {
+  read(body: RigidBody, out: BodyState): BodyState {
     const t = body.translation();
     const r = body.rotation();
     const v = body.linvel();
@@ -216,7 +240,7 @@ export class Physics {
    *
    * 症状很像「弹簧参数不稳定」,很容易被误导去调刚度和阻尼,那个方向是死路。
    */
-  resetForces(body: RAPIER.RigidBody): void {
+  resetForces(body: RigidBody): void {
     body.resetForces(true);
     body.resetTorques(true);
   }
@@ -232,7 +256,7 @@ export class Physics {
 }
 
 /** 质量 + 转动惯量一起设。创建和后续改质量走同一条路,免得两处算法跑偏。 */
-function setChassisMass(body: RAPIER.RigidBody, spec: ChassisSpec, mass: number): void {
+function setChassisMass(body: RigidBody, spec: ChassisSpec, mass: number): void {
   const { width, height, length } = spec;
   const k = mass / 12;
   body.setAdditionalMassProperties(

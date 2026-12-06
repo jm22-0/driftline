@@ -10,12 +10,9 @@ import { Rng } from '../core/rng';
 import { type Craft, createCraft } from '../gfx/craft';
 import type { Object3D } from 'three';
 import { isCraftModelReady } from '../gfx/craftModel';
-import { createGround } from '../gfx/ground';
-import { type Palette, createPalette, rivalCraftColors } from '../gfx/palette';
+import { type Palette, rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
-import type { Group } from 'three';
-import { createTerrainMesh } from '../gfx/terrainMesh';
-import { applyTrackDamp, createTrackMesh } from '../gfx/trackMesh';
+import { applyTrackDamp } from '../gfx/trackMesh';
 import { gridPlacement } from './startGrid';
 import { findStartLamps, setStartLamps, startLampsLit } from '../gfx/startFacilities';
 import type { MeshStandardMaterial } from 'three';
@@ -24,7 +21,6 @@ import { raceFuelLitres } from './fuel';
 import {
   type PitLane,
   PitStop,
-  createPitLane,
   insidePitBox,
   pitBoxCentre,
   planService,
@@ -35,16 +31,15 @@ import { TrackRecovery } from './trackRecovery';
 import { RaceSession } from './raceSession';
 import { Standings } from './standings';
 import { ChaseCamera } from './chaseCamera';
-import { Course } from './course';
 import { Ghost } from './ghost';
 import type { PitStatus } from './hud';
 import type { GroundQuery } from './groundQuery';
-import { Heightfield } from './heightfield';
 import { Physics } from './physics';
 import { Race } from './race';
 import { encodeGhostInput, saveRecord } from './records';
-import { type TrackLayout, alignStartAwayFromSun, generateTrack } from './trackLayout';
-import { CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, REFERENCE_TOP_SPEED, TRACK } from './tuning';
+import type { TrackLayout } from './trackLayout';
+import { type CourseKind, Stage } from './stage';
+import { CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, REFERENCE_TOP_SPEED } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -97,10 +92,10 @@ export const CAMERA_PRESET_NAMES = ['chase', ...Object.keys(FIXED_PRESETS), MAP_
  * 只做手感,不做内容 —— 没有赛道、检查点、计时。那些是 M2 / M4。
  */
 /** 场地种类。`flat` 是 M1 那块带跳台的平地,留着单独调手感用。 */
-export type CourseKind = 'race' | 'flat';
+export type { CourseKind } from './stage';
 
 export class World {
-  readonly scene = new Scene();
+  readonly scene: Scene;
   readonly field: GroundQuery;
   readonly vehicle: Vehicle;
   readonly chase: ChaseCamera;
@@ -140,7 +135,7 @@ export class World {
   readonly weather: Weather;
 
   /** 维修道。`flat` 那块没有赛道的平地上是 null。 */
-  readonly pitLane: PitLane | null = null;
+  readonly pitLane: PitLane | null;
   /** 玩家的进站状态机。 */
   readonly pit = new PitStop();
 
@@ -184,43 +179,30 @@ export class World {
   /** 起跑灯。平地场没有龙门架,是空数组。 */
   private readonly startLamps: MeshStandardMaterial[];
 
-  constructor(rng: Rng, kind: CourseKind = 'race', options: { skipCountdown?: boolean } = {}) {
-    this.skipCountdown = options.skipCountdown === true;
-    const palette = createPalette(rng.fork());
-    this.palette = palette;
-    let trackMesh: Group | null = null;
-
-    this.atmosphere = new Atmosphere(rng.fork());
-    this.scene.add(this.atmosphere.sky);
-    this.scene.add(this.atmosphere.sunLight);
-
-    if (kind === 'race') {
-      // 起点要避开逆光,而太阳方位角是 Atmosphere 定的,所以只能等它先造好。
-      // 换起点不消耗随机数,rng 的取用顺序不变 —— 同 seed 的赛道形状还是那条。
-      const layout = alignStartAwayFromSun(
-        generateTrack(rng.fork()),
-        this.atmosphere.sunDirection.x,
-        this.atmosphere.sunDirection.z,
-      );
-      /*
-       * 维修道只依赖赛道长度、采样间距和条带外缘半宽,**不消耗随机数** ——
-       * 所以可以排在这里,而 `rng.fork()` 的取用顺序一个字没动:同一个 seed
-       * 还是同一条赛道(HANDOFF 第五十七节踩过一次的那条线)。
-       */
-      const pitLane = createPitLane(layout, layout.halfWidth + TRACK.shoulderWidth);
-      const course = new Course(layout, rng.fork(), pitLane);
-      this.track = layout;
-      this.field = course;
-      this.pitLane = pitLane;
-      this.scene.add(createTerrainMesh(course, rng.fork(), palette));
-      trackMesh = createTrackMesh(course, rng.fork(), palette, pitLane);
-      this.scene.add(trackMesh);
-    } else {
-      const field = new Heightfield(rng.fork());
-      this.track = null;
-      this.field = field;
-      this.scene.add(createGround(field, rng.fork(), palette));
+  /**
+   * `stage` 传了就用它(`main.ts` 先造 Stage 画首屏,物理到货再造 World);
+   * 不传就当场造一个 —— 单测和截图走这条,和拆分前一口气造完逐位相同。
+   * 传进来的 Stage 必须是**用同一个 rng** 造的,否则后面车壳、幽灵、天气的
+   * 随机数会接错位置。见 `stage.ts` 的类注释。
+   */
+  constructor(
+    rng: Rng,
+    kind: CourseKind = 'race',
+    options: { skipCountdown?: boolean } = {},
+    stage: Stage = new Stage(rng, kind),
+  ) {
+    if (stage.kind !== kind) {
+      throw new Error(`Stage 是 ${stage.kind} 场地,World 要的是 ${kind}`);
     }
+    this.skipCountdown = options.skipCountdown === true;
+    this.scene = stage.scene;
+    this.palette = stage.palette;
+    const palette = stage.palette;
+    const trackMesh = stage.trackMesh;
+    this.atmosphere = stage.atmosphere;
+    this.track = stage.track;
+    this.field = stage.field;
+    this.pitLane = stage.pitLane;
 
     this.race = this.track === null ? null : new Race(this.track);
     this.physics = new Physics();

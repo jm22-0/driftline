@@ -26,7 +26,9 @@ import { Hud } from './game/hud';
 import { MouseLook } from './core/mouseLook';
 import { CAMERA } from './game/tuning';
 import { Menu } from './game/menu';
-import { initPhysics } from './game/physics';
+import { initPhysics, isPhysicsReady } from './game/physics';
+import { Stage } from './game/stage';
+import { startStagePreview } from './gfx/stagePreview';
 import { initCraftModel } from './gfx/craftModel';
 import { type CourseKind, World } from './game/world';
 import './style.css';
@@ -115,10 +117,17 @@ boot(mount).catch((error: unknown) => {
 
 async function boot(container: HTMLDivElement): Promise<void> {
   /*
-   * 物理引擎必须在造 World 之前就绪:`Vehicle` 构造时就要 Rapier 的世界。
-   * 这个等不掉,wasm 也没法回退。
+   * 物理引擎**先发起、后等**(B1,HANDOFF 第八十四节)。它占首屏 JS 的 79%,
+   * 现在是单独的块:这里只开始下载,先造 `Stage` 把赛道画出来,真要造车时
+   * 才 await。
+   *
+   * **`?test=1` 仍然在这里等完**:截图回路要求「场景一造好就能逐帧步进」,
+   * 不需要也不应该经过预览画面。
    */
-  await initPhysics();
+  const physicsReady = initPhysics();
+  if (testMode) {
+    await physicsReady;
+  }
 
   /*
    * **车辆模型不挡首屏。** `car.glb` gzip 约 990 KB,等它等于让所有人多盯
@@ -128,9 +137,16 @@ async function boot(container: HTMLDivElement): Promise<void> {
    * **`?test=1` 例外,仍然 await。** 截图回路要求「场景一造好就能逐帧步进」,
    * 异步换车壳会让同一个 frame 数拍出两种车,回归截图直接失去意义。
    */
-  const modelReady = initCraftModel().catch((error: unknown) => {
-    console.warn('车辆模型加载失败,继续用程序化造型', error);
-  });
+  /*
+   * 模型**排在物理后面**下载。两个都是后台下载,同时开会平分带宽:B1 刚拆出来
+   * 时实测 3G 下「能开车」从 8.6 s 慢到 14.6 s,就是 990 KB 的车模和 1 MB 的
+   * 物理引擎抢线路。物理是开车的前提,车模有程序化造型兜底,所以物理先。
+   */
+  const modelReady = physicsReady
+    .then(() => initCraftModel())
+    .catch((error: unknown) => {
+      console.warn('车辆模型加载失败,继续用程序化造型', error);
+    });
   if (testMode) {
     await modelReady;
   }
@@ -159,13 +175,32 @@ async function boot(container: HTMLDivElement): Promise<void> {
   container.append(renderer.domElement);
 
   const rng = new Rng(seed);
-  const world = new World(rng, courseKind, { skipCountdown: testMode });
+  const stage = new Stage(rng, courseKind);
+  // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
+  stage.scene.environment = stage.atmosphere.buildEnvironment(renderer);
+  stage.scene.environmentIntensity = SKY.environmentIntensity;
+
+  if (!isPhysicsReady()) {
+    /*
+     * 物理还没到:先画赛道。人类在 B1 选的就是这条 ——「先看到空赛道」好过
+     * 白屏。`data-staged` 是这一刻,`scripts/loadtime.ts` 拿它当新的首屏指标。
+     */
+    // 标记打在第一帧**之前**,和 `data-booted` 同一口径:不含着色器编译和
+    // 第一次渲染(SwiftShader 上那一步就要一秒多,见下面 `data-booted` 的注释)。
+    document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
+    const stopPreview = startStagePreview(renderer, stage, container);
+    await physicsReady;
+    stopPreview();
+  } else {
+    document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
+  }
+
+  // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
+  // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
+  const world = new World(rng, courseKind, { skipCountdown: testMode }, stage);
   if (spawnAtPit !== null) {
     world.spawnAtPit(spawnAtPit);
   }
-  // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
-  world.scene.environment = world.atmosphere.buildEnvironment(renderer);
-  world.scene.environmentIntensity = SKY.environmentIntensity;
 
   /*
    * 幽灵回放:装载这个 seed 上次留下的最佳圈录制(如果有)。
