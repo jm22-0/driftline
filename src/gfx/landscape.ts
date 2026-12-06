@@ -24,6 +24,7 @@ import type { Course } from '../game/course';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
 import type { Palette } from './palette';
 import type { SurroundingsPlan } from './surroundings';
+import { createCrowd, planCrowd } from './crowd';
 
 /**
  * 树木和围栏。
@@ -138,7 +139,12 @@ const TREE_STEP = 7;
 const MAX_TREES = 6000;
 
 /** 树的位置。导出给单测。 */
-export function planTrees(course: Course, theme: string, buildings: SurroundingsPlan): TreeSpot[] {
+export function planTrees(
+  course: Course,
+  theme: string,
+  buildings: SurroundingsPlan,
+  zones: readonly { x: number; z: number; r: number }[] = [],
+): TreeSpot[] {
   const flora = floraFor(theme);
   const grid = new SampleGrid(course, 40);
   let minX = Infinity;
@@ -171,6 +177,10 @@ export function planTrees(course: Course, theme: string, buildings: Surroundings
           blocked = true;
           break;
         }
+      }
+      for (const zn of zones) {
+        if (blocked) break;
+        if (Math.hypot(zn.x - x, zn.z - z) < zn.r + 2) blocked = true;
       }
       if (blocked) continue;
       trees.push({
@@ -428,11 +438,16 @@ function broadleafGeometry(leaf: readonly [number, number, number]): BufferGeome
   return t.build();
 }
 
-function createTrees(course: Course, palette: Palette, buildings: SurroundingsPlan): Group {
+function createTrees(
+  course: Course,
+  palette: Palette,
+  buildings: SurroundingsPlan,
+  zones: readonly { x: number; z: number; r: number }[],
+): Group {
   const group = new Group();
   group.name = 'trees';
   const flora = floraFor(palette.themeName);
-  const spots = planTrees(course, palette.themeName, buildings);
+  const spots = planTrees(course, palette.themeName, buildings, zones);
   const leafTex = new DataTexture(leafClusterPixels(), LEAF_TEX, LEAF_TEX, RGBAFormat, UnsignedByteType);
   leafTex.colorSpace = SRGBColorSpace;
   leafTex.generateMipmaps = true;
@@ -608,7 +623,9 @@ export function createLandscape(
 ): Group {
   const group = new Group();
   group.name = 'landscape';
-  group.add(createTrees(course, palette, buildings));
+  const crowd = planCrowd(course, pit, buildings);
+  group.add(createTrees(course, palette, buildings, crowd.zones));
   group.add(createFences(course, pit));
+  group.add(createCrowd(course, crowd));
   return group;
 }
