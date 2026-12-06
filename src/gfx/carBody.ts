@@ -26,10 +26,19 @@ import { CAR } from '../game/tuning';
 /** 地面高度(车身局部坐标)。 */
 export const GROUND_Y = -CAR.suspensionRest;
 /** 静止时的轮心高度。 */
-export const WHEEL_Y = CAR.wheelRadius - CAR.suspensionRest;
+/**
+ * 画出来的轮胎半径,**比物理的 `CAR.wheelRadius`(0.34)小**。
+ *
+ * 0.68 m 的轮胎直径配 1.15 m 的车高,轮子占了车高的六成 —— 这正是玩具车
+ * (Hot Wheels 一类)的比例:轮子夸大。参照车 A110 的轮胎是 205/40R18 前、
+ * 235/40R18 后,直径约 0.62–0.65 m。物理半径是验收过的手感参数,不动;只把
+ * 画出来的轮子缩到真车尺寸,轮心按「接地点 + 画面半径」摆,轮子照样贴地。
+ */
+export const VISUAL_WHEEL_R = 0.315;
+export const WHEEL_Y = VISUAL_WHEEL_R - CAR.suspensionRest;
 const HALF_BASE = CAR.wheelBase / 2;
 /** 轮拱开口半径:比轮胎大一圈,悬挂压到底时轮胎也不顶进车身。 */
-const ARCH_R = CAR.wheelRadius + 0.045;
+const ARCH_R = VISUAL_WHEEL_R + 0.045;
 
 /** 材质分组。顺序就是 `addGroup` 的 materialIndex。 */
 export const enum Part {
@@ -91,27 +100,27 @@ const floorLine = curve([
 
 /** 中线高度:机盖压得很低(中置发动机,前面没东西),风挡根部之后让给座舱。 */
 const crownLine = curve([
-  [REAR, 0.3],
-  [REAR + 0.1, 0.35],
-  [REAR + 0.45, 0.37],
-  [-1.3, 0.37],
-  [0.85, 0.27],
-  [1.5, 0.17],
-  [FRONT - 0.2, 0.06],
-  [FRONT, -0.06],
+  [REAR, 0.36],
+  [REAR + 0.1, 0.41],
+  [REAR + 0.45, 0.43],
+  [-1.3, 0.43],
+  [0.85, 0.33],
+  [1.5, 0.23],
+  [FRONT - 0.2, 0.12],
+  [FRONT, 0.0],
 ]);
 
 /** 翼子板顶高度:高过机盖,前后轮上方各鼓一个包 —— 跑车的「肩」。 */
 const shoulderLine = curve([
-  [REAR, 0.3],
-  [REAR + 0.12, 0.37],
-  [-HALF_BASE - 0.1, 0.42],
-  [-HALF_BASE + 0.45, 0.4],
-  [0.1, 0.31],
-  [HALF_BASE - 0.15, 0.33],
-  [HALF_BASE + 0.35, 0.23],
-  [FRONT - 0.15, 0.08],
-  [FRONT, -0.04],
+  [REAR, 0.36],
+  [REAR + 0.12, 0.43],
+  [-HALF_BASE - 0.1, 0.48],
+  [-HALF_BASE + 0.45, 0.46],
+  [0.1, 0.37],
+  [HALF_BASE - 0.15, 0.39],
+  [HALF_BASE + 0.35, 0.29],
+  [FRONT - 0.15, 0.14],
+  [FRONT, 0.02],
 ]);
 
 /** 半宽:轮拱处最宽(和轮胎外沿齐平),门槛处收腰,头尾收圆。 */
@@ -502,10 +511,10 @@ const CABIN_REAR = -1.55;
 /** 车顶高度:车高约 1.2 m(地面以上),最高点在轴距中点稍后。 */
 const roofLine = curve([
   [CABIN_REAR, crownLine(CABIN_REAR) + 0.005],
-  [-1.15, 0.55],
-  [-0.65, 0.68],
-  [-0.15, 0.7],
-  [0.25, 0.64],
+  [-1.15, 0.65],
+  [-0.65, 0.78],
+  [-0.15, 0.81],
+  [0.25, 0.75],
   [CABIN_FRONT, crownLine(CABIN_FRONT) + 0.005],
 ]);
 
@@ -565,7 +574,7 @@ export const REAR_PANEL = {
   z: REAR,
   halfWidth: 0.78,
   yBottom: GROUND_Y + 0.26,
-  yTop: 0.3,
+  yTop: 0.36,
 } as const;
 
 /** 轮胎宽度(米)。 */
@@ -576,7 +585,7 @@ export const TIRE_WIDTH = 0.225;
  * 一眼就是玩具。轴沿 X。
  */
 export function createTireGeometry(): BufferGeometry {
-  const r = CAR.wheelRadius;
+  const r = VISUAL_WHEEL_R;
   const w = TIRE_WIDTH / 2;
   const rimR = r * 0.76;
   const pts: Vector2[] = [];
@@ -601,7 +610,7 @@ export function createTireGeometry(): BufferGeometry {
 
 /** 轮辋外圈(一圈浅碗),轴沿 X,外侧朝 +X。 */
 export function createRimBarrelGeometry(): BufferGeometry {
-  const r = CAR.wheelRadius * 0.76;
+  const r = VISUAL_WHEEL_R * 0.76;
   const w = TIRE_WIDTH / 2;
   const pts = [
     new Vector2(r * 0.9, w * 0.4),
@@ -621,7 +630,7 @@ export function createRimBarrelGeometry(): BufferGeometry {
  * 一个四棱柱一根辐条,手写顶点;外侧朝 +X。
  */
 export function createSpokesGeometry(): BufferGeometry {
-  const rOuter = CAR.wheelRadius * 0.72;
+  const rOuter = VISUAL_WHEEL_R * 0.72;
   const rHub = 0.055;
   const positions: number[] = [];
   const index: number[] = [];
