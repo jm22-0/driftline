@@ -2,12 +2,10 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  ConeGeometry,
   CylinderGeometry,
   DataTexture,
   DoubleSide,
   Group,
-  IcosahedronGeometry,
   InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -17,14 +15,15 @@ import {
   Quaternion,
   RGBAFormat,
   RepeatWrapping,
+  SRGBColorSpace,
   UnsignedByteType,
   Vector3,
-} from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Course } from '../game/course';
-import { pitRowIndex, type PitLane } from '../game/pitLane';
-import type { Palette } from './palette';
-import type { SurroundingsPlan } from './surroundings';
+} from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { Course } from "../game/course";
+import { pitRowIndex, type PitLane } from "../game/pitLane";
+import type { Palette } from "./palette";
+import type { SurroundingsPlan } from "./surroundings";
 
 /**
  * 树木和围栏。
@@ -70,12 +69,22 @@ interface Flora {
 }
 
 function floraFor(theme: string): Flora {
-  if (theme === '荒漠') {
+  if (theme === "荒漠") {
     // 干旱地区:稀疏、矮、偏黄绿的阔叶灌木和小乔木。
-    return { density: 0.55, conifer: 0.15, leaf: [0.09, 0.1, 0.035], scale: 0.75 };
+    return {
+      density: 0.55,
+      conifer: 0.15,
+      leaf: [0.09, 0.1, 0.035],
+      scale: 0.75,
+    };
   }
-  if (theme === '火山') {
-    return { density: 0.75, conifer: 0.7, leaf: [0.03, 0.05, 0.025], scale: 0.9 };
+  if (theme === "火山") {
+    return {
+      density: 0.75,
+      conifer: 0.7,
+      leaf: [0.03, 0.05, 0.025],
+      scale: 0.9,
+    };
   }
   return { density: 1, conifer: 0.6, leaf: [0.035, 0.07, 0.03], scale: 1 };
 }
@@ -129,7 +138,11 @@ const TREE_STEP = 7;
 const MAX_TREES = 6000;
 
 /** 树的位置。导出给单测。 */
-export function planTrees(course: Course, theme: string, buildings: SurroundingsPlan): TreeSpot[] {
+export function planTrees(
+  course: Course,
+  theme: string,
+  buildings: SurroundingsPlan,
+): TreeSpot[] {
   const flora = floraFor(theme);
   const grid = new SampleGrid(course, 40);
   let minX = Infinity;
@@ -143,11 +156,24 @@ export function planTrees(course: Course, theme: string, buildings: Surroundings
     maxZ = Math.max(maxZ, p.z);
   }
   const margin = 160;
-  const blockers = [...buildings.offices, ...buildings.sheds, ...buildings.paddock, ...buildings.trucks];
+  const blockers = [
+    ...buildings.offices,
+    ...buildings.sheds,
+    ...buildings.paddock,
+    ...buildings.trucks,
+  ];
   const near = course.outerHalfWidth + TREE_SETBACK;
   const trees: TreeSpot[] = [];
-  for (let gx = Math.floor((minX - margin) / TREE_STEP); gx * TREE_STEP < maxX + margin; gx++) {
-    for (let gz = Math.floor((minZ - margin) / TREE_STEP); gz * TREE_STEP < maxZ + margin; gz++) {
+  for (
+    let gx = Math.floor((minX - margin) / TREE_STEP);
+    gx * TREE_STEP < maxX + margin;
+    gx++
+  ) {
+    for (
+      let gz = Math.floor((minZ - margin) / TREE_STEP);
+      gz * TREE_STEP < maxZ + margin;
+      gz++
+    ) {
       const x = (gx + hash01(gx, gz, 1)) * TREE_STEP;
       const z = (gz + hash01(gx, gz, 2)) * TREE_STEP;
       // 林子:大尺度噪声决定这片有没有林子,小尺度决定林子边缘的参差。
@@ -176,71 +202,320 @@ export function planTrees(course: Course, theme: string, buildings: Surroundings
   return trees;
 }
 
-function paint(g: BufferGeometry, c: readonly [number, number, number]): BufferGeometry {
-  const out = g.index === null ? g : g.toNonIndexed();
-  const n = out.getAttribute('position').count;
-  const colors = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    colors[i * 3] = c[0];
-    colors[i * 3 + 1] = c[1];
-    colors[i * 3 + 2] = c[2];
+const TRUNK: readonly [number, number, number] = [0.12, 0.09, 0.07];
+const LEAF_TEX = 128;
+
+/**
+ * 叶簇贴图:几十片小叶子散在一张卡上,带透明。
+ *
+ * 实心多面体做树冠,轮廓是光滑的球、受光是一刀切的明暗面 —— 这就是「棒棒糖树」。
+ * 真树冠是成千上万片叶子,轮廓破碎、透光。程序化里性价比最高的近似是一堆
+ * alpha 测试的叶簇卡片:轮廓立刻变碎,卡片之间漏出天空和枝干。
+ */
+export function leafClusterPixels(): Uint8Array {
+  const data = new Uint8Array(LEAF_TEX * LEAF_TEX * 4);
+  const c = LEAF_TEX / 2;
+  for (let i = 0; i < 70; i++) {
+    // 叶子越靠卡片中心越密,边缘稀疏,卡片本身的方形轮廓就看不出来。
+    const ang = hash01(i, 1, 21) * Math.PI * 2;
+    const rad = Math.sqrt(hash01(i, 2, 21)) * c * 0.82;
+    const lx = c + Math.cos(ang) * rad;
+    const ly = c + Math.sin(ang) * rad;
+    const len = 7 + hash01(i, 3, 21) * 6;
+    const wid = len * 0.42;
+    const rot = hash01(i, 4, 21) * Math.PI;
+    const cr = Math.cos(rot);
+    const sr = Math.sin(rot);
+    const tone = 0.7 + 0.5 * hash01(i, 5, 21);
+    const r0 = Math.ceil(len);
+    for (let y = Math.floor(ly - r0); y <= ly + r0; y++) {
+      for (let x = Math.floor(lx - r0); x <= lx + r0; x++) {
+        if (x < 0 || y < 0 || x >= LEAF_TEX || y >= LEAF_TEX) continue;
+        const dx = x - lx;
+        const dy = y - ly;
+        const u = (dx * cr + dy * sr) / len;
+        const v = (-dx * sr + dy * cr) / wid;
+        const d = u * u + v * v;
+        if (d > 1) continue;
+        const o = (y * LEAF_TEX + x) * 4;
+        // 叶脉一侧略亮,另一侧略暗:近看有一点体积。
+        const side = v > 0 ? 1.08 : 0.92;
+        const lum = Math.round(255 * tone * side * (0.85 + 0.15 * (1 - d)));
+        data[o] = Math.min(255, lum);
+        data[o + 1] = Math.min(255, lum);
+        data[o + 2] = Math.min(255, lum);
+        data[o + 3] = 255;
+      }
+    }
   }
-  out.setAttribute('color', new BufferAttribute(colors, 3));
-  // 锥、柱、多面体自带 uv,合并时各部件属性要一致,统一去掉。
-  out.deleteAttribute('uv');
-  return out;
+  return data;
 }
 
-const TRUNK: readonly [number, number, number] = [0.07, 0.05, 0.035];
+/**
+ * 累积一棵树的三角形。卡片的法线不用面法线,而是**从树冠中心往外**:整团树冠像
+ * 一个毛茸茸的球那样受光,而不是几十张亮暗交错的纸片。顶点色里压低内部卡片的
+ * 亮度,当作树冠自遮挡。
+ */
+class TreeBuilder {
+  readonly pos: number[] = [];
+  readonly nrm: number[] = [];
+  readonly col: number[] = [];
+  readonly uv: number[] = [];
 
-/** 针叶树:三层错开的锥,高约 11 米。 */
-function coniferGeometry(leaf: readonly [number, number, number]): BufferGeometry {
-  const parts: BufferGeometry[] = [];
-  const trunk = new CylinderGeometry(0.18, 0.28, 3, 6);
-  trunk.translate(0, 1.5, 0);
-  parts.push(paint(trunk, TRUNK));
-  const tiers: [number, number, number][] = [
-    [2.6, 4.4, 4.6],
-    [2.0, 3.8, 7.0],
-    [1.3, 3.2, 9.2],
+  /** 一根枝干:从 a 到 b 的六棱柱,uv 指向贴图里没有叶子的角(透明会被测掉,所以单独给 1,1 之外不用)。 */
+  limb(
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    r0: number,
+    r1: number,
+  ): void {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dy, dz);
+    // 构造与枝干方向正交的两个轴。
+    const fx = dx / len;
+    const fy = dy / len;
+    const fz = dz / len;
+    let px = -fz;
+    let py = 0;
+    let pz = fx;
+    const pl = Math.hypot(px, pz);
+    if (pl < 1e-4) {
+      px = 1;
+      pz = 0;
+    } else {
+      px /= pl;
+      pz /= pl;
+    }
+    const qx = fy * pz - fz * py;
+    const qy = fz * px - fx * pz;
+    const qz = fx * py - fy * px;
+    const sides = 6;
+    for (let i = 0; i < sides; i++) {
+      const t0 = (i / sides) * Math.PI * 2;
+      const t1 = ((i + 1) / sides) * Math.PI * 2;
+      const n0x = Math.cos(t0) * px + Math.sin(t0) * qx;
+      const n0y = Math.cos(t0) * py + Math.sin(t0) * qy;
+      const n0z = Math.cos(t0) * pz + Math.sin(t0) * qz;
+      const n1x = Math.cos(t1) * px + Math.sin(t1) * qx;
+      const n1y = Math.cos(t1) * py + Math.sin(t1) * qy;
+      const n1z = Math.cos(t1) * pz + Math.sin(t1) * qz;
+      const quad = [
+        [ax + n0x * r0, ay + n0y * r0, az + n0z * r0, n0x, n0y, n0z],
+        [ax + n1x * r0, ay + n1y * r0, az + n1z * r0, n1x, n1y, n1z],
+        [bx + n1x * r1, by + n1y * r1, bz + n1z * r1, n1x, n1y, n1z],
+        [bx + n0x * r1, by + n0y * r1, bz + n0z * r1, n0x, n0y, n0z],
+      ];
+      for (const k of [0, 1, 2, 0, 2, 3]) {
+        const v = quad[k] ?? [0, 0, 0, 0, 1, 0];
+        this.pos.push(v[0] ?? 0, v[1] ?? 0, v[2] ?? 0);
+        this.nrm.push(v[3] ?? 0, v[4] ?? 0, v[5] ?? 0);
+        this.col.push(TRUNK[0], TRUNK[1], TRUNK[2]);
+        // 贴图正中一定是叶子(不透明),拿它当树皮的「实心」采样点,颜色全靠顶点色。
+        this.uv.push(0.5, 0.5);
+      }
+    }
+  }
+
+  /** 一张叶簇卡:中心 c、两条半轴 e1/e2、法线从 (ox,oy,oz) 指向卡片中心。 */
+  card(
+    cx: number,
+    cy: number,
+    cz: number,
+    e1: readonly [number, number, number],
+    e2: readonly [number, number, number],
+    ox: number,
+    oy: number,
+    oz: number,
+    leaf: readonly [number, number, number],
+    shade: number,
+  ): void {
+    let nx = cx - ox;
+    let ny = (cy - oy) * 1.3 + 0.4;
+    let nz = cz - oz;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl;
+    ny /= nl;
+    nz /= nl;
+    const corners: [number, number, number, number][] = [
+      [-1, -1, 0, 0],
+      [1, -1, 1, 0],
+      [1, 1, 1, 1],
+      [-1, 1, 0, 1],
+    ];
+    for (const k of [0, 1, 2, 0, 2, 3]) {
+      const c = corners[k] ?? [0, 0, 0, 0];
+      this.pos.push(
+        cx + e1[0] * c[0] + e2[0] * c[1],
+        cy + e1[1] * c[0] + e2[1] * c[1],
+        cz + e1[2] * c[0] + e2[2] * c[1],
+      );
+      this.nrm.push(nx, ny, nz);
+      this.col.push(leaf[0] * shade, leaf[1] * shade, leaf[2] * shade);
+      this.uv.push(c[2], c[3]);
+    }
+  }
+
+  build(): BufferGeometry {
+    const g = new BufferGeometry();
+    g.setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(this.pos), 3),
+    );
+    g.setAttribute(
+      "normal",
+      new BufferAttribute(new Float32Array(this.nrm), 3),
+    );
+    g.setAttribute("color", new BufferAttribute(new Float32Array(this.col), 3));
+    g.setAttribute("uv", new BufferAttribute(new Float32Array(this.uv), 2));
+    return g;
+  }
+}
+
+/** 随机朝向的一对正交半轴,长 `size`。 */
+function randomAxes(
+  seed: number,
+  size: number,
+): [[number, number, number], [number, number, number]] {
+  const yaw = hash01(seed, 1, 31) * Math.PI * 2;
+  const tilt = (hash01(seed, 2, 31) - 0.5) * 1.6;
+  const roll = hash01(seed, 3, 31) * Math.PI;
+  const fx = Math.cos(tilt) * Math.sin(yaw);
+  const fy = Math.sin(tilt);
+  const fz = Math.cos(tilt) * Math.cos(yaw);
+  let ax = fz;
+  let az = -fx;
+  const al = Math.hypot(ax, az) || 1;
+  ax /= al;
+  az /= al;
+  const bx = fy * az;
+  const by = fz * ax - fx * az;
+  const bz = -fy * ax;
+  const cr = Math.cos(roll) * size;
+  const sr = Math.sin(roll) * size;
+  return [
+    [ax * cr + bx * sr, by * sr, az * cr + bz * sr],
+    [-ax * sr + bx * cr, by * cr, -az * sr + bz * cr],
   ];
-  tiers.forEach(([r, h, y], i) => {
-    const cone = new ConeGeometry(r, h, 8);
-    cone.rotateY(i * 0.7);
-    cone.translate(0, y, 0);
-    const shade = 1 - i * 0.08;
-    parts.push(paint(cone, [leaf[0] * shade, leaf[1] * shade, leaf[2] * shade]));
-  });
-  return mergeGeometries(parts) ?? new BufferGeometry();
 }
 
-/** 阔叶树:两团压扁的多面体树冠,高约 8 米。 */
-function broadleafGeometry(leaf: readonly [number, number, number]): BufferGeometry {
-  const parts: BufferGeometry[] = [];
-  const trunk = new CylinderGeometry(0.2, 0.3, 3.6, 6);
-  trunk.translate(0, 1.8, 0);
-  parts.push(paint(trunk, TRUNK));
-  const crowns: [number, number, number, number][] = [
-    [3.0, 0, 5.2, 0],
-    [2.2, 1.2, 6.6, 0.6],
-    [2.0, -1.0, 6.2, -0.8],
+/** 针叶树:主干贯穿,四周一层层下垂的叶簇卡,越往上越窄,高约 11 米。 */
+function coniferGeometry(
+  leaf: readonly [number, number, number],
+): BufferGeometry {
+  const t = new TreeBuilder();
+  t.limb(0, -0.4, 0, 0, 10.5, 0, 0.26, 0.05);
+  const cards = 44;
+  for (let i = 0; i < cards; i++) {
+    const f = i / cards;
+    const y = 2.4 + f * 8.4;
+    const reach = (1 - f) * 2.7 + 0.35;
+    const ang = i * 2.399 + hash01(i, 0, 41);
+    const r = reach * (0.55 + 0.45 * hash01(i, 1, 41));
+    const cx = Math.sin(ang) * r;
+    const cz = Math.cos(ang) * r;
+    // 针叶枝向外伸、稍下垂:卡片沿径向铺开,外沿压低。
+    const size = 0.9 + reach * 0.35;
+    const e1: [number, number, number] = [
+      Math.sin(ang) * size,
+      -0.35 * size,
+      Math.cos(ang) * size,
+    ];
+    const e2: [number, number, number] = [
+      Math.cos(ang) * size * 0.8,
+      0,
+      -Math.sin(ang) * size * 0.8,
+    ];
+    const shade = 0.55 + 0.45 * (r / (reach + 0.01)) * (0.8 + 0.2 * f);
+    t.card(cx, y, cz, e1, e2, 0, y + 0.6, 0, leaf, shade);
+    t.card(
+      cx,
+      y,
+      cz,
+      e1,
+      [0, size * 0.7, 0],
+      0,
+      y + 0.6,
+      0,
+      leaf,
+      shade * 0.95,
+    );
+  }
+  return t.build();
+}
+
+/** 阔叶树:主干分出几根斜枝,枝端各托一团叶簇卡,高约 8 米。 */
+function broadleafGeometry(
+  leaf: readonly [number, number, number],
+): BufferGeometry {
+  const t = new TreeBuilder();
+  t.limb(0, -0.4, 0, 0, 3.4, 0, 0.3, 0.2);
+  const lobes: [number, number, number, number][] = [
+    [0, 6.0, 0, 2.6],
+    [1.7, 5.2, 0.6, 2.0],
+    [-1.4, 5.4, -1.0, 2.0],
+    [0.4, 5.0, -1.8, 1.8],
+    [-0.6, 7.0, 1.0, 1.7],
   ];
-  crowns.forEach(([r, x, y, z], i) => {
-    const blob = new IcosahedronGeometry(r, 1);
-    blob.scale(1, 0.78, 1);
-    blob.translate(x, y, z);
-    const shade = 1.1 - i * 0.12;
-    parts.push(paint(blob, [leaf[0] * shade, leaf[1] * shade, leaf[2] * shade]));
+  const cx = 0;
+  const cy = 5.8;
+  const cz = 0;
+  lobes.forEach(([lx, ly, lz, lr], li) => {
+    t.limb(0, 3.2, 0, lx * 0.7, ly - lr * 0.4, lz * 0.7, 0.16, 0.06);
+    const n = 9;
+    for (let i = 0; i < n; i++) {
+      const seed = li * 50 + i;
+      // 卡片中心在叶团椭球内,偏向表面:里面多了也看不见,只费三角形。
+      const u = hash01(seed, 4, 51) * Math.PI * 2;
+      const w = Math.acos(2 * hash01(seed, 5, 51) - 1);
+      const rr = lr * (0.55 + 0.45 * hash01(seed, 6, 51));
+      const px = lx + Math.sin(w) * Math.cos(u) * rr;
+      const py = ly + Math.cos(w) * rr * 0.75;
+      const pz = lz + Math.sin(w) * Math.sin(u) * rr;
+      const [e1, e2] = randomAxes(seed, 1.25);
+      const outward = Math.hypot(px - cx, (py - cy) * 1.3, pz - cz) / 3.4;
+      const shade = Math.min(1.1, 0.5 + 0.6 * outward) * (py > cy ? 1.05 : 0.9);
+      t.card(px, py, pz, e1, e2, cx, cy, cz, leaf, shade);
+    }
   });
-  return mergeGeometries(parts) ?? new BufferGeometry();
+  return t.build();
 }
 
-function createTrees(course: Course, palette: Palette, buildings: SurroundingsPlan): Group {
+function createTrees(
+  course: Course,
+  palette: Palette,
+  buildings: SurroundingsPlan,
+): Group {
   const group = new Group();
-  group.name = 'trees';
+  group.name = "trees";
   const flora = floraFor(palette.themeName);
   const spots = planTrees(course, palette.themeName, buildings);
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true });
+  const leafTex = new DataTexture(
+    leafClusterPixels(),
+    LEAF_TEX,
+    LEAF_TEX,
+    RGBAFormat,
+    UnsignedByteType,
+  );
+  leafTex.colorSpace = SRGBColorSpace;
+  leafTex.generateMipmaps = true;
+  leafTex.minFilter = LinearMipmapLinearFilter;
+  leafTex.magFilter = LinearFilter;
+  leafTex.needsUpdate = true;
+  // alphaTest 而不是透明混合:几千棵树上万张卡,排序混合既慢又会穿插出错。
+  const material = new MeshStandardMaterial({
+    map: leafTex,
+    vertexColors: true,
+    alphaTest: 0.5,
+    side: DoubleSide,
+    roughness: 0.85,
+    metalness: 0,
+  });
   const matrix = new Matrix4();
   const q = new Quaternion();
   const up = new Vector3(0, 1, 0);
@@ -255,11 +530,14 @@ function createTrees(course: Course, palette: Palette, buildings: SurroundingsPl
       material,
       chosen.length,
     );
-    mesh.name = conifer ? 'trees-conifer' : 'trees-broadleaf';
+    mesh.name = conifer ? "trees-conifer" : "trees-broadleaf";
     chosen.forEach((s, i) => {
       // 埋下去 0.4 米:坡地上树根不能悬空。
       pos.set(s.x, course.groundHeightAt(s.x, s.z) - 0.4, s.z);
-      q.setFromAxisAngle(up, hash01(Math.round(s.x), Math.round(s.z), 9) * Math.PI * 2);
+      q.setFromAxisAngle(
+        up,
+        hash01(Math.round(s.x), Math.round(s.z), 9) * Math.PI * 2,
+      );
       const squash = 0.85 + 0.3 * hash01(Math.round(s.x), Math.round(s.z), 10);
       scl.set(s.scale, s.scale * squash, s.scale);
       matrix.compose(pos, q, scl);
@@ -307,7 +585,7 @@ const POST_EVERY = 3;
  */
 function createFences(course: Course, pit: PitLane | null): Group {
   const group = new Group();
-  group.name = 'catch-fences';
+  group.name = "catch-fences";
   const samples = course.layout.samples;
   const count = samples.length;
   const spacing = course.layout.spacing;
@@ -330,7 +608,11 @@ function createFences(course: Course, pit: PitLane | null): Group {
       const d = side * (course.outerHalfWidth + FENCE_OUT);
       const x = s.x - s.tangentZ * d;
       const z = s.z + s.tangentX * d;
-      const y = course.groundHeightAt(s.x - s.tangentZ * side * course.outerHalfWidth, s.z + s.tangentX * side * course.outerHalfWidth) + WALL_TOP;
+      const y =
+        course.groundHeightAt(
+          s.x - s.tangentZ * side * course.outerHalfWidth,
+          s.z + s.tangentX * side * course.outerHalfWidth,
+        ) + WALL_TOP;
       const p = postTemplate.clone();
       p.translate(x, y, z);
       posts.push(p);
@@ -349,10 +631,19 @@ function createFences(course: Course, pit: PitLane | null): Group {
   }
   if (netPos.length > 0) {
     const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(netPos), 3));
-    g.setAttribute('uv', new BufferAttribute(new Float32Array(netUv), 2));
+    g.setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(netPos), 3),
+    );
+    g.setAttribute("uv", new BufferAttribute(new Float32Array(netUv), 2));
     g.computeVertexNormals();
-    const tex = new DataTexture(meshFencePixels(), 32, 32, RGBAFormat, UnsignedByteType);
+    const tex = new DataTexture(
+      meshFencePixels(),
+      32,
+      32,
+      RGBAFormat,
+      UnsignedByteType,
+    );
     tex.wrapS = RepeatWrapping;
     tex.wrapT = RepeatWrapping;
     tex.generateMipmaps = true;
@@ -361,15 +652,28 @@ function createFences(course: Course, pit: PitLane | null): Group {
     tex.needsUpdate = true;
     const net = new Mesh(
       g,
-      new MeshStandardMaterial({ map: tex, alphaTest: 0.35, side: DoubleSide, roughness: 0.5, metalness: 0.6 }),
+      new MeshStandardMaterial({
+        map: tex,
+        alphaTest: 0.35,
+        side: DoubleSide,
+        roughness: 0.5,
+        metalness: 0.6,
+      }),
     );
-    net.name = 'catch-fence-net';
+    net.name = "catch-fence-net";
     group.add(net);
   }
   const merged = posts.length > 0 ? mergeGeometries(posts) : null;
   if (merged !== null) {
-    const m = new Mesh(merged, new MeshStandardMaterial({ color: 0x5a5d60, roughness: 0.5, metalness: 0.7 }));
-    m.name = 'catch-fence-posts';
+    const m = new Mesh(
+      merged,
+      new MeshStandardMaterial({
+        color: 0x5a5d60,
+        roughness: 0.5,
+        metalness: 0.7,
+      }),
+    );
+    m.name = "catch-fence-posts";
     m.castShadow = true;
     group.add(m);
   }
@@ -383,7 +687,7 @@ export function createLandscape(
   buildings: SurroundingsPlan,
 ): Group {
   const group = new Group();
-  group.name = 'landscape';
+  group.name = "landscape";
   group.add(createTrees(course, palette, buildings));
   group.add(createFences(course, pit));
   return group;

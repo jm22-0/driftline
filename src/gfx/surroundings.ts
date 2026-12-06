@@ -1,7 +1,15 @@
-import { BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial } from 'three';
-import type { Course } from '../game/course';
-import type { PitLane } from '../game/pitLane';
-import { GARAGE_DEPTH, GARAGE_SETBACK, tiledTexture } from './startFacilities';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  DoubleSide,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  NoColorSpace,
+} from "three";
+import type { Course } from "../game/course";
+import type { PitLane } from "../game/pitLane";
+import { GARAGE_DEPTH, GARAGE_SETBACK, tiledTexture } from "./startFacilities";
 
 /**
  * 赛场外的建筑群:围场(车队运输车 + 接待楼 + 塔台)和散布在赛道周边的
@@ -33,62 +41,104 @@ const STOREY = 3.5;
 const TEX = 64;
 
 /**
- * 办公楼立面:一层一条通长玻璃带,竖框分格,楼板线是浅色的实墙。
- * 最左一列是纯墙色,屋顶的 UV 指过去。
+ * 一张立面的两张贴图:颜色(sRGB)与粗糙度/金属度(线性,G = 粗糙度、B = 金属度,
+ * three 的 `roughnessMap`/`metalnessMap` 读这两个通道)。
+ *
+ * 只有颜色贴图时整面墙同一个粗糙度,玻璃和墙一样哑,楼就像纸壳子。玻璃要光滑、
+ * 高金属度,才会把烘好的天空环境贴图反射出来 —— 写实感几乎全靠这一下。
  */
-export function officePixels(): Uint8Array {
-  const data = new Uint8Array(TEX * TEX * 4);
+export interface Facade {
+  color: Uint8Array;
+  surface: Uint8Array;
+}
+
+function facade(paint: (x: number, y: number, out: number[]) => void): Facade {
+  const color = new Uint8Array(TEX * TEX * 4);
+  const surface = new Uint8Array(TEX * TEX * 4);
+  const px = [0, 0, 0, 0, 0];
   for (let y = 0; y < TEX; y++) {
     for (let x = 0; x < TEX; x++) {
-      const v = y / TEX;
-      let r = 196;
-      let g = 194;
-      let b = 188;
-      if (x > 1 && v > 0.22 && v < 0.94) {
-        const mullion = x % 21 === 0;
-        // 玻璃上下各有一点明暗:上沿反天空,下沿暗,一层层读得出来。
-        const shade = 0.75 + 0.35 * v;
-        r = mullion ? 90 : Math.round(38 * shade);
-        g = mullion ? 92 : Math.round(56 * shade);
-        b = mullion ? 96 : Math.round(74 * shade);
-      }
+      paint(x, y, px);
       const o = (y * TEX + x) * 4;
-      data[o] = r;
-      data[o + 1] = g;
-      data[o + 2] = b;
-      data[o + 3] = 255;
+      color[o] = px[0] ?? 0;
+      color[o + 1] = px[1] ?? 0;
+      color[o + 2] = px[2] ?? 0;
+      color[o + 3] = 255;
+      surface[o] = 255;
+      surface[o + 1] = Math.round((px[3] ?? 1) * 255);
+      surface[o + 2] = Math.round((px[4] ?? 0) * 255);
+      surface[o + 3] = 255;
     }
   }
-  return data;
+  return { color, surface };
+}
+
+/**
+ * 办公楼立面:一层一条通长玻璃带,竖框分格,楼板线是浅色的实墙。
+ * 最左一列是纯墙色,屋顶的 UV 指过去。三块玻璃色调与百叶各不相同,
+ * 免得整面墙是同一块镜子。
+ */
+export function officeFacade(): Facade {
+  return facade((x, y, out) => {
+    const v = y / TEX;
+    // 墙:清水混凝土,带一点颗粒。
+    const grain = (hash01(x, y, 3) - 0.5) * 12;
+    out[0] = 168 + grain;
+    out[1] = 165 + grain;
+    out[2] = 158 + grain;
+    out[3] = 0.85;
+    out[4] = 0;
+    if (x > 1 && v > 0.22 && v < 0.94) {
+      if (x % 21 === 0) {
+        // 铝合金竖框。
+        out[0] = 120;
+        out[1] = 124;
+        out[2] = 128;
+        out[3] = 0.35;
+        out[4] = 1;
+        return;
+      }
+      const pane = Math.floor(x / 21);
+      /*
+       * 镀膜玻璃。金属度工作流里金属的反射率就是底色,底色太暗玻璃就是一块黑板
+       * (第一版就是这样,远看黑白相间像斑马);取中灰蓝,天空反射才出得来。
+       * 三块玻璃色调与粗糙度各差一点,免得整面墙是同一块镜子。
+       */
+      const tint = 0.9 + 0.2 * hash01(pane, 0, 7);
+      out[0] = 96 * tint;
+      out[1] = 116 * tint;
+      out[2] = 132 * tint;
+      out[3] = 0.05 + hash01(pane, 1, 7) * 0.06;
+      out[4] = 0.85;
+    }
+  });
 }
 
 /** 厂房立面:竖向压型钢板的波纹,底部一条深色勒脚,偶尔一扇高窗。 */
-export function shedPixels(): Uint8Array {
-  const data = new Uint8Array(TEX * TEX * 4);
-  for (let y = 0; y < TEX; y++) {
-    for (let x = 0; x < TEX; x++) {
-      const v = y / TEX;
-      const rib = x % 8 < 2 ? -14 : 0;
-      let r = 150 + rib;
-      let g = 154 + rib;
-      let b = 156 + rib;
-      if (v < 0.1) {
-        r = 70;
-        g = 70;
-        b = 72;
-      } else if (x > 1 && v > 0.7 && v < 0.86 && x > 20 && x < 44) {
-        r = 40;
-        g = 52;
-        b = 64;
-      }
-      const o = (y * TEX + x) * 4;
-      data[o] = r;
-      data[o + 1] = g;
-      data[o + 2] = b;
-      data[o + 3] = 255;
+export function shedFacade(): Facade {
+  return facade((x, y, out) => {
+    const v = y / TEX;
+    const rib = x % 8 < 2 ? -14 : 0;
+    // 压型钢板:彩涂层,半哑光,略带金属感;波纹的阴面更粗糙。
+    out[0] = 150 + rib;
+    out[1] = 154 + rib;
+    out[2] = 156 + rib;
+    out[3] = rib < 0 ? 0.55 : 0.4;
+    out[4] = 0.5;
+    if (v < 0.1) {
+      out[0] = 70;
+      out[1] = 70;
+      out[2] = 72;
+      out[3] = 0.9;
+      out[4] = 0;
+    } else if (v > 0.7 && v < 0.86 && x > 20 && x < 44) {
+      out[0] = 96;
+      out[1] = 116;
+      out[2] = 132;
+      out[3] = 0.08;
+      out[4] = 0.85;
     }
-  }
-  return data;
+  });
 }
 
 /** 一个方盒子:中心 (x, z),朝向 `yaw`(局部 +Z 朝赛道),宽 w(沿局部 X)、深 d、高 h。 */
@@ -105,7 +155,13 @@ export interface Box {
  * 往数组里写一个盒子。墙面 UV 按米铺(一格 = 一个开间 × 一层),屋顶 UV
  * 指向贴图最左一列纯墙色。底面埋进地下 `sink` 米 —— 坡地上盒子底边不能悬空。
  */
-function pushBox(course: Course, box: Box, sink: number, pos: number[], uv: number[]): void {
+function pushBox(
+  course: Course,
+  box: Box,
+  sink: number,
+  pos: number[],
+  uv: number[],
+): void {
   const c = Math.cos(box.yaw);
   const s = Math.sin(box.yaw);
   const hw = box.w / 2;
@@ -116,7 +172,9 @@ function pushBox(course: Course, box: Box, sink: number, pos: number[], uv: numb
     [hw, hd],
     [-hw, hd],
   ];
-  const world = corners.map(([lx, lz]) => [box.x + lx * c + lz * s, box.z - lx * s + lz * c] as const);
+  const world = corners.map(
+    ([lx, lz]) => [box.x + lx * c + lz * s, box.z - lx * s + lz * c] as const,
+  );
   let low = Number.POSITIVE_INFINITY;
   for (const [wx, wz] of world) {
     low = Math.min(low, course.groundHeightAt(wx, wz));
@@ -135,27 +193,42 @@ function pushBox(course: Course, box: Box, sink: number, pos: number[], uv: numb
     pos.push(b[0], y0, b[1], b[0], y1, b[1], a[0], y1, a[1]);
     uv.push(0.05, 0, u1, 0, 0.05, vTop, u1, 0, u1, vTop, 0.05, vTop);
   }
-  const roof = (i: number): readonly [number, number] => world[i] as readonly [number, number];
+  const roof = (i: number): readonly [number, number] =>
+    world[i] as readonly [number, number];
   for (const [i, j, k] of [
     [0, 2, 1],
     [0, 3, 2],
   ] as const) {
-    pos.push(roof(i)[0], y1, roof(i)[1], roof(j)[0], y1, roof(j)[1], roof(k)[0], y1, roof(k)[1]);
+    pos.push(
+      roof(i)[0],
+      y1,
+      roof(i)[1],
+      roof(j)[0],
+      y1,
+      roof(j)[1],
+      roof(k)[0],
+      y1,
+      roof(k)[1],
+    );
     uv.push(0.005, 0.5, 0.005, 0.5, 0.005, 0.5);
   }
 }
 
-function geometryOf(pos: number[], uv: number[], colors?: number[]): BufferGeometry | null {
+function geometryOf(
+  pos: number[],
+  uv: number[],
+  colors?: number[],
+): BufferGeometry | null {
   if (pos.length === 0) {
     return null;
   }
   const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
   if (uv.length > 0) {
-    g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+    g.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
   }
   if (colors !== undefined) {
-    g.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+    g.setAttribute("color", new BufferAttribute(new Float32Array(colors), 3));
   }
   g.computeVertexNormals();
   return g;
@@ -185,7 +258,10 @@ const CLUSTER_EVERY = 100;
 const MIN_SETBACK = 32;
 
 /** 摆放方案。导出给单测:不画任何东西,只算位置。 */
-export function planSurroundings(course: Course, pit: PitLane | null): SurroundingsPlan {
+export function planSurroundings(
+  course: Course,
+  pit: PitLane | null,
+): SurroundingsPlan {
   const samples = course.layout.samples;
   const count = samples.length;
   const placed: Box[] = [];
@@ -195,7 +271,10 @@ export function planSurroundings(course: Course, pit: PitLane | null): Surroundi
   const paddock: Box[] = [];
   const clear = (box: Box): boolean => {
     const radius = Math.hypot(box.w, box.d) / 2;
-    if (distanceToTrack(course, box.x, box.z) < course.outerHalfWidth + MIN_SETBACK + radius) {
+    if (
+      distanceToTrack(course, box.x, box.z) <
+      course.outerHalfWidth + MIN_SETBACK + radius
+    ) {
       return false;
     }
     for (const other of placed) {
@@ -209,7 +288,9 @@ export function planSurroundings(course: Course, pit: PitLane | null): Surroundi
 
   // 围场:维修区车库背后,车队运输车顺着车库排成两列,一头是接待楼。
   if (pit !== null) {
-    const span = (((pit.boxEndRow - pit.boxStartRow) % pit.rowCount) + pit.rowCount) % pit.rowCount;
+    const span =
+      (((pit.boxEndRow - pit.boxStartRow) % pit.rowCount) + pit.rowCount) %
+      pit.rowCount;
     const back = pit.lateralMax + GARAGE_SETBACK + GARAGE_DEPTH;
     const step = Math.max(1, Math.round(5 / course.layout.spacing));
     for (let i = 0; i <= span; i += step) {
@@ -271,17 +352,23 @@ export function planSurroundings(course: Course, pit: PitLane | null): Surroundi
    * 俯瞰是一圈整整齐齐的珠子 —— 一眼就是程序摆的。真实赛道周边是几块成片的
    * 园区(物流、厂房、办公),片区之间是空地。
    */
-  const clusterStride = Math.max(1, Math.round(CLUSTER_EVERY / course.layout.spacing));
+  const clusterStride = Math.max(
+    1,
+    Math.round(CLUSTER_EVERY / course.layout.spacing),
+  );
   for (let r = Math.round(clusterStride / 2); r < count; r += clusterStride) {
     const sample = samples[r];
     if (sample === undefined) continue;
     const side: -1 | 1 = hash01(r, 0, 21) < 0.5 ? -1 : 1;
     if (hash01(r, side, 22) < 0.1) continue;
     const industrial = hash01(r, side, 23) < 0.55;
-    const out = course.outerHalfWidth + MIN_SETBACK + 20 + 50 * hash01(r, side, 24);
+    const out =
+      course.outerHalfWidth + MIN_SETBACK + 20 + 50 * hash01(r, side, 24);
     const cx = sample.x - sample.tangentZ * side * out;
     const cz = sample.z + sample.tangentX * side * out;
-    const yaw = Math.atan2(sample.tangentX, sample.tangentZ) + (hash01(r, side, 25) - 0.5) * 0.6;
+    const yaw =
+      Math.atan2(sample.tangentX, sample.tangentZ) +
+      (hash01(r, side, 25) - 0.5) * 0.6;
     const cos = Math.cos(yaw);
     const sin = Math.sin(yaw);
     // lx 沿片区朝向(大致顺着赛道),lz 往远离赛道的方向排。
@@ -292,10 +379,18 @@ export function planSurroundings(course: Course, pit: PitLane | null): Surroundi
       for (let j = 0; j < rowsN; j++) {
         const k = i * 7 + j;
         if (hash01(r, k, 28) < 0.25) continue;
-        const office = industrial ? hash01(r, k, 29) < 0.2 : hash01(r, k, 29) < 0.8;
-        const w = office ? 14 + 14 * hash01(r, k, 30) : 22 + 16 * hash01(r, k, 30);
-        const d = office ? 12 + 8 * hash01(r, k, 31) : 16 + 14 * hash01(r, k, 31);
-        const h = office ? STOREY * (2 + Math.floor(5 * hash01(r, k, 32))) : 6 + 5 * hash01(r, k, 32);
+        const office = industrial
+          ? hash01(r, k, 29) < 0.2
+          : hash01(r, k, 29) < 0.8;
+        const w = office
+          ? 14 + 14 * hash01(r, k, 30)
+          : 22 + 16 * hash01(r, k, 30);
+        const d = office
+          ? 12 + 8 * hash01(r, k, 31)
+          : 16 + 14 * hash01(r, k, 31);
+        const h = office
+          ? STOREY * (2 + Math.floor(5 * hash01(r, k, 32)))
+          : 6 + 5 * hash01(r, k, 32);
         // 片区内的局部网格:沿赛道方向排列,带一点错位,不是完美棋盘。
         const lx = (i - (cols - 1) / 2) * pitch + (hash01(r, k, 33) - 0.5) * 6;
         const lz = j * pitch * side + (hash01(r, k, 34) - 0.5) * 6;
@@ -321,7 +416,13 @@ export function planSurroundings(course: Course, pit: PitLane | null): Surroundi
  * 运输车:拖挂车厢 + 车头,顶点色。车厢涂几种车队色,车头统一深色。
  * `box.d` 是全长,车头占前 3.2 米。
  */
-function pushTruck(course: Course, box: Box, index: number, pos: number[], colors: number[]): void {
+function pushTruck(
+  course: Course,
+  box: Box,
+  index: number,
+  pos: number[],
+  colors: number[],
+): void {
   const liveries: readonly (readonly [number, number, number])[] = [
     [0.82, 0.82, 0.84],
     [0.08, 0.09, 0.1],
@@ -329,10 +430,18 @@ function pushTruck(course: Course, box: Box, index: number, pos: number[], color
     [0.06, 0.16, 0.42],
     [0.72, 0.62, 0.12],
   ];
-  const livery = liveries[Math.floor(hash01(index, 3, 11) * liveries.length)] as readonly [number, number, number];
+  const livery = liveries[
+    Math.floor(hash01(index, 3, 11) * liveries.length)
+  ] as readonly [number, number, number];
   const c = Math.cos(box.yaw);
   const s = Math.sin(box.yaw);
-  const part = (offset: number, length: number, height: number, lift: number, color: readonly number[]): void => {
+  const part = (
+    offset: number,
+    length: number,
+    height: number,
+    lift: number,
+    color: readonly number[],
+  ): void => {
     const start = pos.length;
     const uv: number[] = [];
     pushBox(
@@ -366,34 +475,55 @@ function pushTruck(course: Course, box: Box, index: number, pos: number[], color
 
 export function createSurroundings(course: Course, pit: PitLane | null): Group {
   const group = new Group();
-  group.name = 'surroundings';
+  group.name = "surroundings";
   const plan = planSurroundings(course, pit);
 
-  const build = (boxes: readonly Box[], pixels: Uint8Array, name: string, roughness: number, metalness: number): void => {
+  const build = (boxes: readonly Box[], look: Facade, name: string): void => {
     const pos: number[] = [];
     const uv: number[] = [];
     for (const box of boxes) pushBox(course, box, 1.5, pos, uv);
     const g = geometryOf(pos, uv);
     if (g === null) return;
+    const surface = tiledTexture(look.surface, TEX, TEX);
+    surface.colorSpace = NoColorSpace;
     const mesh = new Mesh(
       g,
-      new MeshStandardMaterial({ map: tiledTexture(pixels, TEX, TEX), roughness, metalness, side: DoubleSide }),
+      new MeshStandardMaterial({
+        map: tiledTexture(look.color, TEX, TEX),
+        roughnessMap: surface,
+        metalnessMap: surface,
+        roughness: 1,
+        metalness: 1,
+        side: DoubleSide,
+      }),
     );
     mesh.name = name;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
   };
-  build([...plan.offices, ...plan.paddock], officePixels(), 'surroundings-offices', 0.45, 0.2);
-  build(plan.sheds, shedPixels(), 'surroundings-sheds', 0.6, 0.35);
+  build(
+    [...plan.offices, ...plan.paddock],
+    officeFacade(),
+    "surroundings-offices",
+  );
+  build(plan.sheds, shedFacade(), "surroundings-sheds");
 
   const pos: number[] = [];
   const colors: number[] = [];
   plan.trucks.forEach((truck, i) => pushTruck(course, truck, i, pos, colors));
   const g = geometryOf(pos, [], colors);
   if (g !== null) {
-    const mesh = new Mesh(g, new MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3, side: DoubleSide }));
-    mesh.name = 'paddock-trucks';
+    const mesh = new Mesh(
+      g,
+      new MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.4,
+        metalness: 0.3,
+        side: DoubleSide,
+      }),
+    );
+    mesh.name = "paddock-trucks";
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
