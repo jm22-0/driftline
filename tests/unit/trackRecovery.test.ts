@@ -98,6 +98,37 @@ describe('TrackRecovery', () => {
     expect(recovery.resets).toBe(1);
   });
 
+  it('**放回的位置上已经有车时,换一条横向位置,不把两辆车塞进同一处**', () => {
+    /*
+     * 第八十二节:AI 卡住多半是卡在另一辆车上,原地放回中心线等于塞进那辆车,
+     * Rapier 把两车弹开 —— 停着的车每隔几秒被「撞」一下就是这么来的。
+     * 旧代码只会放中心线,这一条会红。
+     */
+    const { layout, vehicle, recovery } = setup();
+    const occupant = new Vehicle(new Course(layout, new Rng(135).fork()), new Physics());
+    const targetArc = layout.totalLength * 0.4;
+    const sample = layout.samples[Math.floor(targetArc / layout.spacing) % layout.samples.length];
+    if (sample === undefined) {
+      throw new Error('采样点缺失');
+    }
+    occupant.reset(sample.x, sample.z, Math.atan2(sample.tangentX, sample.tangentZ));
+    recovery.respawn(vehicle, targetArc, [vehicle, occupant]);
+    const d = Math.hypot(vehicle.position.x - occupant.position.x, vehicle.position.z - occupant.position.z);
+    expect(d).toBeGreaterThanOrEqual(RACING_AI.respawnClearance - 0.1);
+    // 仍然在路面以内。
+    expect(Math.abs(vehicle.lateral)).toBeLessThan(layout.halfWidth);
+  });
+
+  it('周围没车时照旧放在中心线上 —— 和不传别的车逐位一样', () => {
+    const a = setup();
+    const b = setup();
+    const targetArc = a.layout.totalLength * 0.4;
+    a.recovery.respawn(a.vehicle, targetArc);
+    b.recovery.respawn(b.vehicle, targetArc, [b.vehicle]);
+    expect(b.vehicle.position.x).toBe(a.vehicle.position.x);
+    expect(b.vehicle.position.z).toBe(a.vehicle.position.z);
+  });
+
   it('弧长超过一圈时按环形取模,不会越界取到 undefined', () => {
     const { layout, vehicle, recovery } = setup();
     expect(() => recovery.respawn(vehicle, layout.totalLength * 3.7)).not.toThrow();

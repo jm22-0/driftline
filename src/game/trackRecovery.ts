@@ -48,7 +48,12 @@ export class TrackRecovery {
    *
    * 返回这一帧是否真的把车放回去了。
    */
-  update(vehicle: Vehicle, dt: number, respawnArc: number): boolean {
+  update(
+    vehicle: Vehicle,
+    dt: number,
+    respawnArc: number,
+    others: readonly Vehicle[] = [],
+  ): boolean {
     /*
      * 卡住:**不出界也可能卡死**。实测 seed 107 的 AI 会顶在护墙上,出界判定
      * 一次都不成立(出界帧 0、回收 0 次),而车速 0 持续了 230 秒。只看出界
@@ -58,7 +63,7 @@ export class TrackRecovery {
       if (vehicle.groundSpeed < RACING_AI.stallSpeed) {
         this.stalledTime += dt;
         if (this.stalledTime >= RACING_AI.stallGrace) {
-          this.respawn(vehicle, respawnArc);
+          this.respawn(vehicle, respawnArc, others);
           return true;
         }
       } else {
@@ -82,12 +87,20 @@ export class TrackRecovery {
       return false;
     }
 
-    this.respawn(vehicle, respawnArc);
+    this.respawn(vehicle, respawnArc, others);
     return true;
   }
 
-  /** 把载具放回指定弧长处的赛道中心线,速度清零、车头朝赛道方向。 */
-  respawn(vehicle: Vehicle, respawnArc: number): void {
+  /**
+   * 把载具放回指定弧长处的赛道上,速度清零、车头朝赛道方向。
+   *
+   * 默认放在中心线上。传了 `others` 就在几条横向位置里挑**离别的车最远**的
+   * 一条:AI 卡住多半就是卡在另一辆车上(比如顶着一辆停在路上的车),原地
+   * 放回中心线等于把它直接塞进那辆车里,Rapier 把两车弹开 —— 实测这正是
+   * 「停着的车每隔几秒被撞一下」的来源,也是卡住检测反复触发的原因
+   * (HANDOFF 第八十二节)。
+   */
+  respawn(vehicle: Vehicle, respawnArc: number, others: readonly Vehicle[] = []): void {
     const samples = this.layout.samples;
     if (samples.length === 0) {
       return;
@@ -97,9 +110,56 @@ export class TrackRecovery {
     if (sample === undefined) {
       return;
     }
-    vehicle.reset(sample.x, sample.z, Math.atan2(sample.tangentX, sample.tangentZ));
+    const offset = this.clearOffset(vehicle, sample.x, sample.z, sample.tangentX, sample.tangentZ, others);
+    // 赛道右手法向 = (tangentZ, -tangentX)。
+    vehicle.reset(
+      sample.x + sample.tangentZ * offset,
+      sample.z - sample.tangentX * offset,
+      Math.atan2(sample.tangentX, sample.tangentZ),
+    );
     this.offTrackTime = 0;
     this.stalledTime = 0;
     this.resets++;
+  }
+
+  /**
+   * 横向放在哪(米,右为正):依次试 `RESPAWN_LANES`,第一条离所有别的车都
+   * 超过 `respawnClearance` 的就用;都不够就用离得最远的那条。中心线排在
+   * 第一位,所以周围没车时和原来逐位一样。
+   */
+  private clearOffset(
+    vehicle: Vehicle,
+    x: number,
+    z: number,
+    tx: number,
+    tz: number,
+    others: readonly Vehicle[],
+  ): number {
+    const room = this.layout.halfWidth - RACING_AI.respawnEdgeMargin;
+    let best = 0;
+    let bestClear = -1;
+    for (const lane of RACING_AI.respawnLanes) {
+      const offset = Math.max(-room, Math.min(room, lane));
+      const px = x + tz * offset;
+      const pz = z - tx * offset;
+      let clear = Number.POSITIVE_INFINITY;
+      for (const other of others) {
+        if (other === vehicle) {
+          continue;
+        }
+        const d = Math.hypot(other.position.x - px, other.position.z - pz);
+        if (d < clear) {
+          clear = d;
+        }
+      }
+      if (clear >= RACING_AI.respawnClearance) {
+        return offset;
+      }
+      if (clear > bestClear) {
+        bestClear = clear;
+        best = offset;
+      }
+    }
+    return best;
   }
 }
