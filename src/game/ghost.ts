@@ -33,8 +33,7 @@ import { Vehicle } from './vehicle';
  * 的原因之一(见 physics.ts 类注释)。
  */
 export class Ghost {
-  /** **不是 readonly**:模型到货之后整辆换掉,见 `upgradeCraft()`。 */
-  craft: Craft;
+  readonly craft: Craft;
 
   private readonly physics: Physics;
   private readonly vehicle: Vehicle;
@@ -60,18 +59,6 @@ export class Ghost {
     this.prevOrientation.copy(this.vehicle.orientation);
   }
 
-  /**
-   * 换一辆新造好的车壳(glTF 模型异步到货之后)。**返回旧的那辆**,由调用方
-   * 负责从场景里摘掉并 `dispose()` —— `Ghost` 不持有 `Scene`,不该替它做主。
-   */
-  upgradeCraft(craft: Craft): Craft {
-    const previous = this.craft;
-    craft.group.position.copy(previous.group.position);
-    craft.group.quaternion.copy(previous.group.quaternion);
-    this.craft = craft;
-    applyGhostLook(craft, this.active);
-    return previous;
-  }
 
   /** 是否已经有可回放的录制。没有录制时 `update`/`present` 都是空操作。 */
   get hasRecording(): boolean {

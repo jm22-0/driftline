@@ -1,8 +1,7 @@
 /*
  * Lighthouse 检查(M6 清单的最后一格)。
  *
- * **一次性脚本,不进构建流程也不进 devDependencies。** 和
- * `scripts/buildCarModel.mjs` 同一类:lighthouse 连着 chrome-launcher 一大串
+ * **一次性脚本,不进构建流程也不进 devDependencies。** lighthouse 连着 chrome-launcher 一大串
  * 依赖,为了偶尔跑一次把它们钉进 lockfile 不划算。留在仓库里是为了让「怎么
  * 跑的、看哪几个数」可复现。
  *

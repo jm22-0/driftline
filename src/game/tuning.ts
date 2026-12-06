@@ -491,30 +491,6 @@ export const CRAFT = {
 } as const;
 
 /**
- * glTF 车辆模型(`src/assets/car.glb`)的材质修正。
- *
- * **这不是"调好看一点",是把展厅件改成户外件。** 素材来自 Khronos 3D
- * Commerce,是按摄影棚打光调的:实测主车漆 `Paint 1 Carmine` 带
- * clearcoat=1.0 / clearcoatRoughness=0.0,叠在 metalness=1.0、roughness=0.25
- * 上;`Mirror` 的 roughness 是 0,`Rim2` 是 0.049。摄影棚里光源可控,这么调
- * 只会在车身上留几道柔光箱的高光;放进这个游戏整片天空的 IBL 里,每一处
- * 都在镜面反射天光 —— 人类的原话是「这个车有点过于闪亮了」。
- *
- * 调的时候记住哪个旋钮管什么:
- *
- * - **`paintClearcoatRoughness`** 是"照不照得出人影"的主旋钮。0 是镜子,
- *   0.1 上下是刚打过蜡的车漆,再高就往哑光走。
- * - **`paintMetalness`** 管高光的颜色:1.0 时高光被车漆颜色染,像一整块
- *   有色金属;真实车漆是**介质**漆膜里掺金属片,高光偏白。
- * - **`minRoughness`** 是给镜子类材质(后视镜、轮辋)的兜底下限,不影响
- *   本来就粗糙的胎面和机械件。
- * - **`envMapIntensity`** 是最后的总量。**别拿它当第一个旋钮** —— 它同时
- *   压掉漫反射的环境光,压狠了车会发暗发闷,而不是"没那么亮"。
- *
- * 玻璃不吃这一套(靠 transmission 出效果,抬粗糙度会变毛玻璃),排除逻辑
- * 在 `craftModel.ts` 的 `tuneMaterial()` 里。
- */
-/**
  * 触屏操作的控件布局(M6)。坐标是**归一化视口**(0..1),半径以视口**较短边**
  * 为基准 —— 横竖屏切换时控件大小才一致,不然竖屏上按钮会大得离谱。
  *
@@ -613,17 +589,6 @@ export const PERF = {
   outlierMs: 500,
   /** `devicePixelRatio` 的上限。4K 屏上按 3 渲染是纯浪费,画面差别看不出来。 */
   maxPixelRatio: 2,
-} as const;
-
-export const MODEL_MATERIAL = {
-  /** 所有非玻璃材质的粗糙度下限。 */
-  minRoughness: 0.3,
-  paintRoughness: 0.42,
-  paintMetalness: 0.7,
-  paintClearcoat: 0.4,
-  paintClearcoatRoughness: 0.12,
-  /** 车身材质的环境反射总量,乘在场景的 `SKY.environmentIntensity` 之上。 */
-  envMapIntensity: 0.85,
 } as const;
 
 /**
