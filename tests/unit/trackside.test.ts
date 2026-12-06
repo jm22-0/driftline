@@ -135,11 +135,17 @@ describe('沿途设施摆在哪', () => {
       const { course, lane } = build(seed);
       const count = course.layout.samples.length;
       const plan = planTrackside(course, lane);
-      expect(plan.lamps.length, `seed ${seed}`).toBeGreaterThan(count / 16);
-      for (const row of plan.lamps) {
-        expect(row > STAND_ROWS_AFTER && count - row > STAND_ROWS_BEFORE).toBe(true);
+      const left = plan.lamps.filter((lamp) => lamp.side === -1);
+      const right = plan.lamps.filter((lamp) => lamp.side === 1);
+      expect(left.length, `seed ${seed}`).toBeGreaterThan(count / 16);
+      // 右侧那排是第八十三节补的:维修道那一侧放不下,但总得有一大半立得起来。
+      expect(right.length, `seed ${seed}`).toBeGreaterThan(count / 24);
+      for (const { row, side } of plan.lamps) {
+        if (side === -1) {
+          expect(row > STAND_ROWS_AFTER && count - row > STAND_ROWS_BEFORE).toBe(true);
+        }
         for (const stand of plan.stands) {
-          if (stand.side === -1) {
+          if (stand.side === side) {
             const offset = (((row - stand.from) % count) + count) % count;
             expect(offset > stand.to - stand.from).toBe(true);
           }

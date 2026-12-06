@@ -27,12 +27,17 @@ import { cornerRowMask, rowCurvature } from './corners';
  */
 export const BRAKE_BOARD_DISTANCES: readonly number[] = [200, 100, 50];
 
-const PANEL_WIDTH = 1.8;
-const PANEL_HEIGHT = 1.1;
-const PANEL_THICKNESS = 0.05;
+/**
+ * 牌面尺寸(米)。原来 1.8 × 1.1,人类看图说偏小:追尾机位下 200 米牌只有几个
+ * 像素,字读不出来。真实大奖赛的刹车牌大约 2.5~3 米宽,取 2.7 × 1.65(等比放大
+ * 1.5 倍,贴图的长宽比不变)。
+ */
+const PANEL_WIDTH = 2.7;
+const PANEL_HEIGHT = 1.65;
+const PANEL_THICKNESS = 0.06;
 /** 牌面中心离地高度(米)。护墙高 1.08,牌面下沿要露在墙顶之上。 */
-const PANEL_CENTRE_HEIGHT = 2.3;
-const POST_SIZE = 0.09;
+const PANEL_CENTRE_HEIGHT = 2.6;
+const POST_SIZE = 0.11;
 /** 立柱中心离条带外缘多远(米)。护墙厚 0.55。 */
 const OUTSIDE_WALL = 1.3;
 
