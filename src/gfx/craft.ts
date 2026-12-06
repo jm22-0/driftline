@@ -19,6 +19,7 @@ import {
   headlightPath,
   panelSeamPaths,
   REAR_PANEL,
+  VISUAL_WHEEL_R,
   WHEEL_Y,
   createArchLinerGeometry,
   createBodyGeometry,
@@ -145,7 +146,7 @@ export function createProceduralCraft(_rng: Rng, palette: Palette): Craft {
        * 轮心高度 = 轮半径 − 悬挂长度:`suspensionLength` 是安装点(y = 0)到
        * **接地点**的距离。写错就是轮子浮在路面上或陷进沥青里,只有看图才发现。
        */
-      node.steer.position.y = CAR.wheelRadius - suspensionLength;
+      node.steer.position.y = VISUAL_WHEEL_R - suspensionLength;
       node.steer.rotation.y = steerAngle;
       node.roll.rotation.x = rollAngle;
     },
@@ -254,12 +255,12 @@ function addMirrors(parent: Group, paint: MeshPhysicalMaterial, glass: MeshPhysi
   arm.rotateZ(Math.PI / 2);
   for (const sign of [-1, 1]) {
     const m = new Mesh(shell, paint);
-    m.position.set(sign * 0.83, 0.44, 0.55);
+    m.position.set(sign * 0.83, 0.5, 0.55);
     m.castShadow = true;
     const f = new Mesh(face, glass);
-    f.position.set(sign * 0.83, 0.44, 0.55 - 0.105);
+    f.position.set(sign * 0.83, 0.5, 0.55 - 0.105);
     const a = new Mesh(arm, paint);
-    a.position.set(sign * 0.75, 0.42, 0.57);
+    a.position.set(sign * 0.75, 0.48, 0.57);
     parent.add(m, f, a);
   }
 }
@@ -278,7 +279,7 @@ function createWheels(parent: Group): readonly WheelNode[] {
   const tireGeometry = createTireGeometry();
   const barrelGeometry = createRimBarrelGeometry();
   const spokesGeometry = createSpokesGeometry();
-  const discGeometry = new CylinderGeometry(CAR.wheelRadius * 0.6, CAR.wheelRadius * 0.6, 0.025, 28);
+  const discGeometry = new CylinderGeometry(VISUAL_WHEEL_R * 0.6, VISUAL_WHEEL_R * 0.6, 0.025, 28);
   discGeometry.rotateZ(Math.PI / 2);
   const caliperGeometry = new BoxGeometry(0.05, 0.1, 0.16);
 
@@ -327,7 +328,7 @@ function createWheels(parent: Group): readonly WheelNode[] {
 
     // 卡钳跟着转向、不跟着滚,卡在刹车盘后上方。
     const caliper = new Mesh(caliperGeometry, caliperMaterial);
-    caliper.position.set(-outward * 0.01, CAR.wheelRadius * 0.48, -Math.sign(z) * 0.08);
+    caliper.position.set(-outward * 0.01, VISUAL_WHEEL_R * 0.48, -Math.sign(z) * 0.08);
     steer.add(caliper);
 
     parent.add(steer);
