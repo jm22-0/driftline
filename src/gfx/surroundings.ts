@@ -180,7 +180,7 @@ export interface SurroundingsPlan {
 }
 
 /** 每隔多少米试着放一个片区。 */
-const CLUSTER_EVERY = 150;
+const CLUSTER_EVERY = 100;
 /** 建筑离护墙外缘至少这么远:让开看台、广告牌、灯柱那一圈。 */
 const MIN_SETBACK = 32;
 
