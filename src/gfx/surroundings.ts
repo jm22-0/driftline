@@ -1,15 +1,7 @@
-import {
-  BufferAttribute,
-  BufferGeometry,
-  DoubleSide,
-  Group,
-  Mesh,
-  MeshStandardMaterial,
-  NoColorSpace,
-} from "three";
-import type { Course } from "../game/course";
-import type { PitLane } from "../game/pitLane";
-import { GARAGE_DEPTH, GARAGE_SETBACK, tiledTexture } from "./startFacilities";
+import { BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, NoColorSpace } from 'three';
+import type { Course } from '../game/course';
+import type { PitLane } from '../game/pitLane';
+import { GARAGE_DEPTH, GARAGE_SETBACK, tiledTexture } from './startFacilities';
 
 /**
  * 赛场外的建筑群:围场(车队运输车 + 接待楼 + 塔台)和散布在赛道周边的
@@ -155,13 +147,7 @@ export interface Box {
  * 往数组里写一个盒子。墙面 UV 按米铺(一格 = 一个开间 × 一层),屋顶 UV
  * 指向贴图最左一列纯墙色。底面埋进地下 `sink` 米 —— 坡地上盒子底边不能悬空。
  */
-function pushBox(
-  course: Course,
-  box: Box,
-  sink: number,
-  pos: number[],
-  uv: number[],
-): void {
+function pushBox(course: Course, box: Box, sink: number, pos: number[], uv: number[]): void {
   const c = Math.cos(box.yaw);
   const s = Math.sin(box.yaw);
   const hw = box.w / 2;
@@ -172,9 +158,7 @@ function pushBox(
     [hw, hd],
     [-hw, hd],
   ];
-  const world = corners.map(
-    ([lx, lz]) => [box.x + lx * c + lz * s, box.z - lx * s + lz * c] as const,
-  );
+  const world = corners.map(([lx, lz]) => [box.x + lx * c + lz * s, box.z - lx * s + lz * c] as const);
   let low = Number.POSITIVE_INFINITY;
   for (const [wx, wz] of world) {
     low = Math.min(low, course.groundHeightAt(wx, wz));
@@ -193,42 +177,27 @@ function pushBox(
     pos.push(b[0], y0, b[1], b[0], y1, b[1], a[0], y1, a[1]);
     uv.push(0.05, 0, u1, 0, 0.05, vTop, u1, 0, u1, vTop, 0.05, vTop);
   }
-  const roof = (i: number): readonly [number, number] =>
-    world[i] as readonly [number, number];
+  const roof = (i: number): readonly [number, number] => world[i] as readonly [number, number];
   for (const [i, j, k] of [
     [0, 2, 1],
     [0, 3, 2],
   ] as const) {
-    pos.push(
-      roof(i)[0],
-      y1,
-      roof(i)[1],
-      roof(j)[0],
-      y1,
-      roof(j)[1],
-      roof(k)[0],
-      y1,
-      roof(k)[1],
-    );
+    pos.push(roof(i)[0], y1, roof(i)[1], roof(j)[0], y1, roof(j)[1], roof(k)[0], y1, roof(k)[1]);
     uv.push(0.005, 0.5, 0.005, 0.5, 0.005, 0.5);
   }
 }
 
-function geometryOf(
-  pos: number[],
-  uv: number[],
-  colors?: number[],
-): BufferGeometry | null {
+function geometryOf(pos: number[], uv: number[], colors?: number[]): BufferGeometry | null {
   if (pos.length === 0) {
     return null;
   }
   const g = new BufferGeometry();
-  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   if (uv.length > 0) {
-    g.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+    g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
   }
   if (colors !== undefined) {
-    g.setAttribute("color", new BufferAttribute(new Float32Array(colors), 3));
+    g.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
   }
   g.computeVertexNormals();
   return g;
@@ -258,10 +227,7 @@ const CLUSTER_EVERY = 100;
 const MIN_SETBACK = 32;
 
 /** 摆放方案。导出给单测:不画任何东西,只算位置。 */
-export function planSurroundings(
-  course: Course,
-  pit: PitLane | null,
-): SurroundingsPlan {
+export function planSurroundings(course: Course, pit: PitLane | null): SurroundingsPlan {
   const samples = course.layout.samples;
   const count = samples.length;
   const placed: Box[] = [];
@@ -271,10 +237,7 @@ export function planSurroundings(
   const paddock: Box[] = [];
   const clear = (box: Box): boolean => {
     const radius = Math.hypot(box.w, box.d) / 2;
-    if (
-      distanceToTrack(course, box.x, box.z) <
-      course.outerHalfWidth + MIN_SETBACK + radius
-    ) {
+    if (distanceToTrack(course, box.x, box.z) < course.outerHalfWidth + MIN_SETBACK + radius) {
       return false;
     }
     for (const other of placed) {
@@ -288,9 +251,7 @@ export function planSurroundings(
 
   // 围场:维修区车库背后,车队运输车顺着车库排成两列,一头是接待楼。
   if (pit !== null) {
-    const span =
-      (((pit.boxEndRow - pit.boxStartRow) % pit.rowCount) + pit.rowCount) %
-      pit.rowCount;
+    const span = (((pit.boxEndRow - pit.boxStartRow) % pit.rowCount) + pit.rowCount) % pit.rowCount;
     const back = pit.lateralMax + GARAGE_SETBACK + GARAGE_DEPTH;
     const step = Math.max(1, Math.round(5 / course.layout.spacing));
     for (let i = 0; i <= span; i += step) {
@@ -352,23 +313,17 @@ export function planSurroundings(
    * 俯瞰是一圈整整齐齐的珠子 —— 一眼就是程序摆的。真实赛道周边是几块成片的
    * 园区(物流、厂房、办公),片区之间是空地。
    */
-  const clusterStride = Math.max(
-    1,
-    Math.round(CLUSTER_EVERY / course.layout.spacing),
-  );
+  const clusterStride = Math.max(1, Math.round(CLUSTER_EVERY / course.layout.spacing));
   for (let r = Math.round(clusterStride / 2); r < count; r += clusterStride) {
     const sample = samples[r];
     if (sample === undefined) continue;
     const side: -1 | 1 = hash01(r, 0, 21) < 0.5 ? -1 : 1;
     if (hash01(r, side, 22) < 0.1) continue;
     const industrial = hash01(r, side, 23) < 0.55;
-    const out =
-      course.outerHalfWidth + MIN_SETBACK + 20 + 50 * hash01(r, side, 24);
+    const out = course.outerHalfWidth + MIN_SETBACK + 20 + 50 * hash01(r, side, 24);
     const cx = sample.x - sample.tangentZ * side * out;
     const cz = sample.z + sample.tangentX * side * out;
-    const yaw =
-      Math.atan2(sample.tangentX, sample.tangentZ) +
-      (hash01(r, side, 25) - 0.5) * 0.6;
+    const yaw = Math.atan2(sample.tangentX, sample.tangentZ) + (hash01(r, side, 25) - 0.5) * 0.6;
     const cos = Math.cos(yaw);
     const sin = Math.sin(yaw);
     // lx 沿片区朝向(大致顺着赛道),lz 往远离赛道的方向排。
@@ -379,18 +334,10 @@ export function planSurroundings(
       for (let j = 0; j < rowsN; j++) {
         const k = i * 7 + j;
         if (hash01(r, k, 28) < 0.25) continue;
-        const office = industrial
-          ? hash01(r, k, 29) < 0.2
-          : hash01(r, k, 29) < 0.8;
-        const w = office
-          ? 14 + 14 * hash01(r, k, 30)
-          : 22 + 16 * hash01(r, k, 30);
-        const d = office
-          ? 12 + 8 * hash01(r, k, 31)
-          : 16 + 14 * hash01(r, k, 31);
-        const h = office
-          ? STOREY * (2 + Math.floor(5 * hash01(r, k, 32)))
-          : 6 + 5 * hash01(r, k, 32);
+        const office = industrial ? hash01(r, k, 29) < 0.2 : hash01(r, k, 29) < 0.8;
+        const w = office ? 14 + 14 * hash01(r, k, 30) : 22 + 16 * hash01(r, k, 30);
+        const d = office ? 12 + 8 * hash01(r, k, 31) : 16 + 14 * hash01(r, k, 31);
+        const h = office ? STOREY * (2 + Math.floor(5 * hash01(r, k, 32))) : 6 + 5 * hash01(r, k, 32);
         // 片区内的局部网格:沿赛道方向排列,带一点错位,不是完美棋盘。
         const lx = (i - (cols - 1) / 2) * pitch + (hash01(r, k, 33) - 0.5) * 6;
         const lz = j * pitch * side + (hash01(r, k, 34) - 0.5) * 6;
@@ -416,13 +363,7 @@ export function planSurroundings(
  * 运输车:拖挂车厢 + 车头,顶点色。车厢涂几种车队色,车头统一深色。
  * `box.d` 是全长,车头占前 3.2 米。
  */
-function pushTruck(
-  course: Course,
-  box: Box,
-  index: number,
-  pos: number[],
-  colors: number[],
-): void {
+function pushTruck(course: Course, box: Box, index: number, pos: number[], colors: number[]): void {
   const liveries: readonly (readonly [number, number, number])[] = [
     [0.82, 0.82, 0.84],
     [0.08, 0.09, 0.1],
@@ -430,18 +371,10 @@ function pushTruck(
     [0.06, 0.16, 0.42],
     [0.72, 0.62, 0.12],
   ];
-  const livery = liveries[
-    Math.floor(hash01(index, 3, 11) * liveries.length)
-  ] as readonly [number, number, number];
+  const livery = liveries[Math.floor(hash01(index, 3, 11) * liveries.length)] as readonly [number, number, number];
   const c = Math.cos(box.yaw);
   const s = Math.sin(box.yaw);
-  const part = (
-    offset: number,
-    length: number,
-    height: number,
-    lift: number,
-    color: readonly number[],
-  ): void => {
+  const part = (offset: number, length: number, height: number, lift: number, color: readonly number[]): void => {
     const start = pos.length;
     const uv: number[] = [];
     pushBox(
@@ -475,7 +408,7 @@ function pushTruck(
 
 export function createSurroundings(course: Course, pit: PitLane | null): Group {
   const group = new Group();
-  group.name = "surroundings";
+  group.name = 'surroundings';
   const plan = planSurroundings(course, pit);
 
   const build = (boxes: readonly Box[], look: Facade, name: string): void => {
@@ -502,12 +435,8 @@ export function createSurroundings(course: Course, pit: PitLane | null): Group {
     mesh.receiveShadow = true;
     group.add(mesh);
   };
-  build(
-    [...plan.offices, ...plan.paddock],
-    officeFacade(),
-    "surroundings-offices",
-  );
-  build(plan.sheds, shedFacade(), "surroundings-sheds");
+  build([...plan.offices, ...plan.paddock], officeFacade(), 'surroundings-offices');
+  build(plan.sheds, shedFacade(), 'surroundings-sheds');
 
   const pos: number[] = [];
   const colors: number[] = [];
@@ -523,7 +452,7 @@ export function createSurroundings(course: Course, pit: PitLane | null): Group {
         side: DoubleSide,
       }),
     );
-    mesh.name = "paddock-trucks";
+    mesh.name = 'paddock-trucks';
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);

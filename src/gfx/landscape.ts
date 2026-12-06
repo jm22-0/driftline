@@ -18,12 +18,12 @@ import {
   SRGBColorSpace,
   UnsignedByteType,
   Vector3,
-} from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { Course } from "../game/course";
-import { pitRowIndex, type PitLane } from "../game/pitLane";
-import type { Palette } from "./palette";
-import type { SurroundingsPlan } from "./surroundings";
+} from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Course } from '../game/course';
+import { pitRowIndex, type PitLane } from '../game/pitLane';
+import type { Palette } from './palette';
+import type { SurroundingsPlan } from './surroundings';
 
 /**
  * 树木和围栏。
@@ -69,7 +69,7 @@ interface Flora {
 }
 
 function floraFor(theme: string): Flora {
-  if (theme === "荒漠") {
+  if (theme === '荒漠') {
     // 干旱地区:稀疏、矮、偏黄绿的阔叶灌木和小乔木。
     return {
       density: 0.55,
@@ -78,7 +78,7 @@ function floraFor(theme: string): Flora {
       scale: 0.75,
     };
   }
-  if (theme === "火山") {
+  if (theme === '火山') {
     return {
       density: 0.75,
       conifer: 0.7,
@@ -138,11 +138,7 @@ const TREE_STEP = 7;
 const MAX_TREES = 6000;
 
 /** 树的位置。导出给单测。 */
-export function planTrees(
-  course: Course,
-  theme: string,
-  buildings: SurroundingsPlan,
-): TreeSpot[] {
+export function planTrees(course: Course, theme: string, buildings: SurroundingsPlan): TreeSpot[] {
   const flora = floraFor(theme);
   const grid = new SampleGrid(course, 40);
   let minX = Infinity;
@@ -156,24 +152,11 @@ export function planTrees(
     maxZ = Math.max(maxZ, p.z);
   }
   const margin = 160;
-  const blockers = [
-    ...buildings.offices,
-    ...buildings.sheds,
-    ...buildings.paddock,
-    ...buildings.trucks,
-  ];
+  const blockers = [...buildings.offices, ...buildings.sheds, ...buildings.paddock, ...buildings.trucks];
   const near = course.outerHalfWidth + TREE_SETBACK;
   const trees: TreeSpot[] = [];
-  for (
-    let gx = Math.floor((minX - margin) / TREE_STEP);
-    gx * TREE_STEP < maxX + margin;
-    gx++
-  ) {
-    for (
-      let gz = Math.floor((minZ - margin) / TREE_STEP);
-      gz * TREE_STEP < maxZ + margin;
-      gz++
-    ) {
+  for (let gx = Math.floor((minX - margin) / TREE_STEP); gx * TREE_STEP < maxX + margin; gx++) {
+    for (let gz = Math.floor((minZ - margin) / TREE_STEP); gz * TREE_STEP < maxZ + margin; gz++) {
       const x = (gx + hash01(gx, gz, 1)) * TREE_STEP;
       const z = (gz + hash01(gx, gz, 2)) * TREE_STEP;
       // 林子:大尺度噪声决定这片有没有林子,小尺度决定林子边缘的参差。
@@ -263,16 +246,7 @@ class TreeBuilder {
   readonly uv: number[] = [];
 
   /** 一根枝干:从 a 到 b 的六棱柱,uv 指向贴图里没有叶子的角(透明会被测掉,所以单独给 1,1 之外不用)。 */
-  limb(
-    ax: number,
-    ay: number,
-    az: number,
-    bx: number,
-    by: number,
-    bz: number,
-    r0: number,
-    r1: number,
-  ): void {
+  limb(ax: number, ay: number, az: number, bx: number, by: number, bz: number, r0: number, r1: number): void {
     const dx = bx - ax;
     const dy = by - ay;
     const dz = bz - az;
@@ -363,25 +337,16 @@ class TreeBuilder {
 
   build(): BufferGeometry {
     const g = new BufferGeometry();
-    g.setAttribute(
-      "position",
-      new BufferAttribute(new Float32Array(this.pos), 3),
-    );
-    g.setAttribute(
-      "normal",
-      new BufferAttribute(new Float32Array(this.nrm), 3),
-    );
-    g.setAttribute("color", new BufferAttribute(new Float32Array(this.col), 3));
-    g.setAttribute("uv", new BufferAttribute(new Float32Array(this.uv), 2));
+    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
+    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nrm), 3));
+    g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
+    g.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
     return g;
   }
 }
 
 /** 随机朝向的一对正交半轴,长 `size`。 */
-function randomAxes(
-  seed: number,
-  size: number,
-): [[number, number, number], [number, number, number]] {
+function randomAxes(seed: number, size: number): [[number, number, number], [number, number, number]] {
   const yaw = hash01(seed, 1, 31) * Math.PI * 2;
   const tilt = (hash01(seed, 2, 31) - 0.5) * 1.6;
   const roll = hash01(seed, 3, 31) * Math.PI;
@@ -405,9 +370,7 @@ function randomAxes(
 }
 
 /** 针叶树:主干贯穿,四周一层层下垂的叶簇卡,越往上越窄,高约 11 米。 */
-function coniferGeometry(
-  leaf: readonly [number, number, number],
-): BufferGeometry {
+function coniferGeometry(leaf: readonly [number, number, number]): BufferGeometry {
   const t = new TreeBuilder();
   t.limb(0, -0.4, 0, 0, 10.5, 0, 0.26, 0.05);
   const cards = 44;
@@ -421,38 +384,17 @@ function coniferGeometry(
     const cz = Math.cos(ang) * r;
     // 针叶枝向外伸、稍下垂:卡片沿径向铺开,外沿压低。
     const size = 0.9 + reach * 0.35;
-    const e1: [number, number, number] = [
-      Math.sin(ang) * size,
-      -0.35 * size,
-      Math.cos(ang) * size,
-    ];
-    const e2: [number, number, number] = [
-      Math.cos(ang) * size * 0.8,
-      0,
-      -Math.sin(ang) * size * 0.8,
-    ];
+    const e1: [number, number, number] = [Math.sin(ang) * size, -0.35 * size, Math.cos(ang) * size];
+    const e2: [number, number, number] = [Math.cos(ang) * size * 0.8, 0, -Math.sin(ang) * size * 0.8];
     const shade = 0.55 + 0.45 * (r / (reach + 0.01)) * (0.8 + 0.2 * f);
     t.card(cx, y, cz, e1, e2, 0, y + 0.6, 0, leaf, shade);
-    t.card(
-      cx,
-      y,
-      cz,
-      e1,
-      [0, size * 0.7, 0],
-      0,
-      y + 0.6,
-      0,
-      leaf,
-      shade * 0.95,
-    );
+    t.card(cx, y, cz, e1, [0, size * 0.7, 0], 0, y + 0.6, 0, leaf, shade * 0.95);
   }
   return t.build();
 }
 
 /** 阔叶树:主干分出几根斜枝,枝端各托一团叶簇卡,高约 8 米。 */
-function broadleafGeometry(
-  leaf: readonly [number, number, number],
-): BufferGeometry {
+function broadleafGeometry(leaf: readonly [number, number, number]): BufferGeometry {
   const t = new TreeBuilder();
   t.limb(0, -0.4, 0, 0, 3.4, 0, 0.3, 0.2);
   const lobes: [number, number, number, number][] = [
@@ -486,22 +428,12 @@ function broadleafGeometry(
   return t.build();
 }
 
-function createTrees(
-  course: Course,
-  palette: Palette,
-  buildings: SurroundingsPlan,
-): Group {
+function createTrees(course: Course, palette: Palette, buildings: SurroundingsPlan): Group {
   const group = new Group();
-  group.name = "trees";
+  group.name = 'trees';
   const flora = floraFor(palette.themeName);
   const spots = planTrees(course, palette.themeName, buildings);
-  const leafTex = new DataTexture(
-    leafClusterPixels(),
-    LEAF_TEX,
-    LEAF_TEX,
-    RGBAFormat,
-    UnsignedByteType,
-  );
+  const leafTex = new DataTexture(leafClusterPixels(), LEAF_TEX, LEAF_TEX, RGBAFormat, UnsignedByteType);
   leafTex.colorSpace = SRGBColorSpace;
   leafTex.generateMipmaps = true;
   leafTex.minFilter = LinearMipmapLinearFilter;
@@ -530,14 +462,11 @@ function createTrees(
       material,
       chosen.length,
     );
-    mesh.name = conifer ? "trees-conifer" : "trees-broadleaf";
+    mesh.name = conifer ? 'trees-conifer' : 'trees-broadleaf';
     chosen.forEach((s, i) => {
       // 埋下去 0.4 米:坡地上树根不能悬空。
       pos.set(s.x, course.groundHeightAt(s.x, s.z) - 0.4, s.z);
-      q.setFromAxisAngle(
-        up,
-        hash01(Math.round(s.x), Math.round(s.z), 9) * Math.PI * 2,
-      );
+      q.setFromAxisAngle(up, hash01(Math.round(s.x), Math.round(s.z), 9) * Math.PI * 2);
       const squash = 0.85 + 0.3 * hash01(Math.round(s.x), Math.round(s.z), 10);
       scl.set(s.scale, s.scale * squash, s.scale);
       matrix.compose(pos, q, scl);
@@ -585,7 +514,7 @@ const POST_EVERY = 3;
  */
 function createFences(course: Course, pit: PitLane | null): Group {
   const group = new Group();
-  group.name = "catch-fences";
+  group.name = 'catch-fences';
   const samples = course.layout.samples;
   const count = samples.length;
   const spacing = course.layout.spacing;
@@ -631,19 +560,10 @@ function createFences(course: Course, pit: PitLane | null): Group {
   }
   if (netPos.length > 0) {
     const g = new BufferGeometry();
-    g.setAttribute(
-      "position",
-      new BufferAttribute(new Float32Array(netPos), 3),
-    );
-    g.setAttribute("uv", new BufferAttribute(new Float32Array(netUv), 2));
+    g.setAttribute('position', new BufferAttribute(new Float32Array(netPos), 3));
+    g.setAttribute('uv', new BufferAttribute(new Float32Array(netUv), 2));
     g.computeVertexNormals();
-    const tex = new DataTexture(
-      meshFencePixels(),
-      32,
-      32,
-      RGBAFormat,
-      UnsignedByteType,
-    );
+    const tex = new DataTexture(meshFencePixels(), 32, 32, RGBAFormat, UnsignedByteType);
     tex.wrapS = RepeatWrapping;
     tex.wrapT = RepeatWrapping;
     tex.generateMipmaps = true;
@@ -660,7 +580,7 @@ function createFences(course: Course, pit: PitLane | null): Group {
         metalness: 0.6,
       }),
     );
-    net.name = "catch-fence-net";
+    net.name = 'catch-fence-net';
     group.add(net);
   }
   const merged = posts.length > 0 ? mergeGeometries(posts) : null;
@@ -673,7 +593,7 @@ function createFences(course: Course, pit: PitLane | null): Group {
         metalness: 0.7,
       }),
     );
-    m.name = "catch-fence-posts";
+    m.name = 'catch-fence-posts';
     m.castShadow = true;
     group.add(m);
   }
@@ -687,7 +607,7 @@ export function createLandscape(
   buildings: SurroundingsPlan,
 ): Group {
   const group = new Group();
-  group.name = "landscape";
+  group.name = 'landscape';
   group.add(createTrees(course, palette, buildings));
   group.add(createFences(course, pit));
   return group;

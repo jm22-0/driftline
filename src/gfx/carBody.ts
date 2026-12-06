@@ -161,8 +161,16 @@ function smoothPolyline(ctrl: readonly Vector2[], per: number, out: Vector2[]): 
       const t3 = t2 * t;
       out.push(
         new Vector2(
-          0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
-          0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+          0.5 *
+            (2 * p1.x +
+              (-p0.x + p2.x) * t +
+              (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+              (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+          0.5 *
+            (2 * p1.y +
+              (-p0.y + p2.y) * t +
+              (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+              (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
         ),
       );
     }
@@ -284,7 +292,8 @@ function mirrorRing(half: readonly Vector2[], z: number): [number, number, numbe
   return ring;
 }
 
-const BODY_STATIONS = 96;
+// 144 站:96 站时肩棱和车头圆角上的高光会一段段折,近看是多边形。
+const BODY_STATIONS = 144;
 const SECTION_PER = 4;
 
 /**
@@ -423,6 +432,116 @@ export function bodyStrip(
   return g;
 }
 
+/**
+ * 贴着车身表面的一块面片:z 从 z0 到 z1,每个 z 上 h 从 `lo(z)` 到 `hi(z)`,
+ * 沿法线抬起 `lift`。灯组、进气格栅这类「镶在车身里」的零件用它 —— 和车身
+ * 同一个曲面,只是抬高几毫米,没有外挂零件那种平板贴上去的感觉。
+ *
+ * uv 按米:u = 沿车长,v = 沿截面弧长,格栅贴图可以直接按物理尺寸铺。
+ */
+export function bodyPatch(
+  z0: number,
+  z1: number,
+  lo: (z: number) => number,
+  hi: (z: number) => number,
+  lift: number,
+  nz = 24,
+  nh = 8,
+  sides: readonly (1 | -1)[] = [1, -1],
+): BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const index: number[] = [];
+  const p = [0, 0, 0] as [number, number, number];
+  const pz = [0, 0, 0] as [number, number, number];
+  const ph = [0, 0, 0] as [number, number, number];
+  for (const sx of sides) {
+    const base = positions.length / 3;
+    for (let i = 0; i <= nz; i++) {
+      const z = z0 + ((z1 - z0) * i) / nz;
+      const a = lo(z);
+      const b = hi(z);
+      let arc = 0;
+      let px = 0;
+      let py = 0;
+      for (let j = 0; j <= nh; j++) {
+        const h = a + ((b - a) * j) / nh;
+        bodySurfacePoint(z, h, p);
+        bodySurfacePoint(z + 0.004, h, pz);
+        bodySurfacePoint(z, h + 0.05, ph);
+        const ax = ph[0] - p[0];
+        const ay = ph[1] - p[1];
+        const az = ph[2] - p[2];
+        const bx = pz[0] - p[0];
+        const by = pz[1] - p[1];
+        const bz = pz[2] - p[2];
+        let nx = ay * bz - az * by;
+        let ny = az * bx - ax * bz;
+        let nzz = ax * by - ay * bx;
+        const nl = Math.hypot(nx, ny, nzz) || 1;
+        nx /= nl;
+        ny /= nl;
+        nzz /= nl;
+        if (j > 0) arc += Math.hypot(p[0] - px, p[1] - py);
+        px = p[0];
+        py = p[1];
+        positions.push(sx * (p[0] + nx * lift), p[1] + ny * lift, p[2] + nzz * lift);
+        uvs.push(z, arc);
+      }
+    }
+    const row = nh + 1;
+    for (let i = 0; i < nz; i++) {
+      for (let j = 0; j < nh; j++) {
+        const a = base + i * row + j;
+        const b = a + row;
+        // +X 一侧 (a, b, a+1) 朝外;镜像到 −X 后绕序翻转。
+        if (sx > 0) index.push(a, a + 1, b, a + 1, b + 1, b);
+        else index.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** 前灯组的 h 中线(随 z 斜向上走),和 `headlightPath` 同一条线。 */
+export function headlightCentre(z: number): number {
+  const t = (z - (FRONT - 0.5)) / 0.44;
+  return 21 + t * 4 + 2;
+}
+export const HEADLIGHT_Z: readonly [number, number] = [FRONT - 0.5 + 0.44 * 0.03, FRONT - 0.5 + 0.44 * 0.97];
+
+/** 车头端面的轮廓(整圈,车身局部 x/y),给前格栅板取形。 */
+export function frontCapOutline(): Vector2[] {
+  const half: Vector2[] = [];
+  bodyHalfSection(FRONT, half);
+  const out = half.map((p) => p.clone());
+  for (let i = half.length - 2; i >= 1; i--) {
+    const p = half[i] as Vector2;
+    out.push(new Vector2(-p.x, p.y));
+  }
+  return out;
+}
+
+/** 侧进气口的范围(和 `classifyBody` 的侧进气口分组同一块)。 */
+export const SIDE_INTAKE = {
+  z0: -HALF_BASE + ARCH_R + 0.1,
+  z1: -0.52,
+  hLo: 15.2,
+  hHi: 19.8,
+} as const;
+/** 前进气口(车头下半部)。 */
+export const FRONT_INTAKE = {
+  z0: FRONT - 0.19,
+  z1: FRONT - 0.015,
+  hLo: 12.3,
+  hHi: 18.7,
+} as const;
+
 /** 前灯带下沿的日行灯路径,跟 `classifyBody` 里的前灯分组同一条斜线。 */
 export function daytimeLightPath(): [number, number][] {
   const out: [number, number][] = [];
@@ -448,8 +567,8 @@ export function headlightPath(): [number, number][] {
 
 /** 前灯里两颗透镜的位置 (z, h)。 */
 export const HEADLIGHT_LENSES: readonly (readonly [number, number])[] = [
-  [FRONT - 0.36, 21 + ((0.14) / 0.44) * 4 + 2.3],
-  [FRONT - 0.24, 21 + ((0.26) / 0.44) * 4 + 2.3],
+  [FRONT - 0.36, 21 + (0.14 / 0.44) * 4 + 2.3],
+  [FRONT - 0.24, 21 + (0.26 / 0.44) * 4 + 2.3],
 ];
 
 /** 门缝、机盖缝、发动机盖缝:一组 (z, h) 折线,细分后交给 `bodyStrip`。 */
