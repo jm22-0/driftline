@@ -173,49 +173,81 @@ describe('RacingPilot vs Autopilot', () => {
   });
 });
 
+/** 把车摆到「行号 + 横向」上。`Course` 的 lateral 正方向是 (-tz, tx)。 */
+function placeAt(car: Vehicle, layout: TrackLayout, row: number, lateral: number): void {
+  const samples = layout.samples;
+  const sample = samples[((row % samples.length) + samples.length) % samples.length];
+  if (sample === undefined) {
+    throw new Error('采样点缺失');
+  }
+  car.reset(
+    sample.x - sample.tangentZ * lateral,
+    sample.z + sample.tangentX * lateral,
+    Math.atan2(sample.tangentX, sample.tangentZ),
+  );
+}
+
+/** 找最直的一段(往后 25 个采样点里转角最大值最小)的起始行,免得走线偏移搅进来。 */
+function straightRow(layout: TrackLayout): number {
+  const n = layout.samples.length;
+  let best = 0;
+  let bestTurn = Number.POSITIVE_INFINITY;
+  for (let row = 0; row < n; row++) {
+    let turn = 0;
+    for (let k = 0; k < 25; k++) {
+      const a = layout.samples[(row + k) % n];
+      const b = layout.samples[(row + k + 1) % n];
+      if (a !== undefined && b !== undefined) {
+        turn = Math.max(turn, Math.abs(a.tangentX * b.tangentZ - a.tangentZ * b.tangentX));
+      }
+    }
+    if (turn < bestTurn) {
+      bestTurn = turn;
+      best = row;
+    }
+  }
+  return best;
+}
+
 describe('RacingPilot 的避让', () => {
-  function setup(): { pilot: RacingPilot; vehicle: Vehicle; other: Vehicle } {
+  function setup(): {
+    pilot: RacingPilot;
+    layout: TrackLayout;
+    vehicle: Vehicle;
+    other: Vehicle;
+    third: Vehicle;
+    row: number;
+  } {
     const rng = new Rng(135);
     const layout = generateTrack(rng.fork());
     const course = new Course(layout, rng.fork());
     const physics = new Physics();
     const vehicle = new Vehicle(course, physics);
     const other = new Vehicle(course, physics);
-    const start = layout.samples[0];
-    if (start === undefined) {
-      throw new Error('赛道没有采样点');
-    }
-    const yaw = Math.atan2(start.tangentX, start.tangentZ);
-    vehicle.reset(start.x, start.z, yaw);
-    other.reset(start.x, start.z, yaw);
-    return { pilot: new RacingPilot(layout), vehicle, other };
+    const third = new Vehicle(course, physics);
+    const row = straightRow(layout);
+    placeAt(vehicle, layout, row, 0);
+    return { pilot: new RacingPilot(layout), layout, vehicle, other, third, row };
+  }
+
+  /** 让车以 `speed` 沿车头方向开。 */
+  function moving(car: Vehicle, speed: number): void {
+    car.velocity.set(Math.sin(car.yaw) * speed, 0, Math.cos(car.yaw) * speed);
   }
 
   it('正前方紧贴着一辆车时会收油,不会直接怼上去', () => {
-    const { pilot, vehicle, other } = setup();
+    const { pilot, layout, vehicle, other, row } = setup();
     const alone = createInputFrame();
     pilot.drive(vehicle, alone, []);
-    const soloThrottle = alone.throttle;
-
-    // 把对方放到正前方 10 米、横向几乎重合。
-    const fx = Math.sin(vehicle.yaw);
-    const fz = Math.cos(vehicle.yaw);
-    other.position.set(vehicle.position.x + fx * 10, other.position.y, vehicle.position.z + fz * 10);
-    (other as unknown as { lateral: number }).lateral = vehicle.lateral;
-
+    placeAt(other, layout, row + 3, 0);
     const blocked = createInputFrame();
     pilot.drive(vehicle, blocked, [other]);
-    expect(blocked.throttle).toBeLessThan(soloThrottle);
+    expect(blocked.throttle).toBeLessThan(alone.throttle);
   });
 
   it('并排(横向拉开)的车不算挡路,不该无缘无故收油', () => {
-    const { pilot, vehicle, other } = setup();
-    const fx = Math.sin(vehicle.yaw);
-    const fz = Math.cos(vehicle.yaw);
-    other.position.set(vehicle.position.x + fx * 10, other.position.y, vehicle.position.z + fz * 10);
-    (other as unknown as { lateral: number }).lateral =
-      vehicle.lateral + RACING_AI.rivalLateralGap + 1;
-
+    const { pilot, layout, vehicle, other, row } = setup();
+    placeAt(other, layout, row + 3, RACING_AI.rivalLateralGap + 1);
     const alone = createInputFrame();
     pilot.drive(vehicle, alone, []);
     const beside = createInputFrame();
@@ -224,17 +256,14 @@ describe('RacingPilot 的避让', () => {
   });
 
   it('后方的车不算挡路', () => {
-    const { pilot, vehicle, other } = setup();
-    const fx = Math.sin(vehicle.yaw);
-    const fz = Math.cos(vehicle.yaw);
-    other.position.set(vehicle.position.x - fx * 10, other.position.y, vehicle.position.z - fz * 10);
-    (other as unknown as { lateral: number }).lateral = vehicle.lateral;
-
+    const { pilot, layout, vehicle, other, row } = setup();
+    placeAt(other, layout, row - 4, 0);
     const alone = createInputFrame();
     pilot.drive(vehicle, alone, []);
     const behind = createInputFrame();
     pilot.drive(vehicle, behind, [other]);
     expect(behind.throttle).toBeCloseTo(alone.throttle, 6);
+    expect(behind.steer).toBeCloseTo(alone.steer, 6);
   });
 
   it('把自己传进对手列表里不会把自己当成挡路的车', () => {
@@ -244,6 +273,95 @@ describe('RacingPilot 的避让', () => {
     const withSelf = createInputFrame();
     pilot.drive(vehicle, withSelf, [vehicle]);
     expect(withSelf.throttle).toBeCloseTo(alone.throttle, 6);
+  });
+
+  /*
+   * ── 第八十二节修的四条,每条都确认过旧代码会红 ────────────────────────
+   */
+
+  it('**让开的方向是背离挡路车** —— 瞄点和挡路车在自己的两侧', () => {
+    /*
+     * 旧代码把 `Vehicle.lateral`(正方向 (-tz, tx))直接加进瞄点偏移(正方向
+     * (tz, -tx)),「背离」实际是「朝向」。这里在世界坐标里直接量:挡路车在
+     * 车头右边,瞄点就必须在车头左边,反之亦然。
+     */
+    const { pilot, layout, vehicle, other, row } = setup();
+    for (const theirs of [-1.5, -0.5, 0.5, 1.5]) {
+      placeAt(other, layout, row + 3, theirs);
+      const aim = pilot.aimOffset(vehicle, [other], pilot.aheadIndex(vehicle));
+      // 换到 Course 的口径再比:同号 = 同一侧。
+      const aimLateral = -aim;
+      expect(Math.sign(aimLateral)).toBe(-Math.sign(theirs));
+      expect(Math.abs(aimLateral - other.lateral)).toBeCloseTo(RACING_AI.rivalPassGap, 6);
+    }
+  });
+
+  it('并排、车头错开一点角度的两辆车不会互相判成挡路(旧代码会互锁)', () => {
+    /*
+     * 按车头方向判前后时,两辆并排的车稍微斜一点就都把对方当成在前面,
+     * 互相按对方车速限速,实测在 seed 135 锁在一起爬了一万多帧。按弧长判,
+     * 这种互锁不可能出现:两边最多只有一边会收油。
+     */
+    const { pilot, layout, vehicle, other, row } = setup();
+    placeAt(vehicle, layout, row, -0.6);
+    placeAt(other, layout, row, 0.6);
+    // 两辆车车头都斜着指向对方前方 2 米处:按车头方向投影,双方都会把对方
+    // 判成「在前面」。
+    const fx = Math.sin(vehicle.yaw);
+    const fz = Math.cos(vehicle.yaw);
+    const aim = (from: Vehicle, to: Vehicle): number =>
+      Math.atan2(to.position.x + fx * 2 - from.position.x, to.position.z + fz * 2 - from.position.z);
+    const yawA = aim(vehicle, other);
+    const yawB = aim(other, vehicle);
+    vehicle.reset(vehicle.position.x, vehicle.position.z, yawA);
+    other.reset(other.position.x, other.position.z, yawB);
+    for (const car of [vehicle, other]) {
+      moving(car, 20);
+    }
+    const alone = createInputFrame();
+    const a = createInputFrame();
+    const b = createInputFrame();
+    pilot.drive(vehicle, alone, []);
+    pilot.drive(vehicle, a, [other]);
+    const aloneB = createInputFrame();
+    pilot.drive(other, aloneB, []);
+    pilot.drive(other, b, [vehicle]);
+    const aLifted = a.throttle < alone.throttle - 1e-9 || a.airBrake > alone.airBrake;
+    const bLifted = b.throttle < aloneB.throttle - 1e-9 || b.airBrake > aloneB.airBrake;
+    expect(aLifted && bLifted).toBe(false);
+  });
+
+  it('**高速逼近停在路上的车,在 22 米以外就开始刹**(旧代码半油门照样冲上去)', () => {
+    const { pilot, layout, vehicle, other, row } = setup();
+    moving(vehicle, 40);
+    // 60 米外:旧的固定 22 米范围根本看不见它。
+    placeAt(other, layout, row + Math.round(60 / layout.spacing), 0);
+    const out = createInputFrame();
+    pilot.drive(vehicle, out, [other]);
+    expect(out.throttle).toBe(0);
+    expect(out.airBrake).toBe(1);
+  });
+
+  it('前面隔着两辆车时盯的是近的那一辆', () => {
+    const { pilot, layout, vehicle, other, third, row } = setup();
+    // 远的那辆在右,近的那辆在左;旧代码按列表顺序取第一辆(远的)。
+    // 两辆都在旧的 22 米范围以内,否则测不到「取第一辆」那个毛病。
+    const far = Math.max(2, Math.floor(18 / layout.spacing));
+    placeAt(other, layout, row + far, 1);
+    placeAt(third, layout, row + 1, -1);
+    const aim = pilot.aimOffset(vehicle, [other, third], pilot.aheadIndex(vehicle));
+    const expected = pilot.aimOffset(vehicle, [third], pilot.aheadIndex(vehicle));
+    expect(aim).toBeCloseTo(expected, 9);
+  });
+
+  it('停着的车就在跟前时不会刹死在原地 —— 至少留爬行速度绕过去', () => {
+    const { pilot, layout, vehicle, other, row } = setup();
+    placeAt(other, layout, row + 2, 0);
+    const out = createInputFrame();
+    pilot.drive(vehicle, out, [other]);
+    // 车速 0 < 爬行速度,应当给油而不是踩死刹车。
+    expect(out.throttle).toBeGreaterThan(0);
+    expect(out.airBrake).toBe(0);
   });
 });
 
@@ -283,12 +401,21 @@ describe('瞄点不许跑到路面外', () => {
     );
   }
 
-  it('两项偏移的上限之和确实超得过路面半宽 —— 所以这条 clamp 是要干活的', () => {
-    const { layout } = rig();
-    const stacked = layout.halfWidth * RACING_AI.lineOffset + RACING_AI.rivalSideStep;
-    // 不成立就说明有人调过旋钮,这条测试也就不再测它想测的东西了。
-    expect(stacked).toBeGreaterThan(layout.halfWidth);
-    expect(stacked).toBeCloseTo(9.15, 2);
+  it('避让瞄点以挡路车为基准,不再叠在走线上', () => {
+    /*
+     * 第八十二节之前是「走线偏移 + 背离 4.5 米」,弯里两项同向就顶在 clamp
+     * 上。现在有车挡路时瞄点只由挡路车的位置决定,和弯不弯无关。
+     */
+    const { layout, course, pilot } = rig();
+    const physics = new Physics();
+    const car = new Vehicle(course, physics);
+    const blocker = new Vehicle(course, physics);
+    for (let row = 0; row < layout.samples.length; row += 7) {
+      place(car, layout, row, 0);
+      place(blocker, layout, row + 2, 0.5);
+      const offset = pilot.aimOffset(car, [blocker], pilot.aheadIndex(car));
+      expect(Math.abs(offset + blocker.lateral)).toBeCloseTo(RACING_AI.rivalPassGap, 6);
+    }
   });
 
   it('**整条赛道、任意挡路位置,瞄点都留在路面内**', () => {
@@ -319,8 +446,10 @@ describe('瞄点不许跑到路面外', () => {
     expect(samplesChecked).toBeGreaterThan(500);
     expect(outside).toBe(0);
     expect(worst).toBeLessThanOrEqual(room + 1e-9);
-    // 而且 clamp 确实生效过 —— 不然这条测试是空过的。
-    expect(worst).toBeCloseTo(room, 6);
+    // 第八十二节之后避让瞄点总在挡路车**空间大的那一侧**,离中心线最多
+    // `rivalPassGap`,clamp 已经碰不到了;这条留着守「以后谁改回叠加」。
+    // 下面这一条保证挡路的情形真的走到了(不是全被当成单车)。
+    expect(worst).toBeGreaterThan(RACING_AI.rivalPassGap - 1);
   });
 
   it('单车时这条 clamp 一次都不生效 —— 已验收的单车行为逐位不变', () => {

@@ -553,7 +553,7 @@ export class World {
     if (!locked) {
       for (let i = 0; i < this.rivals.length; i++) {
         const rival = this.rivals[i];
-        this.rivalRecoveries[i]?.update(rival as Vehicle, dt, rival?.arc ?? 0);
+        this.rivalRecoveries[i]?.update(rival as Vehicle, dt, rival?.arc ?? 0, rivalOpponents);
       }
     }
 

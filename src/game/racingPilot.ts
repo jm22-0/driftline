@@ -38,8 +38,9 @@ import type { Vehicle } from './vehicle';
  *
  * ## 旁边有车
  *
- * 只做最基本的一条:前方近距离有横向也近的车就侧移 + 收油,不追尾。超车靠
- * 速度差自然发生,不做刻意的博弈——那需要完整的赛制(还没做,见 PLAN.md M7)。
+ * 前方近距离有横向也近的车:瞄它旁边空间大的一侧、收油,并按刹车预算限速
+ * 保证追不上它(见 `passingLine()` / `blockerSpeedCap()`)。超车靠速度差自然
+ * 发生,不做刻意的博弈。
  */
 export class RacingPilot {
   private readonly layout: TrackLayout;
@@ -101,17 +102,41 @@ export class RacingPilot {
     // 那个值,永远不再给油。见 `RACING_AI.minTargetSpeed` 的注释。
     targetSpeed = Math.max(targetSpeed, RACING_AI.minTargetSpeed);
 
+    // 前车限速放在地板**之后**:地板是「弯里别把自己刹死」,不能拿它去顶撞
+    // 一辆停在路上的车。见 `blockerSpeedCap()`。
+    const range = RACING_AI.rivalAheadDistance + (speed * speed) / (2 * brakeAccel);
+    const blocker = this.findBlocker(vehicle, rivals, range);
+    const blockerAhead =
+      blocker === null ? 0 : this.arcAhead(vehicle, blocker, this.layout.totalLength);
+    if (blocker !== null && blockerAhead > 0) {
+      targetSpeed = Math.min(targetSpeed, this.blockerSpeedCap(vehicle, blocker, brakeAccel));
+    }
+
     // ── 2. 转向:纯追踪,目标点朝弯内偏 ──
     // 前视点走 `aheadIndex()`,不在这儿再算一遍 —— 测试断言 `aimOffset()` 时
     // 用的是同一个口径,两边各算一份迟早会漂开。
-    const aheadIdx = this.aheadIndex(vehicle);
+    let aheadIdx = this.aheadIndex(vehicle);
+    if (blocker !== null && blockerAhead > 0) {
+      /*
+       * 挡路车比前视点还近时,瞄点改到**挡路车旁边**。纯追踪的前视距离在
+       * 低速下也有 14 米:离前车只剩 8 米时照着 16 米外的点打方向,横向挪得
+       * 不够,车角直接蹭上去 —— 实测爬行速度下每个 seed 撞停着的车 1~5 次。
+       * 瞄它旁边,转向角自然跟着距离变大。
+       */
+      const blockerIdx = (((Math.round(blocker.arc / spacing) + 1) % count) + count) % count;
+      const toBlocker = (blockerIdx - here + count) % count;
+      const toAhead = (aheadIdx - here + count) % count;
+      if (toBlocker < toAhead) {
+        aheadIdx = blockerIdx;
+      }
+    }
     const target = samples[aheadIdx];
     if (target === undefined) {
       out.throttle = 0;
       return;
     }
 
-    const offset = this.aimOffset(vehicle, rivals, aheadIdx);
+    const offset = this.aimOffset(vehicle, rivals, aheadIdx, blocker);
 
     // 赛道右手边的单位法向 = 切线绕 Y 轴转 -90°:(tz, -tx) → 这里用 (tangentZ, -tangentX)。
     const aimX = target.x + target.tangentZ * offset;
@@ -128,7 +153,7 @@ export class RacingPilot {
     out.steer = clamp(-error * RACING_AI.steerGain, -1, 1);
 
     // ── 3. 油门/刹车 ──
-    const lift = this.followLift(vehicle, rivals);
+    const lift = blocker !== null && blockerAhead > 0 ? RACING_AI.rivalLift : 1;
     out.reverse = 0;
     if (speed < targetSpeed * RACING_AI.throttleBand) {
       // 转向越多留给纵向的摩擦圆越少,给油要收着点,否则后轴空转反而更慢。
@@ -227,25 +252,82 @@ export class RacingPilot {
    * 同一个改动在两套配置下得出相反结论(HANDOFF 第六十三节)。
    * 暴露出来之后这条不变量是确定性的、一帧就能验,不需要跑物理。
    *
-   * ## 两项偏移必须夹**总量**
+   * ## 有车挡路时不再叠加走线
    *
-   * 走线朝弯内偏最多 `halfWidth × lineOffset` = 4.65 米,避让再偏
-   * `rivalSideStep` = 4.5 米,而原来只有后者自己夹了自己那一项。叠起来
-   * **9.15 米,而路面半宽只有 7.5 米** —— 瞄点落到路肩上,纯追踪照着开
-   * 就是贴着墙跑。实测四车磨光胎时有 1.3~3.0% 的帧是这个状态。
-   *
-   * 两项冲突时按总量夹、不做优先级:只有「都往同一边推」时才会超,
-   * 那种情况下限制往那边走多远是唯一讲得通的处理。
+   * 第六十四节时这里是「走线偏移 + 避让 4.5 米」,两项同向能叠到 9.15 米、
+   * 超出 7.5 米的半宽,所以加了总量 clamp。第八十二节改成挡路时只按挡路车
+   * 位置算(`passingLine()`),叠加不存在了;clamp 留着,防以后有人改回去。
    */
-  aimOffset(vehicle: Vehicle, rivals: readonly Vehicle[], aheadIdx: number): number {
+  aimOffset(
+    vehicle: Vehicle,
+    rivals: readonly Vehicle[],
+    aheadIdx: number,
+    blocker: Vehicle | null = this.findBlocker(vehicle, rivals),
+  ): number {
+    if (blocker !== null) {
+      return this.passingLine(blocker);
+    }
     const signedKappa = this.signedCurvatureAt(aheadIdx);
     let offset = 0;
     if (Math.abs(signedKappa) > RACING_AI.lineCurvature) {
       // 朝弯内偏。signedKappa > 0 表示向右弯,内侧在右。
       offset = Math.sign(signedKappa) * this.layout.halfWidth * RACING_AI.lineOffset;
     }
-    offset += this.avoidOffset(vehicle, rivals);
     return clamp(offset, -this.lineRoom, this.lineRoom);
+  }
+
+  /**
+   * 有车挡路时瞄哪条线(米,相对中心线):挡路车旁边、离它 `rivalPassGap`。
+   *
+   * ## 为什么不再是「在走线上再加一个侧移」
+   *
+   * 原来是 `走线偏移 + 背离对方 4.5 米`,两个毛病(HANDOFF 第八十二节):
+   *
+   * - **方向只看相对位置,不看墙。** 对方在自己左边 0.3 米,就往右让 —— 哪怕
+   *   右边只剩一个车宽。并排正对时「默认往左」,两辆车会往同一边让。
+   * - **偏移是相对自己的走线算的。** 走线已经朝弯内贴了 4.65 米,再加 4.5 米
+   *   就顶在 clamp 上,瞄点贴着路缘 —— 这就是「车群把车挤上墙」的那条路径。
+   *
+   * 改成以**挡路车的位置**为基准、挑它两侧空间更大的一边。空间是按路面宽度
+   * 算出来的,不是猜的;让不开的情况由 `blockerSpeedCap()` 兜底。
+   *
+   * 试过「自己已经在哪一侧就留在哪一侧」,探针五个 seed 的车间接触全面变多,
+   * 新胎正常跑也从 0 变成几十帧,退回来了(第八十二节)。
+   */
+  private passingLine(blocker: Vehicle): number {
+    const room = this.lineRoom;
+    // `Vehicle.lateral`(来自 `Course`)和瞄点偏移的正方向**相反**:前者沿
+    // (-tz, tx),后者沿 (tz, -tx)。原来的 `avoidOffset()` 没换算,算出来的
+    // 「背离对方」实际是**朝对方**打 —— 车群互相往一块挤、把车挤上墙,
+    // 主因就是这一个符号(第八十二节)。
+    const theirs = -blocker.lateral;
+    const below = theirs + room;
+    const above = room - theirs;
+    const side = above >= below ? 1 : -1;
+    return clamp(theirs + side * RACING_AI.rivalPassGap, -room, room);
+  }
+
+  /**
+   * 前面有车挡路时允许的最高速度(m/s):保证在追上它之前能降到它的速度。
+   *
+   * 原来只有「油门乘 0.55」,对一辆**停着**的车等于没有 —— 半油门照样能把车
+   * 加速到撞上去,实测五个 seed 每个都撞 1~2 次(第八十二节)。这里按刹车
+   * 预算反解:离对方还有 d 米、对方沿我车头方向的速度是 v_b,那现在最多能有
+   * √(v_b² + 2·a·(d − 跟车距离))。和弯速用的是同一个公式、同一个刹车预算。
+   *
+   * 侧移让开之后横向差超过 `rivalLateralGap`,对方就不再是挡路车,这条限速
+   * 自动解除 —— 所以它管不到正常的超车,只管「让不开」的那种情况。
+   */
+  private blockerSpeedCap(vehicle: Vehicle, blocker: Vehicle, brakeAccel: number): number {
+    const fx = Math.sin(vehicle.yaw);
+    const fz = Math.cos(vehicle.yaw);
+    const ahead = this.arcAhead(vehicle, blocker, this.layout.totalLength);
+    const gap = Math.max(0, ahead - RACING_AI.rivalFollowGap);
+    const theirs = Math.max(0, blocker.velocity.x * fx + blocker.velocity.z * fz);
+    // 下限是爬行速度:刹到 0 就再也绕不开了 —— 车不动方向盘打多少都不会
+    // 横移,而对方还在前面,限速永远是 0。实测这样会在停着的车后面排成
+    // 一串死锁(第八十二节)。
+    return Math.max(Math.sqrt(theirs * theirs + 2 * brakeAccel * gap), RACING_AI.rivalCreepSpeed);
   }
 
   /** 前视点的采样下标。给 `aimOffset()` 的调用方和测试用,口径必须一致。 */
@@ -257,45 +339,61 @@ export class RacingPilot {
     return (here + Math.round(lookAhead / spacing)) % count;
   }
 
-  /** 前方有车挡路时朝旁边挪。返回附加的横向偏移(米)。 */
-  private avoidOffset(vehicle: Vehicle, rivals: readonly Vehicle[]): number {
-    const blocker = this.findBlocker(vehicle, rivals);
-    if (blocker === null) {
-      return 0;
-    }
-    // 往对方所在一侧的反方向挪;正好并排(差值接近 0)时默认往左让。
-    const side = blocker.lateral - vehicle.lateral;
-    const away = side >= 0 ? -1 : 1;
-    return clamp(away * RACING_AI.rivalSideStep, -this.lineRoom, this.lineRoom);
-  }
-
-  /** 跟在别人后面时的油门系数,避免直接怼上去。 */
-  private followLift(vehicle: Vehicle, rivals: readonly Vehicle[]): number {
-    return this.findBlocker(vehicle, rivals) === null ? 1 : RACING_AI.rivalLift;
-  }
-
   /**
-   * 找正前方挡路的车:必须在**前面**(沿车头方向的投影为正)、够近、而且横向
-   * 也够近。只看直线距离会把并排的车也当成挡路,那会让 AI 无缘无故一直收油。
+   * 找前方挡路的车:沿赛道在**前面**、在 `range` 米以内、横向也够近,取最近的一辆。
+   *
+   * ## 前后按弧长判,不按车头方向
+   *
+   * 原来是「对方位置在我车头方向上的投影为正」。两辆车并排、车头稍微错开一点
+   * 角度时,**两边都会把对方判成在前面**,于是互相按对方的车速限速 —— 实测
+   * seed 135 磨光胎三辆车就这么锁在一起,以 2~5 m/s 爬了一万多帧(第八十二节)。
+   * 弧长差是反对称的:A 在 B 前面,B 就一定不在 A 前面,这种互锁不可能出现。
+   *
+   * ## 范围随车速变
+   *
+   * 固定 22 米时,150 km/h 下看见前车的那一刻已经刹不住了(刹停要 70 米)。
+   * 调用方按当前车速和刹车预算把范围放大,见 `drive()`。
    */
-  private findBlocker(vehicle: Vehicle, rivals: readonly Vehicle[]): Vehicle | null {
-    const fx = Math.sin(vehicle.yaw);
-    const fz = Math.cos(vehicle.yaw);
+  private findBlocker(
+    vehicle: Vehicle,
+    rivals: readonly Vehicle[],
+    range: number = RACING_AI.rivalAheadDistance,
+  ): Vehicle | null {
+    const total = this.layout.totalLength;
+    let nearest: Vehicle | null = null;
+    let nearestAhead = Number.POSITIVE_INFINITY;
     for (const other of rivals) {
       if (other === vehicle) {
         continue;
       }
-      const dx = other.position.x - vehicle.position.x;
-      const dz = other.position.z - vehicle.position.z;
-      const ahead = dx * fx + dz * fz;
-      if (ahead <= 0 || ahead > RACING_AI.rivalAheadDistance) {
+      const ahead = this.arcAhead(vehicle, other, total);
+      // 下限不是 0:并排(弧长差在一个车长以内)也要算,但只用来让开方向,
+      // 不限速 —— 见调用处。否则车头一越过对方的车尾,对方就「不算挡路」了,
+      // 走线又把车拉回去蹭上。
+      if (ahead <= -RACING_AI.rivalAlongside || ahead > range) {
         continue;
       }
       if (Math.abs(other.lateral - vehicle.lateral) > RACING_AI.rivalLateralGap) {
         continue;
       }
-      return other;
+      // 取**最近**的一辆。原来返回列表里第一辆符合的,前面隔着两辆车时
+      // 可能盯着远的那辆去让,近的那辆反而没看见。
+      if (Math.abs(ahead) < Math.abs(nearestAhead)) {
+        nearestAhead = ahead;
+        nearest = other;
+      }
     }
-    return null;
+    return nearest;
+  }
+
+  /** `other` 沿赛道在 `vehicle` 前面多少米(负 = 在后面),按半圈折返。 */
+  private arcAhead(vehicle: Vehicle, other: Vehicle, total: number): number {
+    let ahead = other.arc - vehicle.arc;
+    if (ahead > total / 2) {
+      ahead -= total;
+    } else if (ahead < -total / 2) {
+      ahead += total;
+    }
+    return ahead;
   }
 }

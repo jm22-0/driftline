@@ -21,7 +21,8 @@
     "drift-probe": "tsx scripts/drift-probe.ts",
     "zoom": "tsx scripts/zoom.ts",
     "curate-tracks": "tsx scripts/curate-tracks.ts",
-    "loadtime": "tsx scripts/loadtime.ts"
+    "loadtime": "tsx scripts/loadtime.ts",
+    "crowd-probe": "vitest run --config scripts/probe.vitest.config.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.20.0",
