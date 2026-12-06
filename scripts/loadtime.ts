@@ -10,8 +10,9 @@ const PORT = 4176;
 /**
  * 首屏加载耗时与字节数(M6「首屏加载 < 3s」)。
  *
- * **量的是网络那一段,不是渲染那一段。** 主指标取 `data-booted` —— 下载 +
- * 解析 + wasm 起来 + 建世界,也就是首屏优化真正能动的部分。`data-painted`
+ * **量的是网络那一段,不是渲染那一段。** B1(第八十四节)之后首屏分两段:
+ * `data-staged` 是赛道画出来、物理还在后台下载的时刻,是首屏指标;
+ * `data-booted` 是物理到货、车造好、能开车的时刻。`data-painted`
  * 还包含第一帧的渲染,而无头环境走 SwiftShader,编译着色器就要一秒多,
  * 混在一起会把优化效果整个淹掉。
  *
@@ -34,6 +35,9 @@ const PROFILES: readonly Profile[] = [
 
 interface Measurement {
   readonly profile: Profile;
+  /** 赛道画出来(物理还在下)的时刻。B1 之后这是首屏指标。 */
+  readonly stagedMs: number;
+  readonly bytesBeforeStage: number;
   readonly bootedMs: number;
   readonly craftMs: number | null;
   readonly bytesBeforeBoot: number;
@@ -57,6 +61,11 @@ async function measure(
   });
 
   await page.goto(url, { waitUntil: 'commit' });
+  await page.waitForFunction(() => document.documentElement.dataset['staged'] !== undefined, null, {
+    timeout: 180_000,
+  });
+  const stagedMs = Number(await page.getAttribute('html', 'data-staged'));
+  const bytesBeforeStage = await transferred(page);
   await page.waitForFunction(() => document.documentElement.dataset['booted'] !== undefined, null, {
     timeout: 180_000,
   });
@@ -83,7 +92,7 @@ async function measure(
 
   const bytesTotal = await transferred(page);
   await context.close();
-  return { profile, bootedMs, craftMs, bytesBeforeBoot, bytesTotal };
+  return { profile, stagedMs, bytesBeforeStage, bootedMs, craftMs, bytesBeforeBoot, bytesTotal };
 }
 
 async function main(): Promise<void> {
@@ -100,25 +109,23 @@ async function main(): Promise<void> {
       rows.push(await measure(browser, url, profile));
     }
 
-    console.log('\n首屏(data-booted = 下载 + 解析 + wasm + 建世界,不含渲染第一帧)\n');
-    console.log('网络      可开始画   车模到位   开画前字节   全部字节');
+    console.log('\n首屏(B1 之后分两段,都不含渲染第一帧)');
+    console.log('  看到赛道 = data-staged:下载主包 + 解析 + 造场景,物理还在后台下');
+    console.log('  能开车   = data-booted:再加上物理引擎到货 + 造车\n');
+    console.log('网络      看到赛道   能开车     车模到位   赛道前字节  能开车前字节  全部字节');
     for (const row of rows) {
       const craft = row.craftMs === null ? '   ——   ' : `${String(row.craftMs).padStart(6)} ms`;
       console.log(
-        `${row.profile.name}  ${String(row.bootedMs).padStart(6)} ms  ${craft}  ` +
-          `${mib(row.bytesBeforeBoot).padStart(9)}  ${mib(row.bytesTotal).padStart(9)}`,
+        `${row.profile.name}  ${String(row.stagedMs).padStart(6)} ms  ${String(row.bootedMs).padStart(6)} ms  ${craft}  ` +
+          `${mib(row.bytesBeforeStage).padStart(9)}  ${mib(row.bytesBeforeBoot).padStart(11)}  ${mib(row.bytesTotal).padStart(9)}`,
       );
     }
-    console.log('\n目标:3G 一档的「可开始画」进 3000 ms 以内(PLAN M6)。');
+    console.log('\n目标:3G 一档的「看到赛道」进 3000 ms 以内(PLAN M6)。');
 
-    const split = bundleSplit();
-    if (split !== null) {
-      console.log('\n首屏 JS 的构成(gzip):');
-      console.log(`  Rapier 的 wasm(base64 内联) ${String(split.wasmKb).padStart(5)} KB`);
-      console.log(`  其余(three.js + 游戏代码)   ${String(split.restKb).padStart(5)} KB`);
-      console.log(`  合计                          ${String(split.totalKb).padStart(5)} KB`);
-      const share = Math.round((split.wasmKb / split.totalKb) * 100);
-      console.log(`  → 物理引擎占 ${String(share)}%;首屏优化剩下的空间都在它身上。`);
+    console.log('\nJS 块(gzip):');
+    for (const chunk of bundleSplit()) {
+      const role = chunk.name.startsWith('rapier') ? '物理引擎,后台下载' : '首屏';
+      console.log(`  ${chunk.name.padEnd(28)} ${String(chunk.kb).padStart(5)} KB  ${role}`);
     }
     console.log('');
   } finally {
@@ -141,53 +148,18 @@ async function transferred(page: { evaluate: <T>(fn: () => T) => Promise<T> }): 
 }
 
 /**
- * 首屏 JS 里 Rapier 的 wasm 占多少。
- *
- * `@dimforge/rapier3d-compat` 把 wasm 以 **base64 内联在 JS 里**(CLAUDE.md
- * 记着为什么选这个包而不是独立 `.wasm` 版:后者在 vitest 里 import 不起来,
- * 而"测的和跑的是同一个二进制"是这个项目整套测试的前提)。所以它不是一个
- * 单独的资源,常规的按文件统计看不见它 —— 只能在打包产物里把那一长段
- * base64 找出来单独称重。
- *
- * 这个数决定了首屏优化还有多少空间可谈,值得每次都报一次。
+ * 每个 JS 块 gzip 后多大。B1 之前物理引擎(wasm 以 base64 内联)和游戏代码在
+ * 同一个块里,要靠找最长 base64 串去称;现在动态 import 让打包器把它拆成了
+ * 名字带 `rapier` 的单独块,直接按文件称。
  */
-function bundleSplit(): { totalKb: number; wasmKb: number; restKb: number } | null {
+function bundleSplit(): { name: string; kb: number }[] {
   const dir = 'dist/assets';
-  const file = readdirSync(dir).find((name) => name.endsWith('.js'));
-  if (file === undefined) {
-    return null;
-  }
-  const source = readFileSync(`${dir}/${file}`, 'utf8');
-  // wasm 的 base64 以 "AGFzbQEAAAA"(魔数 \0asm)开头,直接找最长的一段连续
-  // base64 字符即可 —— 这个包里没有第二段能接近这个长度的字面量。
-  let best = 0;
-  let bestAt = -1;
-  let run = 0;
-  let start = 0;
-  for (let i = 0; i < source.length; i++) {
-    if (/[A-Za-z0-9+/=]/.test(source[i] as string)) {
-      if (run === 0) {
-        start = i;
-      }
-      run++;
-    } else {
-      if (run > best) {
-        best = run;
-        bestAt = start;
-      }
-      run = 0;
-    }
-  }
-  if (bestAt < 0) {
-    return null;
-  }
-  const kb = (text: string): number => Math.round(gzipSync(Buffer.from(text)).length / 1024);
-  const wasm = source.slice(bestAt, bestAt + best);
-  return {
-    totalKb: kb(source),
-    wasmKb: kb(wasm),
-    restKb: kb(source.slice(0, bestAt) + source.slice(bestAt + best)),
-  };
+  return readdirSync(dir)
+    .filter((name) => name.endsWith('.js'))
+    .map((name) => ({
+      name,
+      kb: Math.round(gzipSync(readFileSync(`${dir}/${name}`)).length / 1024),
+    }));
 }
 
 function mib(bytes: number): string {
