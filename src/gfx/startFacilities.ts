@@ -43,9 +43,16 @@ export const START_LAMP_COUNT = 5;
 const LAMP_RADIUS = 0.24;
 const LAMP_SPACING = 0.75;
 
-/** 主看台:起跑线前后各几行(一行 6 米)。 */
-export const STAND_ROWS_BEFORE = 7;
-export const STAND_ROWS_AFTER = 6;
+/**
+ * 主看台:起跑线后 / 前各几行(一行 6 米)。
+ *
+ * 原来是后 7 前 6,大致居中。但 `alignStartAwayFromSun()` 让太阳在起跑方向
+ * 背后,影子朝前落 —— 看台后半截的影子正好盖在发车格上,seed 42 起步画面
+ * 偏暗(第八十三节)。整体往前挪:发车格在起跑线**后面**,看台只留两行在
+ * 后面,影子就落到发车格前方去了。
+ */
+export const STAND_ROWS_BEFORE = 2;
+export const STAND_ROWS_AFTER = 11;
 /** 看台前沿离条带外缘多远(米)。护墙厚 0.55,再留一条走道。 */
 export const STAND_SETBACK = 3;
 const STAND_TIERS = 10;

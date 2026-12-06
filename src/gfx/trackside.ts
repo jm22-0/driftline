@@ -89,7 +89,7 @@ export interface TracksidePlan {
   hoardings: SideRun[];
   stands: SideRun[];
   /** 灯柱所在的行,都在横向负的那一侧。 */
-  lamps: number[];
+  lamps: { row: number; side: -1 | 1 }[];
   marshals: { row: number; side: -1 | 1 }[];
 }
 
@@ -210,16 +210,21 @@ export function planTrackside(course: Course, pit: PitLane | null): TracksidePla
     }
   }
 
-  const lamps: number[] = [];
-  for (let row = 0; row + LAMP_EVERY_ROWS / 2 < count; row += LAMP_EVERY_ROWS) {
-    // 看台前面不立灯柱:挡视线,而且柱子会从座位中间穿出来。
-    const inFrontOfStand = stands.some(
-      (stand) =>
-        stand.side === -1 &&
-        wrap(row - stand.from, count) <= stand.to - stand.from,
-    );
-    if (!inFrontOfStand && siteClear(course, pit, row, -1, LAMP_OFFSET + 0.5)) {
-      lamps.push(row);
+  const lamps: { row: number; side: -1 | 1 }[] = [];
+  /*
+   * 两侧各一排,右侧错开半个间距 —— 真赛道的灯柱是交错立的,对齐立会在
+   * 画面里排成一道道「门」。右侧第八十节没立,第八十三节补上。
+   */
+  for (const side of [-1, 1] as const) {
+    const start = side === -1 ? 0 : LAMP_EVERY_ROWS / 2;
+    for (let row = start; row + LAMP_EVERY_ROWS / 2 < count; row += LAMP_EVERY_ROWS) {
+      // 看台前面不立灯柱:挡视线,而且柱子会从座位中间穿出来。
+      const inFrontOfStand = stands.some(
+        (stand) => stand.side === side && wrap(row - stand.from, count) <= stand.to - stand.from,
+      );
+      if (!inFrontOfStand && siteClear(course, pit, row, side, LAMP_OFFSET + 0.5)) {
+        lamps.push({ row, side });
+      }
     }
   }
 
@@ -597,7 +602,7 @@ export function createTrackside(course: Course, palette: Palette, pit: PitLane |
         course,
         lampGeometry(),
         new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.6 }),
-        plan.lamps.map((row) => ({ row, side: -1 as const })),
+        plan.lamps,
         LAMP_OFFSET,
       ),
     );
