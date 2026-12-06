@@ -1,4 +1,4 @@
-import { type Group, Scene } from 'three';
+import { FogExp2, type Group, Scene } from 'three';
 import type { Rng } from '../core/rng';
 import { Atmosphere } from '../gfx/atmosphere';
 import { createGround } from '../gfx/ground';
@@ -10,7 +10,7 @@ import type { GroundQuery } from './groundQuery';
 import { Heightfield } from './heightfield';
 import { type PitLane, createPitLane } from './pitLane';
 import { type TrackLayout, alignStartAwayFromSun, generateTrack } from './trackLayout';
-import { TRACK } from './tuning';
+import { SKY, TRACK } from './tuning';
 
 export type CourseKind = 'race' | 'flat';
 
@@ -49,6 +49,7 @@ export class Stage {
     this.palette = palette;
 
     this.atmosphere = new Atmosphere(rng.fork());
+    this.scene.fog = new FogExp2(SKY.fogColor, SKY.fogDensity);
     this.scene.add(this.atmosphere.sky);
     this.scene.add(this.atmosphere.sunLight);
 
