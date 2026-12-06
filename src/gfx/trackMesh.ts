@@ -20,6 +20,7 @@ import { cornerRowMask } from './corners';
 import { createBrakeBoards } from './brakeBoards';
 import { createStartFacilities } from './startFacilities';
 import { createTrackside } from './trackside';
+import { createTireWalls } from './tireWalls';
 
 /**
  * 路面标线的尺寸(米)。**在着色器里按真实宽度画,不走顶点色。**
@@ -142,6 +143,10 @@ export function createTrackMesh(
   group.add(createBrakeBoards(course, pit));
   group.add(createStartFacilities(course, palette, pit));
   group.add(createTrackside(course, palette, pit));
+  const tireWalls = createTireWalls(course);
+  if (tireWalls !== null) {
+    group.add(tireWalls);
+  }
   return group;
 }
 

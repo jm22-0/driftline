@@ -33,6 +33,12 @@ export interface GroundHit {
    */
   wallLeft: number;
   wallRight: number;
+  /**
+   * 这一侧的墙是不是轮胎墙(第八十五节)。轮胎墙吸能:弹得少、拖得多,见
+   * `TIRE_WALL`。没有墙或是混凝土墙时为 false。
+   */
+  softLeft: boolean;
+  softRight: boolean;
 }
 
 export function createGroundHit(): GroundHit {
@@ -50,6 +56,8 @@ export function createGroundHit(): GroundHit {
     tangentZ: 1,
     wallLeft: Number.NEGATIVE_INFINITY,
     wallRight: Number.POSITIVE_INFINITY,
+    softLeft: false,
+    softRight: false,
   };
 }
 

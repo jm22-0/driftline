@@ -117,6 +117,8 @@ export class Heightfield implements GroundQuery {
     // 平地场景没有护栏,车爱开多远开多远。
     out.wallLeft = Number.NEGATIVE_INFINITY;
     out.wallRight = Number.POSITIVE_INFINITY;
+    out.softLeft = false;
+    out.softRight = false;
   }
 
   /**
