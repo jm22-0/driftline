@@ -16,9 +16,12 @@ import {
   Shape,
   ShapeGeometry,
   SphereGeometry,
+  TorusGeometry,
 } from 'three';
 import {
+  CABIN_SPAN,
   CAR_COLORS,
+  cabinFloorY,
   HEADLIGHT_LENSES,
   bodyPatch,
   bodyStrip,
@@ -112,12 +115,19 @@ export function createProceduralCraft(_rng: Rng, palette: Palette): Craft {
    * 光晕(见 `CRAFT` 的注释)。
    */
   const tailLamp = new MeshBasicMaterial({ color: CAR_COLORS.tailLamp });
+  /*
+   * 玻璃半透明:不透明的深色玻璃就是一块黑壳,车看起来是实心玩具。透过玻璃
+   * 看到座椅和方向盘的剪影,是「这是一辆能坐人的车」最直接的信号。
+   * 反射靠清漆层,透射只给一部分(真车侧窗也有隐私膜)。
+   */
   const glass = new MeshPhysicalMaterial({
     color: CAR_COLORS.glass,
-    roughness: 0.04,
-    metalness: 0.2,
+    roughness: 0.03,
+    metalness: 0,
     clearcoat: 1,
     clearcoatRoughness: 0.02,
+    transparent: true,
+    opacity: 0.8,
   });
   const materials = [paint, trim, lamp, tailLamp, glass];
 
@@ -139,6 +149,7 @@ export function createProceduralCraft(_rng: Rng, palette: Palette): Craft {
   }
 
   addMirrors(group, paint, glass);
+  addInterior(group);
   addPanelDetails(group, lamp);
   addGrilles(group);
   addRearDetails(group, trim, tailLamp);
@@ -446,6 +457,49 @@ function addRearDetails(parent: Group, trim: MeshStandardMaterial, tailLamp: Mes
   }
 }
 
+/** 座舱内饰:深色内衬、两张桶椅、仪表台、方向盘。只做剪影级别,透过玻璃看得出就够。 */
+function addInterior(parent: Group): void {
+  const cloth = new MeshStandardMaterial({ color: new Color(0.035, 0.035, 0.038), roughness: 0.9, metalness: 0 });
+  const leather = new MeshStandardMaterial({ color: new Color(0.022, 0.02, 0.019), roughness: 0.55, metalness: 0 });
+  const { front, rear } = CABIN_SPAN;
+  const mid = (front + rear) / 2;
+  // 内衬盆:封住座舱底,挡住车壳内壁和地面。
+  const tub = new Mesh(new BoxGeometry(1.2, 0.04, front - rear - 0.3), cloth);
+  tub.position.set(0, cabinFloorY(mid), mid + 0.05);
+  parent.add(tub);
+  // 后舱隔板:座椅背后一面竖墙,中置发动机车座椅后面就是防火墙。
+  const bulkhead = new Mesh(new BoxGeometry(1.15, 0.8, 0.04), cloth);
+  bulkhead.position.set(0, cabinFloorY(-0.7) + 0.4, -0.78);
+  parent.add(bulkhead);
+  for (const x of [-0.3, 0.3]) {
+    const seatBase = new Mesh(new BoxGeometry(0.46, 0.1, 0.5), leather);
+    seatBase.position.set(x, cabinFloorY(-0.25) + 0.08, -0.3);
+    const back = new Mesh(new BoxGeometry(0.46, 0.62, 0.1), leather);
+    back.position.set(x, cabinFloorY(-0.55) + 0.38, -0.56);
+    back.rotation.x = -0.25;
+    // 桶椅两侧的护翼。
+    for (const s of [-1, 1]) {
+      const bolster = new Mesh(new BoxGeometry(0.06, 0.5, 0.14), leather);
+      bolster.position.set(x + s * 0.22, cabinFloorY(-0.52) + 0.36, -0.52);
+      bolster.rotation.x = -0.25;
+      parent.add(bolster);
+    }
+    const head = new Mesh(new BoxGeometry(0.26, 0.18, 0.09), leather);
+    head.position.set(x, cabinFloorY(-0.6) + 0.78, -0.66);
+    head.rotation.x = -0.25;
+    parent.add(seatBase, back, head);
+  }
+  // 仪表台:风挡根部下面一条横梁。
+  const dash = new Mesh(new BoxGeometry(1.2, 0.16, 0.36), cloth);
+  dash.position.set(0, cabinFloorY(0.45) + 0.56, 0.5);
+  parent.add(dash);
+  // 方向盘(左舵,+X 是车左)。
+  const wheel = new Mesh(new TorusGeometry(0.17, 0.018, 8, 28), leather);
+  wheel.position.set(0.3, cabinFloorY(0.2) + 0.5, 0.28);
+  wheel.rotation.x = -0.45;
+  parent.add(wheel);
+}
+
 /** 后视镜:镜壳车漆色,镜面朝后。挂在 A 柱根部外侧。 */
 function addMirrors(parent: Group, paint: MeshPhysicalMaterial, glass: MeshPhysicalMaterial): void {
   const shell = new SphereGeometry(1, 14, 10);
@@ -481,7 +535,7 @@ function createWheels(parent: Group): readonly WheelNode[] {
   const tireGeometry = createTireGeometry();
   const barrelGeometry = createRimBarrelGeometry();
   const spokesGeometry = createSpokesGeometry();
-  const discGeometry = new CylinderGeometry(VISUAL_WHEEL_R * 0.6, VISUAL_WHEEL_R * 0.6, 0.025, 28);
+  const discGeometry = new CylinderGeometry(VISUAL_WHEEL_R * 0.66, VISUAL_WHEEL_R * 0.66, 0.028, 36);
   discGeometry.rotateZ(Math.PI / 2);
   const caliperGeometry = new BoxGeometry(0.05, 0.1, 0.16);
 

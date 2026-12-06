@@ -527,6 +527,15 @@ export function frontCapOutline(): Vector2[] {
   return out;
 }
 
+/**
+ * 座舱内部的落位参照:座椅、仪表台都坐在腰线(crown)以下一点。
+ * 玻璃改成半透明之后,看进去必须有东西,否则是车壳内壁和地面。
+ */
+export function cabinFloorY(z: number): number {
+  // 跑车座舱地板几乎贴地(离地 ~0.2 m),腰线下 0.2 m 会让座椅从车顶戳出去。
+  return Math.min(GROUND_Y + 0.22, crownLine(z) - 0.2);
+}
+
 /** 侧进气口的范围(和 `classifyBody` 的侧进气口分组同一块)。 */
 export const SIDE_INTAKE = {
   z0: -HALF_BASE + ARCH_R + 0.1,
@@ -626,6 +635,7 @@ function classifyBody(c: Cell): Part {
 /** 座舱的站位范围:风挡根部 → 车尾溜背收尾。 */
 const CABIN_FRONT = 0.95;
 const CABIN_REAR = -1.55;
+export const CABIN_SPAN = { front: CABIN_FRONT, rear: CABIN_REAR } as const;
 
 /** 车顶高度:车高约 1.2 m(地面以上),最高点在轴距中点稍后。 */
 const roofLine = curve([
@@ -678,12 +688,24 @@ export function createCabinGeometry(): BufferGeometry {
   return gridGeometry(rings, false, (c) => {
     const { z, h } = c;
     if (h < 8) return Part.Trim;
+    /*
+     * 每块玻璃四周留一圈黑色胶条/陶瓷黑边(Trim):真车玻璃和车漆之间从来
+     * 不是直接相接,没有这圈黑边,玻璃读起来像贴在壳子上的一块深色贴纸。
+     */
     // 风挡:前段整片,两侧留 A 柱。
-    if (z > 0.28) return h > 11.5 ? Part.Glass : Part.Paint;
+    if (z > 0.28) {
+      if (h <= 11.5) return Part.Paint;
+      return h < 12.3 || z < 0.33 ? Part.Trim : Part.Glass;
+    }
     // 侧窗:前后各留立柱。
-    if (h > 8.5 && h < 16 && z < 0.2 && z > -1.0 + (h - 8) * 0.02) return Part.Glass;
+    const sideLow = -1.0 + (h - 8) * 0.02;
+    if (h > 8.5 && h < 16 && z < 0.2 && z > sideLow) {
+      return h < 9.1 || h > 15.3 || z > 0.15 || z < sideLow + 0.05 ? Part.Trim : Part.Glass;
+    }
     // 后窗:溜背上一块窄的。
-    if (z < -0.95 && z > -1.42 && h > 18) return Part.Glass;
+    if (z < -0.95 && z > -1.42 && h > 18) {
+      return z > -0.99 || z < -1.38 || h < 18.7 ? Part.Trim : Part.Glass;
+    }
     return Part.Paint;
   });
 }
@@ -881,7 +903,7 @@ export function createArchLinerGeometry(): BufferGeometry {
 export const CAR_COLORS = {
   trim: new Color(0.018, 0.019, 0.021),
   lamp: new Color(0.55, 0.58, 0.62),
-  glass: new Color(0.02, 0.025, 0.032),
+  glass: new Color(0.05, 0.06, 0.07),
   tire: new Color(0.04, 0.04, 0.045),
   seam: new Color(0.01, 0.01, 0.012),
   /** 日行灯(线性 HDR):压在 bloom 阈值下,白天读作亮白而不是发光棒。 */
