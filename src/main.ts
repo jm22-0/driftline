@@ -29,7 +29,6 @@ import { Menu } from './game/menu';
 import { initPhysics, isPhysicsReady } from './game/physics';
 import { Stage } from './game/stage';
 import { startStagePreview } from './gfx/stagePreview';
-import { initCraftModel } from './gfx/craftModel';
 import { type CourseKind, World } from './game/world';
 import './style.css';
 
@@ -127,28 +126,6 @@ async function boot(container: HTMLDivElement): Promise<void> {
   const physicsReady = initPhysics();
   if (testMode) {
     await physicsReady;
-  }
-
-  /*
-   * **车辆模型不挡首屏。** `car.glb` gzip 约 990 KB,等它等于让所有人多盯
-   * 一秒白屏,而 `craft.ts` 的程序化造型一直作为回退路径留着 —— 直接拿它
-   * 开局,模型到货之后 `World.upgradeCrafts()` 整批换掉(M6「首屏加载 < 3s」)。
-   *
-   * **`?test=1` 例外,仍然 await。** 截图回路要求「场景一造好就能逐帧步进」,
-   * 异步换车壳会让同一个 frame 数拍出两种车,回归截图直接失去意义。
-   */
-  /*
-   * 模型**排在物理后面**下载。两个都是后台下载,同时开会平分带宽:B1 刚拆出来
-   * 时实测 3G 下「能开车」从 8.6 s 慢到 14.6 s,就是 990 KB 的车模和 1 MB 的
-   * 物理引擎抢线路。物理是开车的前提,车模有程序化造型兜底,所以物理先。
-   */
-  const modelReady = physicsReady
-    .then(() => initCraftModel())
-    .catch((error: unknown) => {
-      console.warn('车辆模型加载失败,继续用程序化造型', error);
-    });
-  if (testMode) {
-    await modelReady;
   }
 
   const renderer = new WebGLRenderer({
@@ -382,24 +359,13 @@ async function boot(container: HTMLDivElement): Promise<void> {
   const focusPoint = new Vector3();
   const cameraForward = new Vector3();
 
-  // 模型到货就换车壳。`upgradeCrafts()` 自己会判 `isCraftModelReady()`,
-  // 载入失败时是空操作,不需要在这里再判一次。
   // 路面状态一局之内不变,开局写一次就行(见 `Hud.setTrackState()`)。
   readout?.setTrackState(world.weather);
 
-  // 速度缓冲只画标记过的子树,换车壳会把整批网格换掉,所以两处都要标。
+  // 速度缓冲只画标记过的子树。
   post.markMoving(world.movingGroups);
 
-  void modelReady.then(() => {
-    world.upgradeCrafts();
-    post.markMoving(world.movingGroups);
-    /*
-     * 和 `data-painted` 同一类:把一个内部状态挂到 DOM 上,好让无头测试能
-     * 断言它。没有这个标记就只能靠肉眼看车长什么样 —— 而「模型没换上来」
-     * 恰恰是那种截图里很难认出来的失败(程序化造型也是一辆蓝色的车)。
-     */
-    document.documentElement.dataset['craft'] = world.craftSource;
-  });
+
 
   /*
    * 「能开始画了」这个时刻。**和 `data-painted` 分开量**:后者还包含第一帧的

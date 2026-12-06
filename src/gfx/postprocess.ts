@@ -267,8 +267,7 @@ export class Postprocess {
   }
 
   /**
-   * 把一棵子树标成「会动的」,它才会进速度缓冲。**换车壳之后要再调一次**
-   * (`World.upgradeCrafts()` 会把整批网格换掉)。重复调是空操作。
+   * 把一棵子树标成「会动的」,它才会进速度缓冲。重复调是空操作。
    */
   markMoving(roots: readonly Object3D[]): void {
     for (const root of roots) {

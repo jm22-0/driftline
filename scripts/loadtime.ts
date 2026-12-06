@@ -39,7 +39,6 @@ interface Measurement {
   readonly stagedMs: number;
   readonly bytesBeforeStage: number;
   readonly bootedMs: number;
-  readonly craftMs: number | null;
   readonly bytesBeforeBoot: number;
   readonly bytesTotal: number;
 }
@@ -78,21 +77,9 @@ async function measure(
    */
   const bytesBeforeBoot = await transferred(page);
 
-  let craftMs: number | null = null;
-  try {
-    await page.waitForFunction(
-      () => document.documentElement.dataset['craft'] !== undefined,
-      null,
-      { timeout: 180_000 },
-    );
-    craftMs = await page.evaluate(() => Math.round(performance.now()));
-  } catch {
-    craftMs = null;
-  }
-
   const bytesTotal = await transferred(page);
   await context.close();
-  return { profile, stagedMs, bytesBeforeStage, bootedMs, craftMs, bytesBeforeBoot, bytesTotal };
+  return { profile, stagedMs, bytesBeforeStage, bootedMs, bytesBeforeBoot, bytesTotal };
 }
 
 async function main(): Promise<void> {
@@ -112,11 +99,10 @@ async function main(): Promise<void> {
     console.log('\n首屏(B1 之后分两段,都不含渲染第一帧)');
     console.log('  看到赛道 = data-staged:下载主包 + 解析 + 造场景,物理还在后台下');
     console.log('  能开车   = data-booted:再加上物理引擎到货 + 造车\n');
-    console.log('网络      看到赛道   能开车     车模到位   赛道前字节  能开车前字节  全部字节');
+    console.log('网络      看到赛道   能开车     赛道前字节  能开车前字节  全部字节');
     for (const row of rows) {
-      const craft = row.craftMs === null ? '   ——   ' : `${String(row.craftMs).padStart(6)} ms`;
       console.log(
-        `${row.profile.name}  ${String(row.stagedMs).padStart(6)} ms  ${String(row.bootedMs).padStart(6)} ms  ${craft}  ` +
+        `${row.profile.name}  ${String(row.stagedMs).padStart(6)} ms  ${String(row.bootedMs).padStart(6)} ms  ` +
           `${mib(row.bytesBeforeStage).padStart(9)}  ${mib(row.bytesBeforeBoot).padStart(11)}  ${mib(row.bytesTotal).padStart(9)}`,
       );
     }
