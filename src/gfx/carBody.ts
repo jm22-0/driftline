@@ -29,7 +29,7 @@ export const GROUND_Y = -CAR.suspensionRest;
 export const WHEEL_Y = CAR.wheelRadius - CAR.suspensionRest;
 const HALF_BASE = CAR.wheelBase / 2;
 /** 轮拱开口半径:比轮胎大一圈,悬挂压到底时轮胎也不顶进车身。 */
-const ARCH_R = CAR.wheelRadius + 0.075;
+const ARCH_R = CAR.wheelRadius + 0.045;
 
 /** 材质分组。顺序就是 `addGroup` 的 materialIndex。 */
 export const enum Part {
@@ -317,9 +317,9 @@ function bodyHalfSection(z: number, out: Vector2[]): void {
     new Vector2(sill * 0.55, bottom),
     new Vector2(sill - 0.02, bottom),
     new Vector2(sill, bottom + 0.035),
-    new Vector2(w - 0.005, belly),
-    new Vector2(w - 0.02, shoulder - 0.06),
-    new Vector2(w - 0.07, shoulder - 0.004),
+    new Vector2(w - 0.03, belly),
+    new Vector2(w - 0.012, shoulder - 0.05),
+    new Vector2(w - 0.04, shoulder - 0.01),
     new Vector2(w - 0.14, shoulder),
     new Vector2(w * 0.5, top + (shoulder - top) * 0.25),
     new Vector2(0, top),
@@ -502,10 +502,10 @@ const CABIN_REAR = -1.55;
 /** 车顶高度:车高约 1.2 m(地面以上),最高点在轴距中点稍后。 */
 const roofLine = curve([
   [CABIN_REAR, crownLine(CABIN_REAR) + 0.005],
-  [-1.15, 0.6],
-  [-0.65, 0.73],
-  [-0.15, 0.76],
-  [0.25, 0.7],
+  [-1.15, 0.55],
+  [-0.65, 0.68],
+  [-0.15, 0.7],
+  [0.25, 0.64],
   [CABIN_FRONT, crownLine(CABIN_FRONT) + 0.005],
 ]);
 
@@ -529,15 +529,15 @@ export function createCabinGeometry(): BufferGeometry {
     // 座舱半宽:中段最宽,两端收成水滴。
     const taper = Math.sin(Math.PI * Math.min(1, Math.max(0, u * 1.05)));
     const wBase = 0.42 + 0.3 * Math.pow(taper, 0.45);
-    const wRoof = wBase - 0.06 - 0.22 * Math.min(1, h / 0.4);
+    const wRoof = wBase - 0.05 - 0.17 * Math.min(1, h / 0.4);
     ctrl.length = 0;
     ctrl.push(
       new Vector2(0, base),
       new Vector2(wBase * 0.6, base),
       new Vector2(wBase, base),
       new Vector2(wBase - 0.05 * h, base + 0.45 * h),
-      new Vector2(wRoof + 0.03, roof - 0.04 * Math.min(1, h * 6)),
-      new Vector2(wRoof * 0.55, roof),
+      new Vector2(wRoof + 0.015, roof - 0.022 * Math.min(1, h * 6)),
+      new Vector2(wRoof * 0.75, roof),
       new Vector2(0, roof),
     );
     smoothPolyline(ctrl, SECTION_PER, half);
@@ -758,7 +758,7 @@ export const CAR_COLORS = {
   seam: new Color(0.01, 0.01, 0.012),
   /** 日行灯(线性 HDR):压在 bloom 阈值下,白天读作亮白而不是发光棒。 */
   daytimeLight: new Color(2.2, 2.3, 2.5),
-  rim: new Color(0.48, 0.49, 0.51),
+  rim: new Color(0.2, 0.205, 0.215),
   disc: new Color(0.25, 0.25, 0.26),
   caliper: new Color(0.6, 0.06, 0.04),
   /** 尾灯基色(线性),亮度由 `setThrust` 乘上去。真车尾灯是红的。 */
