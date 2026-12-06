@@ -480,6 +480,26 @@ varying float vKerb;
 float markBand(float x, float lo, float hi) {
   float w = max(fwidth(x), 1e-4);
   return clamp((x - lo) / w + 0.5, 0.0, 1.0) * clamp((hi - x) / w + 0.5, 0.0, 1.0);
+}
+
+// 路面磨损用的哈希与值噪声。种子固定在着色器里,不碰世界 RNG。
+float wearHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float wearNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wearHash(i), wearHash(i + vec2(1.0, 0.0)), f.x),
+             mix(wearHash(i + vec2(0.0, 1.0)), wearHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// 一条细痕的高斯掩码。远处细于像素时加宽并按比例变淡,不闪也不凭空变粗变黑。
+float thinMark(float d, float width) {
+  float w = max(width, fwidth(d) * 1.5);
+  float x = d / w;
+  return exp(-0.5 * x * x) * (width / w);
 }`,
       )
       .replace(
@@ -495,12 +515,59 @@ float markBand(float x, float lo, float hi) {
   // 沥青颗粒系数:贴图采样 / 沥青基色,在 1 附近浮动。
   vec3 grain = sampledDiffuseColor.rgb / max(uMarkAsphalt, vec3(1e-3));
 
-  // 橡胶痕迹:走线上一条高斯带,只压暗、不改粗糙度。乘上颗粒的亮度,让它
-  // 嵌在沥青的颗粒里(凸起的石子先被磨黑),而不是一条匀匀的灰带。
-  float rubberD = (lateral - vRubber.x) / uRubberHalfWidth;
-  float rubberBand = exp(-0.5 * rubberD * rubberD) * step(side, uMarkHalfWidth);
+  float onRoad = step(side, uMarkHalfWidth);
+
+  /*
+   * 大尺度色斑:真实路面是一块块不同年份铺的、被太阳晒得深浅不一,补丁接缝
+   * 沿横向。没有这层,十几米宽的沥青是一张匀净的地毯 —— 这正是「模型场景」
+   * 的观感来源之一。
+   */
+  float patchTone = wearNoise(vec2(lateral * 0.09, arc * 0.025)) * 0.6 + wearNoise(vec2(lateral * 0.4, arc * 0.11)) * 0.4;
+  diffuseColor.rgb *= 0.86 + 0.28 * patchTone;
+
+  /*
+   * 橡胶痕迹:走线上**左右两道轮迹**,而不是一条匀匀的灰带 —— 真车压出来的
+   * 就是两条,中间车底那一条反而浅。沿弧长有疏密变化。乘上颗粒的亮度,让它
+   * 嵌在沥青颗粒里(凸起的石子先被磨黑)。
+   */
+  float rd = lateral - vRubber.x;
+  float tracks = exp(-0.5 * pow((rd - 0.78) / 0.42, 2.0)) + exp(-0.5 * pow((rd + 0.78) / 0.42, 2.0));
+  float broad = exp(-0.5 * pow(rd / uRubberHalfWidth, 2.0));
+  float rubberBand = (0.75 * tracks + 0.35 * broad) * onRoad;
+  rubberBand *= 0.65 + 0.7 * wearNoise(vec2(arc * 0.04, 7.0));
   float rubberGrain = clamp(dot(grain, vec3(0.3333)), 0.6, 1.4);
   diffuseColor.rgb *= 1.0 - clamp(vRubber.y * rubberBand * rubberGrain, 0.0, 0.9);
+
+  /*
+   * 刹车/甩尾留下的黑色胎痕:按 18 米一格,每格最多两组,弯里(橡胶强)出现得多。
+   * 每组是左右两道细痕,沿弧长横向漂移一点、渐隐。
+   */
+  float skid = 0.0;
+  float cell = floor(arc / 18.0);
+  float cellT = fract(arc / 18.0);
+  for (int k = 0; k < 2; k++) {
+    vec2 id = vec2(cell, float(k));
+    float h0 = wearHash(id);
+    if (h0 > vRubber.y * 1.6 + 0.08) continue;
+    float h1 = wearHash(id + 17.0);
+    float h2 = wearHash(id + 41.0);
+    float startT = h1 * 0.4;
+    float len = 0.25 + 0.5 * h2;
+    float t = (cellT - startT) / len;
+    if (t < 0.0 || t > 1.0) continue;
+    float lat0 = vRubber.x + (wearHash(id + 5.0) - 0.5) * 3.0 + (h2 - 0.5) * 1.6 * t * t;
+    float fade = smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.55, 1.0, t));
+    float d = lateral - lat0;
+    skid = max(skid, (thinMark(d - 0.78, 0.11) + thinMark(d + 0.78, 0.11)) * fade * (0.5 + 0.4 * h1));
+  }
+  diffuseColor.rgb *= 1.0 - clamp(skid * onRoad, 0.0, 0.75);
+
+  /*
+   * 路缘积尘:车很少压到的边上 2~3 米,风吹来的沙土薄薄盖一层,斑驳不连续。
+   */
+  float dustZone = smoothstep(uMarkHalfWidth - 2.8, uMarkHalfWidth - 0.2, side) * onRoad;
+  float dust = dustZone * smoothstep(0.35, 0.8, wearNoise(vec2(lateral * 0.7, arc * 0.12)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * uMarkShoulder * grain, dust * 0.4);
 
   // 路肩:从路面边缘起,反照率渐变到地形色 —— 和几何上那段高度渐变
   // (Course.buildRibbon)是同一件事的两面。
@@ -541,7 +608,9 @@ float markBand(float x, float lo, float hi) {
     grid = max(grid, max(front, sides));
   }
 
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * uMarkPaint * paintGrain, max(edge, grid * lineEnabled));
+  // 漆面磨损:边线一段段掉漆、发灰,不是一条崭新的白线。
+  float paintWear = 0.55 + 0.45 * smoothstep(0.25, 0.6, wearNoise(vec2(arc * 0.35, lateral * 1.7)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * uMarkPaint * paintGrain, max(edge * paintWear, grid * lineEnabled));
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * uMarkStart * paintGrain, start);
 }`,
       );
@@ -692,6 +761,26 @@ varying vec2 vPitPos;
 float pitBand(float x, float lo, float hi) {
   float w = max(fwidth(x), 1e-4);
   return clamp((x - lo) / w + 0.5, 0.0, 1.0) * clamp((hi - x) / w + 0.5, 0.0, 1.0);
+}
+
+// 路面磨损用的哈希与值噪声。种子固定在着色器里,不碰世界 RNG。
+float wearHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float wearNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wearHash(i), wearHash(i + vec2(1.0, 0.0)), f.x),
+             mix(wearHash(i + vec2(0.0, 1.0)), wearHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// 一条细痕的高斯掩码。远处细于像素时加宽并按比例变淡,不闪也不凭空变粗变黑。
+float thinMark(float d, float width) {
+  float w = max(width, fwidth(d) * 1.5);
+  float x = d / w;
+  return exp(-0.5 * x * x) * (width / w);
 }`,
       )
       .replace(
