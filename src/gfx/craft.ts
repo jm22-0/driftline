@@ -12,6 +12,12 @@ import {
 } from 'three';
 import {
   CAR_COLORS,
+  HEADLIGHT_LENSES,
+  bodyStrip,
+  bodySurfacePoint,
+  daytimeLightPath,
+  headlightPath,
+  panelSeamPaths,
   REAR_PANEL,
   WHEEL_Y,
   createArchLinerGeometry,
@@ -110,12 +116,13 @@ export function createProceduralCraft(_rng: Rng, palette: Palette): Craft {
   for (const z of [CAR.wheelBase / 2, -CAR.wheelBase / 2]) {
     for (const sign of [-1, 1]) {
       const liner = new Mesh(linerGeometry, trim);
-      liner.position.set(sign * (CAR.trackWidth / 2 - 0.05), WHEEL_Y, z);
+      liner.position.set(sign * (CAR.trackWidth / 2 - 0.06), WHEEL_Y, z);
       group.add(liner);
     }
   }
 
   addMirrors(group, paint, glass);
+  addPanelDetails(group, lamp);
   addRearDetails(group, trim, tailLamp);
 
   const glow = new Color();
@@ -158,6 +165,46 @@ export function createProceduralCraft(_rng: Rng, palette: Palette): Craft {
       });
     },
   };
+}
+
+/**
+ * 钣金缝、日行灯、前灯透镜、门把手。
+ *
+ * 这些是「近看像真车」的那一层:没有缝的车身读起来是一整块塑料壳。缝本身
+ * 只有几毫米宽,车身网格一格五六厘米,做不成分组,所以贴表面另造细带。
+ */
+function addPanelDetails(parent: Group, lampMaterial: MeshPhysicalMaterial): void {
+  const seam = new MeshStandardMaterial({ color: CAR_COLORS.seam, roughness: 0.85, metalness: 0 });
+  for (const path of panelSeamPaths()) {
+    parent.add(new Mesh(bodyStrip(path, 0.006, 0.002), seam));
+  }
+  // 门把手:嵌在门上部的一道暗槽。
+  const handlePath: [number, number][] = [];
+  for (let i = 0; i <= 6; i++) handlePath.push([-0.12 - 0.16 * (i / 6), 24.5]);
+  parent.add(new Mesh(bodyStrip(handlePath, 0.022, 0.003), seam));
+
+  // 灯罩:底下一圈黑框,上面一层亮面灯罩,边缘才利落。
+  const bezel = new MeshStandardMaterial({ color: CAR_COLORS.trim, roughness: 0.4, metalness: 0.2 });
+  parent.add(new Mesh(bodyStrip(headlightPath(), 0.085, 0.002), bezel));
+  parent.add(new Mesh(bodyStrip(headlightPath(), 0.066, 0.003), lampMaterial));
+
+  // 日行灯:白天也亮的一道细灯条,前脸最容易被认出的特征。
+  const drl = new MeshBasicMaterial({ color: CAR_COLORS.daytimeLight });
+  parent.add(new Mesh(bodyStrip(daytimeLightPath(), 0.012, 0.004), drl));
+
+  // 透镜:灯罩下面两颗半球,反射环境读出「灯组」而不是一块灰玻璃。
+  const lens = new SphereGeometry(0.024, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  lens.rotateZ(-Math.PI / 2);
+  const p: [number, number, number] = [0, 0, 0];
+  for (const [z, h] of HEADLIGHT_LENSES) {
+    bodySurfacePoint(z, h, p);
+    for (const sx of [1, -1]) {
+      const m = new Mesh(lens, lampMaterial);
+      m.position.set(sx * (p[0] - 0.012), p[1], p[2]);
+      m.scale.x = sx;
+      parent.add(m);
+    }
+  }
 }
 
 /**

@@ -109,8 +109,8 @@ const shoulderLine = curve([
   [-HALF_BASE + 0.45, 0.4],
   [0.1, 0.31],
   [HALF_BASE - 0.15, 0.33],
-  [HALF_BASE + 0.35, 0.27],
-  [FRONT - 0.15, 0.1],
+  [HALF_BASE + 0.35, 0.23],
+  [FRONT - 0.15, 0.08],
   [FRONT, -0.04],
 ]);
 
@@ -287,38 +287,186 @@ const SECTION_PER = 4;
  */
 export function createBodyGeometry(): BufferGeometry {
   const rings: [number, number, number][][] = [];
-  const ctrl: Vector2[] = [];
   const half: Vector2[] = [];
   for (let i = 0; i <= BODY_STATIONS; i++) {
     // 头尾加密:曲率集中在两端。
     const u = i / BODY_STATIONS;
     const z = REAR + (FRONT - REAR) * (0.5 - 0.5 * Math.cos(Math.PI * u));
-    const w = widthLine(z);
-    const floor = floorLine(z);
-    const bottom = Math.max(floor, archTop(z));
-    const crown = crownLine(z);
-    const shoulder = Math.max(shoulderLine(z), bottom + 0.05);
-    const top = Math.min(crown, shoulder);
-    // 门槛内收:真车的侧裙比翼子板窄一截,下半身才有体积感。
-    const sill = w - 0.07;
-    const belly = bottom + (shoulder - bottom) * 0.42;
-    ctrl.length = 0;
-    ctrl.push(
-      new Vector2(0, bottom),
-      new Vector2(sill * 0.55, bottom),
-      new Vector2(sill - 0.02, bottom),
-      new Vector2(sill, bottom + 0.035),
-      new Vector2(w - 0.005, belly),
-      new Vector2(w - 0.02, shoulder - 0.06),
-      new Vector2(w - 0.07, shoulder - 0.004),
-      new Vector2(w - 0.14, shoulder),
-      new Vector2(w * 0.5, top + (shoulder - top) * 0.25),
-      new Vector2(0, top),
-    );
-    smoothPolyline(ctrl, SECTION_PER, half);
+    bodyHalfSection(z, half);
     rings.push(mirrorRing(half, z));
   }
   return gridGeometry(rings, true, classifyBody);
+}
+
+const sectionCtrl: Vector2[] = [];
+
+/** 下车身在 z 处的半截面(+X 一侧),从底部中线到顶部中线。 */
+function bodyHalfSection(z: number, out: Vector2[]): void {
+  const w = widthLine(z);
+  const floor = floorLine(z);
+  const bottom = Math.max(floor, archTop(z));
+  const crown = crownLine(z);
+  const shoulder = Math.max(shoulderLine(z), bottom + 0.05);
+  const top = Math.min(crown, shoulder);
+  // 门槛内收:真车的侧裙比翼子板窄一截,下半身才有体积感。
+  const sill = w - 0.07;
+  const belly = bottom + (shoulder - bottom) * 0.42;
+  sectionCtrl.length = 0;
+  sectionCtrl.push(
+    new Vector2(0, bottom),
+    new Vector2(sill * 0.55, bottom),
+    new Vector2(sill - 0.02, bottom),
+    new Vector2(sill, bottom + 0.035),
+    new Vector2(w - 0.005, belly),
+    new Vector2(w - 0.02, shoulder - 0.06),
+    new Vector2(w - 0.07, shoulder - 0.004),
+    new Vector2(w - 0.14, shoulder),
+    new Vector2(w * 0.5, top + (shoulder - top) * 0.25),
+    new Vector2(0, top),
+  );
+  smoothPolyline(sectionCtrl, SECTION_PER, out);
+}
+
+const surfHalf: Vector2[] = [];
+
+/** 车身表面上 (z, h) 处的点(+X 一侧);h 是半截面序号,可以是小数。 */
+export function bodySurfacePoint(z: number, h: number, out: [number, number, number]): void {
+  bodyHalfSection(z, surfHalf);
+  const i = Math.max(0, Math.min(surfHalf.length - 2, Math.floor(h)));
+  const t = h - i;
+  const a = surfHalf[i] as Vector2;
+  const b = surfHalf[i + 1] as Vector2;
+  out[0] = a.x + (b.x - a.x) * t;
+  out[1] = a.y + (b.y - a.y) * t;
+  out[2] = z;
+}
+
+/**
+ * 贴着车身表面走的一条细带:缝线、日行灯、门把手都用它。
+ *
+ * 缝线做不成网格分组 —— 车身网格一格五六厘米,真车的缝是几毫米。所以单独
+ * 造一条沿表面、离开 `lift` 的细带。`path` 是 (z, h) 点列;`side` 为 −1 时
+ * 镜像到车右侧。
+ */
+export function bodyStrip(
+  path: readonly (readonly [number, number])[],
+  width: number,
+  lift: number,
+  sides: readonly (1 | -1)[] = [1, -1],
+): BufferGeometry {
+  const positions: number[] = [];
+  const index: number[] = [];
+  const p = [0, 0, 0] as [number, number, number];
+  const pz = [0, 0, 0] as [number, number, number];
+  const ph = [0, 0, 0] as [number, number, number];
+  for (const sx of sides) {
+    const base = positions.length / 3;
+    for (let i = 0; i < path.length; i++) {
+      const [z, h] = path[i] as readonly [number, number];
+      bodySurfacePoint(z, h, p);
+      bodySurfacePoint(z + 0.004, h, pz);
+      bodySurfacePoint(z, h + 0.05, ph);
+      // 表面法线 = 沿截面方向 × 沿 Z 方向(+X 侧朝外)。
+      const ax = ph[0] - p[0];
+      const ay = ph[1] - p[1];
+      const az = ph[2] - p[2];
+      const bx = pz[0] - p[0];
+      const by = pz[1] - p[1];
+      const bz = pz[2] - p[2];
+      let nx = ay * bz - az * by;
+      let ny = az * bx - ax * bz;
+      let nz = ax * by - ay * bx;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      nx /= nl;
+      ny /= nl;
+      nz /= nl;
+      // 沿路径的切向。
+      const [z0, h0] = path[Math.max(0, i - 1)] as readonly [number, number];
+      const [z1, h1] = path[Math.min(path.length - 1, i + 1)] as readonly [number, number];
+      bodySurfacePoint(z0, h0, pz);
+      bodySurfacePoint(z1, h1, ph);
+      let tx = ph[0] - pz[0];
+      let ty = ph[1] - pz[1];
+      let tz = ph[2] - pz[2];
+      const tl = Math.hypot(tx, ty, tz) || 1;
+      tx /= tl;
+      ty /= tl;
+      tz /= tl;
+      // 带宽方向 = 法线 × 切向。
+      const wx = ny * tz - nz * ty;
+      const wy = nz * tx - nx * tz;
+      const wz = nx * ty - ny * tx;
+      for (const sgn of [-1, 1]) {
+        const x = p[0] + nx * lift + wx * sgn * width * 0.5;
+        positions.push(sx * x, p[1] + ny * lift + wy * sgn * width * 0.5, p[2] + nz * lift + wz * sgn * width * 0.5);
+      }
+    }
+    for (let i = 0; i + 1 < path.length; i++) {
+      const a = base + i * 2;
+      // 两面都画:细带朝向随路径方向变,逐条核绕序不值。
+      index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2, a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** 前灯带下沿的日行灯路径,跟 `classifyBody` 里的前灯分组同一条斜线。 */
+export function daytimeLightPath(): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i <= 20; i++) {
+    const t = 0.08 + 0.84 * (i / 20);
+    out.push([FRONT - 0.5 + 0.44 * t, 21 + t * 4 + 0.7]);
+  }
+  return out;
+}
+
+/**
+ * 前灯罩路径:车头两角肩棱上一条斜长的灯带。用细带而不是网格分组 ——
+ * 分组的边界会沿网格走出台阶,灯是人眼最先看的地方,台阶藏不住。
+ */
+export function headlightPath(): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i <= 20; i++) {
+    const t = 0.04 + 0.92 * (i / 20);
+    out.push([FRONT - 0.5 + 0.44 * t, 21 + t * 4 + 2]);
+  }
+  return out;
+}
+
+/** 前灯里两颗透镜的位置 (z, h)。 */
+export const HEADLIGHT_LENSES: readonly (readonly [number, number])[] = [
+  [FRONT - 0.36, 21 + ((0.14) / 0.44) * 4 + 2.3],
+  [FRONT - 0.24, 21 + ((0.26) / 0.44) * 4 + 2.3],
+];
+
+/** 门缝、机盖缝、发动机盖缝:一组 (z, h) 折线,细分后交给 `bodyStrip`。 */
+export function panelSeamPaths(): (readonly [number, number])[][] {
+  const line = (z0: number, h0: number, z1: number, h1: number, n = 24): [number, number][] => {
+    const out: [number, number][] = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      out.push([z0 + (z1 - z0) * t, h0 + (h1 - h0) * t]);
+    }
+    return out;
+  };
+  const doorFront = HALF_BASE - ARCH_R - 0.06;
+  const doorRear = -0.42;
+  return [
+    // 车门前后缝(微微后倾)和下缝。
+    line(doorFront, 13.2, doorFront - 0.05, 27.5),
+    line(doorRear, 13.2, doorRear + 0.04, 27.5),
+    line(doorFront, 13.2, doorRear, 13.2, 32),
+    // 前机盖:两条纵缝沿肩棱内侧,一条横缝在风挡根部前。
+    line(FRONT - 0.12, 30.5, 0.98, 31.2),
+    line(0.98, 31.2, 0.98, 36),
+    // 发动机盖:座舱后、尾板前的一块。
+    line(-1.6, 31.5, -2.0, 31.5),
+    line(-2.0, 31.5, -2.0, 36),
+  ];
 }
 
 /*
@@ -335,12 +483,6 @@ function classifyBody(c: Cell): Part {
   }
   // 底板和门槛下角。
   if (h < 12) return Part.Trim;
-  // 前大灯:车头两角肩棱上一条斜长的灯带。
-  if (z > FRONT - 0.5 && z < FRONT - 0.06 && h > 21 && h < 30) {
-    const t = (z - (FRONT - 0.5)) / 0.44;
-    const lo = 21 + t * 4;
-    if (h > lo && h < lo + 4) return Part.Lamp;
-  }
   // 前进气口:车头下半部。
   if (z > FRONT - 0.2 && h < 19) return Part.Trim;
   // 侧裙:门槛上一条黑色饰板,把车身视觉上抬高、压低重心感。
@@ -585,7 +727,7 @@ function fixOutward(g: BufferGeometry): void {
 /** 轮拱内衬:半个开口圆柱,黑色,挡住从轮拱里看穿车身。 */
 export function createArchLinerGeometry(): BufferGeometry {
   const r = ARCH_R - 0.005;
-  const w = 0.36;
+  const w = 0.19;
   const steps = 16;
   const positions: number[] = [];
   const index: number[] = [];
@@ -613,7 +755,10 @@ export const CAR_COLORS = {
   lamp: new Color(0.55, 0.58, 0.62),
   glass: new Color(0.02, 0.025, 0.032),
   tire: new Color(0.04, 0.04, 0.045),
-  rim: new Color(0.62, 0.63, 0.65),
+  seam: new Color(0.01, 0.01, 0.012),
+  /** 日行灯(线性 HDR):压在 bloom 阈值下,白天读作亮白而不是发光棒。 */
+  daytimeLight: new Color(2.2, 2.3, 2.5),
+  rim: new Color(0.48, 0.49, 0.51),
   disc: new Color(0.25, 0.25, 0.26),
   caliper: new Color(0.6, 0.06, 0.04),
   /** 尾灯基色(线性),亮度由 `setThrust` 乘上去。真车尾灯是红的。 */
