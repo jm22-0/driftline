@@ -19,6 +19,8 @@ import { gridPlacement } from '../game/startGrid';
 import { cornerRowMask } from './corners';
 import { createBrakeBoards } from './brakeBoards';
 import { createStartFacilities } from './startFacilities';
+import { createLandscape } from './landscape';
+import { createSurroundings, planSurroundings } from './surroundings';
 import { createTrackside } from './trackside';
 import { createTireWalls } from './tireWalls';
 
@@ -143,6 +145,8 @@ export function createTrackMesh(
   group.add(createBrakeBoards(course, pit));
   group.add(createStartFacilities(course, palette, pit));
   group.add(createTrackside(course, palette, pit));
+  group.add(createSurroundings(course, pit));
+  group.add(createLandscape(course, palette, pit, planSurroundings(course, pit)));
   const tireWalls = createTireWalls(course);
   if (tireWalls !== null) {
     group.add(tireWalls);
