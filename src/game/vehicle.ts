@@ -13,7 +13,7 @@ import {
   frameSlot,
   wheelSlot,
 } from './diagnostics';
-import { CAR, REFERENCE_TOP_SPEED, TIRE, VEHICLE } from './tuning';
+import { CAR, REFERENCE_TOP_SPEED, TIRE, TIRE_WALL, VEHICLE } from './tuning';
 import { FuelTank } from './fuel';
 import { pitLimiterScale } from './pitLane';
 import {
@@ -1158,16 +1158,19 @@ export class Vehicle {
       return;
     }
 
-    const restitution = 1 + CAR.wallRestitution;
+    // 轮胎墙(第八十五节)弹得少、拖得多;混凝土墙照旧,逐位不变。
+    const soft = wall > 0 ? this.hit.softRight : this.hit.softLeft;
+    const restitution = 1 + (soft ? TIRE_WALL.restitution : CAR.wallRestitution);
+    const wallFriction = soft ? TIRE_WALL.friction : CAR.wallFriction;
     this.velocity.addScaledVector(scratch, -inwardSpeed * restitution);
 
     // 护墙摩擦力: 沿车身前进方向阻尼速度与偏航角速度
     const fwdSpeed = this.velocity.dot(chassisForward);
     this.velocity.addScaledVector(
       chassisForward,
-      -fwdSpeed * Math.min(1, CAR.wallFriction * 10 * dt),
+      -fwdSpeed * Math.min(1, wallFriction * 10 * dt),
     );
-    const dampedWy = s.wy * Math.max(0, 1 - CAR.wallFriction * 10 * dt);
+    const dampedWy = s.wy * Math.max(0, 1 - wallFriction * 10 * dt);
 
     this.physics.setVelocity(
       this.body,

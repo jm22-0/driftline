@@ -3,7 +3,8 @@ import type { GroundHit, GroundQuery } from './groundQuery';
 import { type PitLane, pitLaneWidthAt, pitRowIndex, pitWallAtRow } from './pitLane';
 import { TerrainNoise } from './terrainNoise';
 import type { TrackLayout } from './trackLayout';
-import { TRACK } from './tuning';
+import { planTireWalls, tireWallShare } from './tireWalls';
+import { TIRE_WALL, TRACK } from './tuning';
 
 const normalScratch = new Float32Array(3);
 
@@ -61,6 +62,8 @@ export class Course implements GroundQuery {
 
   /** 维修道。`null` = 这条赛道没有维修道(测试里造一个裸 `Course` 时)。 */
   readonly pit: PitLane | null;
+  /** 每一行哪一侧有轮胎墙,见 `planTireWalls()`。画面读的也是这张表。 */
+  readonly tireWalls: Int8Array;
 
   private readonly terrain: TerrainNoise;
   private readonly rows: number;
@@ -101,6 +104,7 @@ export class Course implements GroundQuery {
     this.lateralStep = (this.outerHalfWidth * 2) / LATERAL_DIVISIONS;
     this.rows = layout.samples.length;
     this.pit = pit;
+    this.tireWalls = planTireWalls(layout, pit);
 
     this.terrain = new TerrainNoise(rng.fork(), {
       scale: TRACK.terrainScale,
@@ -258,8 +262,14 @@ export class Course implements GroundQuery {
       out.arc = arc;
       out.tangentX = a.tangentX;
       out.tangentZ = a.tangentZ;
-      out.wallLeft = -this.outerHalfWidth;
-      out.wallRight = openToPit ? pitOuter : this.outerHalfWidth;
+      // 轮胎墙把墙面往里挪出轮胎的厚度;头尾按段内参数插值成楔形,见
+      // `tireWallShare()`。没有轮胎墙的行两个比例都是 0,和原来逐位相同。
+      const softL = tireWallShare(this.tireWalls, bestRow, bestT, -1);
+      const softR = openToPit ? 0 : tireWallShare(this.tireWalls, bestRow, bestT, 1);
+      out.wallLeft = -this.outerHalfWidth + softL * TIRE_WALL.depth;
+      out.wallRight = openToPit ? pitOuter : this.outerHalfWidth - softR * TIRE_WALL.depth;
+      out.softLeft = softL > 0;
+      out.softRight = softR > 0;
     };
     applyTrackFields();
 
@@ -271,6 +281,8 @@ export class Course implements GroundQuery {
         // 维修道里,内侧是隔离墙(缺口处则一路通回赛道),外侧是自己的外墙。
         out.wallLeft = openToPit ? -this.outerHalfWidth : pit.lateralMin;
         out.wallRight = pitOuter;
+        out.softLeft = false;
+        out.softRight = false;
         this.fillFromPit(x, z, pitRow, bestT, lateral, out);
         return;
       }
@@ -843,6 +855,8 @@ export class Course implements GroundQuery {
     out.tangentZ = 1;
     out.wallLeft = Number.NEGATIVE_INFINITY;
     out.wallRight = Number.POSITIVE_INFINITY;
+    out.softLeft = false;
+    out.softRight = false;
   }
 
   private cellIndexAt(x: number, z: number): number {
