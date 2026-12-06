@@ -175,6 +175,7 @@ function createRibbon(course: Course, rng: Rng, palette: Palette, pit: PitLane |
   // 归一化的路面/路肩分界。lateral 是 -1..1,覆盖含路肩的外缘半宽。
   const roadEdge = course.halfWidth / course.outerHalfWidth;
   const rowCount = course.layout.samples.length;
+  const columnWidth = course.lateralStep / course.outerHalfWidth;
   const rowTriangles = triangles / rowCount;
 
   /*
@@ -198,7 +199,7 @@ function createRibbon(course: Course, rng: Rng, palette: Palette, pit: PitLane |
    * - `0.5`:只画边线,路肩保持沥青 —— 引道那几行里**边线所在的那一列**;
    * - `0`:都不画 —— 引道本身(涂了维修道的颜色)。
    *
-   * 要分三档是因为边线落在第 5 列(5.8~8.7 米),而路肩渐变从 7.5 米就开始;
+   * 要分三档是因为边线所在那一列横跨路面边缘,而路肩渐变从路面边缘就开始;
    * 只分两档的话,引道那几行里这一列会先渐变成沙地色、到 8.7 米再硬接回引道的
    * 沥青色,切出一道看得见的边。
    */
@@ -206,8 +207,10 @@ function createRibbon(course: Course, rng: Rng, palette: Palette, pit: PitLane |
     const row = Math.floor(t / rowTriangles);
     const signed = lateral[t] ?? 0;
     const approachRow = pit !== null && pitRowIndex(pit, row) >= 0 && !pitWallAtRow(pit, row);
-    const approach = approachRow && signed > roadEdge;
-    const edgeColumnOnApproach = approachRow && !approach && signed > 0 && signed + 0.1 > roadEdge;
+    // 按格算而不是按三角形心:形心离格中心有 1/3 格的偏差,路宽一变就会判错格。
+    const colLeft = -1 + Math.floor((signed + 1) / columnWidth) * columnWidth;
+    const approach = approachRow && colLeft >= roadEdge;
+    const edgeColumnOnApproach = approachRow && !approach && colLeft + columnWidth > roadEdge;
     const marking = approach ? 0 : edgeColumnOnApproach ? 0.5 : 1;
     if (approach) {
       tint.copy(palette.pitApron);
