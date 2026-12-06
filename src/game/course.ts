@@ -68,7 +68,7 @@ export class Course implements GroundQuery {
   private readonly terrain: TerrainNoise;
   private readonly rows: number;
   private readonly columns = LATERAL_DIVISIONS + 1;
-  private readonly lateralStep: number;
+  readonly lateralStep: number;
 
   private readonly vx: Float64Array;
   private readonly vy: Float64Array;
