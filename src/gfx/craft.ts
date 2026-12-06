@@ -246,7 +246,7 @@ function addRearDetails(parent: Group, trim: MeshStandardMaterial, tailLamp: Mes
 /** 后视镜:镜壳车漆色,镜面朝后。挂在 A 柱根部外侧。 */
 function addMirrors(parent: Group, paint: MeshPhysicalMaterial, glass: MeshPhysicalMaterial): void {
   const shell = new SphereGeometry(1, 14, 10);
-  shell.scale(0.075, 0.05, 0.11);
+  shell.scale(0.05, 0.038, 0.085);
   const face = new CircleGeometry(1, 14);
   face.scale(0.065, 0.04, 1);
   face.rotateY(Math.PI);
@@ -287,7 +287,7 @@ function createWheels(parent: Group): readonly WheelNode[] {
    * 轮辋不给高 metalness:强 IBL 下高金属度轮辋会反射整片天空、烧成一块白饼
    * (这个坑踩过三次)。真铝合金轮毂有涂层,漫反射占大头。
    */
-  const rimMaterial = new MeshStandardMaterial({ color: CAR_COLORS.rim, roughness: 0.45, metalness: 0.5 });
+  const rimMaterial = new MeshStandardMaterial({ color: CAR_COLORS.rim, roughness: 0.32, metalness: 0.75 });
   const discMaterial = new MeshStandardMaterial({ color: CAR_COLORS.disc, roughness: 0.5, metalness: 0.7 });
   const caliperMaterial = new MeshStandardMaterial({ color: CAR_COLORS.caliper, roughness: 0.45, metalness: 0.1 });
 
