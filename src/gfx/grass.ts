@@ -33,7 +33,7 @@ const TEX = 64;
 const BAND_START = 1.2;
 const BAND_WIDTH = 24;
 /** 每个赛道采样行、每一侧最多几丛。 */
-const PER_ROW = 12;
+const PER_ROW = 26;
 
 interface GrassStyle {
   density: number;
@@ -43,7 +43,7 @@ interface GrassStyle {
 
 function styleFor(theme: string): GrassStyle {
   // 颜色是线性反照率,和地形色板同一量级,只是更绿/更黄,免得草从地面上「浮」出来。
-  if (theme === '荒漠') return { density: 0.45, color: [0.2, 0.16, 0.08], height: 0.55 };
+  if (theme === '荒漠') return { density: 0.55, color: [0.2, 0.16, 0.08], height: 0.6 };
   if (theme === '火山') return { density: 0.4, color: [0.06, 0.07, 0.035], height: 0.45 };
   return { density: 0.9, color: [0.085, 0.11, 0.045], height: 0.6 };
 }

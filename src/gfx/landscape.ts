@@ -501,17 +501,18 @@ function createTrees(
 
 /** 铁丝网贴图:菱形网格,透明底。用 alpha 裁剪(见材质处的 alphaHash)而不是半透明混合 —— 几公里长的透明面排序会闪。 */
 export function meshFencePixels(): Uint8Array {
-  const n = 32;
+  // 64 像素铺 1.2 米、铁丝 1 像素宽(~2 厘米):原来 32 像素 2 像素宽,近看像 7 厘米粗的白栅栏。
+  const n = 64;
   const data = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
-      const a = (x + y) % 16;
-      const b = (x - y + 32) % 16;
-      const wire = a < 2 || b < 2;
+      const a = (x + y) % 32;
+      const b = (x - y + 64) % 32;
+      const wire = a < 1 || b < 1;
       const o = (y * n + x) * 4;
-      data[o] = 120;
-      data[o + 1] = 124;
-      data[o + 2] = 128;
+      data[o] = 96;
+      data[o + 1] = 99;
+      data[o + 2] = 102;
       data[o + 3] = wire ? 255 : 0;
     }
   }
@@ -579,7 +580,7 @@ function createFences(course: Course, pit: PitLane | null): Group {
     g.setAttribute('position', new BufferAttribute(new Float32Array(netPos), 3));
     g.setAttribute('uv', new BufferAttribute(new Float32Array(netUv), 2));
     g.computeVertexNormals();
-    const tex = new DataTexture(meshFencePixels(), 32, 32, RGBAFormat, UnsignedByteType);
+    const tex = new DataTexture(meshFencePixels(), 64, 64, RGBAFormat, UnsignedByteType);
     tex.wrapS = RepeatWrapping;
     tex.wrapT = RepeatWrapping;
     tex.generateMipmaps = true;
@@ -598,8 +599,9 @@ function createFences(course: Course, pit: PitLane | null): Group {
          */
         alphaHash: true,
         side: DoubleSide,
-        roughness: 0.5,
-        metalness: 0.6,
+        // 镀锌铁丝是哑光的;金属度高了会把整片亮天空反射进来,网读成一面白墙。
+        roughness: 0.65,
+        metalness: 0.35,
       }),
     );
     net.name = 'catch-fence-net';
