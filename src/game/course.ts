@@ -50,7 +50,7 @@ const ARC_LINE_EPSILON = 0.05;
 
 /**
  * `surfaceEdgeDistance()` 在空间索引覆盖范围之外的返回值。索引向外铺了
- * `terrainFlattenRadius`(130 米),所以这只出现在离路面很远的地方。
+ * `terrainFlattenRadius`(360 米),所以这只出现在离路面很远的地方。
  */
 export const FAR_FROM_SURFACE = 1e4;
 
@@ -185,7 +185,7 @@ export class Course implements GroundQuery {
    */
   private blendTerrain(trackY: number, lateral: number, x: number, z: number): number {
     const blend = smoothstep(
-      this.outerHalfWidth,
+      this.outerHalfWidth + TRACK.terrainFlatCore,
       this.outerHalfWidth + TRACK.terrainFlattenRadius,
       lateral,
     );

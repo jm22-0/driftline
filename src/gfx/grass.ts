@@ -31,9 +31,9 @@ import { pitRowIndex, type PitLane } from '../game/pitLane';
 const TEX = 64;
 /** 草带从护墙外多远开始、延伸多宽(米)。 */
 const BAND_START = 1.2;
-const BAND_WIDTH = 24;
+const BAND_WIDTH = 70;
 /** 每个赛道采样行、每一侧最多几丛。 */
-const PER_ROW = 26;
+const PER_ROW = 40;
 
 interface GrassStyle {
   density: number;
