@@ -95,6 +95,7 @@ export type { CourseKind } from './stage';
 
 export class World {
   readonly scene: Scene;
+  private savedFog: Scene['fog'] = null;
   readonly field: GroundQuery;
   readonly vehicle: Vehicle;
   readonly chase: ChaseCamera;
@@ -713,6 +714,15 @@ export class World {
       throw new RangeError(`未知机位 "${preset}",可用:${CAMERA_PRESET_NAMES.join(', ')}`);
     }
     this.preset = preset;
+    /*
+     * 俯瞰调试机位在一千多米高,距离雾会把整张图盖成一片灰 —— 雾是给地面视角做
+     * 大气透视的,这个机位只用来看赛道构图。原来靠走廊外的山撑住画面明暗,
+     * 赛道周边压平之后(HANDOFF 第一百零四节)就只剩雾了。
+     */
+    if (this.scene.fog !== null) {
+      this.savedFog ??= this.scene.fog;
+    }
+    this.scene.fog = preset === MAP_PRESET ? null : this.savedFog;
     if (preset === 'chase') {
       this.chase.snapTo(this.vehicle);
     } else {

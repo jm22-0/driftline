@@ -9,8 +9,11 @@ import { TRACK } from '../game/tuning';
 
 /** 地形网格的格子边长(米)。背景地形,不需要赛道那种精度。 */
 const CELL = 9;
-/** 赛道 AABB 之外再铺多远。够远到地平线上看不到边界。 */
-const MARGIN = 420;
+/**
+ * 赛道 AABB 之外再铺多远。够远到地平线上看不到边界。压平走廊加宽到 360 米之后,
+ * 山只剩走廊外这一圈,所以从 420 放到 720,远景还留得住起伏的轮廓。
+ */
+const MARGIN = 720;
 
 /**
  * 地形在路面下面**留多少不切**(米)。着色器丢掉「离路面外缘向里超过这么多」
@@ -79,10 +82,15 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
    * 写实材质靠「平滑着色 + 法线贴图」出细节;用面法线的话地形就是一堆折面,
    * 贴多好的图都盖不住那个棱。
    */
-  const normalAt = (wx: number, wz: number, out: number[]): void => {
-    const e = CELL * 0.5;
-    const dx = (course.terrainHeightAt(wx + e, wz) - course.terrainHeightAt(wx - e, wz)) / (2 * e);
-    const dz = (course.terrainHeightAt(wx, wz + e) - course.terrainHeightAt(wx, wz - e)) / (2 * e);
+  const normalAt = (ix: number, iz: number, out: number[]): void => {
+    // 用压平后的格点高度求梯度。原来用裸噪声:走廊里地面是平的,法线却还是山的,
+    // 平地上画出一片片根本不存在的山影。
+    const x0 = Math.max(0, ix - 1);
+    const x1 = Math.min(cols, ix + 1);
+    const z0 = Math.max(0, iz - 1);
+    const z1 = Math.min(rows, iz + 1);
+    const dx = (heightAt(x1, iz) - heightAt(x0, iz)) / ((x1 - x0) * CELL);
+    const dz = (heightAt(ix, z1) - heightAt(ix, z0)) / ((z1 - z0) * CELL);
     const inv = 1 / Math.hypot(-dx, 1, -dz);
     out[0] = -dx * inv;
     out[1] = inv;
@@ -91,6 +99,7 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
   const normalScratch = [0, 1, 0];
   const hit = createGroundHit();
   const tint = new Color();
+  const meadow = meadowTint(palette.themeName);
 
   // 每个格点问一次,不是每个三角形的每个角问一次(一个格点被六个三角共用)。
   const onTrack = new Uint8Array((cols + 1) * (rows + 1));
@@ -107,6 +116,14 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
   const onTrackAt = (ix: number, iz: number): boolean => onTrack[iz * (cols + 1) + ix] === 1;
   const edgeAt = (ix: number, iz: number): number => edge[iz * (cols + 1) + ix] ?? 0;
   const edges: number[] = [];
+  const corridor = new Float32Array((cols + 1) * (rows + 1));
+  for (let iz = 0; iz <= rows; iz++) {
+    for (let ix = 0; ix <= cols; ix++) {
+      corridor[iz * (cols + 1) + ix] =
+        course.corridorDistance(minX + ix * CELL, minZ + iz * CELL) - course.outerHalfWidth;
+    }
+  }
+  const corridorAt = (ix: number, iz: number): number => corridor[iz * (cols + 1) + ix] ?? Infinity;
 
   const emit = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number): void => {
     if (onTrackAt(ax, az) && onTrackAt(bx, bz) && onTrackAt(cx, cz)) {
@@ -115,14 +132,14 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
 
     const ys = [heightAt(ax, az), heightAt(bx, bz), heightAt(cx, cz)];
     edges.push(edgeAt(ax, az), edgeAt(bx, bz), edgeAt(cx, cz));
-    const corners: Array<[number, number, number]> = [
-      [minX + ax * CELL, ys[0] ?? 0, minZ + az * CELL],
-      [minX + bx * CELL, ys[1] ?? 0, minZ + bz * CELL],
-      [minX + cx * CELL, ys[2] ?? 0, minZ + cz * CELL],
+    const corners: Array<[number, number, number, number, number]> = [
+      [minX + ax * CELL, ys[0] ?? 0, minZ + az * CELL, ax, az],
+      [minX + bx * CELL, ys[1] ?? 0, minZ + bz * CELL, bx, bz],
+      [minX + cx * CELL, ys[2] ?? 0, minZ + cz * CELL, cx, cz],
     ];
-    for (const [wx, wy, wz] of corners) {
+    for (const [wx, wy, wz, gx, gz] of corners) {
       positions.push(wx, wy, wz);
-      normalAt(wx, wz, normalScratch);
+      normalAt(gx, gz, normalScratch);
       normals.push(normalScratch[0] ?? 0, normalScratch[1] ?? 1, normalScratch[2] ?? 0);
       uvs.push(wx / TRACK.textureScale, wz / TRACK.textureScale);
     }
@@ -130,7 +147,15 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
     const height = ((ys[0] ?? 0) + (ys[1] ?? 0) + (ys[2] ?? 0)) / 3;
     // 顶点色只做大尺度的明暗变化,细节交给贴图。高处略亮,让山脊读得出形状。
     const shade = 1 + Math.max(-0.12, Math.min(0.22, height * 0.005)) + rng.range(-0.05, 0.05);
-    tint.setRGB(shade, shade, shade);
+    // 平地那一圈染成草地(按主题),往外起伏处渐变回岩土 —— 和现实里「赛道周边是
+    // 草坪、远处才是裸山」一致。只是顶点色乘子,不碰随机数。
+    const edgeMean = (corridorAt(ax, az) + corridorAt(bx, bz) + corridorAt(cx, cz)) / 3;
+    const meadowWeight = 1 - smoothstepRange(TRACK.terrainFlatCore * 0.7, TRACK.terrainFlattenRadius, edgeMean);
+    tint.setRGB(
+      shade * (1 + (meadow[0] - 1) * meadowWeight),
+      shade * (1 + (meadow[1] - 1) * meadowWeight),
+      shade * (1 + (meadow[2] - 1) * meadowWeight),
+    );
     for (let v = 0; v < 3; v++) {
       colors.push(tint.r, tint.g, tint.b);
     }
@@ -203,4 +228,16 @@ varying float vSurfaceEdge;`,
   };
   // 不同的 onBeforeCompile 要有不同的缓存键,否则 three 会把别的材质编好的程序拿来复用。
   material.customProgramCacheKey = () => 'driftline-terrain-cutout';
+}
+
+/** 草地相对于主题岩土基色的乘子(线性)。荒漠是干草和沙土,几乎不变绿。 */
+function meadowTint(theme: string): readonly [number, number, number] {
+  if (theme === '荒漠') return [0.95, 0.97, 0.8];
+  if (theme === '火山') return [0.85, 1.05, 0.7];
+  return [0.62, 0.9, 0.45];
+}
+
+function smoothstepRange(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 }
