@@ -20,6 +20,8 @@ const LATERAL_DIVISIONS = 10;
 const PIT_LATERAL_DIVISIONS = 6;
 /** 空间索引的格子边长(米)。 */
 const INDEX_CELL = 24;
+/** 路面查询用的近索引覆盖半径(米)。就是原来的压平半径,路面查询的行为一点不变。 */
+const NEAR_INDEX_PAD = 130;
 
 /**
  * 赛道 + 赛道外地形,合成一个统一的向下查询。
@@ -90,6 +92,16 @@ export class Course implements GroundQuery {
   private readonly gridRows: number;
   private readonly cellStart: Int32Array;
   private readonly cellItems: Int32Array;
+  /*
+   * 第二套索引,只给走廊压平(`groundHeightAt`)用,覆盖整个 360 米压平半径。
+   *
+   * 不能只用一套大索引:每格候选段数跟覆盖半径成正比,半径从 130 放到 360 之后
+   * `sample()` —— 每帧几十次、路面上的查询 —— 慢了将近一倍(course.test 的
+   * 「查询够快」实测比值 17 → 59)。路面查询只需要近处的段,所以近索引保持原来
+   * 的 130 米,远的那套只在墙外地形高度上用。
+   */
+  private readonly farCellStart: Int32Array;
+  private readonly farCellItems: Int32Array;
 
   /**
    * `pit` 是可选的:传进来就在条带外缘之外再铺一条维修道。
@@ -141,9 +153,12 @@ export class Course implements GroundQuery {
     this.gridCols = Math.ceil((maxX - minX + pad * 2) / INDEX_CELL) + 2;
     this.gridRows = Math.ceil((maxZ - minZ + pad * 2) / INDEX_CELL) + 2;
 
-    const { cellStart, cellItems } = this.buildIndex();
-    this.cellStart = cellStart;
-    this.cellItems = cellItems;
+    const near = this.buildIndex(NEAR_INDEX_PAD);
+    this.cellStart = near.cellStart;
+    this.cellItems = near.cellItems;
+    const far = this.buildIndex(TRACK.terrainFlattenRadius);
+    this.farCellStart = far.cellStart;
+    this.farCellItems = far.cellItems;
   }
 
   /**
@@ -163,7 +178,7 @@ export class Course implements GroundQuery {
    * 就行,没有额外开销。
    */
   groundHeightAt(x: number, z: number): number {
-    const row = this.nearestRow(x, z);
+    const row = this.nearestRow(x, z, true);
     const sample = row >= 0 ? this.layout.samples[row] : undefined;
     if (sample === undefined) {
       return this.terrain.heightAt(x, z);
@@ -190,6 +205,28 @@ export class Course implements GroundQuery {
       lateral,
     );
     return blend <= 0 ? trackY : trackY + (this.terrain.heightAt(x, z) - trackY) * blend;
+  }
+
+  /** 以指定段为最近段求压平后的地面高度。`row < 0` 时就是裸地形。 */
+  private heightAlongRow(row: number, x: number, z: number): number {
+    const a = row >= 0 ? this.layout.samples[row] : undefined;
+    const b = row >= 0 ? this.layout.samples[(row + 1) % this.rows] : undefined;
+    if (a === undefined || b === undefined) {
+      return this.terrain.heightAt(x, z);
+    }
+    const abx = b.x - a.x;
+    const abz = b.z - a.z;
+    const lenSq = abx * abx + abz * abz;
+    const t = lenSq > 0 ? clamp01(((x - a.x) * abx + (z - a.z) * abz) / lenSq) : 0;
+    const px = a.x + abx * t;
+    const pz = a.z + abz * t;
+    const trackY = a.y + (b.y - a.y) * t;
+    return this.blendTerrain(trackY, Math.hypot(x - px, z - pz), x, z);
+  }
+
+  /** 到赛道中心线的水平距离(米),覆盖整个压平走廊;更远返回 Infinity。只在建网格时用。 */
+  corridorDistance(x: number, z: number): number {
+    return this.nearestRow(x, z, true) < 0 ? Number.POSITIVE_INFINITY : this.nearestDistance;
   }
 
   /** 赛道外地形的高度。条带内也能问,用来做路肩到地形的过渡。 */
@@ -448,7 +485,7 @@ export class Course implements GroundQuery {
   private nearestDistance = 0;
 
   /** 用空间索引找最近的中心线段。找不到返回 -1。 */
-  private nearestRow(x: number, z: number): number {
+  private nearestRow(x: number, z: number, far = false): number {
     const cell = this.cellIndexAt(x, z);
     this.nearestT = 0;
     this.nearestDistance = 0;
@@ -458,11 +495,13 @@ export class Course implements GroundQuery {
 
     let bestRow = -1;
     let bestDistSq = Infinity;
-    const start = this.cellStart[cell] ?? 0;
-    const end = this.cellStart[cell + 1] ?? start;
+    const starts = far ? this.farCellStart : this.cellStart;
+    const items = far ? this.farCellItems : this.cellItems;
+    const start = starts[cell] ?? 0;
+    const end = starts[cell + 1] ?? start;
 
     for (let k = start; k < end; k++) {
-      const row = this.cellItems[k] ?? 0;
+      const row = items[k] ?? 0;
       const a = this.layout.samples[row];
       const b = this.layout.samples[(row + 1) % this.rows];
       if (a === undefined || b === undefined) {
@@ -838,8 +877,13 @@ export class Course implements GroundQuery {
   private fillFromTerrain(x: number, z: number, out: GroundHit): void {
     const h = this.groundHeightAt(x, z);
     const e = 1.5;
-    const dx = (this.groundHeightAt(x + e, z) - this.groundHeightAt(x - e, z)) / (2 * e);
-    const dz = (this.groundHeightAt(x, z + e) - this.groundHeightAt(x, z - e)) / (2 * e);
+    /*
+     * 求梯度的四个点只差 1.5 米,最近段不会变:复用同一段,不再各查一次索引。
+     * 远索引每格候选段多(覆盖 360 米),四次查询正是「查询够快」那条超预算的原因。
+     */
+    const row = this.nearestRow(x, z, true);
+    const dx = (this.heightAlongRow(row, x + e, z) - this.heightAlongRow(row, x - e, z)) / (2 * e);
+    const dz = (this.heightAlongRow(row, x, z + e) - this.heightAlongRow(row, x, z - e)) / (2 * e);
     const inv = 1 / Math.hypot(-dx, 1, -dz);
 
     out.height = h;
@@ -868,7 +912,7 @@ export class Course implements GroundQuery {
     return cz * this.gridCols + cx;
   }
 
-  private buildIndex(): { cellStart: Int32Array; cellItems: Int32Array } {
+  private buildIndex(pad: number): { cellStart: Int32Array; cellItems: Int32Array } {
     const cellCount = this.gridCols * this.gridRows;
     const counts = new Int32Array(cellCount + 1);
 
@@ -895,7 +939,6 @@ export class Course implements GroundQuery {
 
         // 索引范围要覆盖压平走廊:走廊内的点也得找得到最近的中心线段,
         // 否则那一圈会掉回裸噪声,压平就断在半路。
-        const pad = TRACK.terrainFlattenRadius;
         const x0 = Math.floor((minX - pad - this.gridMinX) / INDEX_CELL);
         const x1 = Math.floor((maxX + pad - this.gridMinX) / INDEX_CELL);
         const z0 = Math.floor((minZ - pad - this.gridMinZ) / INDEX_CELL);

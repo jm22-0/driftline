@@ -116,6 +116,14 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
   const onTrackAt = (ix: number, iz: number): boolean => onTrack[iz * (cols + 1) + ix] === 1;
   const edgeAt = (ix: number, iz: number): number => edge[iz * (cols + 1) + ix] ?? 0;
   const edges: number[] = [];
+  const corridor = new Float32Array((cols + 1) * (rows + 1));
+  for (let iz = 0; iz <= rows; iz++) {
+    for (let ix = 0; ix <= cols; ix++) {
+      corridor[iz * (cols + 1) + ix] =
+        course.corridorDistance(minX + ix * CELL, minZ + iz * CELL) - course.outerHalfWidth;
+    }
+  }
+  const corridorAt = (ix: number, iz: number): number => corridor[iz * (cols + 1) + ix] ?? Infinity;
 
   const emit = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number): void => {
     if (onTrackAt(ax, az) && onTrackAt(bx, bz) && onTrackAt(cx, cz)) {
@@ -141,7 +149,7 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
     const shade = 1 + Math.max(-0.12, Math.min(0.22, height * 0.005)) + rng.range(-0.05, 0.05);
     // 平地那一圈染成草地(按主题),往外起伏处渐变回岩土 —— 和现实里「赛道周边是
     // 草坪、远处才是裸山」一致。只是顶点色乘子,不碰随机数。
-    const edgeMean = (edgeAt(ax, az) + edgeAt(bx, bz) + edgeAt(cx, cz)) / 3;
+    const edgeMean = (corridorAt(ax, az) + corridorAt(bx, bz) + corridorAt(cx, cz)) / 3;
     const meadowWeight = 1 - smoothstepRange(TRACK.terrainFlatCore * 0.7, TRACK.terrainFlattenRadius, edgeMean);
     tint.setRGB(
       shade * (1 + (meadow[0] - 1) * meadowWeight),
