@@ -247,7 +247,7 @@ function createRibbon(course: Course, rng: Rng, palette: Palette, pit: PitLane |
   }
   geometry.setAttribute('kerb', new BufferAttribute(kerb, 1));
 
-  const textures = createSurfaceTextures(rng, palette.roadSurface);
+  const textures = createSurfaceTextures(rng, palette.roadSurface, 'road');
   const material = new MeshStandardMaterial({
     map: textures.map,
     normalMap: textures.normalMap,
@@ -668,7 +668,7 @@ function createPitSurface(course: Course, rng: Rng, palette: Palette, pit: PitLa
 
   geometry.setAttribute('color', new BufferAttribute(colors, 3));
 
-  const textures = createSurfaceTextures(rng, palette.roadSurface);
+  const textures = createSurfaceTextures(rng, palette.roadSurface, 'road');
   const material = new MeshStandardMaterial({
     map: textures.map,
     normalMap: textures.normalMap,
@@ -1017,7 +1017,7 @@ function createGuardrails(course: Course, rng: Rng, palette: Palette, pit: PitLa
   geometry.setAttribute('uv', new BufferAttribute(Float32Array.from(uvs), 2));
   geometry.setAttribute('color', new BufferAttribute(Float32Array.from(colors), 3));
 
-  const textures = createSurfaceTextures(rng, palette.wallSurface);
+  const textures = createSurfaceTextures(rng, palette.wallSurface, 'wall');
   const mesh = new Mesh(
     geometry,
     new MeshStandardMaterial({
