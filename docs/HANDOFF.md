@@ -6578,3 +6578,11 @@ api.polyhaven.com / dl.polyhaven.org。
 - `SKY.shadowMapSize` 1024 → 2048,`shadowExtent` 70 → 130 米。每像素 0.127 米,
   比原来的 0.137 米还略锐,但车前一百多米的护栏、看台、树都有影子了,不再「浮」。
 - 代价是阴影图显存 ×4(16 MB),SwiftShader 截图回路仍在时限内(test:visual 通过)。
+
+## 第一百零二节:远处铁丝网闪烁(2026-12)
+
+- 铁丝网材质 `alphaTest: 0.35` → `alphaHash: true`。原因:铁丝只占贴图 ~20% 像素,
+  远处 mip 把 alpha 平均到阈值附近,结果整片网要么消失、要么随镜头移动逐帧闪。
+- alphaHash 按平均 alpha 做稳定抖动(哈希基于物体空间坐标,静止的网不跳),覆盖率
+  保住了:远处读成一层灰纱,近处 alpha 非 0 即 1,和原来一样锐。仍然不排序。
+- 树叶卡片的 alphaTest 0.5 没改:叶簇是成团的,远处 mip 平均后仍在阈值上方。

@@ -498,7 +498,7 @@ function createTrees(
   return group;
 }
 
-/** 铁丝网贴图:菱形网格,透明底。用 alphaTest 而不是半透明混合 —— 几公里长的透明面排序会闪。 */
+/** 铁丝网贴图:菱形网格,透明底。用 alpha 裁剪(见材质处的 alphaHash)而不是半透明混合 —— 几公里长的透明面排序会闪。 */
 export function meshFencePixels(): Uint8Array {
   const n = 32;
   const data = new Uint8Array(n * n * 4);
@@ -589,7 +589,13 @@ function createFences(course: Course, pit: PitLane | null): Group {
       g,
       new MeshStandardMaterial({
         map: tex,
-        alphaTest: 0.35,
+        /*
+         * alphaHash 而不是 alphaTest:远处 mip 把细铁丝的 alpha 平均到 ~0.2,
+         * 低于阈值就整片消失、在阈值附近就逐帧闪。哈希按平均 alpha 抖动保留覆盖率,
+         * 远处读成一层灰纱(真实照片里远处的铁丝网也是这样),近处 alpha 非 0 即 1,
+         * 和 alphaTest 一样锐。仍然不排序,所以不会有透明面排序闪烁。
+         */
+        alphaHash: true,
         side: DoubleSide,
         roughness: 0.5,
         metalness: 0.6,
