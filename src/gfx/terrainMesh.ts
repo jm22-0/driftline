@@ -3,6 +3,7 @@ import type { Rng } from '../core/rng';
 import type { Course } from '../game/course';
 import { createGroundHit } from '../game/groundQuery';
 import type { Palette } from './palette';
+import type { PhotoKey } from './photoTextures';
 import { createSurfaceTextures } from './textures';
 import { TRACK } from '../game/tuning';
 
@@ -149,7 +150,7 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
   geometry.setAttribute('color', new BufferAttribute(Float32Array.from(colors), 3));
   geometry.setAttribute('surfaceEdge', new BufferAttribute(Float32Array.from(edges), 1));
 
-  const textures = createSurfaceTextures(rng, palette.terrainSurface);
+  const textures = createSurfaceTextures(rng, palette.terrainSurface, palette.themeName as PhotoKey);
   const material = new MeshStandardMaterial({
     map: textures.map,
     normalMap: textures.normalMap,

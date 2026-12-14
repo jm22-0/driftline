@@ -1,0 +1,18 @@
+# 实拍贴图来源
+
+全部来自 Poly Haven(https://polyhaven.com),许可 **CC0**(公有领域,无署名义务)。
+下载 1k JPG 后重新缩放/压缩(路面 1024²,其余 512²,质量 82)。
+
+| 用途 | Poly Haven 资产 |
+|---|---|
+| 路面 | asphalt_track |
+| 护墙 | concrete_wall_008 |
+| 地形·荒漠 | dry_ground_rocks |
+| 地形·高原岩地 | aerial_ground_rock |
+| 地形·火山 | burned_ground_01 |
+
+## 天空(背景)
+
+| 文件 | 来源 | 许可 | 处理 |
+|---|---|---|---|
+| `evening_road_01_puresky_sky.jpg` | Poly Haven `evening_road_01_puresky`(https://polyhaven.com/a/evening_road_01_puresky),4k HDR | CC0 | 线性值 ÷16 后按 γ2.2 编码为 sRGB JPG(q85);地平线以下用地平线那一行填平 |

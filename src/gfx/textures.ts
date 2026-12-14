@@ -1,5 +1,6 @@
 import { DataTexture, LinearMipmapLinearFilter, RGBAFormat, RepeatWrapping, SRGBColorSpace, UnsignedByteType } from 'three';
 import type { Rng } from '../core/rng';
+import { type PhotoKey, photoSurface } from './photoTextures';
 
 /**
  * 运行时程序化生成 PBR 贴图。**零素材文件。**
@@ -34,8 +35,13 @@ export interface SurfaceTextures {
 
 const SIZE = 256;
 
-export function createSurfaceTextures(rng: Rng, options: SurfaceOptions): SurfaceTextures {
+export function createSurfaceTextures(rng: Rng, options: SurfaceOptions, photo?: PhotoKey): SurfaceTextures {
+  // 格点照样取:随机数的消耗顺序不能因为有没有照片而变,否则同 seed 的世界会不同。
   const lattice = buildLattice(rng);
+  if (photo !== undefined) {
+    const real = photoSurface(photo, options);
+    if (real !== null) return real;
+  }
 
   // 先算一张高度图,albedo 的明暗和法线都从它派生 —— 这样凹处偏暗、
   // 凸处偏亮,和法线对得上,而不是两张互不相干的噪声。

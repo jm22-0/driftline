@@ -6544,3 +6544,31 @@ seed 42 前 700 米每 50 米一张,三块刹车牌和两侧灯柱都在里面�
 - 人:腿 + 躯干 + 头,InstancedMesh,衣服色以暗色/白色为主,少量鲜艳色。
 - 广告围挡:墙顶上方、拦网前,8 种抽象色块图案,不写任何真实品牌。
 - 观众区后方帐篷、旗杆;观众区作为占位传给 `planTrees`,树会让开。
+
+## 九十九、CC0 实拍贴图:路面、护墙、地形(2026-12)
+
+人类放宽「零素材」:允许实拍素材,但要自己找。来源 Poly Haven(CC0),清单见
+`public/textures/SOURCES.md`。为此新建了个人环境 `driftline`,白名单
+api.polyhaven.com / dl.polyhaven.org。
+
+- `gfx/photoTextures.ts`:启动时与物理并行下载,造 `Stage` 前 await。
+- **加载时校准到色板**:逐通道把照片线性均值缩放到 `palette.*Surface.base`,
+  粗糙度均值缩放到 `roughness`。只借照片的细节,不借整体色调 —— 否则标线、
+  胎痕颗粒系数、曝光与 bloom 阈值这些按实测反照率调好的东西全部失准。
+- `createSurfaceTextures(rng, options, photo?)`:**格点照样从 rng 取**,随机数
+  消耗顺序与有无照片无关,同 seed 世界不变。照片缺失(或 Node 单测)退回程序化。
+- 体积:15 张 JPG 共约 1 MB(路面 1024²,其余 512²)。
+
+## 第一百节:实拍云天背景(2026-12)
+
+- **做了什么**:Poly Haven `evening_road_01_puresky`(CC0)作为 `scene.background`。
+  `gfx/skyPhoto.ts` 加载,`Atmosphere.useSkyPhoto` 把照片里太阳的方位转到和
+  `sunDirection` 一致。加载失败 / Node 单测下退回 Preetham 天空。
+- **只换背景,不换 IBL。** 环境光照仍由 Preetham 天空烘出 —— 日光/天光 6:1 的比例、
+  bloom 阈值、曝光都是和人类一起调定的,换成照片 IBL 就得全部重调。照片里的太阳
+  藏在云后(HDR 峰值 ~20),所以和程序化太阳仰角(9–26°,决定路面温度,不能动)
+  差几度看不出来。
+- **体积**:4k HDR(18 MB)离线转成 4096×2048 sRGB JPG,约 300 KB。地平线以下填平。
+- **亮度**:`SKY.photoSkyIntensity = 1.7`,按截图让云层读成「明亮的阴天/多云」,
+  不至于压暗整张图。1.0 时天空发灰、和晴天直射光不搭。
+- 没动随机数,同 seed 赛道/天气不变。

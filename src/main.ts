@@ -1,3 +1,5 @@
+import { loadPhotoSurfaces } from './gfx/photoTextures';
+import { loadSkyPhoto, PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U } from './gfx/skyPhoto';
 import { ACESFilmicToneMapping, PCFSoftShadowMap, Vector3, WebGLRenderer } from 'three';
 import { decodeGhostInput, loadRecord, setStorageEnabled } from './game/records';
 import {
@@ -124,6 +126,9 @@ async function boot(container: HTMLDivElement): Promise<void> {
    * 不需要也不应该经过预览画面。
    */
   const physicsReady = initPhysics();
+  // 实拍贴图和物理并行下载;造 Stage 之前必须到齐,否则会先用程序化贴图造出来。
+  const photosReady = loadPhotoSurfaces(import.meta.env.BASE_URL);
+  const skyPhotoReady = loadSkyPhoto(import.meta.env.BASE_URL);
   if (testMode) {
     await physicsReady;
   }
@@ -151,11 +156,14 @@ async function boot(container: HTMLDivElement): Promise<void> {
   renderer.shadowMap.type = PCFSoftShadowMap;
   container.append(renderer.domElement);
 
+  await photosReady;
   const rng = new Rng(seed);
   const stage = new Stage(rng, courseKind);
   // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
   stage.scene.environment = stage.atmosphere.buildEnvironment(renderer);
   stage.scene.environmentIntensity = SKY.environmentIntensity;
+  const skyPhoto = await skyPhotoReady;
+  if (skyPhoto !== null) stage.atmosphere.useSkyPhoto(stage.scene, skyPhoto, PHOTO_SKY_SUN_U, PHOTO_SKY_SCALE);
 
   if (!isPhysicsReady()) {
     /*
