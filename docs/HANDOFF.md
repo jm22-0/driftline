@@ -6544,3 +6544,17 @@ seed 42 前 700 米每 50 米一张,三块刹车牌和两侧灯柱都在里面�
 - 人:腿 + 躯干 + 头,InstancedMesh,衣服色以暗色/白色为主,少量鲜艳色。
 - 广告围挡:墙顶上方、拦网前,8 种抽象色块图案,不写任何真实品牌。
 - 观众区后方帐篷、旗杆;观众区作为占位传给 `planTrees`,树会让开。
+
+## 九十九、CC0 实拍贴图:路面、护墙、地形(2026-12)
+
+人类放宽「零素材」:允许实拍素材,但要自己找。来源 Poly Haven(CC0),清单见
+`public/textures/SOURCES.md`。为此新建了个人环境 `driftline`,白名单
+api.polyhaven.com / dl.polyhaven.org。
+
+- `gfx/photoTextures.ts`:启动时与物理并行下载,造 `Stage` 前 await。
+- **加载时校准到色板**:逐通道把照片线性均值缩放到 `palette.*Surface.base`,
+  粗糙度均值缩放到 `roughness`。只借照片的细节,不借整体色调 —— 否则标线、
+  胎痕颗粒系数、曝光与 bloom 阈值这些按实测反照率调好的东西全部失准。
+- `createSurfaceTextures(rng, options, photo?)`:**格点照样从 rng 取**,随机数
+  消耗顺序与有无照片无关,同 seed 世界不变。照片缺失(或 Node 单测)退回程序化。
+- 体积:15 张 JPG 共约 1 MB(路面 1024²,其余 512²)。
