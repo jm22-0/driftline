@@ -104,6 +104,8 @@ export class Atmosphere {
     // 烘完必须放回去,否则天上就是一片纯黑 —— 而且黑得很干净,乍看像
     // 「天空还没做」而不像 bug。
     const previousParent = this.sky.parent;
+    const wasVisible = this.sky.visible;
+    this.sky.visible = true;
     scene.add(this.sky);
 
     const target = generator.fromScene(scene);
@@ -114,9 +116,24 @@ export class Atmosphere {
     } else {
       scene.remove(this.sky);
     }
+    this.sky.visible = wasVisible;
 
     this.environmentTexture = target.texture;
     return target.texture;
+  }
+
+  /**
+   * 换成实拍天空背景。照片的太阳方位转到和 `sunDirection` 一致,影子才对得上云里那团亮光。
+   * Preetham 天空只是隐藏,`buildEnvironment` 烘 IBL 时仍然用它。
+   */
+  useSkyPhoto(scene: Scene, texture: Texture, sunU: number, scale: number): void {
+    // three 的等距柱面采样:u = atan2(z, x) / 2π + 0.5。
+    const target = Math.atan2(this.sunDirection.z, this.sunDirection.x);
+    const source = (sunU - 0.5) * 2 * Math.PI;
+    scene.background = texture;
+    scene.backgroundRotation.set(0, target - source, 0);
+    scene.backgroundIntensity = scale * SKY.photoSkyIntensity;
+    this.sky.visible = false;
   }
 
   /** 让阴影相机跟着载具走。每帧调用,不分配对象。 */

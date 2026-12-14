@@ -6558,3 +6558,17 @@ api.polyhaven.com / dl.polyhaven.org。
 - `createSurfaceTextures(rng, options, photo?)`:**格点照样从 rng 取**,随机数
   消耗顺序与有无照片无关,同 seed 世界不变。照片缺失(或 Node 单测)退回程序化。
 - 体积:15 张 JPG 共约 1 MB(路面 1024²,其余 512²)。
+
+## 第一百节:实拍云天背景(2026-12)
+
+- **做了什么**:Poly Haven `evening_road_01_puresky`(CC0)作为 `scene.background`。
+  `gfx/skyPhoto.ts` 加载,`Atmosphere.useSkyPhoto` 把照片里太阳的方位转到和
+  `sunDirection` 一致。加载失败 / Node 单测下退回 Preetham 天空。
+- **只换背景,不换 IBL。** 环境光照仍由 Preetham 天空烘出 —— 日光/天光 6:1 的比例、
+  bloom 阈值、曝光都是和人类一起调定的,换成照片 IBL 就得全部重调。照片里的太阳
+  藏在云后(HDR 峰值 ~20),所以和程序化太阳仰角(9–26°,决定路面温度,不能动)
+  差几度看不出来。
+- **体积**:4k HDR(18 MB)离线转成 4096×2048 sRGB JPG,约 300 KB。地平线以下填平。
+- **亮度**:`SKY.photoSkyIntensity = 1.7`,按截图让云层读成「明亮的阴天/多云」,
+  不至于压暗整张图。1.0 时天空发灰、和晴天直射光不搭。
+- 没动随机数,同 seed 赛道/天气不变。

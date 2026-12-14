@@ -477,6 +477,11 @@ export const SKY = {
    */
   sunIntensity: 11,
   environmentIntensity: 0.55,
+  /**
+   * 实拍天空背景的亮度系数(乘在照片线性值上)。按 Preetham 天空同一视角的地平线
+   * 亮度对齐,否则换了天空整张图的曝光就跟着跳。
+   */
+  photoSkyIntensity: 1.7,
 
   /** 阴影图分辨率。翻倍会让 SwiftShader 的截图回路明显变慢,先取够用的值。 */
   shadowMapSize: 1024,
