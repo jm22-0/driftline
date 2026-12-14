@@ -25,6 +25,7 @@ import { pitRowIndex, type PitLane } from '../game/pitLane';
 import type { Palette } from './palette';
 import type { SurroundingsPlan } from './surroundings';
 import { createCrowd, planCrowd } from './crowd';
+import { createGrass } from './grass';
 
 /**
  * 树木和围栏。
@@ -633,5 +634,6 @@ export function createLandscape(
   group.add(createTrees(course, palette, buildings, crowd.zones));
   group.add(createFences(course, pit));
   group.add(createCrowd(course, crowd));
+  group.add(createGrass(course, palette.themeName, pit, crowd.zones));
   return group;
 }
