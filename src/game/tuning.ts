@@ -484,9 +484,13 @@ export const SKY = {
   photoSkyIntensity: 1.7,
 
   /** 阴影图分辨率。翻倍会让 SwiftShader 的截图回路明显变慢,先取够用的值。 */
-  shadowMapSize: 1024,
+  shadowMapSize: 2048,
   /** 阴影相机覆盖载具周围多少米(半宽)。越小越锐,但远处就没影子了。 */
-  shadowExtent: 70,
+  /**
+   * 2048 图 × 130 米半宽:每像素 0.127 米,和原来 1024 × 70(0.137 米)一样锐,
+   * 但覆盖范围接近翻倍 —— 原来车前几十米外的护栏、看台、树就没影子,画面「浮」。
+   */
+  shadowExtent: 130,
 } as const;
 
 /**

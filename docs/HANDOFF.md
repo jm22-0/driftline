@@ -6572,3 +6572,9 @@ api.polyhaven.com / dl.polyhaven.org。
 - **亮度**:`SKY.photoSkyIntensity = 1.7`,按截图让云层读成「明亮的阴天/多云」,
   不至于压暗整张图。1.0 时天空发灰、和晴天直射光不搭。
 - 没动随机数,同 seed 赛道/天气不变。
+
+## 第一百零一节:阴影覆盖范围翻倍(2026-12)
+
+- `SKY.shadowMapSize` 1024 → 2048,`shadowExtent` 70 → 130 米。每像素 0.127 米,
+  比原来的 0.137 米还略锐,但车前一百多米的护栏、看台、树都有影子了,不再「浮」。
+- 代价是阴影图显存 ×4(16 MB),SwiftShader 截图回路仍在时限内(test:visual 通过)。
