@@ -3,6 +3,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
+  CylinderGeometry,
   DataTexture,
   DoubleSide,
   Group,
@@ -10,15 +11,20 @@ import {
   LinearMipmapLinearFilter,
   Mesh,
   MeshStandardMaterial,
+  PlaneGeometry,
+  Quaternion,
   RGBAFormat,
   RepeatWrapping,
   SRGBColorSpace,
   SphereGeometry,
   UnsignedByteType,
+  Vector3,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course } from '../game/course';
 import type { PitLane } from '../game/pitLane';
 import type { Palette } from './palette';
+import { SignCanvas, textWidth } from './signText';
 
 /**
  * 起跑直道上的设施:主看台、发车龙门架和起跑灯、维修区建筑。
@@ -36,6 +42,7 @@ export const GANTRY_ROW = 4;
 /** 横梁下沿离路面多高(米)。 */
 const GANTRY_CLEARANCE = 6.2;
 const GANTRY_BEAM = 0.5;
+const BANNER_WIDTH = 12;
 const GANTRY_POST = 0.4;
 /** 立柱中心离条带外缘多远(米):正好落在护墙的厚度里(0.55 米),不占路肩也不占维修道。 */
 const GANTRY_POST_OFFSET = 0.28;
@@ -78,51 +85,93 @@ function hash01(a: number, b: number, c: number): number {
   return (h >>> 0) / 4294967296;
 }
 
-const CROWD_SIZE = 128;
-/** 贴图横向一格几个座位、纵向几排。 */
-const CROWD_SEATS = 16;
+export const CROWD_TEX_WIDTH = 1024;
+export const CROWD_TEX_HEIGHT = 512;
+/** 贴图横向几个座位(一个 0.5 米)、纵向几排。横向 16 米才重复一次。 */
+const CROWD_SEATS = 32;
 const CROWD_ROWS = 4;
+/** 沿看台方向每米走多少 u。 */
+export const CROWD_U_PER_METRE = 1 / (CROWD_SEATS * 0.5);
+
+/** 衣服颜色(sRGB)。大多是灰、藏青、白,少量亮色。 */
+const CROWD_SHIRTS: readonly (readonly [number, number, number])[] = [
+  [176, 176, 172],
+  [52, 54, 58],
+  [58, 70, 98],
+  [134, 46, 42],
+  [150, 138, 118],
+  [82, 92, 74],
+  [168, 122, 58],
+  [98, 116, 138],
+];
 
 /**
- * 人群贴图:每个座位一个「头 + 上身」的色块,约八成上座。导出给单测。
+ * 人群贴图:每个座位一个坐着的人(头、发、肩、手臂、腿),约八成上座。导出给单测。
  *
  * 颜色故意压得不饱和:远处的人群在照片里是一片带噪点的灰彩色,不是彩纸屑。
+ *
+ * 一排里 fy < 0.45 贴在台阶踏面上(腿),以上贴在 0.5 米高的踢面上(上身和头),
+ * 所以形状按「踢面 0.55 份 = 0.5 米」的比例画,头才是圆的。
  */
 export function crowdPixels(): Uint8Array {
-  const data = new Uint8Array(CROWD_SIZE * CROWD_SIZE * 4);
-  const seatWidth = CROWD_SIZE / CROWD_SEATS;
-  const rowHeight = CROWD_SIZE / CROWD_ROWS;
-  for (let y = 0; y < CROWD_SIZE; y++) {
-    for (let x = 0; x < CROWD_SIZE; x++) {
-      const seat = Math.floor(x / seatWidth);
-      const row = Math.floor(y / rowHeight);
-      const fx = (x % seatWidth) / seatWidth;
-      // 贴图第 0 行在底部:一排里 fy 小的是台阶面(腿和座椅),大的是上身和头。
-      const fy = (y % rowHeight) / rowHeight;
+  const data = new Uint8Array(CROWD_TEX_WIDTH * CROWD_TEX_HEIGHT * 4);
+  const seatWidth = CROWD_TEX_WIDTH / CROWD_SEATS;
+  const rowHeight = CROWD_TEX_HEIGHT / CROWD_ROWS;
+  for (let row = 0; row < CROWD_ROWS; row++) {
+    for (let seat = 0; seat < CROWD_SEATS; seat++) {
       const occupied = hash01(seat, row, 1) < 0.82;
-      let r = 46;
-      let g = 50;
-      let b = 58;
-      if (occupied && fx > 0.14 && fx < 0.86) {
-        if (fy > 0.72 && fx > 0.3 && fx < 0.7) {
-          // 头:肤色和发色混着来。
-          const tone = hash01(seat, row, 2);
-          r = 70 + tone * 110;
-          g = 52 + tone * 84;
-          b = 40 + tone * 62;
-        } else if (fy > 0.3) {
-          const hue = hash01(seat, row, 3);
-          const light = 0.35 + hash01(seat, row, 4) * 0.5;
-          r = (105 + 80 * Math.abs(Math.sin(hue * 6.283))) * light;
-          g = (105 + 80 * Math.abs(Math.sin(hue * 6.283 + 2.1))) * light;
-          b = (105 + 80 * Math.abs(Math.sin(hue * 6.283 + 4.2))) * light;
+      const tone = hash01(seat, row, 2);
+      const light = 0.62 + hash01(seat, row, 4) * 0.45;
+      const shirt = CROWD_SHIRTS[Math.floor(hash01(seat, row, 3) * CROWD_SHIRTS.length)] ?? [120, 120, 120];
+      const dark = hash01(seat, row, 5);
+      const capped = hash01(seat, row, 6) < 0.25;
+      // 坐姿各不相同:左右歪一点、高矮差一点。
+      const lean = (hash01(seat, row, 7) - 0.5) * 0.16;
+      const tall = (hash01(seat, row, 8) - 0.5) * 0.06;
+      for (let py = 0; py < rowHeight; py++) {
+        for (let px = 0; px < seatWidth; px++) {
+          const fx = (px + 0.5) / seatWidth - 0.5;
+          const fy = (py + 0.5) / rowHeight;
+          let r = 46;
+          let g = 50;
+          let b = 58;
+          if (occupied) {
+            const hx = (fx - lean) / 0.17;
+            const hy = (fy - 0.86 - tall) / 0.115;
+            const shoulder = 0.75 + tall;
+            // 肩线往两边溜下去,不是一条平顶。
+            const bodyTop = shoulder - 1.1 * (fx - lean * 0.6) * (fx - lean * 0.6);
+            const half = fy > 0.45 ? 0.4 : 0.32;
+            if (hx * hx + hy * hy < 1) {
+              const hair = hy > 0.3 + 0.35 * (1 - Math.abs(hx));
+              if (hair && capped) {
+                [r, g, b] = [shirt[0] * 0.9, shirt[1] * 0.9, shirt[2] * 0.9];
+              } else if (hair) {
+                [r, g, b] = [34 + dark * 70, 28 + dark * 48, 24 + dark * 26];
+              } else {
+                const shade = 1 - 0.18 * Math.abs(hx) - 0.12 * Math.max(0, -hy);
+                [r, g, b] = [(96 + tone * 104) * shade, (68 + tone * 82) * shade, (52 + tone * 66) * shade];
+              }
+            } else if (fy < bodyTop && Math.abs(fx - lean * 0.4) < half) {
+              if (fy > 0.4) {
+                // 手臂和身子之间一道暗缝,衣服中间亮两侧暗。
+                const arm = Math.abs(Math.abs(fx - lean * 0.4) - 0.27) < 0.022 && fy < shoulder - 0.08;
+                const shade = light * (arm ? 0.62 : 1.05 - 0.7 * fx * fx * 2);
+                [r, g, b] = [shirt[0] * shade, shirt[1] * shade, shirt[2] * shade];
+              } else if (fy > 0.08 && Math.abs(fx) > 0.035) {
+                const denim = dark < 0.5;
+                const shade = 0.7 + 0.8 * fy;
+                [r, g, b] = denim ? [44 * shade, 54 * shade, 78 * shade] : [62 * shade, 58 * shade, 54 * shade];
+              }
+            }
+          }
+          const o = ((row * rowHeight + py) * CROWD_TEX_WIDTH + seat * seatWidth + px) * 4;
+          data[o] = r;
+          data[o + 1] = g;
+          data[o + 2] = b;
+          data[o + 3] = 255;
         }
       }
-      const o = (y * CROWD_SIZE + x) * 4;
-      data[o] = r;
-      data[o + 1] = g;
-      data[o + 2] = b;
-      data[o + 3] = 255;
     }
   }
   return data;
@@ -175,6 +224,8 @@ export function tiledTexture(data: Uint8Array, width: number, height: number): D
   texture.generateMipmaps = true;
   texture.minFilter = LinearMipmapLinearFilter;
   texture.magFilter = LinearFilter;
+  // 看台、车库、围挡几乎都是斜着看的。
+  texture.anisotropy = 8;
   texture.needsUpdate = true;
   return texture;
 }
@@ -257,6 +308,99 @@ function rowRange(from: number, to: number): number[] {
   return rows;
 }
 
+/** 两点之间一根圆钢管。 */
+function tube(a: Vector3, b: Vector3, radius: number, sides = 5): BufferGeometry {
+  const dir = b.clone().sub(a);
+  const g = new CylinderGeometry(radius, radius, dir.length(), sides, 1, true);
+  g.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir.normalize()));
+  const mid = a.clone().add(b).multiplyScalar(0.5);
+  g.translate(mid.x, mid.y, mid.z);
+  return g;
+}
+
+/**
+ * 方形截面的舞台桁架,沿 +X 从 0 到 `length`:四根主管 + 四个面上的斜撑。
+ * 真实赛道的龙门架都是租来的这种铝桁架,不是一根实心方钢。
+ */
+function trussGeometry(length: number, size: number): BufferGeometry {
+  const half = size / 2;
+  const parts: BufferGeometry[] = [];
+  const corners = [
+    [-half, -half],
+    [-half, half],
+    [half, half],
+    [half, -half],
+  ] as const;
+  for (const [y, z] of corners) {
+    parts.push(tube(new Vector3(0, y, z), new Vector3(length, y, z), 0.035, 6));
+  }
+  const bays = Math.max(1, Math.round(length / (size * 1.25)));
+  for (let i = 0; i < bays; i++) {
+    const x0 = (length * i) / bays;
+    const x1 = (length * (i + 1)) / bays;
+    corners.forEach(([y0, z0], k) => {
+      const [y1, z1] = corners[(k + 1) % 4] ?? [0, 0];
+      const flip = (i + k) % 2 === 0;
+      parts.push(
+        tube(new Vector3(x0, flip ? y0 : y1, flip ? z0 : z1), new Vector3(x1, flip ? y1 : y0, flip ? z1 : z0), 0.017, 4),
+      );
+    });
+  }
+  return mergeGeometries(parts) ?? new BufferGeometry();
+}
+
+const BANNER_TEX_WIDTH = 1024;
+const BANNER_TEX_HEIGHT = 128;
+
+/** 龙门架上的横幅:游戏自己的名字,两头黑白格。导出给单测。 */
+export function bannerPixels(): Uint8Array {
+  const w = BANNER_TEX_WIDTH;
+  const h = BANNER_TEX_HEIGHT;
+  const data = new Uint8Array(w * h * 4);
+  const canvas = new SignCanvas(data, w, 0, 0, w, h);
+  canvas.fill([26, 28, 33], () => 1);
+  canvas.fill([214, 212, 204], (x, y) => {
+    const fromEnd = Math.min(x, w - x);
+    if (fromEnd > 128) return 0;
+    return (Math.floor(fromEnd / 32) + Math.floor(y / 32)) % 2 === 0 ? 1 : 0;
+  });
+  const size = 66;
+  canvas.text('DRIFTLINE', (w - textWidth('DRIFTLINE', size)) / 2, (h - size) / 2, size, 0.2, [226, 224, 216]);
+  canvas.fill([172, 40, 30], (x, y) => (Math.min(x, w - x) > 128 ? Math.min(y - 8, 15 - y) + 0.5 : 0));
+  return data;
+}
+
+/** 顶棚下面的挑梁:每个采样行一榀,后面带立柱。没有它顶棚就是一块悬空的板。 */
+function roofFrames(course: Course, rows: readonly number[], depth: number, roof: number): BufferGeometry {
+  const samples = course.layout.samples;
+  const parts: BufferGeometry[] = [];
+  for (const row of rows) {
+    const sample = samples[((row % samples.length) + samples.length) % samples.length];
+    if (sample === undefined) continue;
+    const base = course.outerHalfWidth + STAND_SETBACK;
+    const at = (out: number, up: number): Vector3 => {
+      const d = -(base + out);
+      return new Vector3(sample.x - sample.tangentZ * d, up, sample.z + sample.tangentX * d);
+    };
+    const foot = at(0, 0);
+    const ground = course.groundHeightAt(foot.x, foot.z);
+    const point = (out: number, up: number): Vector3 => at(out, ground + up);
+    // 顶棚从后墙到前沿抬高 1.1 米,上弦贴着它走。
+    const under = (out: number): number => roof + (1.1 * (depth + 0.4 - out)) / (depth + 1.9) - 0.12;
+    const back = depth + 0.2;
+    parts.push(tube(point(back, under(back)), point(-1.35, under(-1.35)), 0.07));
+    parts.push(tube(point(back, under(back) - 1), point(1.2, under(1.2) - 0.05), 0.06));
+    parts.push(tube(point(back - 0.3, -SKIRT), point(back - 0.3, under(back)), 0.11, 6));
+    for (let k = 0; k < 4; k++) {
+      const o0 = back - ((back - 1.2) * k) / 4;
+      const o1 = back - ((back - 1.2) * (k + 0.5)) / 4;
+      const lower = (o: number): number => under(o) - 0.05 - (0.95 * (o - 1.2)) / (back - 1.2);
+      parts.push(tube(point(o0, lower(o0)), point(o1, under(o1)), 0.035, 4));
+    }
+  }
+  return mergeGeometries(parts) ?? new BufferGeometry();
+}
+
 function createGrandstand(course: Course, palette: Palette): Group {
   const group = new Group();
   group.name = 'grandstand';
@@ -273,10 +417,9 @@ function createGrandstand(course: Course, palette: Palette): Group {
     }
   }
   const crowd = new Mesh(
-    // 贴图一格 8 米宽、16 个座位:一个座位 0.5 米。
-    sweep(course, rows, -1, baseOut, tiers, 1 / 8),
+    sweep(course, rows, -1, baseOut, tiers, CROWD_U_PER_METRE),
     new MeshStandardMaterial({
-      map: tiledTexture(crowdPixels(), CROWD_SIZE, CROWD_SIZE),
+      map: tiledTexture(crowdPixels(), CROWD_TEX_WIDTH, CROWD_TEX_HEIGHT),
       roughness: 0.9,
       side: DoubleSide,
     }),
@@ -306,6 +449,15 @@ function createGrandstand(course: Course, palette: Palette): Group {
   structure.castShadow = true;
   structure.receiveShadow = true;
   group.add(structure);
+
+  const frames = new Mesh(
+    roofFrames(course, rows, depth, roof),
+    new MeshStandardMaterial({ color: 0x8d9196, roughness: 0.5, metalness: 0.6 }),
+  );
+  frames.name = 'grandstand-frames';
+  frames.castShadow = true;
+  frames.receiveShadow = true;
+  group.add(frames);
   return group;
 }
 
@@ -370,7 +522,7 @@ function createGantry(course: Course): Group {
   }
   const yaw = Math.atan2(sample.tangentX, sample.tangentZ);
   const reach = course.outerHalfWidth + GANTRY_POST_OFFSET;
-  const steel = new MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.55, metalness: 0.7 });
+  const steel = new MeshStandardMaterial({ color: 0x9a9ea3, roughness: 0.42, metalness: 0.75 });
   const beamY = sample.y + GANTRY_CLEARANCE + GANTRY_BEAM / 2;
 
   for (const side of [-1, 1] as const) {
@@ -379,19 +531,39 @@ function createGantry(course: Course): Group {
     const z = sample.z + sample.tangentX * d;
     const ground = course.groundHeightAt(x, z);
     const height = beamY + GANTRY_BEAM / 2 - ground + 1;
-    const post = new Mesh(new BoxGeometry(GANTRY_POST, height, GANTRY_POST), steel);
-    post.position.set(x, ground - 1 + height / 2, z);
+    // 桁架沿 +X 建,立起来就是立柱。
+    const post = new Mesh(trussGeometry(height, GANTRY_POST).rotateZ(Math.PI / 2), steel);
+    post.position.set(x, ground - 1, z);
     post.rotation.y = yaw;
     post.castShadow = true;
     group.add(post);
   }
 
   // 盒子的 X 轴转过 yaw 之后正好横跨赛道。
-  const beam = new Mesh(new BoxGeometry(reach * 2 + GANTRY_POST, GANTRY_BEAM, GANTRY_BEAM), steel);
+  const beamLength = reach * 2 + GANTRY_POST;
+  const beam = new Mesh(trussGeometry(beamLength, GANTRY_BEAM).translate(-beamLength / 2, 0, 0), steel);
   beam.position.set(sample.x, beamY, sample.z);
   beam.rotation.y = yaw;
   beam.castShadow = true;
   group.add(beam);
+
+  // 横幅立在横梁上面,正反两面都有字。
+  const bannerMaterial = new MeshStandardMaterial({
+    map: tiledTexture(bannerPixels(), BANNER_TEX_WIDTH, BANNER_TEX_HEIGHT),
+    roughness: 0.7,
+  });
+  for (const facing of [0, Math.PI]) {
+    const banner = new Mesh(new PlaneGeometry(BANNER_WIDTH, BANNER_WIDTH / 8), bannerMaterial);
+    banner.rotation.y = yaw + facing;
+    const lift = facing === 0 ? 0.03 : -0.03;
+    banner.position.set(
+      sample.x + sample.tangentX * lift,
+      beamY + GANTRY_BEAM / 2 + BANNER_WIDTH / 16,
+      sample.z + sample.tangentZ * lift,
+    );
+    banner.castShadow = true;
+    group.add(banner);
+  }
 
   // 灯箱挂在横梁下面,正面朝着发车格(负的切线方向)。
   const panelWidth = LAMP_SPACING * (START_LAMP_COUNT - 1) + 1.1;
