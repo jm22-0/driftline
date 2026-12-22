@@ -1094,7 +1094,10 @@ export class Vehicle {
    * **走廊是有符号的上下界,不是一个对称距离。** 维修道的两道墙都在正的一侧
    * (`[条带外缘, 条带外缘+道宽]`),内侧那道要把车往**外**推 —— 用
    * `Math.abs(lateral)` 那一版根本表达不出来。赛道段的 `wallLeft/wallRight`
-   * 就是 ∓外缘半宽,所以这一段的行为和改之前**逐位相同**。
+   * 就是 ∓外缘半宽。
+   *
+   * 车身占多宽按**朝向**算(`wallReach()`):只看半宽的话,车头正对着墙能扎进去
+   * 一米多。冲量仍然只作用在质心、不产生力矩,撞完车头朝哪还是由轮胎决定。
    */
   private resolveWall(dt: number): void {
     const lateral = this.hit.lateral;
@@ -1106,8 +1109,12 @@ export class Vehicle {
     }
 
     // 撞的是哪一道:超出右界就是右墙(往左推),低于左界就是左墙(往右推)。
-    const highLimit = this.hit.wallRight - CAR.halfWidth;
-    const lowLimit = this.hit.wallLeft + CAR.halfWidth;
+    // 车头方向在「右」(-tangentZ, tangentX) 上的分量。俯仰会让水平投影变短,所以归一化。
+    const flat = Math.hypot(chassisForward.x, chassisForward.z) || 1;
+    const noseRight =
+      (chassisForward.z * this.hit.tangentX - chassisForward.x * this.hit.tangentZ) / flat;
+    const highLimit = this.hit.wallRight - wallReach(noseRight);
+    const lowLimit = this.hit.wallLeft + wallReach(-noseRight);
     let wall = 0;
     let overshootRaw = 0;
     if (lateral > highLimit && lateral <= this.hit.wallRight + 3.0) {
@@ -1191,6 +1198,22 @@ export class Vehicle {
     this.wallImpact = Math.min(1, -inwardSpeed / speed) * -inwardSpeed;
     this.wallNormalSpeed = -inwardSpeed;
   }
+}
+
+/**
+ * 车身轮廓从中心往墙那边伸出多远(米)。
+ *
+ * `noseToWall` 是车头方向在「朝墙」方向上的分量:0 = 和墙平行,1 = 车头正对墙,
+ * -1 = 车尾正对墙。
+ */
+export function wallReach(noseToWall: number): number {
+  const along = clamp(noseToWall, -1, 1);
+  const across = Math.sqrt(1 - along * along);
+  let reach = 0;
+  for (const [half, z] of CAR.wallOutline) {
+    reach = Math.max(reach, half * across + z * along);
+  }
+  return reach;
 }
 
 function makeWheel(
