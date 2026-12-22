@@ -8,6 +8,8 @@ import { generateTrack } from '../../src/game/trackLayout';
 import { RACE_FORMAT, TRACK } from '../../src/game/tuning';
 import {
   BRAKE_BOARD_DISTANCES,
+  BRAKE_TEX_HEIGHT,
+  BRAKE_TEX_WIDTH,
   brakeBoardPixels,
   placeBrakeBoards,
 } from '../../src/gfx/brakeBoards';
@@ -203,18 +205,19 @@ describe('刹车距离牌', () => {
       expect(dark(text), text).toBeLessThan(0.5);
     }
     expect(brakeBoardPixels('200')).not.toEqual(brakeBoardPixels('100'));
-    // 「1」的点阵上窄下宽(底下有一横):贴图第 0 行在底部,写反了这条会红。
+    // 「1」上窄下宽(底下有一横):贴图第 0 行在底部,写反了这条会红。
     const one = brakeBoardPixels('1');
     const darkInRows = (from: number, to: number): number => {
       let n = 0;
       for (let y = from; y < to; y++) {
-        for (let x = 0; x < 80; x++) {
-          n += (one[(y * 80 + x) * 4] ?? 255) < 80 ? 1 : 0;
+        for (let x = 20; x < BRAKE_TEX_WIDTH - 20; x++) {
+          n += (one[(y * BRAKE_TEX_WIDTH + x) * 4] ?? 255) < 80 ? 1 : 0;
         }
       }
       return n;
     };
-    expect(darkInRows(10, 14)).toBeGreaterThan(darkInRows(34, 38));
+    const foot = Math.round((BRAKE_TEX_HEIGHT - 112) / 2);
+    expect(darkInRows(foot, foot + 8)).toBeGreaterThan(1.5 * darkInRows(foot + 104, foot + 112));
   });
 });
 

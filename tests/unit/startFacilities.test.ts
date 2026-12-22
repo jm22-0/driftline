@@ -105,7 +105,7 @@ describe('起跑直道的设施都在护墙外面', () => {
     for (const seed of [42, 7, 135]) {
       const { course, lane, palette } = build(seed);
       const group = createStartFacilities(course, palette, lane);
-      for (const name of ['grandstand-crowd', 'grandstand-structure']) {
+      for (const name of ['grandstand-crowd', 'grandstand-structure', 'grandstand-frames']) {
         const mesh = group.getObjectByName(name);
         expect(mesh, name).toBeInstanceOf(Mesh);
         const range = lateralRange(course, mesh as Mesh);

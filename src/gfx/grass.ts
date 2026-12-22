@@ -16,6 +16,7 @@ import {
   Vector3,
 } from 'three';
 import type { Course } from '../game/course';
+import { createGroundHit } from '../game/groundQuery';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
 import { GRAVEL_WIDTH } from './terrainMesh';
 
@@ -58,13 +59,16 @@ function hash01(a: number, b: number, c: number): number {
   return (h >>> 0) / 4294967296;
 }
 
-/** 草叶贴图:一排从底部长出、向两侧弯的细叶,根部暗、叶尖亮。 */
+/** 草叶贴图:一丛从底部中间长出、向两侧散开的细叶,根部暗、叶尖亮。 */
 export function grassBladePixels(): Uint8Array {
   const data = new Uint8Array(TEX * TEX * 4);
   for (let i = 0; i < 46; i++) {
-    const root = 4 + hash01(i, 1, 31) * (TEX - 8);
-    const tall = (0.45 + 0.55 * hash01(i, 2, 31)) * (TEX - 2);
-    const lean = (hash01(i, 3, 31) - 0.5) * 22;
+    // 根部收拢、叶尖往外散:一丛草是从一小块地里长出来的。根铺满整条底边的话,
+    // 三张交叉卡片的底边会在地上露出一个星形的尖角。
+    const spread = hash01(i, 1, 31) - 0.5;
+    const root = TEX / 2 + spread * 26;
+    const tall = (0.45 + 0.55 * hash01(i, 2, 31)) * (1 - 0.55 * Math.abs(spread)) * (TEX - 2);
+    const lean = spread * 34 + (hash01(i, 3, 31) - 0.5) * 16;
     const width = 1.2 + hash01(i, 4, 31) * 1.3;
     const tone = 0.75 + 0.45 * hash01(i, 5, 31);
     for (let y = 0; y < tall; y++) {
@@ -113,6 +117,8 @@ export interface GrassSpot {
   z: number;
   scale: number;
   seed: number;
+  /** 长在路肩条带上的草要用条带的高度,不是地形的。 */
+  y?: number;
 }
 
 export function planGrass(
@@ -146,6 +152,43 @@ export function planGrass(
   return spots;
 }
 
+/** 护墙**内侧**墙根那一条杂草的宽度(米)。 */
+const VERGE_BAND = 1.1;
+const VERGE_PER_ROW = 9;
+
+/**
+ * 护墙内侧墙根的矮草。追尾视角里护墙外的地面基本被墙挡住,墙内这一条才是
+ * 玩家真正看得见的草。纯装饰:不碰撞,贴墙根 1 米,正常跑不到。
+ *
+ * 轮胎墙占着墙根的地方不长;维修道那几行右侧没有墙,也不长。
+ */
+export function planVerge(course: Course, theme: string, pit: PitLane | null): GrassSpot[] {
+  const style = styleFor(theme);
+  const spots: GrassSpot[] = [];
+  const hit = createGroundHit();
+  course.layout.samples.forEach((s, row) => {
+    for (const side of [-1, 1] as const) {
+      if (side === 1 && pit !== null && pitRowIndex(pit, row) >= 0) continue;
+      for (let k = 0; k < VERGE_PER_ROW; k++) {
+        const seed = row * 32 + (side + 1) * 8 + k;
+        // 成片地长、成片地秃,而不是均匀一排:密度按二十来米一段变化。
+        const patch = hash01(row >> 2, side, 57);
+        if (hash01(seed, 1, 57) > style.density * (0.25 + 0.75 * patch)) continue;
+        const t = hash01(seed, 2, 57);
+        const d = side * (course.outerHalfWidth - 0.15 - t * t * VERGE_BAND);
+        const along = (hash01(seed, 3, 57) - 0.5) * course.layout.spacing;
+        const x = s.x - s.tangentZ * d + s.tangentX * along;
+        const z = s.z + s.tangentX * d + s.tangentZ * along;
+        course.sample(x, z, hit);
+        if (!hit.onTrack || hit.inPit || hit.softLeft || hit.softRight) continue;
+        if (Math.abs(hit.lateral) < course.outerHalfWidth - VERGE_BAND - 0.3) continue;
+        spots.push({ x, z, scale: style.height * (0.35 + 0.45 * hash01(seed, 4, 57)), seed, y: hit.height });
+      }
+    }
+  });
+  return spots;
+}
+
 export function createGrass(
   course: Course,
   theme: string,
@@ -153,7 +196,7 @@ export function createGrass(
   zones: readonly { x: number; z: number; r: number }[],
 ): InstancedMesh {
   const style = styleFor(theme);
-  const spots = planGrass(course, theme, pit, zones);
+  const spots = [...planGrass(course, theme, pit, zones), ...planVerge(course, theme, pit)];
   const tex = new DataTexture(grassBladePixels(), TEX, TEX, RGBAFormat, UnsignedByteType);
   tex.colorSpace = SRGBColorSpace;
   tex.generateMipmaps = true;
@@ -178,7 +221,7 @@ export function createGrass(
   const scl = new Vector3();
   const tint = new Color();
   spots.forEach((s, i) => {
-    pos.set(s.x, course.groundHeightAt(s.x, s.z) - 0.03, s.z);
+    pos.set(s.x, (s.y ?? course.groundHeightAt(s.x, s.z)) - 0.03, s.z);
     q.setFromAxisAngle(up, hash01(s.seed, 5, 41) * Math.PI * 2);
     const w = s.scale * (1.4 + hash01(s.seed, 6, 41));
     scl.set(w, s.scale, w);

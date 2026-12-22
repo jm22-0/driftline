@@ -14,6 +14,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course } from '../game/course';
+import { SignCanvas, textWidth } from './signText';
 import { type PitLane, pitRowIndex } from '../game/pitLane';
 import { cornerOutsideSide } from './corners';
 import type { Palette } from './palette';
@@ -22,6 +23,9 @@ import {
   SKIRT,
   STAND_ROWS_AFTER,
   STAND_ROWS_BEFORE,
+  CROWD_TEX_HEIGHT,
+  CROWD_TEX_WIDTH,
+  CROWD_U_PER_METRE,
   crowdPixels,
   sweep,
   tiledTexture,
@@ -245,22 +249,6 @@ export function planTrackside(course: Course, pit: PitLane | null): TracksidePla
   return { hoardings, stands, lamps, marshals };
 }
 
-/** 5×7 点阵字母,每行一个 5 位二进制数,高位在左。只有牌子上用得到的那几个。 */
-const LETTERS: Readonly<Record<string, readonly number[]>> = {
-  A: [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-  D: [0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110],
-  E: [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
-  F: [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
-  G: [0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01111],
-  I: [0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-  L: [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
-  N: [0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001],
-  P: [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
-  R: [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
-  T: [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
-  X: [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001],
-};
-
 /**
  * 牌面上的字和配色。**都是编出来的名字** —— 不放任何真实品牌(商标不是我们的)。
  * 颜色压过饱和度:户外的喷绘晒过,而且纯色在 bloom 下会发光。
@@ -276,61 +264,37 @@ export const HOARDING_PANELS: readonly {
   { text: 'GRIP', background: [208, 208, 200], ink: [22, 22, 24] },
 ];
 
-export const HOARDING_PANEL_PIXELS = 256;
-export const HOARDING_TEX_HEIGHT = 32;
-const HOARDING_GLYPH_SCALE = 3;
-/** 贴图最上和最下各两行是边框色;牌子的背面和埋进地里的部分 UV 也指在这儿。 */
+export const HOARDING_PANEL_PIXELS = 1024;
+export const HOARDING_TEX_HEIGHT = 96;
+/** 贴图最上和最下几行是边框色;牌子的背面和埋进地里的部分 UV 也指在这儿。 */
 const HOARDING_BORDER: readonly [number, number, number] = [44, 46, 50];
-const HOARDING_BORDER_V = 1 / HOARDING_TEX_HEIGHT;
+const HOARDING_BORDER_PIXELS = 5;
+const HOARDING_BORDER_V = 2 / HOARDING_TEX_HEIGHT;
 
-/** 广告牌贴图:几块牌面横着排开。**程序化画出来的点阵字**,不是字体文件。导出给单测。 */
+/** 广告牌贴图:几块牌面横着排开。字由 `signText.ts` 的折线画出来,不是字体文件。导出给单测。 */
 export function hoardingPixels(): Uint8Array {
-  const width = HOARDING_PANEL_PIXELS * HOARDING_PANELS.length;
-  const data = new Uint8Array(width * HOARDING_TEX_HEIGHT * 4);
-  const put = (x: number, y: number, colour: readonly [number, number, number]): void => {
-    const o = (y * width + x) * 4;
-    data[o] = colour[0];
-    data[o + 1] = colour[1];
-    data[o + 2] = colour[2];
-    data[o + 3] = 255;
-  };
+  const w = HOARDING_PANEL_PIXELS;
+  const h = HOARDING_TEX_HEIGHT;
+  const stride = w * HOARDING_PANELS.length;
+  const data = new Uint8Array(stride * h * 4);
   HOARDING_PANELS.forEach((panel, index) => {
-    const x0 = index * HOARDING_PANEL_PIXELS;
-    for (let y = 0; y < HOARDING_TEX_HEIGHT; y++) {
-      for (let x = 0; x < HOARDING_PANEL_PIXELS; x++) {
-        const frame =
-          y < 2 || y >= HOARDING_TEX_HEIGHT - 2 || x < 2 || x >= HOARDING_PANEL_PIXELS - 2;
-        put(x0 + x, y, frame ? HOARDING_BORDER : panel.background);
+    const canvas = new SignCanvas(data, stride, index * w, 0, w, h);
+    canvas.fill(panel.background, () => 1);
+    const size = 46;
+    const tw = textWidth(panel.text, size);
+    const left = (w - tw) / 2;
+    canvas.text(panel.text, left, (h - size) / 2, size, 0.2, panel.ink);
+    // 字两边各三道速度斜条,离字越远越细。
+    for (const dir of [-1, 1]) {
+      for (let k = 0; k < 3; k++) {
+        const half = 8 - k * 2.2;
+        const cx = w / 2 + dir * (tw / 2 + 60 + k * 30);
+        canvas.fill(panel.ink, (x, y) =>
+          Math.min(half - Math.abs(x - cx - (y - h / 2) * 0.45), size / 2 - Math.abs(y - h / 2)) + 0.5,
+        );
       }
     }
-    const glyphWidth = 5 * HOARDING_GLYPH_SCALE;
-    const gap = HOARDING_GLYPH_SCALE;
-    const total = panel.text.length * glyphWidth + (panel.text.length - 1) * gap;
-    const left = x0 + Math.floor((HOARDING_PANEL_PIXELS - total) / 2);
-    const top = Math.floor((HOARDING_TEX_HEIGHT - 7 * HOARDING_GLYPH_SCALE) / 2);
-    for (let c = 0; c < panel.text.length; c++) {
-      const glyph = LETTERS[panel.text[c] ?? ''];
-      if (glyph === undefined) {
-        continue;
-      }
-      for (let gy = 0; gy < 7; gy++) {
-        for (let gx = 0; gx < 5; gx++) {
-          if (((glyph[gy] ?? 0) >> (4 - gx)) % 2 === 0) {
-            continue;
-          }
-          for (let y = 0; y < HOARDING_GLYPH_SCALE; y++) {
-            for (let x = 0; x < HOARDING_GLYPH_SCALE; x++) {
-              // DataTexture 的第 0 行在贴图底部,字要倒着写进去才是正的。
-              put(
-                left + c * (glyphWidth + gap) + gx * HOARDING_GLYPH_SCALE + x,
-                HOARDING_TEX_HEIGHT - 1 - (top + gy * HOARDING_GLYPH_SCALE + y),
-                panel.ink,
-              );
-            }
-          }
-        }
-      }
-    }
+    canvas.fill(HOARDING_BORDER, (x, y) => HOARDING_BORDER_PIXELS - Math.min(x, y, w - x, h - y) + 0.5);
   });
   return data;
 }
@@ -454,7 +418,7 @@ function createCornerStands(course: Course, palette: Palette, runs: readonly Sid
   for (const run of runs) {
     const rows = rowRange(run);
     const baseOut = (): number => course.outerHalfWidth + CORNER_STAND_SETBACK;
-    crowds.push(sweep(course, rows, run.side, baseOut, tiers, 1 / 8));
+    crowds.push(sweep(course, rows, run.side, baseOut, tiers, CROWD_U_PER_METRE));
     shells.push(sweep(course, rows, run.side, baseOut, shell, 0));
     shells.push(standEndCap(course, run, run.from));
     shells.push(standEndCap(course, run, run.to));
@@ -464,7 +428,7 @@ function createCornerStands(course: Course, palette: Palette, runs: readonly Sid
     const mesh = new Mesh(
       crowd,
       new MeshStandardMaterial({
-        map: tiledTexture(crowdPixels(), 128, 128),
+        map: tiledTexture(crowdPixels(), CROWD_TEX_WIDTH, CROWD_TEX_HEIGHT),
         roughness: 0.9,
         side: DoubleSide,
       }),

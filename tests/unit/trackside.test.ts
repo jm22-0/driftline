@@ -18,6 +18,8 @@ import {
   hoardingPixels,
   planTrackside,
 } from '../../src/gfx/trackside';
+import { BOARD_DESIGNS, boardPixels } from '../../src/gfx/crowd';
+import { SignCanvas, missingGlyphs, textWidth } from '../../src/gfx/signText';
 
 const SEEDS = [42, 7, 135, 1, 2, 3];
 
@@ -259,38 +261,66 @@ describe('广告牌贴图', () => {
         return pixels[o] === panel.ink[0] && pixels[o + 1] === panel.ink[1];
       };
       let ink = 0;
-      let firstInkColumn = -1;
       for (let x = 0; x < HOARDING_PANEL_PIXELS; x++) {
         for (let y = 0; y < HOARDING_TEX_HEIGHT; y++) {
           if (isInk(x, y)) {
             ink++;
-            if (firstInkColumn < 0) {
-              firstInkColumn = x;
-            }
           }
         }
       }
       const share = ink / (HOARDING_PANEL_PIXELS * HOARDING_TEX_HEIGHT);
       expect(share, panel.text).toBeGreaterThan(0.03);
       expect(share, panel.text).toBeLessThan(0.3);
-      // 这几个词的首字母(D / A / G)左边一列:D 是整根竖线,A 和 G 顶上缺角。
-      // 贴图第 0 行在底部,所以「顶上」是 y 大的那一头。
-      const column = (y: number): boolean => isInk(firstInkColumn, y);
-      const lit: number[] = [];
+      // 没写倒:和单独正着画一遍的字比,重合的像素要远多于上下翻转之后的。
+      const size = 46;
+      const left = (HOARDING_PANEL_PIXELS - textWidth(panel.text, size)) / 2;
+      const reference = new Uint8Array(HOARDING_PANEL_PIXELS * HOARDING_TEX_HEIGHT * 4);
+      new SignCanvas(reference, HOARDING_PANEL_PIXELS, 0, 0, HOARDING_PANEL_PIXELS, HOARDING_TEX_HEIGHT).text(
+        panel.text, left, (HOARDING_TEX_HEIGHT - size) / 2, size, 0.2, [255, 255, 255],
+      );
+      let upright = 0;
+      let flipped = 0;
       for (let y = 0; y < HOARDING_TEX_HEIGHT; y++) {
-        if (column(y)) {
-          lit.push(y);
+        for (let x = Math.floor(left); x < HOARDING_PANEL_PIXELS - left; x++) {
+          if ((reference[(y * HOARDING_PANEL_PIXELS + x) * 4] ?? 0) < 250) continue;
+          upright += isInk(x, y) ? 1 : 0;
+          flipped += isInk(x, HOARDING_TEX_HEIGHT - 1 - y) ? 1 : 0;
         }
       }
-      const letter = panel.text[0];
-      if (letter === 'D') {
-        expect(lit.length).toBe(21);
-      } else {
-        // A、G 的左竖线不到顶:字形占 y = 6..26,最上面一个点阵格(24..26)是空的。
-        // 写倒了的话空的会是最下面那一格。G 底下也缺一格,A 不缺。
-        expect(Math.max(...lit)).toBe(23);
-        expect(Math.min(...lit)).toBe(letter === 'G' ? 9 : 6);
-      }
+      expect(upright, panel.text).toBeGreaterThan(flipped * 1.2);
     });
+  });
+});
+
+describe('围挡上的字', () => {
+  it('L 的横在下、T 的横在上 —— 贴图第 0 行在底部,写反了就是倒字', () => {
+    const rows = (letter: string): [number, number] => {
+      const data = new Uint8Array(64 * 64 * 4);
+      new SignCanvas(data, 64, 0, 0, 64, 64).text(letter, 10, 12, 40, 0.2, [255, 255, 255], 0);
+      const count = (from: number, to: number): number => {
+        let n = 0;
+        for (let i = from * 64; i < to * 64; i++) n += (data[i * 4] ?? 0) > 128 ? 1 : 0;
+        return n;
+      };
+      return [count(10, 15), count(49, 54)];
+    };
+    const [lBottom, lTop] = rows('L');
+    const [tBottom, tTop] = rows('T');
+    expect(lBottom).toBeGreaterThan(lTop * 2);
+    expect(tTop).toBeGreaterThan(tBottom * 2);
+  });
+
+  it('用到的每个字母都有字形,字不超出牌面', () => {
+    for (const { text } of [...BOARD_DESIGNS, ...HOARDING_PANELS]) {
+      expect(missingGlyphs(text), text).toEqual([]);
+    }
+    for (const { text } of BOARD_DESIGNS) {
+      expect(92 + textWidth(text, 34), text).toBeLessThan(512 - 12);
+    }
+    const pixels = boardPixels();
+    expect(pixels.length).toBe(512 * 80 * BOARD_DESIGNS.length * 4);
+    for (let i = 3; i < pixels.length; i += 4) {
+      if (pixels[i] !== 255) throw new Error(`像素 ${i} 没涂满`);
+    }
   });
 });

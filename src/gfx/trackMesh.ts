@@ -23,6 +23,7 @@ import { createLandscape } from './landscape';
 import { createSurroundings, planSurroundings } from './surroundings';
 import { createTrackside } from './trackside';
 import { createTireWalls } from './tireWalls';
+import { GRAVEL_GLSL, gravelColor, meadowTint } from './groundDetail';
 
 /**
  * 路面标线的尺寸(米)。**在着色器里按真实宽度画,不走顶点色。**
@@ -316,8 +317,6 @@ export function rubberLine(course: Course): { offset: Float32Array; strength: Fl
 export interface RoadMarkingUniforms {
   /** 路面半宽(米):边线的外沿、路肩的起点。 */
   halfWidth: number;
-  /** 路肩从沥青过渡到地形用多宽(米)。 */
-  shoulderBlend: number;
   /** 贴图的世界尺度(米),UV × 它 = 米。 */
   textureScale: number;
   edgeLineWidth: number;
@@ -326,6 +325,9 @@ export interface RoadMarkingUniforms {
   paintAlbedo: [number, number, number];
   startAlbedo: [number, number, number];
   shoulderAlbedo: [number, number, number];
+  /** 路肩上散碎石、墙根草皮的绝对反照率。 */
+  gravelAlbedo: [number, number, number];
+  vergeAlbedo: [number, number, number];
   /** 沥青贴图的基色 —— 用来把贴图采样换算成「颗粒系数」。 */
   asphaltAlbedo: [number, number, number];
   kerbWidth: number;
@@ -347,6 +349,8 @@ export interface RoadMarkingUniforms {
 
 export function roadMarkingUniforms(course: Course, palette: Palette): RoadMarkingUniforms {
   const base = palette.roadSurface.base;
+  const ground = palette.terrainSurface.base;
+  const meadow = meadowTint(palette.themeName);
   const spacing = course.layout.spacing;
   // 和条带 UV 同一把尺:行数 × 行距。`layout.totalLength` 是样条的真实长度,
   // 和它差一个取整。
@@ -361,13 +365,18 @@ export function roadMarkingUniforms(course: Course, palette: Palette): RoadMarki
   }
   return {
     halfWidth: course.halfWidth,
-    shoulderBlend: TRACK.shoulderWidth,
     textureScale: TRACK.textureScale,
     edgeLineWidth: EDGE_LINE_WIDTH,
     startLineDepth: START_LINE_DEPTH,
     paintAlbedo: [palette.roadEdge.r, palette.roadEdge.g, palette.roadEdge.b],
     startAlbedo: [palette.startLine.r, palette.startLine.g, palette.startLine.b],
     shoulderAlbedo: [palette.shoulder.r, palette.shoulder.g, palette.shoulder.b],
+    gravelAlbedo: [...gravelColor(palette.themeName)],
+    vergeAlbedo: [
+      (ground[0] ?? 0) * meadow[0] * 0.75,
+      (ground[1] ?? 0) * meadow[1] * 0.75,
+      (ground[2] ?? 0) * meadow[2] * 0.75,
+    ],
     asphaltAlbedo: [base[0] ?? 0.055, base[1] ?? 0.055, base[2] ?? 0.055],
     kerbWidth: KERB_WIDTH,
     kerbStripeLength: KERB_STRIPE_LENGTH,
@@ -410,13 +419,14 @@ function applyRoadMarkings(material: MeshStandardMaterial, course: Course, palet
   const u = roadMarkingUniforms(course, palette);
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uMarkHalfWidth'] = { value: u.halfWidth };
-    shader.uniforms['uMarkShoulderBlend'] = { value: u.shoulderBlend };
     shader.uniforms['uMarkTextureScale'] = { value: u.textureScale };
     shader.uniforms['uMarkEdgeWidth'] = { value: u.edgeLineWidth };
     shader.uniforms['uMarkStartDepth'] = { value: u.startLineDepth };
     shader.uniforms['uMarkPaint'] = { value: new Color(...u.paintAlbedo) };
     shader.uniforms['uMarkStart'] = { value: new Color(...u.startAlbedo) };
     shader.uniforms['uMarkShoulder'] = { value: new Color(...u.shoulderAlbedo) };
+    shader.uniforms['uMarkGravel'] = { value: new Color(...u.gravelAlbedo) };
+    shader.uniforms['uMarkVerge'] = { value: new Color(...u.vergeAlbedo) };
     shader.uniforms['uMarkAsphalt'] = { value: new Color(...u.asphaltAlbedo) };
     shader.uniforms['uMarkKerbWidth'] = { value: u.kerbWidth };
     shader.uniforms['uMarkKerbStripe'] = { value: u.kerbStripeLength };
@@ -455,13 +465,14 @@ vRubber = rubber;`,
         '#include <common>',
         `#include <common>
 uniform float uMarkHalfWidth;
-uniform float uMarkShoulderBlend;
 uniform float uMarkTextureScale;
 uniform float uMarkEdgeWidth;
 uniform float uMarkStartDepth;
 uniform vec3 uMarkPaint;
 uniform vec3 uMarkStart;
 uniform vec3 uMarkShoulder;
+uniform vec3 uMarkGravel;
+uniform vec3 uMarkVerge;
 uniform vec3 uMarkAsphalt;
 uniform float uMarkKerbWidth;
 uniform float uMarkKerbStripe;
@@ -500,11 +511,13 @@ float thinMark(float d, float width) {
   float w = max(width, fwidth(d) * 1.5);
   float x = d / w;
   return exp(-0.5 * x * x) * (width / w);
-}`,
+}
+${GRAVEL_GLSL}`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+float looseGround = 0.0;
 {
   float lateral = vMarkPos.x * uMarkTextureScale;
   float arc = vMarkPos.y * uMarkTextureScale;
@@ -569,17 +582,48 @@ float thinMark(float d, float width) {
   float dust = dustZone * smoothstep(0.35, 0.8, wearNoise(vec2(lateral * 0.7, arc * 0.12)));
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * uMarkShoulder * grain, dust * 0.4);
 
-  // 路肩:从路面边缘起,反照率渐变到地形色 —— 和几何上那段高度渐变
-  // (Course.buildRibbon)是同一件事的两面。
-  float shoulder = smoothstep(uMarkHalfWidth, uMarkHalfWidth + uMarkShoulderBlend * 0.5, side) * shoulderEnabled;
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * uMarkShoulder * grain, shoulder);
+  /*
+   * 路肩:沥青边缘破碎参差 → 被车带出来的碎石 → 压实的土 → 墙根草皮。
+   *
+   * 原来是把沥青贴图整体染成土色、平滑渐变过去 —— 颗粒还是沥青的颗粒,7 米宽的
+   * 带子读起来是「刷了漆的柏油」。真实的路边是几种材料一层层接过去,接缝不齐。
+   * 几何上那段高度渐变(Course.buildRibbon)没动,这里只换表面。
+   */
+  float kerbOn = smoothstep(0.45, 0.55, vKerb) * shoulderEnabled;
+  float beyond = side - uMarkHalfWidth;
+  if (beyond > 0.0 && shoulderEnabled > 0.5) {
+    vec2 gp = vec2(lateral, arc);
+    float sideId = lateral > 0.0 ? 11.0 : 29.0;
+    float ragged = (wearNoise(gp * vec2(0.9, 0.45)) - 0.5) * 0.8 + (wearNoise(gp * 4.3) - 0.5) * 0.35;
+    // 有红白条的地方,沥青基座一直铺到红白条外沿。
+    float pavedTo = mix(0.45, uMarkKerbWidth + 0.35, kerbOn);
+    looseGround = smoothstep(-0.08, 0.14, beyond - pavedTo + ragged);
+
+    float broadTone = wearNoise(gp * vec2(0.5, 0.17));
+    vec3 dirt = uMarkShoulder * mix(vec3(1.0), grain, 0.45) * (0.78 + 0.44 * broadTone);
+    vec3 stones = mix(uMarkShoulder, uMarkGravel, 0.65) * gravelTone(gp);
+    float stoneAmount = 1.0 - smoothstep(1.2, 4.6, beyond + (wearNoise(gp * vec2(0.35, 0.12) + 5.0) - 0.5) * 3.0);
+    vec3 ground = mix(dirt, stones, 0.25 + 0.75 * stoneAmount);
+
+    // 跑出去的车压出来的两道辙:石子被拨开,露出压实的暗土。断断续续,左右游移。
+    float rutAt = 2.2 + (wearNoise(vec2(arc * 0.021, sideId)) - 0.5) * 2.4;
+    float rutOn = smoothstep(0.42, 0.68, wearNoise(vec2(arc * 0.028, sideId + 40.0)) + 0.25 * vKerb);
+    float rutRagged = (wearNoise(gp * vec2(3.0, 1.1)) - 0.5) * 0.12;
+    float rut = thinMark(beyond - rutAt - 0.78 + rutRagged, 0.17) + thinMark(beyond - rutAt + 0.78 + rutRagged, 0.17);
+    ground = mix(ground, dirt * 0.55, clamp(rut * rutOn, 0.0, 1.0) * 0.95);
+
+    float verge = smoothstep(4.6, 6.6, beyond + (wearNoise(gp * vec2(0.8, 0.4) + 19.0) - 0.5) * 2.6);
+    float vergeTone = 0.65 + 0.7 * mix(wearNoise(gp * 7.0), 0.5, smoothstep(0.05, 0.14, fwidth(lateral) + fwidth(arc) * 0.3));
+    ground = mix(ground, uMarkVerge * vergeTone, verge * 0.8);
+
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * ground, looseGround);
+  }
 
   vec3 paintGrain = mix(vec3(1.0), grain, 0.35);
 
   // 路肩红白条:边线外侧那一米,只在弯里。红白沿弧长交替;用三角波而不是
   // fract 取阈值,远处才能按像素宽度抗锯齿,不闪。
   float kerbBand = markBand(side, uMarkHalfWidth, uMarkHalfWidth + uMarkKerbWidth);
-  float kerbOn = smoothstep(0.45, 0.55, vKerb) * shoulderEnabled;
   float wave = abs(fract(arc / (2.0 * uMarkKerbStripe)) - 0.5) * 2.0;
   float white = clamp((wave - 0.5) / max(fwidth(wave), 1e-4) + 0.5, 0.0, 1.0);
   vec3 kerbColor = mix(uMarkKerbRed, uMarkPaint, white);
@@ -613,6 +657,12 @@ float thinMark(float d, float width) {
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * uMarkPaint * paintGrain, max(edge * paintWear, grid * lineEnabled));
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * uMarkStart * paintGrain, start);
 }`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+// 碎石和土没有沥青那层光泽;下雨时也渗水,不像沥青那样积出镜面。
+roughnessFactor = mix(roughnessFactor, 0.95 * mix(1.0, roughness, 0.4), looseGround);`,
       );
   };
   // 不同的 onBeforeCompile 要有不同的缓存键,否则 three 会把别的材质编好的程序拿来复用。

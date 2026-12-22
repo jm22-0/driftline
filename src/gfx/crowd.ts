@@ -9,6 +9,8 @@ import {
   DoubleSide,
   Group,
   InstancedMesh,
+  LatheGeometry,
+  LinearFilter,
   LinearMipmapLinearFilter,
   Matrix4,
   Mesh,
@@ -16,11 +18,13 @@ import {
   Quaternion,
   SRGBColorSpace,
   SphereGeometry,
+  Vector2,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course } from '../game/course';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
+import { SignCanvas, textWidth } from './signText';
 import type { SurroundingsPlan } from './surroundings';
 
 /*
@@ -223,85 +227,191 @@ function paint(g: BufferGeometry, c: readonly [number, number, number]): BufferG
   return out;
 }
 
-/**
- * 一个站着的人,高 ~1.75 米。身体(衣服)是白色顶点色,实例色乘上去变成各种
- * 衣服;腿和头单独上色不受实例色影响太多 —— 所以腿和头用深色/肤色乘子,
- * 实例色只在亮的部分显著。
- */
-function personGeometry(): BufferGeometry {
-  const legs = new BoxGeometry(0.3, 0.82, 0.18);
-  legs.translate(0, 0.41, 0);
-  const torso = new BoxGeometry(0.42, 0.6, 0.22);
-  torso.translate(0, 1.12, 0);
-  const head = new SphereGeometry(0.11, 8, 6);
-  head.translate(0, 1.56, 0);
-  return (
-    mergeGeometries([paint(legs, [0.18, 0.18, 0.22]), paint(torso, [1, 1, 1]), paint(head, [0.55, 0.42, 0.33])]) ??
-    new BufferGeometry()
-  );
+/** 顶点属于身体哪一部分。着色器按它决定吃不吃实例色(见 `applyPersonColors`)。 */
+const SKIN = 0;
+const SHIRT = 1;
+const TROUSERS = 2;
+const HAIR = 3;
+
+/** 一段肢体:从 a 到 b 的细锥台,4 边、不封口。 */
+function limb(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  ra: number,
+  rb: number,
+): BufferGeometry {
+  const dir = new Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const g = new CylinderGeometry(rb, ra, dir.length(), 4, 1, true);
+  g.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir.normalize()));
+  g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  return g;
 }
 
-/** 8 种抽象的围挡图案(色块 + 斜条),不写任何真实品牌。 */
-function boardTexture(): DataTexture {
-  const w = 64;
-  const h = 128;
-  const data = new Uint8Array(w * h * 4);
-  const palettes: [number, number, number][][] = [
-    [
-      [200, 30, 25],
-      [240, 240, 240],
-    ],
-    [
-      [20, 50, 130],
-      [250, 200, 20],
-    ],
-    [
-      [20, 20, 22],
-      [230, 90, 20],
-    ],
-    [
-      [240, 240, 240],
-      [20, 110, 60],
-    ],
-    [
-      [250, 200, 20],
-      [20, 20, 22],
-    ],
-    [
-      [30, 140, 190],
-      [240, 240, 240],
-    ],
-    [
-      [120, 20, 90],
-      [240, 240, 240],
-    ],
-    [
-      [230, 230, 225],
-      [200, 30, 25],
-    ],
+function zoned(g: BufferGeometry, zone: (x: number, y: number, z: number) => number): BufferGeometry {
+  const position = g.getAttribute('position');
+  const zones = new Float32Array(position.count);
+  for (let i = 0; i < position.count; i++) zones[i] = zone(position.getX(i), position.getY(i), position.getZ(i));
+  g.setAttribute('zone', new BufferAttribute(zones, 1));
+  g.deleteAttribute('uv');
+  return g;
+}
+
+/**
+ * 一个站着的人,高 ~1.75 米:肩、腰、两腿、两臂、脖子、头发。
+ *
+ * 原来是「一块方砖当腿、一块方砖当身子、一个球当头」,围栏后面几米就读成积木。
+ * 保留索引(顶点共用),约 130 个顶点 —— 比原来展开成三角的方砖版还少。
+ *
+ * `cheer`:双臂举过头顶。几千人全垂着手像在排队。
+ */
+export function personGeometry(cheer: boolean): BufferGeometry {
+  // 躯干:肩宽腰窄的旋转体,前后压扁。
+  const profile: [number, number][] = [
+    [0.15, 0.78],
+    [0.155, 0.95],
+    [0.2, 1.24],
+    [0.185, 1.36],
+    [0.07, 1.42],
+    [0.05, 1.5],
   ];
-  for (let y = 0; y < h; y++) {
-    const design = Math.floor(y / 16);
-    const [bg, fg] = palettes[design] as [number, number, number][];
-    const v = (y % 16) / 16;
-    for (let x = 0; x < w; x++) {
-      const u = x / w;
-      let c = bg as [number, number, number];
-      // 每块板一个「标志」样的块面 + 一道斜条,远看像真实的赞助商围挡。
-      const block = u > 0.12 && u < 0.42 && v > 0.25 && v < 0.75;
-      const stripe = Math.abs(((u * 3 + v * 0.6 + design * 0.17) % 1) - 0.5) < 0.06 && u > 0.5;
-      if (block || stripe) c = fg as [number, number, number];
-      const o = (y * w + x) * 4;
-      data[o] = c[0];
-      data[o + 1] = c[1];
-      data[o + 2] = c[2];
-      data[o + 3] = 255;
-    }
+  const torso = new LatheGeometry(
+    profile.map(([x, y]) => new Vector2(x, y)),
+    7,
+  );
+  torso.scale(1.08, 1, 0.62);
+  const head = new SphereGeometry(0.105, 8, 6);
+  head.scale(0.88, 1.15, 1);
+  head.translate(0, 1.58, 0.01);
+  const parts = [
+    zoned(torso, (_x, y) => (y > 1.4 ? SKIN : SHIRT)),
+    // 头顶和后脑是头发,脸朝 +Z(赛道)。
+    zoned(head, (_x, y, z) => (y > 1.64 || (z < -0.02 && y > 1.54) ? HAIR : SKIN)),
+  ];
+  for (const side of [-1, 1]) {
+    parts.push(zoned(limb([side * 0.085, 0, 0.01], [side * 0.08, 0.84, 0], 0.055, 0.085), () => TROUSERS));
+    const shoulder: [number, number, number] = [side * 0.2, 1.33, 0];
+    const elbow: [number, number, number] = cheer ? [side * 0.3, 1.52, 0.04] : [side * 0.25, 1.07, 0.02];
+    const hand: [number, number, number] = cheer ? [side * 0.24, 1.86, 0.06] : [side * 0.2, 0.86, 0.13];
+    parts.push(zoned(limb(shoulder, elbow, 0.055, 0.045), () => SHIRT));
+    parts.push(zoned(limb(elbow, hand, 0.038, 0.032), () => SKIN));
   }
-  const t = new DataTexture(data, w, h);
+  return mergeGeometries(parts) ?? new BufferGeometry();
+}
+
+/**
+ * 实例色只染衣服。
+ *
+ * three 默认把实例色乘到所有顶点上 —— 穿黑衣服的人连脸都是黑的,看台上一片黑球。
+ * 肤色、裤子、发色按实例编号另取,不多占实例属性。
+ */
+function applyPersonColors(material: MeshStandardMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float zone;')
+      .replace(
+        '#include <color_vertex>',
+        `#include <color_vertex>
+#ifdef USE_INSTANCING_COLOR
+{
+  float who = float(gl_InstanceID);
+  float h1 = fract(who * 0.6180340 + 0.13);
+  float h2 = fract(who * 0.7548777 + 0.37);
+  float h3 = fract(who * 0.5698403 + 0.71);
+  if (zone < 0.5) vColor.rgb = mix(vec3(0.14, 0.075, 0.045), vec3(0.56, 0.36, 0.26), sqrt(h1));
+  else if (zone > 2.5) vColor.rgb = h2 < 0.2 ? instanceColor.rgb : mix(vec3(0.015, 0.012, 0.01), vec3(0.22, 0.14, 0.07), h2 * h2);
+  else if (zone > 1.5) vColor.rgb = h3 < 0.45 ? vec3(0.045, 0.065, 0.12) : mix(vec3(0.03), vec3(0.3, 0.26, 0.2), h3 * h3);
+}
+#endif`,
+      );
+  };
+  material.customProgramCacheKey = () => 'driftline-crowd-person';
+}
+
+const BOARD_TEX_WIDTH = 512;
+const BOARD_TEX_ROW = 80;
+
+/**
+ * 8 种围挡。**名字全是编的**(赛车通用词),不放任何真实品牌 —— 商标不是我们的。
+ * 颜色压过饱和度:户外喷绘会晒褪色,纯色在 bloom 下还会发光。
+ */
+export const BOARD_DESIGNS: readonly {
+  text: string;
+  background: readonly [number, number, number];
+  ink: readonly [number, number, number];
+  accent: readonly [number, number, number];
+}[] = [
+  { text: 'DRIFTLINE', background: [172, 32, 28], ink: [232, 230, 224], accent: [40, 14, 14] },
+  { text: 'SLIPSTREAM', background: [24, 44, 104], ink: [232, 230, 224], accent: [216, 170, 38] },
+  { text: 'APEX', background: [26, 27, 30], ink: [224, 96, 30], accent: [200, 200, 196] },
+  { text: 'TRACTION', background: [222, 221, 214], ink: [26, 98, 60], accent: [26, 98, 60] },
+  { text: 'HAIRPIN', background: [214, 170, 36], ink: [24, 24, 26], accent: [24, 24, 26] },
+  { text: 'CHICANE', background: [34, 124, 164], ink: [234, 234, 230], accent: [18, 52, 84] },
+  { text: 'PIT STOP', background: [104, 28, 82], ink: [234, 232, 228], accent: [220, 120, 40] },
+  { text: 'GRIDLINE', background: [218, 217, 210], ink: [176, 34, 28], accent: [30, 32, 38] },
+];
+
+/** 围挡图集:每行一种,字 + 标志 + 速度斜条。导出给单测。 */
+export function boardPixels(): Uint8Array {
+  const w = BOARD_TEX_WIDTH;
+  const h = BOARD_TEX_ROW;
+  const data = new Uint8Array(w * h * BOARD_DESIGNS.length * 4);
+  BOARD_DESIGNS.forEach((design, index) => {
+    const c = new SignCanvas(data, w, 0, index * h, w, h);
+    c.fill(design.background, () => 1);
+    // 底边一条细色带。
+    c.fill(design.accent, (_x, y) => Math.min(y - 7, 12 - y) + 0.5);
+
+    const size = 34;
+    const tw = textWidth(design.text, size);
+    const left = Math.max(92, (w - tw) / 2 + 10);
+    const mid = h / 2 + 4;
+    c.text(design.text, left, mid - size / 2, size, 0.2, design.ink);
+
+    // 左边的标志:三种几何图形轮着用,互相错开配色。
+    const ex = 48;
+    const kind = index % 3;
+    c.fill(design.ink, (x, y) => {
+      const dx = x - ex;
+      const dy = y - mid;
+      const radius = Math.hypot(dx, dy);
+      if (kind === 0) return Math.min(20 - radius, radius - 13) + 0.5;
+      if (kind === 1) return Math.min(18 - Math.abs(dy), 3.4 - Math.abs(((dx + Math.abs(dy) * 0.7 + 60) % 13) - 6.5), 22 - Math.abs(dx)) + 0.5;
+      return Math.min(20 - Math.abs(dx) - Math.abs(dy) * 0.9, 20) + 0.5;
+    });
+    if (kind !== 1) c.fill(design.accent, (x, y) => 7 - Math.hypot(x - ex, y - mid) + 0.5);
+
+    // 右边的速度斜条:越往右越细。字长的那几块放不下就不画。
+    if (left + tw < w - 92) {
+      for (let k = 0; k < 3; k++) {
+        const half = 6.5 - k * 1.8;
+        const sx = w - 74 + k * 20;
+        c.fill(k === 0 ? design.ink : design.accent, (x, y) =>
+          Math.min(half - Math.abs(x - sx - (y - mid) * 0.45), 17 - Math.abs(y - mid)) + 0.5,
+        );
+      }
+    }
+    // 布边折线、四角的扣眼、底下溅上去的灰。没有这点旧,板子像刚打印出来贴上去的。
+    c.fill([20, 20, 22], (x, y) => 0.5 * (2.2 - Math.min(x, y, w - x, h - y)));
+    for (const [gx, gy] of [[9, 20], [9, h - 9], [w - 9, 20], [w - 9, h - 9]] as const) {
+      c.fill([150, 150, 148], (x, y) => 2.6 - Math.hypot(x - gx, y - gy));
+    }
+    c.fill([112, 100, 84], (x, y) => {
+      const streak = hash01(Math.floor(x / 9), index, 71) * 0.6 + hash01(Math.floor(x / 31), index, 72) * 0.4;
+      return 0.42 * streak * Math.max(0, 1 - y / 38);
+    });
+  });
+  return data;
+}
+
+function boardTexture(): DataTexture {
+  const t = new DataTexture(boardPixels(), BOARD_TEX_WIDTH, BOARD_TEX_ROW * BOARD_DESIGNS.length);
   t.colorSpace = SRGBColorSpace;
   t.generateMipmaps = true;
   t.minFilter = LinearMipmapLinearFilter;
+  // DataTexture 默认是最近邻放大 —— 近处的锯齿方块就是这么来的。
+  t.magFilter = LinearFilter;
+  // 围挡几乎总是斜着看,没有各向异性字会糊成一条。
+  t.anisotropy = 8;
   t.needsUpdate = true;
   return t;
 }
@@ -317,25 +427,31 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
   const col = new Color();
 
   if (plan.people.length > 0) {
-    const people = new InstancedMesh(
-      personGeometry(),
-      new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 }),
-      plan.people.length,
-    );
-    people.name = 'crowd-people';
-    plan.people.forEach((s, i) => {
-      p.set(s.x, course.groundHeightAt(s.x, s.z) + s.lift, s.z);
-      q.setFromAxisAngle(up, s.yaw);
-      sc.set(1, s.height, 1);
-      m.compose(p, q, sc);
-      people.setMatrixAt(i, m);
-      const c = pick(SHIRTS, s.tint);
-      people.setColorAt(i, col.setRGB(c[0], c[1], c[2]));
-    });
-    people.castShadow = true;
-    people.receiveShadow = true;
-    people.computeBoundingSphere();
-    group.add(people);
+    const material = new MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
+    applyPersonColors(material);
+    const cheering = plan.people.map((_, i) => hash01(i, 5, 77) < 0.18);
+    for (const cheer of [false, true]) {
+      const spots = plan.people.filter((_, i) => cheering[i] === cheer);
+      if (spots.length === 0) continue;
+      const people = new InstancedMesh(personGeometry(cheer), material, spots.length);
+      people.name = cheer ? 'crowd-people-cheer' : 'crowd-people';
+      spots.forEach((s, i) => {
+        p.set(s.x, course.groundHeightAt(s.x, s.z) + s.lift, s.z);
+        q.setFromAxisAngle(up, s.yaw);
+        // 胖瘦也有差别,只差身高的话还是一个模子。
+        const girth = 0.92 + 0.26 * hash01(i, cheer ? 1 : 0, 78);
+        sc.set(girth, s.height, girth);
+        m.compose(p, q, sc);
+        people.setMatrixAt(i, m);
+        const c = pick(SHIRTS, s.tint);
+        const fade = 0.8 + 0.35 * hash01(i, cheer ? 1 : 0, 79);
+        people.setColorAt(i, col.setRGB(c[0] * fade, c[1] * fade, c[2] * fade));
+      });
+      people.castShadow = true;
+      people.receiveShadow = true;
+      people.computeBoundingSphere();
+      group.add(people);
+    }
   }
 
   if (plan.stands.length > 0) {
@@ -377,8 +493,8 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
       const sx = Math.sin(b.yaw);
       const hl = BOARD_LENGTH / 2;
       const hh = BOARD_HEIGHT / 2;
-      const v0 = 1 - (b.design + 1) / 8;
-      const v1 = 1 - b.design / 8;
+      const v0 = b.design / BOARD_DESIGNS.length;
+      const v1 = (b.design + 1) / BOARD_DESIGNS.length;
       const corners: [number, number, number, number][] = [
         [-hl, -hh, 0, v0],
         [hl, -hh, 1, v0],

@@ -536,7 +536,9 @@ describe('路面标线', () => {
     expect(shader.vertexShader).toContain('attribute float marking;');
     expect(shader.fragmentShader).toContain('float markBand(');
     expect(shader.fragmentShader).toContain('diffuse * uMarkStart * paintGrain, start');
-    expect(Object.keys(shader.uniforms).length).toBe(17);
+    expect(Object.keys(shader.uniforms).length).toBe(18);
+    expect(shader.fragmentShader).toContain('looseGround = smoothstep(');
+    expect(shader.fragmentShader).toContain('mix(1.0, roughness, 0.4), looseGround)');
     expect(shader.vertexShader).toContain('vRubber = rubber;');
     expect(shader.fragmentShader).toContain('float rubberBand = ');
     // 注入点在 map_fragment 之后:颗粒系数要用它声明的 sampledDiffuseColor。

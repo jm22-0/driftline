@@ -100,6 +100,28 @@ async function shoot(page: Page, name: string): Promise<FrameStats> {
   return analyseFrame(buffer);
 }
 
+/**
+ * 让实时主循环在首帧之后再跑 `extraFrames` 帧,然后自己停住。要在 `goto` 之前调用。
+ *
+ * 软件渲染一帧要一两秒,循环不停的话截图和读 DOM 都得在帧缝里排队,平时就要多花
+ * 十秒左右,CI 分到慢机器时整条测试撞上 120 秒超时。多跑的几帧是为了保住「循环
+ * 过了首帧还能继续跑、不报错」这层检查。
+ */
+async function stopLoopAfter(page: Page, extraFrames: number): Promise<void> {
+  await page.addInitScript((extra: number) => {
+    const request = window.requestAnimationFrame.bind(window);
+    let left = extra;
+    window.requestAnimationFrame = (callback) => {
+      const data = document.documentElement.dataset;
+      if (data['painted'] === '1' && left-- <= 0) {
+        data['stopped'] = '1';
+        return 0;
+      }
+      return request(callback);
+    };
+  }, extraFrames);
+}
+
 /** 复位 → 设输入 → 步进,不重新加载页面。一次加载能跑完多个场景。 */
 async function run(
   page: Page,
@@ -495,9 +517,12 @@ test('不带 test=1 时自行跑主循环,且不暴露测试接口', async ({ pa
   expect(problems).toEqual([]);
 });
 
-test('逐物体运动模糊真的把轮辐糊平了', async ({ page }) => {
-  const problems = watchForProblems(page);
-
+/*
+ * 「关」和「开」各要一次完整的页面启动加七八帧全尺寸渲染,放在一条测试里平时就要
+ * 65~80 秒,CI 分到慢机器(慢六七成)时两次撞上 120 秒超时 —— 画面没错,只是没跑完。
+ * 所以拆成两条,各用各的时限;量法和判据一个数没动。`serial`:后一条要用前一条的读数。
+ */
+test.describe.serial('逐物体运动模糊真的把轮辐糊平了', () => {
   /*
    * **量的是「轮辐对比度」,不是帧间差。**
    *
@@ -513,7 +538,7 @@ test('逐物体运动模糊真的把轮辐糊平了', async ({ page }) => {
    * 共用一份材质,three 会跳过重复上传同一材质的 uniform,于是每个网格的
    * "上一帧矩阵"全是第一个网格的。画面上轮子照样糊,只是幅度不对。
    */
-  const spokeContrast = async (extra: string): Promise<number> => {
+  const spokeContrast = async (page: Page, extra: string): Promise<number> => {
     await page.goto(`${BASE_URL}?test=1&seed=42${extra}`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__DRIFTLINE_TEST__ !== undefined);
     await page.evaluate(async () => {
@@ -560,20 +585,32 @@ test('逐物体运动模糊真的把轮辐糊平了', async ({ page }) => {
           }
         }
         total += sum / n;
-        api.advance(1);
+        if (f < frames - 1) {
+          api.advance(1);
+        }
       }
       return total / frames;
     });
   };
 
-  // 关掉这一级当基线,其余后处理保持一致 —— 只有一个变量在动。
-  const off = await spokeContrast('&post=motion,bloom,smaa,vignette');
-  const on = await spokeContrast('');
+  let off = Number.NaN;
 
-  // 实测 37.4 → 20.2。阈值留足余量:要拦的是"完全没生效"和"幅度被钉住",
-  // 不是把某个具体数字钉死。
-  expect(on, `开=${on.toFixed(2)} 关=${off.toFixed(2)}`).toBeLessThan(off * 0.75);
-  expect(problems).toEqual([]);
+  test('基线:关掉这一级,轮辐是清楚的', async ({ page }) => {
+    const problems = watchForProblems(page);
+    // 只关这一级,其余后处理保持一致 —— 只有一个变量在动。
+    off = await spokeContrast(page, '&post=motion,bloom,smaa,vignette');
+    expect(off).toBeGreaterThan(0);
+    expect(problems).toEqual([]);
+  });
+
+  test('打开之后轮辐对比度降下来', async ({ page }) => {
+    const problems = watchForProblems(page);
+    const on = await spokeContrast(page, '');
+    // 实测 37.4 → 20.2。阈值留足余量:要拦的是"完全没生效"和"幅度被钉住",
+    // 不是把某个具体数字钉死。
+    expect(on, `开=${on.toFixed(2)} 关=${off.toFixed(2)}`).toBeLessThan(off * 0.75);
+    expect(problems).toEqual([]);
+  });
 });
 
 test('advance(n) 拍出来的车和逐帧渲染时一样清楚 —— 截图不再把高速的车糊成一片', async ({ page }) => {
@@ -697,9 +734,13 @@ test.describe('触屏控件', () => {
 for (const s of [1, 42, 1337]) {
   test(`实时模式下 seed ${s} 正常渲染 HUD 与小地图`, async ({ page }) => {
     const problems = watchForProblems(page);
+    await stopLoopAfter(page, 2);
     await page.goto(`${BASE_URL}?seed=${s}`, { waitUntil: 'load' });
     await page.waitForSelector('#app canvas');
-    await page.waitForFunction(() => document.documentElement.dataset['painted'] === '1');
+    // 默认按 rAF 轮询,而 rAF 正是要停掉的东西,所以改用定时轮询。
+    await page.waitForFunction(() => document.documentElement.dataset['stopped'] === '1', undefined, {
+      polling: 100,
+    });
 
     const stats = await shoot(page, `smoke-realtime-seed${s}.png`);
     const readout = await page.textContent('#readout');

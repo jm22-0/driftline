@@ -4,6 +4,7 @@ import {
   Group,
   InstancedMesh,
   LinearFilter,
+  LinearMipmapLinearFilter,
   Matrix4,
   MeshStandardMaterial,
   Quaternion,
@@ -15,6 +16,7 @@ import {
 import type { Course } from '../game/course';
 import { type PitLane, pitRowIndex } from '../game/pitLane';
 import { cornerRowMask, rowCurvature } from './corners';
+import { SignCanvas, textWidth } from './signText';
 
 /**
  * 刹车距离牌:入弯前 200 / 100 / 50 米各一块,立在护墙外面。
@@ -101,75 +103,39 @@ export function placeBrakeBoards(course: Course, pit: PitLane | null): BrakeBoar
   return boards;
 }
 
-/** 5×7 点阵数字。每行一个 5 位二进制数,高位在左。 */
-const DIGITS: Readonly<Record<string, readonly number[]>> = {
-  '0': [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
-  '1': [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-  '2': [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111],
-  '5': [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-};
+/** 牌面贴图尺寸,和牌子 2.7 × 1.65 米同一个长宽比。导出给单测。 */
+export const BRAKE_TEX_WIDTH = 320;
+export const BRAKE_TEX_HEIGHT = 196;
 
-const TEXTURE_WIDTH = 80;
-const TEXTURE_HEIGHT = 48;
-const GLYPH_SCALE = 4;
-
-/**
- * 牌面贴图:白底黑字。**程序化画出来的点阵**,不是字体文件。
- *
- * 导出给单测:字要真的在贴图里(深色像素占一个合理的比例)。
- */
+/** 牌面贴图:白底黑字黑边。字由 `signText.ts` 的折线画出来。导出给单测。 */
 export function brakeBoardPixels(text: string): Uint8Array {
-  const data = new Uint8Array(TEXTURE_WIDTH * TEXTURE_HEIGHT * 4);
+  const w = BRAKE_TEX_WIDTH;
+  const h = BRAKE_TEX_HEIGHT;
+  const data = new Uint8Array(w * h * 4);
+  const canvas = new SignCanvas(data, w, 0, 0, w, h);
   // 白底不是纯白:户外的牌子晒过、落过灰,而且纯白在 bloom 下会发光。
-  data.fill(255);
-  for (let i = 0; i < data.length; i += 4) {
-    data[i] = 214;
-    data[i + 1] = 212;
-    data[i + 2] = 204;
-  }
-  const glyphWidth = 5 * GLYPH_SCALE;
-  const gap = GLYPH_SCALE;
-  const total = text.length * glyphWidth + (text.length - 1) * gap;
-  const left = Math.floor((TEXTURE_WIDTH - total) / 2);
-  const top = Math.floor((TEXTURE_HEIGHT - 7 * GLYPH_SCALE) / 2);
-  for (let c = 0; c < text.length; c++) {
-    const glyph = DIGITS[text[c] ?? ''];
-    if (glyph === undefined) {
-      continue;
-    }
-    for (let gy = 0; gy < 7; gy++) {
-      for (let gx = 0; gx < 5; gx++) {
-        if (((glyph[gy] ?? 0) >> (4 - gx)) % 2 === 0) {
-          continue;
-        }
-        for (let y = 0; y < GLYPH_SCALE; y++) {
-          for (let x = 0; x < GLYPH_SCALE; x++) {
-            const px = left + c * (glyphWidth + gap) + gx * GLYPH_SCALE + x;
-            // DataTexture 的第 0 行在贴图底部,字要倒着写进去才是正的。
-            const py = TEXTURE_HEIGHT - 1 - (top + gy * GLYPH_SCALE + y);
-            const o = (py * TEXTURE_WIDTH + px) * 4;
-            data[o] = 18;
-            data[o + 1] = 18;
-            data[o + 2] = 20;
-          }
-        }
-      }
-    }
-  }
+  canvas.fill([214, 212, 204], () => 1);
+  canvas.fill([18, 18, 20], (x, y) => 8 - Math.min(x, y, w - x, h - y) + 0.5);
+  const size = 112;
+  // 警示牌的数字是正体、粗笔画:200 米外也得认得出。
+  const left = (w - textWidth(text, size, 0)) / 2;
+  canvas.text(text, left, (h - size) / 2, size, 0.21, [18, 18, 20], 0);
   return data;
 }
 
 function boardTexture(text: string): DataTexture {
   const texture = new DataTexture(
     brakeBoardPixels(text),
-    TEXTURE_WIDTH,
-    TEXTURE_HEIGHT,
+    BRAKE_TEX_WIDTH,
+    BRAKE_TEX_HEIGHT,
     RGBAFormat,
     UnsignedByteType,
   );
   texture.colorSpace = SRGBColorSpace;
   texture.magFilter = LinearFilter;
-  texture.minFilter = LinearFilter;
+  texture.generateMipmaps = true;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.anisotropy = 8;
   texture.needsUpdate = true;
   return texture;
 }

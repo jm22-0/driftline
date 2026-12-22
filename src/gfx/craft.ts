@@ -4,6 +4,8 @@ import {
   Color,
   CylinderGeometry,
   DataTexture,
+  DoubleSide,
+  LatheGeometry,
   LinearMipmapLinearFilter,
   RepeatWrapping,
   SRGBColorSpace,
@@ -214,12 +216,16 @@ export function createProceduralCraft(_rng: Rng, palette: Palette): Craft {
  */
 function addPanelDetails(parent: Group, lampMaterial: MeshPhysicalMaterial): void {
   const seam = new MeshStandardMaterial({
+    // 缝线只比车身高 2 毫米,车身三角面的弦高就有这么多,会一截一截被盖住变成虚线。
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -8,
     color: CAR_COLORS.seam,
     roughness: 0.85,
     metalness: 0,
   });
   for (const path of panelSeamPaths()) {
-    parent.add(new Mesh(bodyStrip(path, 0.006, 0.002), seam));
+    parent.add(new Mesh(bodyStrip(path, 0.009, 0.002), seam));
   }
   // 门把手:嵌在门上部的一道暗槽。
   const handlePath: [number, number][] = [];
@@ -492,17 +498,37 @@ function addRearDetails(parent: Group, trim: MeshStandardMaterial, tailLamp: Mes
     fin.position.set(x, p.yBottom + 0.06, p.z - 0.04);
     parent.add(fin);
   }
-  const pipe = new CylinderGeometry(0.04, 0.04, 0.08, 14);
-  pipe.rotateX(Math.PI / 2);
+  /*
+   * 排气尾管:管壁有厚度、里面是黑的。原来是两根实心圆柱,端面朝着镜头反光,
+   * 追尾视角里像两个白灯泡。
+   */
+  const pipe = new LatheGeometry(
+    [
+      [0.04, -0.05],
+      [0.041, 0.045],
+      [0.046, 0.052],
+      [0.052, 0.045],
+      [0.052, -0.06],
+    ].map(([x, y]) => new Vector2(x, y)),
+    20,
+  );
+  pipe.rotateX(-Math.PI / 2);
   const pipeMaterial = new MeshStandardMaterial({
     color: new Color(0.3, 0.3, 0.32),
     roughness: 0.3,
     metalness: 0.8,
+    side: DoubleSide,
   });
+  const bore = new CircleGeometry(0.041, 20);
+  bore.rotateY(Math.PI);
+  const boreMaterial = new MeshBasicMaterial({ color: new Color(0.004, 0.004, 0.004) });
   for (const x of [-0.05, 0.05]) {
     const tip = new Mesh(pipe, pipeMaterial);
-    tip.position.set(x * 1.6, p.yBottom + 0.1, p.z - 0.03);
+    tip.position.set(x * 1.6, p.yBottom + 0.1, p.z - 0.04);
     parent.add(tip);
+    const inside = new Mesh(bore, boreMaterial);
+    inside.position.set(x * 1.6, p.yBottom + 0.1, p.z - 0.045);
+    parent.add(inside);
   }
 }
 
