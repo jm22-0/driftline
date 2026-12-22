@@ -15,12 +15,11 @@ import { WindNoise } from './wind';
 /**
  * 音频总控。持有唯一的 `AudioContext`/`AudioBus`,拼装引擎音 + 气流噪声
  * 两个持续声源;UI 音是一次性的,不需要长期持有实例(见 `ui.ts` 的类
- * 注释)。撞击音(`ImpactPlayer`)虽然也是事件驱动,但要预生成噪声缓冲
+ * 注释)。撞击音(`ImpactPlayer`)虽然也是事件驱动,但波形要预先渲染
  * (见 `impact.ts` 的类注释),所以和引擎/气流一样长期持有一个实例。
  *
- * 六个消费者各 `rng.fork()` 一份:引擎的排气粗糙度层、气流、撞击、刮擦、
- * 轮胎尖叫、出界地面噪声都要预生成自己的噪声缓冲,共用同一条随机数流的话,任何一处改了取数个数都会连带改掉
- * 另外两处的缓冲内容。
+ * 六个消费者各 `rng.fork()` 一份:它们都要预先渲染自己的波形,共用同一条随机数流
+ * 的话,任何一处改了取数个数都会连带改掉其他几处的内容。
  *
  * 和 `Hud`/`Menu` 一样,测试模式下不构造这个类——`?test=1` 下没有真实
  * 用户手势,`AudioContext` 也起不来,构造了也是白白多一个悬空的音频图。
@@ -68,11 +67,14 @@ export class AudioDirector {
     const rpm01 = normalize01(vehicle.gearbox.rpm, GEARBOX.idleRpm, GEARBOX.redlineRpm);
     this.engine.update(rpm01, vehicle.gearbox.gear, input.throttle, this.bus.context);
     this.wind.update(speed01, this.bus.context);
-    // 撞击是事件、刮擦是状态,两条独立喂:正面撞进去只出 crack,贴着墙磨过去
-    // 只出刮擦,斜着撞两个都有——这正是"碰撞分好几种"要的效果。
-    this.scrape.update(vehicle.wallTangentSpeed, this.bus.context);
+    // 撞击是事件、刮擦是状态,两条独立喂:正面撞进去只有撞击,贴着墙磨过去只有刮擦,
+    // 斜着撞两个都有。轮胎墙是橡胶,刮不出金属声。
+    this.scrape.update(vehicle.wallSoft ? 0 : vehicle.wallTangentSpeed, this.bus.context);
     if (vehicle.wallNormalSpeed > 0) {
-      this.impact.play(vehicle.wallNormalSpeed, vehicle.wallTangentSpeed);
+      this.impact.play(vehicle.wallNormalSpeed, vehicle.wallTangentSpeed, vehicle.wallSoft);
+    }
+    if (vehicle.bumpSpeed > 0) {
+      this.impact.playBump(vehicle.bumpSpeed);
     }
 
     // 甩尾:抓地饱和 + 真的滑出速度,两个条件都在 TireSqueal 里判。

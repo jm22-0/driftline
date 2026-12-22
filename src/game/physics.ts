@@ -232,6 +232,26 @@ export class Physics {
   }
 
   /**
+   * 假如这一步什么都没碰到,`before` 的线速度会变成多少。只读,给「有没有被撞」用。
+   *
+   * 引擎里能碰到车的只有别的车,所以实际速度和它的差就是车间接触给的,没碰到时
+   * 只剩单精度舍入(实测单车 115200 步最大 1.6e-5 m/s)。
+   *
+   * 不直接问引擎的接触冲量(`contactImpulse()`):撞完的下一步它还会报出一份冲量,
+   * 而那一步速度其实没变 —— 1 m/s 的追尾,第二份和第一份一样大。
+   *
+   * **只能在 `step()` 之后、`resetForces()` 之前调**:力的累加器 `step()` 不清,
+   * 而改过的质量要等 `step()` 才生效。
+   */
+  freeVelocity(body: RigidBody, before: BodyState, out: { x: number; y: number; z: number }): void {
+    body.userForce(vecA);
+    const perForce = FIXED_DT / body.mass();
+    out.x = before.vx + vecA.x * perForce;
+    out.y = before.vy + vecA.y * perForce - VEHICLE.gravity * FIXED_DT;
+    out.z = before.vz + vecA.z * perForce;
+  }
+
+  /**
    * 清掉上一步累积的力和力矩。**每帧施力之前必须先调它。**
    *
    * Rapier 的 `addForce` / `addForceAtPoint` 是**持续力**:加进去之后会一直
