@@ -164,6 +164,10 @@ describe('地形不压在路面上', () => {
     expect(shader.vertexShader).toContain('vSurfaceEdge = surfaceEdge;');
     expect(shader.fragmentShader).toContain('if (vSurfaceEdge < -uSurfaceOverlap) discard;');
     expect(shader.uniforms).toHaveProperty('uSurfaceOverlap');
+    // 护墙脚下的碎石带走同一套注入。
+    expect(shader.vertexShader).toContain('vGroundXZ = position.xz;');
+    expect(shader.fragmentShader).toContain('float gravel = gravelMask(');
+    expect(shader.fragmentShader).toContain('mix(roughnessFactor, 0.95, gravel)');
     expect(material.customProgramCacheKey()).toBe('driftline-terrain-cutout');
   });
 });
