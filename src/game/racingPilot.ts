@@ -1,4 +1,4 @@
-import { clamp } from '../core/mathx';
+import { clamp, normalize01 } from '../core/mathx';
 import type { InputFrame } from '../core/input';
 import { CAR, RACING_AI } from './tuning';
 import type { TrackLayout } from './trackLayout';
@@ -152,13 +152,27 @@ export class RacingPilot {
     // yaw 增大是左转、steer 为正是右转,所以取负。
     out.steer = clamp(-error * RACING_AI.steerGain, -1, 1);
 
+    if (this.mustBackUp(vehicle, here, error)) {
+      // 倒车时方向要反打,车头才往赛道方向转。
+      out.steer = -out.steer;
+      const rolling = vehicle.velocity.x * Math.sin(vehicle.yaw) + vehicle.velocity.z * Math.cos(vehicle.yaw);
+      out.throttle = 0;
+      out.airBrake = rolling > RACING_AI.backUpRolling ? 1 : 0;
+      out.reverse = out.airBrake > 0 ? 0 : 1;
+      return;
+    }
+
     // ── 3. 油门/刹车 ──
     const lift = blocker !== null && blockerAhead > 0 ? RACING_AI.rivalLift : 1;
     out.reverse = 0;
     if (speed < targetSpeed * RACING_AI.throttleBand) {
       // 转向越多留给纵向的摩擦圆越少,给油要收着点,否则后轴空转反而更慢。
       const geometric = 1 - RACING_AI.tractionCut * Math.abs(out.steer);
-      out.throttle = clamp(geometric * lift * this.tractionLimit(vehicle), 0, 1);
+      out.throttle = clamp(
+        geometric * lift * this.tractionLimit(vehicle) * this.slideLimit(vehicle),
+        0,
+        1,
+      );
       out.airBrake = 0;
     } else if (speed > targetSpeed * RACING_AI.brakeBand) {
       out.throttle = 0;
@@ -209,6 +223,38 @@ export class RacingPilot {
     // 会变成"一打滑就完全松油",那样车会在打滑和加速之间来回抖。
     const excess = (slip - RACING_AI.tractionSlipTarget) / RACING_AI.tractionSlipRange;
     return clamp(1 - excess, RACING_AI.tractionMinThrottle, 1);
+  }
+
+  /**
+   * 甩出去之后头朝外停在路边:这时往前走只能绕一个大圈掉头,而赛道外侧那半圈
+   * 正好是维修道入口。真人会先倒一把。
+   */
+  private mustBackUp(vehicle: Vehicle, here: number, error: number): boolean {
+    if (
+      vehicle.groundSpeed > RACING_AI.backUpSpeed ||
+      Math.abs(error) < RACING_AI.backUpError ||
+      Math.abs(vehicle.lateral) < this.layout.halfWidth * RACING_AI.backUpLateral
+    ) {
+      return false;
+    }
+    const centre = this.layout.samples[here];
+    if (centre === undefined) {
+      return false;
+    }
+    const outX = vehicle.position.x - centre.x;
+    const outZ = vehicle.position.z - centre.z;
+    return outX * Math.sin(vehicle.yaw) + outZ * Math.cos(vehicle.yaw) > 0;
+  }
+
+  /**
+   * 车横过来就松油,返回 0..1 的油门上限。
+   *
+   * 后轮的抓地是纵向和侧向共用的。车尾已经往外甩了还踩着油,侧向就没剩多少,
+   * 只会越甩越远 —— 实测对手会踩着七成油门一直转到横在赛道外面。
+   */
+  private slideLimit(vehicle: Vehicle): number {
+    const sideways = Math.abs(vehicle.lateralSpeed) / Math.max(vehicle.groundSpeed, RACING_AI.slideRefSpeed);
+    return 1 - normalize01(sideways, RACING_AI.slideStart, RACING_AI.slideFull);
   }
 
   private curvatureAt(index: number): number {

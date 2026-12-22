@@ -106,7 +106,7 @@ export class ChaseCamera {
     const targetRoll = this.reducedMotion
       ? 0
       : clamp(
-          -vehicle.yawRate * CAMERA.rollPerYawRate * (0.35 + speed01),
+          -vehicle.yawRate * vehicle.groundSpeed * CAMERA.rollPerLateralAccel,
           -CAMERA.rollMax,
           CAMERA.rollMax,
         );

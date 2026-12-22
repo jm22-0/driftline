@@ -20,7 +20,15 @@ export interface LapRecord {
    * 没有这个字段,读取时按「没有幽灵」处理,不是错误。
    */
   ghostInput?: string | undefined;
+  /** 录这段输入时的 `GHOST_PHYSICS_REVISION`。对不上的幽灵不放,成绩照样保留。 */
+  ghostPhysics?: number | undefined;
 }
+
+/**
+ * 车辆物理改过几版。幽灵只存输入、靠重算还原,物理一变,旧输入跑出来就是另一条线,
+ * 多半一头撞墙。**改了会影响行驶结果的物理或数值,就把它加一。**
+ */
+export const GHOST_PHYSICS_REVISION = 1;
 
 /**
  * `InputRecorder.toRecording()` 的输出(`Int8Array`)编码成 base64 字符串。
@@ -132,7 +140,10 @@ export function loadRecord(seed: number): LapRecord | null {
         bestLapTime: parsed.bestLapTime,
         bestSectorTimes: parsed.bestSectorTimes.map((t) => (typeof t === 'number' && t >= 0 ? t : 0)),
         updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : undefined,
-        ghostInput: typeof parsed.ghostInput === 'string' ? parsed.ghostInput : undefined,
+        ghostInput:
+          typeof parsed.ghostInput === 'string' && parsed.ghostPhysics === GHOST_PHYSICS_REVISION
+            ? parsed.ghostInput
+            : undefined,
       };
     }
     return null;
@@ -156,6 +167,7 @@ export function saveRecord(seed: number, record: LapRecord): boolean {
       bestSectorTimes: record.bestSectorTimes,
       updatedAt: Date.now(),
       ghostInput: record.ghostInput,
+      ghostPhysics: record.ghostInput === undefined ? undefined : GHOST_PHYSICS_REVISION,
     };
     storage.setItem(`${STORAGE_PREFIX}${seed}`, JSON.stringify(payload));
     return true;
