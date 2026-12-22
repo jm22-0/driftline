@@ -50,6 +50,13 @@ describe('PerfGovernor', () => {
     expect(governor.displayPeriodMs).toBeCloseTo(HZ144, 6);
   });
 
+  it('开局编译着色器、上传贴图的那一阵掉帧不算数,画面不会一开局就糊', () => {
+    const governor = new PerfGovernor();
+    expect(feed(governor, HZ60 * 3, 50)).toBe(0);
+    expect(feed(governor, HZ60, 600)).toBe(0);
+    expect(governor.levelIndex).toBe(0);
+  });
+
   it('真的掉帧(60 Hz 屏上每帧 33 ms)就降档', () => {
     const governor = new PerfGovernor();
     // 先让它学到周期:一段跑满,然后开始掉帧。

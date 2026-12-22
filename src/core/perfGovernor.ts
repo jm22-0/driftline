@@ -47,8 +47,8 @@ export class PerfGovernor {
   private ceilingHold = 0;
   /** 下一次试探失败要锁多久。每失败一次翻倍 —— 环境一直没变就别一直试。 */
   private nextHold: number = PERF.ceilingHoldFrames;
-  /** 换档后的冷却(帧),期间不再做任何判断。 */
-  private cooldown = 0;
+  /** 冷却(帧),期间不做任何判断:换档之后,以及刚开局(见 `PERF.warmupFrames`)。 */
+  private cooldown: number = PERF.warmupFrames;
   /** 判据窗口:最近若干帧的间隔(毫秒)。 */
   private readonly window: number[] = [];
   /**

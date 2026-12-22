@@ -463,51 +463,13 @@ export class World {
     }
 
     /*
-     * 所有车先 applyForces(),物理世界只 step() 一次,再所有车 readState() ——
-     * 这正是 vehicle.ts 拆分 update() 时预留的模式(见那边的类注释),
-     * 现在真的用上了第二辆车。玩家和对手共享同一个 this.physics,
-     * 车间碰撞靠 Physics.createChassis() 挂的碰撞体自然发生,不用在这里
-     * 额外处理。
+     * 倒计时期间物理整个不推进,所有车钉在发车位上。只锁输入不够:起跑线有纵坡和
+     * 横坡,松着刹车 3 秒能溜出 0.2~1.3 米;踩满刹车也不行,轮胎模型在零速附近没有
+     * 静摩擦,还会顺着横坡往下蹭。钉住还有一个好处:发车时的状态就是 `reset()`
+     * 的状态,和幽灵的起点一致。
      */
-    // 尾流要在所有车都还没施力之前算好——它读的是上一帧读回来的位置,
-    // 和「所有车先 applyForces 再统一 step」那条模式一致。
-    if (this.rivals.length > 0) {
-      allCars.length = 0;
-      allCars.push(this.vehicle, ...this.rivals);
-      applyDraft(allCars);
-    }
-
-    this.vehicle.applyForces(this.input, dt);
-    /*
-     * 每辆对手都要看到**场上所有其他车**(玩家 + 其他对手),否则对手之间
-     * 会互相追尾。`rivalOpponents` 是复用的数组,每帧重填不新建。
-     */
-    if (this.rivals.length > 0) {
-      rivalOpponents.length = 0;
-      rivalOpponents.push(this.vehicle, ...this.rivals);
-    }
-    for (let i = 0; i < this.rivals.length; i++) {
-      const rival = this.rivals[i];
-      const pilot = this.rivalPilots[i];
-      const input = this.rivalInputs[i];
-      if (rival === undefined || pilot === undefined || input === undefined) {
-        continue;
-      }
-      // RacingPilot 自己会跳过 `other === vehicle`,不用在这里剔除自己。
-      pilot.drive(rival, input, rivalOpponents);
-      if (locked) {
-        // 对手也要等发车灯,否则倒计时期间它自己先跑了。
-        input.throttle = 0;
-        input.reverse = 0;
-        input.steer = 0;
-        input.airBrake = 0;
-      }
-      rival.applyForces(input, dt);
-    }
-    this.physics.step();
-    this.vehicle.readState(dt);
-    for (const rival of this.rivals) {
-      rival.readState(dt);
+    if (!countingDown) {
+      this.stepVehicles(dt, locked);
     }
 
     // 名次:两辆车的弧长都读回来之后算一次。用弧长而不是检查点,理由见
@@ -565,6 +527,56 @@ export class World {
       this.ghost?.update(dt);
     }
     this.chase.update(this.vehicle, dt);
+  }
+
+  private stepVehicles(dt: number, locked: boolean): void {
+    /*
+     * 所有车先 applyForces(),物理世界只 step() 一次,再所有车 readState() ——
+     * 这正是 vehicle.ts 拆分 update() 时预留的模式(见那边的类注释),
+     * 现在真的用上了第二辆车。玩家和对手共享同一个 this.physics,
+     * 车间碰撞靠 Physics.createChassis() 挂的碰撞体自然发生,不用在这里
+     * 额外处理。
+     */
+    // 尾流要在所有车都还没施力之前算好——它读的是上一帧读回来的位置,
+    // 和「所有车先 applyForces 再统一 step」那条模式一致。
+    if (this.rivals.length > 0) {
+      allCars.length = 0;
+      allCars.push(this.vehicle, ...this.rivals);
+      applyDraft(allCars);
+    }
+
+    this.vehicle.applyForces(this.input, dt);
+    /*
+     * 每辆对手都要看到**场上所有其他车**(玩家 + 其他对手),否则对手之间
+     * 会互相追尾。`rivalOpponents` 是复用的数组,每帧重填不新建。
+     */
+    if (this.rivals.length > 0) {
+      rivalOpponents.length = 0;
+      rivalOpponents.push(this.vehicle, ...this.rivals);
+    }
+    for (let i = 0; i < this.rivals.length; i++) {
+      const rival = this.rivals[i];
+      const pilot = this.rivalPilots[i];
+      const input = this.rivalInputs[i];
+      if (rival === undefined || pilot === undefined || input === undefined) {
+        continue;
+      }
+      // RacingPilot 自己会跳过 `other === vehicle`,不用在这里剔除自己。
+      pilot.drive(rival, input, rivalOpponents);
+      if (locked) {
+        // 冲线之后对手也收手。
+        input.throttle = 0;
+        input.reverse = 0;
+        input.steer = 0;
+        input.airBrake = 0;
+      }
+      rival.applyForces(input, dt);
+    }
+    this.physics.step();
+    this.vehicle.readState(dt);
+    for (const rival of this.rivals) {
+      rival.readState(dt);
+    }
   }
 
   /**

@@ -1,6 +1,6 @@
 import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { loadSkyPhoto, PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U } from './gfx/skyPhoto';
-import { ACESFilmicToneMapping, PCFSoftShadowMap, Vector3, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, PCFSoftShadowMap, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
 import { decodeGhostInput, loadRecord, setStorageEnabled } from './game/records';
 import {
   type InputFrame,
@@ -165,6 +165,11 @@ async function boot(container: HTMLDivElement): Promise<void> {
   const skyPhoto = await skyPhotoReady;
   if (skyPhoto !== null) stage.atmosphere.useSkyPhoto(stage.scene, skyPhoto, PHOTO_SKY_SUN_U, PHOTO_SKY_SCALE);
 
+  // 相机每帧由 `render()` 传进来,这里先给一个占位的:加载预览要用同一条后处理链,而
+  // 那时 World 还没造出来。
+  const post = new Postprocess(renderer, stage.scene, new PerspectiveCamera(), stages);
+  post.setBloomStrength(bloomStrength);
+
   if (!isPhysicsReady()) {
     /*
      * 物理还没到:先画赛道。人类在 B1 选的就是这条 ——「先看到空赛道」好过
@@ -173,7 +178,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
     // 标记打在第一帧**之前**,和 `data-booted` 同一口径:不含着色器编译和
     // 第一次渲染(SwiftShader 上那一步就要一秒多,见下面 `data-booted` 的注释)。
     document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
-    const stopPreview = startStagePreview(renderer, stage, container);
+    const stopPreview = startStagePreview(renderer, post, stage, container);
     await physicsReady;
     stopPreview();
   } else {
@@ -202,9 +207,6 @@ async function boot(container: HTMLDivElement): Promise<void> {
       world.ghost.restartLap();
     }
   }
-
-  const post = new Postprocess(renderer, world.scene, world.camera, stages);
-  post.setBloomStrength(bloomStrength);
 
   const scripted = new ScriptedInput();
   const keyboard = testMode ? null : new KeyboardInput();
