@@ -421,6 +421,8 @@ export class Vehicle {
     this.steerAngle = 0;
     this.steerHeld = 0;
     this.slipCap = TRACTION.slipCap;
+    // 不清的话,重开一局时发动机还停在上一局的高转速上,倒计时里一直响。
+    this.gearbox.reset();
 
     // 出生点姿态对齐地面法线,消除出生点不对称引起的初始翻滚与偏航扰动
     const gNorm = scratch.set(this.hit.normalX, this.hit.normalY, this.hit.normalZ);

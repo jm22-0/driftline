@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { Rng } from '../../src/core/rng';
 import { type InputRecorder, createInputFrame } from '../../src/core/input';
 import { initPhysics } from '../../src/game/physics';
-import { RACE_FORMAT } from '../../src/game/tuning';
+import { GEARBOX, RACE_FORMAT } from '../../src/game/tuning';
 import { World } from '../../src/game/world';
 
 const DT = 1 / 60;
@@ -85,5 +85,42 @@ describe('发车倒计时', () => {
       world.update(throttle, DT);
     }
     expect(recorder.length).toBe(90);
+  });
+
+  it('倒计时里谁都不溜车:起跑线有坡,四辆车也都停在原地', () => {
+    for (const seed of [42, 99, 1337]) {
+      const world = new World(new Rng(seed), 'race', { skipCountdown: false });
+      const cars = [world.vehicle, ...world.rivals];
+      expect(cars.length).toBeGreaterThan(1);
+      const start = cars.map((car) => car.position.clone());
+      for (let i = 0; i < COUNTDOWN_STEPS + 5 && world.session?.phase === 'countdown'; i++) {
+        world.update(throttle, DT);
+      }
+      expect(world.session?.phase).toBe('running');
+      cars.forEach((car, i) => {
+        expect(car.position.distanceTo(start[i]!), `seed ${String(seed)} 第 ${String(i)} 辆`).toBe(0);
+        expect(car.velocity.length()).toBe(0);
+      });
+      // 钉住的是倒计时,不是比赛:绿灯之后所有车都要走得起来。
+      for (let i = 0; i < 180; i++) {
+        world.update(throttle, DT);
+      }
+      cars.forEach((car, i) => {
+        expect(car.position.distanceTo(start[i]!)).toBeGreaterThan(5);
+      });
+    }
+  });
+
+  it('重开一局时发动机回到怠速,不带着上一局的转速倒计时', () => {
+    const world = new World(new Rng(42), 'race', { skipCountdown: false });
+    for (let i = 0; i < COUNTDOWN_STEPS + 300; i++) {
+      world.update(throttle, DT);
+    }
+    expect(world.vehicle.gearbox.gear).toBeGreaterThan(0);
+    world.spawnAtStart();
+    world.update(throttle, DT);
+    expect(world.session?.phase).toBe('countdown');
+    expect(world.vehicle.gearbox.gear).toBe(0);
+    expect(world.vehicle.gearbox.rpm).toBe(GEARBOX.idleRpm);
   });
 });
