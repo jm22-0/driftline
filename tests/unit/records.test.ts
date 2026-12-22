@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  GHOST_PHYSICS_REVISION,
   clearAllRecords,
   clearRecord,
   decodeGhostInput,
@@ -113,6 +114,18 @@ describe('Records 存储与持久化', () => {
     expect(decodeGhostInput('不是合法的 base64 ! ! !')).toBeNull();
     // 长度不是 4 的倍数:btoa('abc') 编出 3 字节,不是合法的一帧记录。
     expect(decodeGhostInput(btoa('abc'))).toBeNull();
+  });
+
+  it('旧物理下录的幽灵不放,最好成绩照样保留', () => {
+    // 幽灵只存输入、靠重算还原;物理改过之后旧输入会把车开到别处去。
+    const encoded = encodeGhostInput(new Int8Array([0, 0, 0, 0]));
+    saveRecord(2, { bestLapTime: 41, bestSectorTimes: [0, 20], ghostInput: encoded });
+    const raw = JSON.parse(store.get('driftline:record:2') ?? '{}') as Record<string, unknown>;
+    for (const ghostPhysics of [undefined, GHOST_PHYSICS_REVISION - 1]) {
+      store.set('driftline:record:2', JSON.stringify({ ...raw, ghostPhysics }));
+      expect(loadRecord(2)?.ghostInput).toBeUndefined();
+      expect(loadRecord(2)?.bestLapTime).toBe(41);
+    }
   });
 
   it('saveRecord/loadRecord 原样透传 ghostInput,旧记录没有这个字段也能读', () => {

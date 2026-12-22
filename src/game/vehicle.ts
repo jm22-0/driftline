@@ -1,6 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { InputFrame } from '../core/input';
-import { clamp, damp } from '../core/mathx';
+import { clamp, damp, lerp, normalize01 } from '../core/mathx';
 import { type GroundHit, type GroundQuery, createGroundHit } from './groundQuery';
 import { type BodyState, type ChassisSpec, type Physics, createBodyState } from './physics';
 import { type TireForce, type TireState, tireForce } from './tire';
@@ -13,7 +13,7 @@ import {
   frameSlot,
   wheelSlot,
 } from './diagnostics';
-import { CAR, REFERENCE_TOP_SPEED, TIRE, TIRE_WALL, VEHICLE } from './tuning';
+import { CAR, REFERENCE_TOP_SPEED, TIRE, TIRE_WALL, TRACTION, VEHICLE } from './tuning';
 import { FuelTank } from './fuel';
 import { pitLimiterScale } from './pitLane';
 import {
@@ -237,6 +237,10 @@ export class Vehicle {
   lateralSpeed = 0;
   /** 当前前轮转角(弧度),正 = 左。 */
   steerAngle = 0;
+  /** 方向按住了多久(秒),牵引力控制用它分辨「修方向」和「想甩」。 */
+  private steerHeld = 0;
+  /** 后轮滑移上限,单位是峰值滑移的倍数。见 `updateTractionControl()`。 */
+  private slipCap: number = TRACTION.slipCap;
   /**
    * 车况(轮胎磨损 / 刹车热衰 / 碰撞损伤)。三样都从 0 开始,所以一局刚开始
    * 的车和加这套系统之前逐位一样,见 `condition.ts` 的类注释。
@@ -405,6 +409,8 @@ export class Vehicle {
     this._yaw = yaw;
     this.yawRate = 0;
     this.steerAngle = 0;
+    this.steerHeld = 0;
+    this.slipCap = TRACTION.slipCap;
 
     // 出生点姿态对齐地面法线,消除出生点不对称引起的初始翻滚与偏航扰动
     const gNorm = scratch.set(this.hit.normalX, this.hit.normalY, this.hit.normalZ);
@@ -489,6 +495,7 @@ export class Vehicle {
     this.readBasis();
 
     this.updateSteering(input, dt);
+    this.updateTractionControl(input, dt);
 
     const s = this.state;
     const maxLength = CAR.suspensionRest;
@@ -690,7 +697,8 @@ export class Vehicle {
 
     let w_avg: number;
     if (load_rear > 0 && Math.abs(rearDriveTotal) <= peak_torque) {
-      const targetSlip = TIRE.peakSlipRatio * (rearDriveTotal / peak_torque);
+      const share = clamp(rearDriveTotal / peak_torque, -this.slipCap, this.slipCap);
+      const targetSlip = TIRE.peakSlipRatio * share;
       const w_target = (vLong_avg + targetSlip * ref_rear) / R;
       const K_rear = (peak_rear * R * R) / (TIRE.peakSlipRatio * ref_rear);
       w_avg = (2 * CI * ((w2_old + w3_old) / 2) + K_rear * w_target) / (2 * CI + K_rear);
@@ -702,7 +710,7 @@ export class Vehicle {
       // 低速时放大量淡入,见 TIRE.overdriveSlipSpeed 的注释。
       const gain =
         TIRE.overdriveSlipGain * Math.min(1, this.groundSpeed / TIRE.overdriveSlipSpeed);
-      const slipScale = Math.min(TIRE.overdriveSlipMax, 1 + gain * excess);
+      const slipScale = Math.min(this.slipCap, 1 + gain * excess);
       const targetSlip = TIRE.peakSlipRatio * slipScale * Math.sign(rearDriveTotal);
       const w_target = (vLong_avg + targetSlip * ref_rear) / R;
       const K_rear = (peak_rear * R * R) / (TIRE.peakSlipRatio * ref_rear);
@@ -712,7 +720,17 @@ export class Vehicle {
     }
 
     const kLock = CAR.differentialLock;
-    const w_diff = (CI * (w2_old - w3_old)) / (CI + 2 * kLock);
+    const lockedDiff = (CI * (w2_old - w3_old)) / (CI + 2 * kLock);
+    /*
+     * 低速小半径转弯时差速器要放开,让两个轮子各走各的弧长。一直锁着的话,外侧轮
+     * 转得比路面慢,等于拖着刹车:起步按满舵时驱动力正好被它抵掉,车卡在 7 km/h
+     * 原地画圈。空转放得开的时候看不出来,是靠把两个轮子一起转飞盖过去的。
+     */
+    const lock =
+      ctx2.grounded && ctx3.grounded
+        ? normalize01(this.groundSpeed, TRACTION.speedMin, TRACTION.speedFull)
+        : 1;
+    const w_diff = lerp((ctx2.vLong - ctx3.vLong) / R, lockedDiff, lock);
 
     let w2_final = w_avg + w_diff / 2;
     let w3_final = w_avg - w_diff / 2;
@@ -1022,6 +1040,28 @@ export class Vehicle {
     // 回中比打舵快:真车松手是主销回正力矩在弹,不是驾驶员在推。
     const rate = Math.abs(target) < Math.abs(this.steerAngle) ? CAR.steerReturnRate : CAR.steerRate;
     this.steerAngle = damp(this.steerAngle, target, rate, dt);
+  }
+
+  /**
+   * 牵引力控制:这一步后轮滑移最多能到峰值滑移的多少倍。数值与理由见 `TRACTION`。
+   *
+   * 「想甩」的判据是油门踩满**并且按住**方向,不是方向打了多少:键盘上点一下也是
+   * 满舵,只看幅度的话修一下车头就会把后轮放开。要求油门踩满,是因为 AI 对手入弯
+   * 也常常满舵不放,但它这时一定收着油 —— 不加这一条,对手会在弯里把自己甩出去。
+   */
+  private updateTractionControl(input: InputFrame, dt: number): void {
+    const full = TRACTION.holdDelay + TRACTION.holdFade;
+    if (
+      input.throttle >= TRACTION.throttleThreshold &&
+      Math.abs(input.steer) >= TRACTION.steerThreshold
+    ) {
+      this.steerHeld = Math.min(full, this.steerHeld + dt);
+    } else {
+      this.steerHeld = Math.max(0, this.steerHeld - dt * TRACTION.releaseRate);
+    }
+    const held = clamp((this.steerHeld - TRACTION.holdDelay) / TRACTION.holdFade, 0, 1);
+    const moving = normalize01(this.groundSpeed, TRACTION.speedMin, TRACTION.speedFull);
+    this.slipCap = lerp(TRACTION.slipCap, TIRE.overdriveSlipMax, held * moving);
   }
 
   /**
