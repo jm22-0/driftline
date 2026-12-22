@@ -233,6 +233,16 @@ export class Vehicle {
    * 接近 0),这正是刮擦声需要的信号:刮擦是持续状态,不是瞬时事件。
    */
   wallTangentSpeed = 0;
+  /** 这一帧碰到的是轮胎墙(true)还是混凝土墙。只给音效用。 */
+  wallSoft = false;
+  /**
+   * 这一步里速度被别的车撞变了多少(m/s),没撞是 0。只给音效用,不回馈物理。
+   *
+   * 不能直接看速度一步变了多少:高速甩尾、颠簸把悬挂压实时,光是自己的轮胎力一步
+   * 就能到 1.4 m/s,比轻碰还大。所以先扣掉自己施的力,剩下的只可能是车间接触给的
+   * (撞墙不经过引擎,在这之后单独处理)。一直挤着不算撞,由 `CAR.bumpThreshold` 挡掉。
+   */
+  bumpSpeed = 0;
   /** 侧向速度,**正值 = 向驾驶员右手边滑**。漂移感就看它。 */
   lateralSpeed = 0;
   /** 当前前轮转角(弧度),正 = 左。 */
@@ -434,6 +444,8 @@ export class Vehicle {
     this.wallImpact = 0;
     this.wallNormalSpeed = 0;
     this.wallTangentSpeed = 0;
+    this.wallSoft = false;
+    this.bumpSpeed = 0;
     this.grounded = true;
     this.clearance = rideHeight;
     this.onTrack = this.hit.onTrack;
@@ -989,7 +1001,12 @@ export class Vehicle {
    * 见 `update()`/`applyForces()` 的类注释。
    */
   readState(dt: number): void {
-    this.physics.read(this.body, this.state);
+    const s = this.state;
+    // 这时 `s` 还是 `applyForces()` 读到的那一份,正好是这一步的起点速度。
+    this.physics.freeVelocity(this.body, s, scratch);
+    this.physics.read(this.body, s);
+    const kick = Math.hypot(s.vx - scratch.x, s.vy - scratch.y, s.vz - scratch.z);
+    this.bumpSpeed = kick > CAR.bumpThreshold ? kick : 0;
     this.writeBack();
     this.resolveWall(dt);
 
@@ -1207,6 +1224,7 @@ export class Vehicle {
 
     // 轮胎墙(第八十五节)弹得少、拖得多;混凝土墙照旧,逐位不变。
     const soft = wall > 0 ? this.hit.softRight : this.hit.softLeft;
+    this.wallSoft = soft;
     const restitution = 1 + (soft ? TIRE_WALL.restitution : CAR.wallRestitution);
     const wallFriction = soft ? TIRE_WALL.friction : CAR.wallFriction;
     this.velocity.addScaledVector(scratch, -inwardSpeed * restitution);

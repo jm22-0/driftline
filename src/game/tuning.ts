@@ -810,6 +810,15 @@ export const CAR = {
    */
   collisionRestitution: 0.15,
   collisionFriction: 0.35,
+  /**
+   * 别的车一步给的速度变化超过它(m/s)才算「撞」,再小算「挤着」。只给音效用,见
+   * `Vehicle.bumpSpeed`。
+   *
+   * 它不负责区分有没有碰到车 —— 没碰到时那个量只有 1e-5。它挡的是持续接触:顶着推、
+   * 并排互挤时每一步都有接触力,平地上量到多在 0.1~0.3,最高 0.38。而以 1 m/s 追尾
+   * 就有 0.63。
+   */
+  bumpThreshold: 0.4,
 
   /** 轴距与轮距(米)。 */
   wheelBase: 2.6,
@@ -1753,6 +1762,218 @@ export const RACING_AI = {
 } as const;
 
 /**
+ * 引擎声(HANDOFF 第一百零九节)。波形由 `audio/synth.ts` 合成,播放逻辑在
+ * `audio/engine.ts`。参照的是 A110 那台直列四缸涡轮增压。
+ */
+export const ENGINE_SOUND = {
+  /** 循环波形按这个转速渲染;播放速度 = 实际转速 / 它。 */
+  baseRpm: 3000,
+  /** 循环里有多少个工作循环。太少会听出重复。 */
+  loopCycles: 72,
+  /** 四个缸固定的强弱与点火时刻偏差(占一个工作循环的比例)。 */
+  cylinderGain: [1, 0.84, 0.95, 0.76],
+  cylinderTiming: [0, 0.007, -0.005, 0.01],
+  /** 踩着油:脉冲硬、整齐。角度是曲轴转角。 */
+  onLoad: {
+    riseDegrees: 2,
+    decayDegrees: 14,
+    timingJitter: 0.0025,
+    gainJitter: 0.14,
+    hiss: 0.5,
+    popChance: 0,
+    popGain: 1,
+    drive: 1.6,
+    /** 归一时假定的峰值 / 均方根之比:越大这段循环越轻。 */
+    crest: 4.1,
+  },
+  /** 收油:弱、散,偶尔一下没烧净的「啪」。 */
+  offLoad: {
+    riseDegrees: 4,
+    decayDegrees: 18,
+    timingJitter: 0.008,
+    gainJitter: 0.4,
+    hiss: 0.8,
+    popChance: 0.035,
+    popGain: 2.6,
+    drive: 1.3,
+    crest: 10.7,
+  },
+  /** 排气管与车身的固定共振(Hz / 秒 / 幅度)。 */
+  exhaustModes: [
+    { freq: 82, decay: 0.008, gain: 0.35 },
+    { freq: 146, decay: 0.006, gain: 0.4 },
+    { freq: 238, decay: 0.005, gain: 0.5 },
+    { freq: 372, decay: 0.004, gain: 0.75 },
+    { freq: 575, decay: 0.003, gain: 1 },
+    { freq: 880, decay: 0.0018, gain: 1.2 },
+    { freq: 1340, decay: 0.0011, gain: 1.3 },
+    { freq: 2150, decay: 0.0007, gain: 1.2 },
+    { freq: 3400, decay: 0.0004, gain: 1 },
+  ],
+  responseSeconds: 0.16,
+  /** 音量是在这个采样率(Hz)下标定的,别的声卡按它折算。 */
+  responseReferenceRate: 44100,
+  /** 直达声与散射相对共振的比例。 */
+  direct: 0.15,
+  /** 管口辐射的高通拐点(Hz)。 */
+  radiationCutoff: 1600,
+  diffuse: 0.006,
+  diffuseDecay: 0.02,
+
+  /**
+   * 音量:怠速 → 红线,踩油门;收油时是同转速的 `coastGain` 倍。它大于 1 不是笔误:
+   * 收油那段波形本身就弱得多,A 加权响度仍比踩油低 10 dB 左右。
+   */
+  idleGain: 0.16,
+  maxGain: 0.165,
+  coastGain: 1.25,
+  /** 低通截止(Hz):负荷越大、转速越高越亮。 */
+  cutoffIdle: 1600,
+  cutoffCoast: 3800,
+  cutoffLoad: 9000,
+  /** 一挡起步时离合器半联动:踩满油门发动机先冲到这个转速(0..1)等车跟上。 */
+  clutchRev: 0.38,
+  /** 换挡断油的时长(秒)与剩余音量。 */
+  shiftCutTime: 0.11,
+  shiftCutGain: 0.5,
+  /** 转速 / 负荷 / 音量的平滑时间常数(秒);半联动时转速升得慢一些,飞轮有惯量。 */
+  rpmSmoothing: 0.03,
+  clutchSmoothing: 0.11,
+  loadSmoothing: 0.045,
+  /** 进气的「呼」:负荷越大越响,频率随转速。 */
+  intakeGain: 0.022,
+  intakeFreqIdle: 500,
+  intakeFreqMax: 1900,
+  intakeQ: 0.8,
+} as const;
+
+/**
+ * 撞击与刮擦的波形(HANDOFF 第一百零九节)。渲染在 `audio/synth.ts`。
+ *
+ * 旧版量出来 90% 的能量在 8~17 毫秒里放完、120 Hz 以下一点没有 —— 是「嗒」一声,
+ * 不是撞车。各层的数字是合成前的相对峰值。
+ */
+export const CRASH = {
+  /** 撞击没有 12 kHz 以上的东西,用一半采样率渲染,构造时间也省一半。 */
+  sampleRate: 24000,
+  seconds: 1.5,
+  /** 这个频率(Hz)以下听不见,只会占满峰值,削掉。 */
+  subsonicCutoff: 30,
+  scrapeSeconds: 2.4,
+  /** 刮墙时那块板的共振范围(Hz),以及碎屑直达声的比例。 */
+  scrapePanelLow: 480,
+  scrapePanelHigh: 5200,
+  scrapeGrit: 1.5,
+  /** 每种撞击预先渲染几个变体。 */
+  variants: 3,
+  /** 压皱时有几块音色不同的板,每块多少个模态。 */
+  panels: 5,
+  panelModes: 9,
+  kinds: {
+    /** 正对着撞混凝土墙。 */
+    wall: {
+      thump: 1.5,
+      thumpPush: 0.022,
+      thumpModes: [
+        { freq: 58, decay: 0.075, gain: 1 },
+        { freq: 86, decay: 0.065, gain: 1 },
+        { freq: 131, decay: 0.05, gain: 0.7 },
+        { freq: 193, decay: 0.035, gain: 0.4 },
+        { freq: 287, decay: 0.025, gain: 0.3 },
+      ],
+      contact: 1.1,
+      contactDecay: 0.006,
+      contactCutoff: 5200,
+      crumple: 1.5,
+      crumpleSpan: 0.34,
+      grains: 130,
+      panelLow: 260,
+      panelHigh: 3600,
+      panelDecay: 0.045,
+      fracture: 0.35,
+      debris: 0.32,
+      debrisCount: 30,
+      debrisSpan: 0.8,
+      drive: 2.2,
+    },
+    /** 斜着蹭上去:没什么分量,板子响得多。 */
+    graze: {
+      thump: 0.5,
+      thumpPush: 0.012,
+      thumpModes: [
+        { freq: 88, decay: 0.05, gain: 1 },
+        { freq: 141, decay: 0.04, gain: 0.8 },
+        { freq: 230, decay: 0.03, gain: 0.6 },
+      ],
+      contact: 0.6,
+      contactDecay: 0.004,
+      contactCutoff: 7000,
+      crumple: 1.2,
+      crumpleSpan: 0.22,
+      grains: 90,
+      panelLow: 380,
+      panelHigh: 4800,
+      panelDecay: 0.03,
+      fracture: 0.4,
+      debris: 0.2,
+      debrisCount: 9,
+      debrisSpan: 0.4,
+      drive: 1.6,
+    },
+    /** 轮胎墙:橡胶吃掉了高频,只剩一声闷的,后面是轮胎互相挤。 */
+    tires: {
+      thump: 1.6,
+      thumpPush: 0.045,
+      thumpModes: [
+        { freq: 54, decay: 0.08, gain: 0.8 },
+        { freq: 83, decay: 0.07, gain: 1 },
+        { freq: 124, decay: 0.05, gain: 0.9 },
+        { freq: 188, decay: 0.035, gain: 0.6 },
+      ],
+      contact: 0.45,
+      contactDecay: 0.014,
+      contactCutoff: 1100,
+      crumple: 0.7,
+      crumpleSpan: 0.4,
+      grains: 70,
+      panelLow: 120,
+      panelHigh: 1300,
+      panelDecay: 0.02,
+      fracture: 0.05,
+      debris: 0,
+      debrisCount: 0,
+      debrisSpan: 0,
+      drive: 1.8,
+    },
+    /** 车撞车:两层薄钣金和塑料保险杠,比撞墙空、短。 */
+    car: {
+      thump: 1.1,
+      thumpPush: 0.016,
+      thumpModes: [
+        { freq: 63, decay: 0.06, gain: 0.9 },
+        { freq: 104, decay: 0.05, gain: 1 },
+        { freq: 172, decay: 0.04, gain: 0.8 },
+        { freq: 290, decay: 0.028, gain: 0.6 },
+      ],
+      contact: 0.8,
+      contactDecay: 0.005,
+      contactCutoff: 4200,
+      crumple: 1.1,
+      crumpleSpan: 0.2,
+      grains: 80,
+      panelLow: 320,
+      panelHigh: 3000,
+      panelDecay: 0.04,
+      fracture: 0.35,
+      debris: 0.2,
+      debrisCount: 12,
+      debrisSpan: 0.5,
+      drive: 2,
+    },
+  },
+} as const;
+
+/**
  * 程序化音频(M5)。全部由振荡器/噪声缓冲 + 包络合成,零音频文件。
  *
  * 参数按「引擎音」「气流噪声」「撞击音」「UI 音」四段分组,和
@@ -1762,97 +1983,6 @@ export const AUDIO = {
   /** 默认主音量(0..1)。存在 localStorage,人类调过之后不会被这个值覆盖。 */
   masterVolume: 0.55,
 
-  /*
-   * 引擎音:一个用自定义谐波谱(`engineHarmonics`)合成的振荡器 + 一层窄带
-   * 噪声"排气粗糙度",过一个随"转速代理"调制的低通滤波器,不是采样循环。
-   * 频率区间按参考极速(REFERENCE_TOP_SPEED)线性映射,不是真实发动机转速
-   * 表——这台车没有变速箱模型,目标只是「踩深油门音调会往上走」这个直觉。
-   *
-   * 上一版是「主锯齿波 + 一个按 1.008 失谐的副锯齿波叠加增厚」,人类实际
-   * 听过之后反馈"有奇怪的颤音/干涉感"——这是确诊的,不是听感偏好:两个
-   * 频率相近的音源叠加必然产生拍频(beating),1.008 的比例在 62Hz 上就是
-   * 每秒约 0.5 次的音量起伏,人耳对这个频率的调制最敏感。那个技巧是给合成器
-   * pad 用的,引擎音不能用,整个"失谐增厚"的实现思路已经删掉。
-   */
-  engineIdleFreq: 45,
-  engineMaxFreq: 360,
-  /*
-   * 上面这两个数原来是 62/210,只有 log2(210/62) ≈ 1.76 个八度——人类反馈
-   * "转速范围听不出来",这条同样是量得出来的:人耳对音高是对数感知的,不到
-   * 两个八度的跨度撑不起"转速往上冲"的推背感。现在 45→360 正好是**三个
-   * 八度**(360 = 45 × 2³)。低端 45Hz 在笔记本喇叭上基本放不出基频,但靠
-   * 上面那张谐波表的 2~6 次分量照样能听出音高——真实车载/游戏引擎音在小
-   * 喇叭上也是这么工作的。
-   */
-  /**
-   * 主振荡器的谐波幅度表(第 n 项 = 第 n 次谐波,相对基频)。用它建
-   * `PeriodicWave` 替掉原来的 sawtooth。
-   *
-   * 为什么不用 sawtooth:锯齿波的谐波是严格 1/n 的平滑衰减且一个不落,这个
-   * 频谱形状正是"合成器测试音"的听感来源——人类反馈的"太电子"。真实排气的
-   * 频谱不平滑,排气管长度的驻波会让某几次谐波被抬起、某几次被压下。所以
-   * 这张表故意做成不单调的(第 4 次谐波比第 3 次高),模拟一段排气共鸣;
-   * 高次谐波衰减也比 1/n 快,免得过滤波器之后还剩一层刺耳的嗡鸣。
-   *
-   * 所有分量都是基频的严格整数倍,彼此锁相,**不会产生拍频**——这是它和被
-   * 删掉的失谐方案最本质的区别:同样是"厚",一个靠谐波堆叠,一个靠拍音。
-   */
-  engineHarmonics: [1, 0.78, 0.42, 0.58, 0.3, 0.34, 0.2, 0.14, 0.1, 0.07, 0.05, 0.035],
-  /**
-   * 排气粗糙度:一层过带通滤波器的白噪声,带通中心频率跟着转速代理走。
-   *
-   * 纯周期波形无论谐波多丰富,每个周期都完全一样,听起来仍然是"电子的"——
-   * 真实发动机每个工作循环都有湍流和燃烧的随机差异。这一层补的就是那个随机
-   * 性,也就是被删掉的失谐振荡器本来想解决(但用错了办法)的"厚度"问题。
-   *
-   * **这是这一版里信心最低的一个旋钮**:量给大了会盖过音调变成嘶嘶声。
-   * 如果人类觉得吵,把 `engineNoiseMaxGain` 调到 0 就完全关掉这一层,
-   * 不影响其他任何东西。
-   */
-  engineNoiseIdleGain: 0.012,
-  engineNoiseMaxGain: 0.05,
-  engineNoiseFilterIdleFreq: 600,
-  engineNoiseFilterMaxFreq: 2400,
-  /** 噪声带通的 Q 值。低 Q = 宽频"沙沙",高 Q = 窄频"啸叫",要的是前者。 */
-  engineNoiseQ: 0.9,
-  /**
-   * "转速代理"由车速和油门加权混合,不是纯跟车速走——直接跟车速的话,定速
-   * 滑行深踩油门只会变响、音调纹丝不动,松油门滑行音调也不会往下掉,不像
-   * 真实发动机会随给油力度反应。两个权重加起来等于 1,车速全满 + 油门全满
-   * 时转速代理正好是 1(=engineMaxFreq),和原来的顶速行为对齐。
-   */
-  engineSpeedTrack: 0.65,
-  engineThrottleTrack: 0.35,
-  /*
-   * ── 变速箱 ──────────────────────────────────────────────────────────────
-   *
-   * 这里曾经有一整套**音频专用**的挡位表(`engineUpshiftPoints` 等),读归一化
-   * 车速自己算挡位。它在物理层还没有变速箱的时候是合理的,`game/gearbox.ts`
-   * 落地之后就是两套互不相干的挡位 —— 而且假的那套是坏的。
-   *
-   * **坏在哪(量出来的)**:那套的输入是 `speed01 = groundSpeed /
-   * REFERENCE_TOP_SPEED`,而 `REFERENCE_TOP_SPEED` 只是**参考**极速 60.3 m/s,
-   * `vehicle.ts` 的轮速上限是它的 1.15 倍,车实际能跑到 68.9。于是超过
-   * 217 km/h 之后 speed01 恒等于 1,挡位、音调、换挡声**全部冻住**。跑三个
-   * seed 各 200 秒实测:车速中位数 65.9 m/s,音频挡位 **86% 的时间卡在六挡**,
-   * 换挡平均 9.5 秒才一次。人类反馈的「听不出转速变化」「没听到换挡」是这个
-   * 造成的,一个音色问题都不是。
-   *
-   * 现在挡位和转速都读 `GEARBOX`(物理那套)的 `gear` / `rpm`,音频只负责
-   * 跟随,所以调换挡手感请去改 `GEARBOX`,这里只剩「换挡那一下听起来怎样」。
-   */
-  /** 换挡瞬间断油的时长(秒)与音量系数——离合器切断的那一下,没有它换挡不"顿"。 */
-  engineShiftCutTime: 0.12,
-  engineShiftCutGain: 0.45,
-  /** 怠速(松油门、低速)的基础音量和滑行时的音量,后者略高才有「引擎在转」的感觉。 */
-  engineIdleGain: 0.04,
-  engineMaxGain: 0.16,
-  /** 低通滤波器截止频率区间(Hz):低速沉闷,高速透亮,模拟排气声的高频分量。 */
-  engineFilterIdleFreq: 420,
-  engineFilterMaxFreq: 3800,
-  /** 参数平滑时间常数(秒)。太短会在每帧的阶跃处出咔哒声。 */
-  engineSmoothing: 0.08,
-
   /** 气流噪声:一段预生成的白噪声循环,过低通滤波器,音量和滤波截止频率都随速度涨。 */
   windMaxGain: 0.14,
   windFilterIdleFreq: 200,
@@ -1860,114 +1990,32 @@ export const AUDIO = {
   windSmoothing: 0.12,
 
   /*
-   * 撞墙音:噪声"碎裂"(主角,过高通滤波器,硬物相撞那一下的 crack)+ 一个
-   * 快速下滑音的低频"车身"分量(配角,给撞击一个实体的重量感)叠加,强度
-   * 来自 `Vehicle.wallImpact`(0..1,当帧撞墙强度,没撞是 0)。
+   * ── 撞击:什么时候响、多响。波形本身在 `CRASH` ──────────────────────────
    *
-   * 人类实际听过之后反馈"太软/太闷没有硬物撞击感""音调太低沉听起来空心",
-   * 三条根因都是查出来的,不是听感偏好:
-   *
-   * 1. **主次颠倒**:上一版音调层增益 0.5 比噪声层 0.35 还高、时长还长
-   *    (0.1~0.22s vs 固定 0.07s)。撞击的"硬"来自噪声瞬态,让音调层当主角
-   *    整体就是"一个闷响的球"。现在两个增益对调过来了。
-   * 2. **方波 = 空心**:方波只有奇次谐波,音色学上这就是单簧管那种空心音色的
-   *    来源。换成锯齿波(奇偶次谐波都有),同时音高区间从 42~85Hz 抬到
-   *    74~155Hz,并加一段快速下滑(见 `impactTonePitchDrop`)。
-   * 3. **噪声层和音调层共用同一个低通**:上一版噪声过的是截止 500~2400Hz 的
-   *    **低通**,等于把 crack 里最关键的高频砍光了,只剩低频轰隆——这是"闷"
-   *    最直接的一条。现在噪声改走**高通**,专门留下脆的那一半。
+   * 强度标定是量出来的:4 个 seed × 4 种转向偏置各跑 60 秒,撞墙帧的法向速度
+   * p50=0.12 / p90=0.16 / p99=2.97 / max=33 m/s。九成「接触帧」其实是贴着墙磨,
+   * 阈值必须压在那一堆之上;真正的撞击绝大多数在 0.6~3 m/s。
    */
-  /** 车身分量的峰值音量(再乘强度)。现在是配角,比噪声层低。 */
-  impactGain: 0.42,
-  /** 车身分量下滑**终点**音高区间(Hz):强度越大,落点越高——更硬的一声"哐"。 */
-  impactToneFreqMin: 74,
-  impactToneFreqMax: 155,
+  /** 强度低于这个阈值的擦碰不出声(× 参考速度 = 0.6 m/s)。 */
+  impactMinStrength: 0.06,
+  /** 法向 10 m/s(36 km/h 正对着撞)算满强度。 */
+  impactRefNormalSpeed: 10,
+  /** 满强度的音量,和强度 → 音量的指数(<1 = 轻碰也听得见)。 */
+  impactGain: 1,
+  impactGainCurve: 0.6,
+  /** 强度 → 低通截止(Hz):轻碰是闷的,重撞才带出钣金断裂的高频。 */
+  impactCutoffMin: 1400,
+  impactCutoffMax: 15000,
+  /** 播放速度:轻碰偏快(小件在响),重撞偏慢(整车在响);再随机抖一点,免得每次一样。 */
+  impactRateLight: 1.18,
+  impactRateHeavy: 0.94,
+  impactRateJitter: 0.07,
   /**
-   * 车身分量的起始音高 = 终点音高 × 这个倍数,在 `impactToneSweepRatio` ×
-   * 时长内滑下去。打击乐合成的通用做法:真实的撞击都有一段极快的下滑音,
-   * 没有下滑的定频振荡器听起来是"一个音",不是"一下撞击"。
+   * 两次撞击音之间的最短间隔(秒)。贴墙磨的时候法向速度在阈值上下抖,不加这条会
+   * 连成机关枪;窗口内只有明显更重的撞击才允许打断。
    */
-  impactTonePitchDrop: 3.2,
-  /** 下滑段占总时长的比例。太长会变成科幻音效,要的是"瞬间砸下去"。 */
-  impactToneSweepRatio: 0.35,
-  /** 车身分量的低通截止区间(Hz):强度越大越亮,轻碰是闷的,正面撞墙是脆的。 */
-  impactFilterFreqMin: 700,
-  impactFilterFreqMax: 3000,
-  /** 车身分量衰减时长区间(秒)。比上一版短,拖长了会变回"闷响的球"。 */
-  impactDurationMin: 0.075,
-  impactDurationMax: 0.17,
-  /**
-   * 噪声"碎裂"分量的峰值音量(再乘强度)。主角,比车身层高。
-   * 撞击要盖过引擎(0.16)和气流(0.14)才有"撞了一下"的存在感。
-   */
-  impactNoiseGain: 0.85,
-  /**
-   * 噪声分量的**高通**截止区间(Hz)。高通不是低通:目的是把白噪声里的低频
-   * 轰隆滤掉,只留下高频那一段,听感上才是硬物相撞的 crack 而不是闷雷。
-   * 强度越大截止越高 = 越脆,轻蹭时截止低 = 更像粗糙的刮擦。
-   */
-  impactNoiseHighpassMin: 700,
-  impactNoiseHighpassMax: 2400,
-  /**
-   * 噪声分量的衰减时长区间(秒)。"碎裂"是瞬态,必须比车身层短,拖长了会
-   * 从 crack 变成嘶嘶声/踩镲。
-   */
-  impactNoiseDurationMin: 0.045,
-  impactNoiseDurationMax: 0.12,
-  /*
-   * ── 强度标定:下面两个数是量出来的,不是拍脑袋 ──────────────────────────
-   *
-   * 拿 4 个 seed × 4 种转向偏置各跑 60 秒,统计真实撞墙帧的法向速度分布:
-   *
-   *     法向 m/s: p50=0.12  p90=0.16  p99=2.97  max=33.14
-   *     headOn:   p50=0.272(大多数接触是**擦**的,不是正面撞的)
-   *
-   * 两条结论:
-   *
-   * 1. **90% 的"接触帧"法向速度不到 0.16 m/s**——那是贴着墙磨,不是撞击。
-   *    阈值必须卡在这堆之上,否则蹭一路会连续炸耳朵。0.6 m/s 是安全线。
-   * 2. **真正的撞击绝大多数落在 0.6~3 m/s**,只有 1% 超过 3 m/s。老参考值
-   *    12 m/s 是照着"43 km/h 垂直撞墙"这种几乎不会发生的场景定的,结果把
-   *    日常撞击全压在强度 0.05~0.25 的底部——又轻又薄又短,人类反馈"还是很
-   *    糟糕"就是这么来的。参考值降到 6,同样一下撞击的强度直接翻两到四倍。
-   */
-  /** 强度低于这个阈值的擦碰不出声(× 参考速度 = 0.6 m/s,压在磨墙那堆之上)。 */
-  impactMinStrength: 0.1,
-  /** 法向 6 m/s 算满强度。理由见上面的实测分布。 */
-  impactRefNormalSpeed: 6,
-  /**
-   * 两次撞击音之间的最短间隔(秒)。
-   *
-   * 贴着护墙磨的时候法向速度会不停地在阈值上下抖,不加这条就会每几帧放一次
-   * crack,连成一串机关枪——比"太闷"还难听。持续接触的声音已经由
-   * `ScrapeNoise` 负责,这里只负责"一下"。窗口内只有明显更重的撞击才允许
-   * 打断(见 `impactRetriggerRatio`)。
-   */
-  impactRetriggerTime: 0.12,
-  /** 冷却窗口内要盖过上一次强度的多少倍才允许重新触发。 */
+  impactRetriggerTime: 0.16,
   impactRetriggerRatio: 1.6,
-
-  /*
-   * ── 撞击"角度性格":擦过去 vs 撞进去 ──────────────────────────────────
-   *
-   * 人类反馈"碰撞是分为好几种的,可能是摩擦过去的,可能直接撞过去的,而不是
-   * 只是一种声音"。这条成立,而且根因在数据层:上一版音频只拿到一个标量,
-   * 想分也分不出来。现在 `Vehicle` 把法向/切向拆开报出来,音频层用
-   * `headOn = 法向 / (法向 + 切向)` 当性格系数:0 = 纯擦过,1 = 纯正面撞。
-   *
-   * 下面四个是**擦过那一端**相对正面撞的倍数(headOn=1 时都退化成 1,也就是
-   * 正面撞保持上面那组基准值不变)。方向都有物理依据:正面撞激发的是车身的
-   * 低阶模态,声音更低沉、更有"肉"、拖得更久;擦过去只在表面激发高频,又薄
-   * 又亮又短。
-   */
-  /** 擦过时车身分量的音量倍数——擦一下几乎没有"肉",声音基本全在噪声层。 */
-  impactGrazeBodyScale: 0.25,
-  /** 擦过时车身音高的倍数(>1 = 更高更薄)。 */
-  impactGrazePitchScale: 1.7,
-  /** 擦过时噪声高通截止的倍数(>1 = 更亮更尖,像金属刮蹭)。 */
-  impactGrazeBrightScale: 1.8,
-  /** 擦过时时长的倍数(<1 = 更短促,擦一下不该有余振)。 */
-  impactGrazeDurationScale: 0.5,
 
   /*
    * ── 持续刮擦声 ────────────────────────────────────────────────────────
@@ -1976,9 +2024,8 @@ export const AUDIO = {
    * 响多久)。上一版只有事件层,所以贴着护墙磨过去要么被 `impactMinStrength`
    * 静音、要么变成一串重复的"哐",两个都不对。
    *
-   * 用一个常驻的噪声循环,增益跟切向速度走、接触断了立刻掉到 0。滤波器用
-   * **高 Q 带通**做出金属摩擦的共鸣感,和 `wind.ts` 那条宽频低通区分开——
-   * 两者都是噪声,不做音色区分会糊成一片。
+   * 用一段合成好的金属刮擦循环(`synth.ts` 的 `renderScrapeLoop()`),增益跟切向
+   * 速度走、接触断了立刻掉到 0。原来是高 Q 带通白噪声,听起来像吹哨。
    */
   /*
    * 这两个是量过之后调的,不是猜的。刻意往墙上靠着开 30 秒实测:一旦真的
@@ -1992,10 +2039,11 @@ export const AUDIO = {
    */
   scrapeRefSpeed: 55,
   scrapeMaxGain: 0.26,
-  scrapeFilterIdleFreq: 1800,
-  scrapeFilterMaxFreq: 3600,
-  /** 带通 Q。刮擦要的是金属共鸣,Q 明显高于引擎那层的宽频沙沙。 */
-  scrapeQ: 5.5,
+  /** 刮得越快越亮(低通截止,Hz),播放速度也跟着涨。 */
+  scrapeFilterIdleFreq: 1600,
+  scrapeFilterMaxFreq: 7500,
+  scrapeRateIdle: 0.7,
+  scrapeRateMax: 1.35,
   /** 平滑时间常数。必须比气流快得多——接触是通断式的,拖尾会让刮擦声黏在车后面。 */
   scrapeSmoothing: 0.03,
 
