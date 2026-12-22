@@ -100,6 +100,28 @@ async function shoot(page: Page, name: string): Promise<FrameStats> {
   return analyseFrame(buffer);
 }
 
+/**
+ * 让实时主循环在首帧之后再跑 `extraFrames` 帧,然后自己停住。要在 `goto` 之前调用。
+ *
+ * 软件渲染一帧要一两秒,循环不停的话截图和读 DOM 都得在帧缝里排队,平时就要多花
+ * 十秒左右,CI 分到慢机器时整条测试撞上 120 秒超时。多跑的几帧是为了保住「循环
+ * 过了首帧还能继续跑、不报错」这层检查。
+ */
+async function stopLoopAfter(page: Page, extraFrames: number): Promise<void> {
+  await page.addInitScript((extra: number) => {
+    const request = window.requestAnimationFrame.bind(window);
+    let left = extra;
+    window.requestAnimationFrame = (callback) => {
+      const data = document.documentElement.dataset;
+      if (data['painted'] === '1' && left-- <= 0) {
+        data['stopped'] = '1';
+        return 0;
+      }
+      return request(callback);
+    };
+  }, extraFrames);
+}
+
 /** 复位 → 设输入 → 步进,不重新加载页面。一次加载能跑完多个场景。 */
 async function run(
   page: Page,
@@ -712,9 +734,13 @@ test.describe('触屏控件', () => {
 for (const s of [1, 42, 1337]) {
   test(`实时模式下 seed ${s} 正常渲染 HUD 与小地图`, async ({ page }) => {
     const problems = watchForProblems(page);
+    await stopLoopAfter(page, 2);
     await page.goto(`${BASE_URL}?seed=${s}`, { waitUntil: 'load' });
     await page.waitForSelector('#app canvas');
-    await page.waitForFunction(() => document.documentElement.dataset['painted'] === '1');
+    // 默认按 rAF 轮询,而 rAF 正是要停掉的东西,所以改用定时轮询。
+    await page.waitForFunction(() => document.documentElement.dataset['stopped'] === '1', undefined, {
+      polling: 100,
+    });
 
     const stats = await shoot(page, `smoke-realtime-seed${s}.png`);
     const readout = await page.textContent('#readout');
