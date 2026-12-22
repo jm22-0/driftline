@@ -17,6 +17,7 @@ import {
 } from 'three';
 import type { Course } from '../game/course';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
+import { GRAVEL_WIDTH } from './terrainMesh';
 
 /*
  * 护墙外的草丛。
@@ -32,6 +33,8 @@ const TEX = 64;
 /** 草带从护墙外多远开始、延伸多宽(米)。 */
 const BAND_START = 1.2;
 const BAND_WIDTH = 70;
+/** 碎石带里还留下多少草:真实的墙根总有零星杂草,一棵不剩反而像地毯接缝。 */
+const WEED_KEEP = 0.12;
 /** 每个赛道采样行、每一侧最多几丛。 */
 const PER_ROW = 40;
 
@@ -129,7 +132,9 @@ export function planGrass(
         // 平方让草往护墙根下集中,远处渐稀 —— 那里本来就被地形和树挡住。
         const t = hash01(seed, 1, 41);
         if (hash01(seed, 2, 41) > style.density * (1 - 0.6 * t)) continue;
-        const d = side * (course.outerHalfWidth + BAND_START + t * t * BAND_WIDTH);
+        const out = BAND_START + t * t * BAND_WIDTH;
+        if (out < GRAVEL_WIDTH && hash01(seed, 9, 41) > WEED_KEEP) continue;
+        const d = side * (course.outerHalfWidth + out);
         const along = (hash01(seed, 3, 41) - 0.5) * course.layout.spacing;
         const x = s.x - s.tangentZ * d + s.tangentX * along;
         const z = s.z + s.tangentX * d + s.tangentZ * along;

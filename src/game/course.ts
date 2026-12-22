@@ -178,7 +178,11 @@ export class Course implements GroundQuery {
    * 就行,没有额外开销。
    */
   groundHeightAt(x: number, z: number): number {
-    const row = this.nearestRow(x, z, true);
+    return this.heightFromNearest(this.nearestRow(x, z, true), x, z);
+  }
+
+  /** `row` 必须是刚从 `nearestRow()` 拿到的:段内参数和距离用的是它留下的那份。 */
+  private heightFromNearest(row: number, x: number, z: number): number {
     const sample = row >= 0 ? this.layout.samples[row] : undefined;
     if (sample === undefined) {
       return this.terrain.heightAt(x, z);
@@ -875,13 +879,13 @@ export class Course implements GroundQuery {
   }
 
   private fillFromTerrain(x: number, z: number, out: GroundHit): void {
-    const h = this.groundHeightAt(x, z);
+    const row = this.nearestRow(x, z, true);
+    const h = this.heightFromNearest(row, x, z);
     const e = 1.5;
     /*
      * 求梯度的四个点只差 1.5 米,最近段不会变:复用同一段,不再各查一次索引。
      * 远索引每格候选段多(覆盖 360 米),四次查询正是「查询够快」那条超预算的原因。
      */
-    const row = this.nearestRow(x, z, true);
     const dx = (this.heightAlongRow(row, x + e, z) - this.heightAlongRow(row, x - e, z)) / (2 * e);
     const dz = (this.heightAlongRow(row, x, z + e) - this.heightAlongRow(row, x, z - e)) / (2 * e);
     const inv = 1 / Math.hypot(-dx, 1, -dz);
@@ -971,7 +975,57 @@ export class Course implements GroundQuery {
       cursor[cell] = at + 1;
     });
 
-    return { cellStart, cellItems };
+    return this.pruneIndex(cellStart, cellItems);
+  }
+
+  /**
+   * 剔掉每格里**不可能**是最近段的候选,不改变任何查询结果。
+   *
+   * 格内任一点离格心不超过半对角线 R,所以到某段的距离与格心到该段的距离最多差 R。
+   * 格心到某段比到最近段远出 2R 以上,那段对格内每个点都不会是最近的。
+   */
+  private pruneIndex(
+    cellStart: Int32Array,
+    cellItems: Int32Array,
+  ): { cellStart: Int32Array; cellItems: Int32Array } {
+    const slack = INDEX_CELL * Math.SQRT2 + 1e-3;
+    const starts = new Int32Array(cellStart.length);
+    const distances = new Float64Array(this.rows);
+    let write = 0;
+    for (let cell = 0; cell + 1 < cellStart.length; cell++) {
+      starts[cell] = write;
+      const from = cellStart[cell] ?? 0;
+      const to = cellStart[cell + 1] ?? from;
+      const x = this.gridMinX + ((cell % this.gridCols) + 0.5) * INDEX_CELL;
+      const z = this.gridMinZ + (Math.floor(cell / this.gridCols) + 0.5) * INDEX_CELL;
+      let best = Infinity;
+      for (let k = from; k < to; k++) {
+        const d = this.distanceToSegment(cellItems[k] ?? 0, x, z);
+        distances[k - from] = d;
+        best = Math.min(best, d);
+      }
+      // 原地压缩:写指针永远不超过读指针。保持行号顺序,距离相等时选中的段不变。
+      for (let k = from; k < to; k++) {
+        if ((distances[k - from] ?? 0) <= best + slack) {
+          cellItems[write++] = cellItems[k] ?? 0;
+        }
+      }
+    }
+    starts[cellStart.length - 1] = write;
+    return { cellStart: starts, cellItems: cellItems.slice(0, write) };
+  }
+
+  private distanceToSegment(row: number, x: number, z: number): number {
+    const a = this.layout.samples[row];
+    const b = this.layout.samples[(row + 1) % this.rows];
+    if (a === undefined || b === undefined) {
+      return 0;
+    }
+    const abx = b.x - a.x;
+    const abz = b.z - a.z;
+    const lenSq = abx * abx + abz * abz;
+    const t = lenSq > 0 ? clamp01(((x - a.x) * abx + (z - a.z) * abz) / lenSq) : 0;
+    return Math.hypot(x - a.x - abx * t, z - a.z - abz * t);
   }
 }
 

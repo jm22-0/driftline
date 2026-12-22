@@ -7,6 +7,7 @@ import { TRACK } from '../../src/game/tuning';
 import { planCrowd } from '../../src/gfx/crowd';
 import { planGrass } from '../../src/gfx/grass';
 import { planSurroundings } from '../../src/gfx/surroundings';
+import { GRAVEL_WIDTH } from '../../src/gfx/terrainMesh';
 
 describe('护墙外草丛', () => {
   it('草都在护墙外、避开看台,数量够、同 seed 一致', () => {
@@ -25,6 +26,10 @@ describe('护墙外草丛', () => {
         expect(best).toBeGreaterThan(course.outerHalfWidth);
       }
       expect(planGrass(course, '高原岩地', pit, zones)).toEqual(spots);
+      // 墙根碎石带让出来,只剩零星杂草。
+      const inGravel = spots.filter((s) => course.surfaceEdgeDistance(s.x, s.z) < GRAVEL_WIDTH).length;
+      expect(inGravel).toBeGreaterThan(0);
+      expect(inGravel / spots.length).toBeLessThan(0.05);
     }
   });
 });

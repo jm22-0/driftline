@@ -26,6 +26,9 @@ const MARGIN = 720;
  */
 export const SURFACE_OVERLAP = 0.5;
 
+/** 护墙脚下碎石带的平均宽度(米,从路面外缘量)。`grass.ts` 用它让出草丛。 */
+export const GRAVEL_WIDTH = 3.4;
+
 /**
  * 赛道外的地形。
  *
@@ -184,7 +187,7 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
     vertexColors: true,
     metalness: 0,
   });
-  applySurfaceCutout(material);
+  applyTracksideShader(material, gravelColor(palette.themeName));
   const mesh = new Mesh(geometry, material);
   mesh.name = 'terrain';
   mesh.receiveShadow = true;
@@ -197,33 +200,60 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
  *
  * 用 `discard` 而不是在 CPU 上沿外缘裁三角形:外缘是弯的,9 米一格的三角形
  * 裁出来是一段段弦,弯道内侧的弦会落在路面外面,留出一条能看穿的缝。
+ *
+ * 碎石带也用这个距离画:地形一格 9 米,3 米多宽的带子靠顶点色画不出来;另铺一条
+ * 网格又要和地形抢深度。石子按世界坐标逐片元算,小于一个像素时淡出成平均色,
+ * 免得远处闪。
  */
-function applySurfaceCutout(material: MeshStandardMaterial): void {
+function applyTracksideShader(
+  material: MeshStandardMaterial,
+  gravel: readonly [number, number, number],
+): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uSurfaceOverlap'] = { value: SURFACE_OVERLAP };
+    shader.uniforms['uGravelWidth'] = { value: GRAVEL_WIDTH };
+    // 直接按线性值传,不经 Color 的色彩空间转换。
+    shader.uniforms['uGravelColor'] = { value: gravel };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
 attribute float surfaceEdge;
-varying float vSurfaceEdge;`,
+varying float vSurfaceEdge;
+varying vec2 vGroundXZ;`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-vSurfaceEdge = surfaceEdge;`,
+vSurfaceEdge = surfaceEdge;
+vGroundXZ = position.xz;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
 uniform float uSurfaceOverlap;
-varying float vSurfaceEdge;`,
+uniform float uGravelWidth;
+uniform vec3 uGravelColor;
+varying float vSurfaceEdge;
+varying vec2 vGroundXZ;
+${GRAVEL_GLSL}`,
       )
       .replace(
         '#include <clipping_planes_fragment>',
         `if (vSurfaceEdge < -uSurfaceOverlap) discard;
 #include <clipping_planes_fragment>`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+float gravel = gravelMask(vGroundXZ, vSurfaceEdge);
+if (gravel > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, uGravelColor * gravelTone(vGroundXZ), gravel);`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, 0.95, gravel);`,
       );
   };
   // 不同的 onBeforeCompile 要有不同的缓存键,否则 three 会把别的材质编好的程序拿来复用。
@@ -241,3 +271,55 @@ function smoothstepRange(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 }
+
+/** 碎石反照率(线性)。灰里带一点当地土色,火山是玄武岩碎石。 */
+function gravelColor(theme: string): readonly [number, number, number] {
+  if (theme === '荒漠') return [0.25, 0.215, 0.165];
+  if (theme === '火山') return [0.105, 0.1, 0.095];
+  return [0.19, 0.18, 0.16];
+}
+
+const GRAVEL_GLSL = /* glsl */ `
+float gravelHash(vec2 p) {
+  vec3 q = fract(vec3(mod(p, 1024.0).xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+float gravelNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gravelHash(i), gravelHash(i + vec2(1.0, 0.0)), f.x),
+             mix(gravelHash(i + vec2(0.0, 1.0)), gravelHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float gravelMask(vec2 p, float edge) {
+  float ragged = (gravelNoise(p * 0.45) - 0.5) * 1.6 + (gravelNoise(p * 2.7) - 0.5) * 0.9;
+  return 1.0 - smoothstep(-0.25, 0.35, edge + ragged - uGravelWidth);
+}
+// 一层石子:每格一颗,颜色各异,石缝发暗。均值约 1。
+float gravelStones(vec2 p) {
+  vec2 cell = floor(p);
+  vec2 f = p - cell;
+  float best = 8.0;
+  float tone = 1.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 o = vec2(float(x), float(y));
+      vec2 id = cell + o;
+      vec2 d = o + vec2(gravelHash(id), gravelHash(id + 57.0)) - f;
+      float dist = dot(d, d);
+      if (dist < best) {
+        best = dist;
+        tone = 0.55 + 1.1 * gravelHash(id + 113.0);
+      }
+    }
+  }
+  return tone * mix(1.08, 0.62, smoothstep(0.1, 0.55, best));
+}
+float gravelTone(vec2 p) {
+  float px = max(length(dFdx(p)), length(dFdy(p)));
+  float coarse = mix(gravelStones(p * 15.0), 1.0, smoothstep(0.018, 0.066, px));
+  float fine = mix(gravelStones(p * 34.0 + 7.3), 1.0, smoothstep(0.008, 0.03, px));
+  return coarse * mix(1.0, fine, 0.6) * (0.85 + 0.3 * gravelNoise(p * 0.8));
+}
+`;
