@@ -505,6 +505,10 @@ ${GRAVEL_GLSL}`,
         '#include <color_fragment>',
         `#include <color_fragment>
 float looseGround = 0.0;
+float roadRelief = 0.0;
+float roadSealed = 0.0;
+float roadMask = 0.0;
+float roadWet = 0.0;
 {
   float lateral = vMarkPos.x * uMarkTextureScale;
   float arc = vMarkPos.y * uMarkTextureScale;
@@ -523,7 +527,74 @@ float looseGround = 0.0;
    * 的观感来源之一。
    */
   float patchTone = wearNoise(vec2(lateral * 0.09, arc * 0.025)) * 0.6 + wearNoise(vec2(lateral * 0.4, arc * 0.11)) * 0.4;
-  diffuseColor.rgb *= 0.86 + 0.28 * patchTone;
+  diffuseColor.rgb *= 0.8 + 0.4 * patchTone;
+
+  /*
+   * 沥青的粗糙感。照片贴图的颗粒只有几毫米,三五米外就被 mip 平均成一张匀净的
+   * 灰毯。这里补上厘米到分米级的几层起伏,每层在小于一个像素之前淡出 —— 远处
+   * 留下大的、近处才看得到小的,不闪。
+   */
+  vec2 roadAt = vec2(lateral, arc);
+  float footprint = length(vec2(fwidth(lateral), fwidth(arc)));
+  float chip = (wearNoise(roadAt * 70.0) - 0.5) * (1.0 - smoothstep(0.006, 0.02, footprint));
+  float clump = (wearNoise(roadAt * 13.0 + 3.0) - 0.5) * (1.0 - smoothstep(0.03, 0.1, footprint));
+  float mottle = (wearNoise(roadAt * vec2(3.1, 2.3) + 9.0) - 0.5) * (1.0 - smoothstep(0.15, 0.5, footprint));
+  // 轮子沿着赛道磨,远处还看得出顺着行车方向的深浅条纹。
+  float streak = (wearNoise(vec2(lateral * 2.6, arc * 0.05)) - 0.5) + (wearNoise(vec2(lateral * 7.0, arc * 0.11)) - 0.5) * 0.6;
+  roadMask = onRoad;
+  roadRelief = chip * 0.003 + clump * 0.0024 + mottle * 0.003;
+  vec3 coarse = mix(vec3(1.0), clamp(grain, 0.3, 2.2), 0.55);
+  // 晒旧的干沥青比新铺的灰:反照率 0.055 是新沥青,跑了几年的赛道在 0.08 上下。
+  coarse *= 1.45;
+  diffuseColor.rgb *= mix(vec3(1.0), coarse * (1.0 + chip * 0.75 + clump * 0.4 + mottle * 0.45 + streak * 0.45), onRoad);
+
+  /*
+   * 摊铺留下的痕迹:分幅摊铺的纵向接缝(每幅颜色略有不同)、隔一段一道的横向
+   * 接头、挖开重铺的方形补丁、裂缝和灌缝的沥青胶。位置都由弧长哈希决定。
+   */
+  float laneWidth = uMarkHalfWidth * 2.0 / 3.0;
+  float seamAt = lateral + (wearNoise(vec2(arc * 0.6, 21.0)) - 0.5) * 0.09;
+  float lane = floor((seamAt + uMarkHalfWidth) / laneWidth);
+  float bay = floor(arc / 74.0);
+  diffuseColor.rgb *= mix(1.0, 0.84 + 0.32 * wearHash(vec2(lane, bay)), onRoad);
+  float seamDistance = abs(abs(seamAt) - laneWidth * 0.5);
+  float seam = thinMark(seamDistance, 0.022) * (0.35 + 0.65 * wearNoise(vec2(arc * 0.3, lane)));
+  float jointDistance = (fract(arc / 74.0 + 0.5) - 0.5) * 74.0 + (wearNoise(vec2(lateral * 1.7, 33.0)) - 0.5) * 0.08;
+  seam = max(seam, thinMark(jointDistance, 0.03) * 0.8);
+
+  float patchCell = floor(arc / 41.0);
+  vec2 patchId = vec2(patchCell, 61.0);
+  float sealed = 0.0;
+  if (wearHash(patchId) < 0.6) {
+    vec2 patchHalf = vec2(0.8 + 1.1 * wearHash(patchId + 3.0), 1.5 + 6.0 * wearHash(patchId + 7.0));
+    vec2 patchMid = vec2((wearHash(patchId + 11.0) - 0.5) * 2.0 * (uMarkHalfWidth - 2.6), (0.3 + 0.4 * wearHash(patchId + 13.0)) * 41.0);
+    vec2 q = abs(vec2(lateral, arc - patchCell * 41.0) - patchMid) - patchHalf;
+    float outside = max(q.x, q.y);
+    float inPatch = 1.0 - smoothstep(-0.01, 0.01 + footprint, outside);
+    diffuseColor.rgb *= mix(1.0, 0.66 + 0.24 * wearHash(patchId + 19.0), inPatch * onRoad);
+    sealed = thinMark(outside, 0.035) * 0.9;
+  }
+
+  // 噪声的等值线当裂缝:天然弯弯曲曲、会分叉。只在一部分路段出现。
+  float crackField = wearNoise(roadAt * vec2(0.42, 0.2) + 51.0) + (wearNoise(roadAt * 2.1 + 5.0) - 0.5) * 0.16 + (wearNoise(roadAt * 9.0) - 0.5) * 0.03;
+  float crackZone = smoothstep(0.5, 0.62, wearNoise(vec2(lateral * 0.13, arc * 0.018) + 71.0));
+  float crackDistance = (crackField - 0.5) * 2.6;
+  float crack = thinMark(crackDistance, 0.014) * crackZone;
+  float gum = smoothstep(0.5, 0.56, wearNoise(vec2(3.0, arc * 0.03)));
+  sealed = max(sealed, thinMark(crackDistance, 0.05) * crackZone * gum);
+  diffuseColor.rgb *= 1.0 - clamp(max(max(seam * 0.55, crack * 0.75), sealed * 0.7), 0.0, 0.8) * onRoad;
+  roadSealed = sealed * onRoad;
+
+  /*
+   * 潮湿不是整条路一起湿:走线被轮胎压干了,水留在低处、接缝和路边,凸起的石子
+   * 先干。原来整条路同一个反光度,迎着太阳就是一整片白。
+   */
+  float pool = wearNoise(roadAt * vec2(0.5, 0.12) + 87.0) * 0.6 + wearNoise(roadAt * vec2(1.7, 0.7) + 14.0) * 0.4;
+  roadWet = smoothstep(0.4, 0.95, pool + 0.12 * smoothstep(0.4, 1.0, side / uMarkHalfWidth) - 0.3 * exp(-0.5 * pow((lateral - vRubber.x) / 1.5, 2.0)));
+  roadWet *= 1.0 - 0.6 * smoothstep(-0.3, 0.4, chip + clump * 0.4);
+  // 压干的地方颜色也要跟着变回干沥青,不然是一条没有反光的黑路。
+  diffuseColor.rgb *= mix(vec3(1.0), 1.0 / max(diffuse, vec3(0.3)), 0.8 * (1.0 - roadWet) * onRoad);
+  roadRelief -= (crack + seam) * 0.004 * (1.0 - smoothstep(0.02, 0.06, footprint));
 
   /*
    * 橡胶痕迹:走线上**左右两道轮迹**,而不是一条匀匀的灰带 —— 真车压出来的
@@ -654,7 +725,42 @@ float looseGround = 0.0;
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
 // 碎石和土没有沥青那层光泽;下雨时也渗水,不像沥青那样积出镜面。
-roughnessFactor = mix(roughnessFactor, 0.95 * mix(1.0, roughness, 0.4), looseGround);`,
+roughnessFactor = mix(roughnessFactor, 0.95 * mix(1.0, roughness, 0.4), looseGround);
+// roughness 这个 uniform 在干路面上是 1,越湿越低(applyTrackDamp)。
+float roadDry = max(smoothstep(0.55, 1.0, roughness), 1.0 - roadWet);
+float dryRoughness = clamp(roughnessFactor / max(roughness, 0.05) * 1.12, 0.88, 1.0);
+roughnessFactor = mix(mix(roughnessFactor, dryRoughness, roadDry), roughnessFactor, looseGround);
+// 灌缝胶比沥青光滑,迎光时是一条条发亮的线。
+roughnessFactor = mix(roughnessFactor, 0.55 * mix(1.0, roughness, 0.6), roadSealed * 0.8);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+{
+  // 上面那几层起伏是米为单位的高度,按屏幕导数换成法线(和 three 的 bumpMap 同一个算法)。
+  vec3 px = dFdx(-vViewPosition);
+  vec3 py = dFdy(-vViewPosition);
+  vec3 r1 = cross(py, nonPerturbedNormal);
+  vec3 r2 = cross(nonPerturbedNormal, px);
+  float det = dot(px, r1) * faceDirection;
+  // 高度在路边不清零、只遮掉结果:清零的话路缘石边上会切出一圈假台阶。
+  vec3 slope = roadMask * sign(det) * (dFdx(roadRelief) * r1 + dFdy(roadRelief) * r2);
+  normal = normalize(abs(det) * normal - slope);
+}`,
+      )
+      .replace(
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>
+/*
+ * 掠射角的菲涅耳反射:真实沥青的石子互相遮挡,几乎没有镜面;而标准材质在掠射角
+ * 总会升到全反射,整条路对着天空就是一面磨砂玻璃。干的时候压掉,湿的时候水膜填平
+ * 了石子,反射留着。
+ */
+// 路肩的碎石和土不积水膜,干湿都没有镜面。
+float roadShine = mix(0.7, 0.3, max(roadDry * (1.0 - roadSealed), looseGround));
+material.specularColor *= roadShine;
+material.specularColorBlended *= roadShine;
+material.specularF90 = roadShine;`,
       );
   };
   // 不同的 onBeforeCompile 要有不同的缓存键,否则 three 会把别的材质编好的程序拿来复用。
