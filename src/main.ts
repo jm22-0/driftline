@@ -689,6 +689,8 @@ async function boot(container: HTMLDivElement): Promise<void> {
 function hudColor(paint: Color): string {
   const hsl = { h: 0, s: 0, l: 0 };
   paint.getHSL(hsl);
+  // 白车黑车没有色相可提亮:按本色走,黑的抬一点,不然在深色地图上看不见。
+  if (hsl.s < 0.2) return `#${paint.clone().setHSL(hsl.h, hsl.s, Math.max(0.08, hsl.l)).getHexString()}`;
   return `#${paint.clone().setHSL(hsl.h, 0.9, 0.3).getHexString()}`;
 }
 
