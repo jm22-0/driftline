@@ -78,6 +78,20 @@ export class Gearbox {
 
     return torqueAt(this.rpm) * this.ratio(this.gear) * GEARBOX.finalDrive * GEARBOX.torqueScale * throttle;
   }
+
+  /**
+   * 发动机制动的轮上力矩缩放(和 `update()` 同一个单位,恒为非负)。在 `update()` 之后调。
+   * 换挡时离合器断开,没有。
+   */
+  engineBrake(throttle: number): number {
+    if (this.shiftRemaining > 0) {
+      return 0;
+    }
+    const off = clamp(1 - throttle / GEARBOX.engineBrakeThrottle, 0, 1);
+    const revs = (this.rpm - GEARBOX.idleRpm) / (GEARBOX.redlineRpm - GEARBOX.idleRpm);
+    const share = lerp(GEARBOX.engineBrakeIdle, GEARBOX.engineBrakeRedline, clamp(revs, 0, 1));
+    return off * share * this.ratio(this.gear) * GEARBOX.finalDrive * GEARBOX.torqueScale;
+  }
 }
 
 /**

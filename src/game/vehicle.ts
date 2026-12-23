@@ -727,7 +727,17 @@ export class Vehicle {
     // 驱动/差速计算: 后轴左右轮耦合求解
     const ctx2 = contexts[2]!;
     const ctx3 = contexts[3]!;
-    const rearDriveTotal = throttleTorque * CAR.rearDriveBias;
+    /*
+     * 发动机制动按轮子的滚动方向拖,低速淡出:在零速附近来回换向,停着的车会抖。
+     * 倒车有自己的力矩,不叠。
+     */
+    const drag =
+      input.reverse > 0
+        ? 0
+        : this.gearbox.engineBrake(input.throttle) *
+          CAR.driveTorque *
+          clamp((ctx2.vLong + ctx3.vLong) / 2 / TRACTION.speedMin, -1, 1);
+    const rearDriveTotal = throttleTorque * CAR.rearDriveBias - drag;
     const w2_old = this.wheels[2]!.spin;
     const w3_old = this.wheels[3]!.spin;
 
@@ -1118,8 +1128,22 @@ export class Vehicle {
     // 车身撞歪的固定偏角叠在舵角上;回中与否看的是驾驶员那一份。
     const pull = this.condition.steerPull;
     const rate =
-      Math.abs(target) < Math.abs(this.steerAngle - pull) ? CAR.steerReturnRate : CAR.steerRate;
+      Math.abs(target) < Math.abs(this.steerAngle - pull) ? CAR.steerReturnRate : this.steerRate(target);
     this.steerAngle = damp(this.steerAngle, target + pull, rate, dt);
+  }
+
+  /** 往外打方向有多快:车越快方向盘越沉,反打救车除外。 */
+  private steerRate(target: number): number {
+    // lateralSpeed 正值是往右滑,舵角正值是往左打:两者异号就是反打。
+    const slip = Math.abs(this.lateralSpeed) / Math.max(this.groundSpeed, 1);
+    if (target * this.lateralSpeed < 0 && slip > CAR.steerCatchSlip) {
+      return CAR.steerCatchRate;
+    }
+    return lerp(
+      CAR.steerRate,
+      CAR.steerRateFast,
+      normalize01(this.groundSpeed, CAR.steerSlowSpeed, CAR.steerFastSpeed),
+    );
   }
 
   /**
@@ -1334,7 +1358,7 @@ export class Vehicle {
     const central = -(this.velocity.x * nx + this.velocity.z * nz);
 
     const crush = Math.min(WALL_HIT.crushMax, WALL_HIT.crushBase + WALL_HIT.crushPerSpeed * central);
-    contactOffset(ahead, aside, this.wallSoft ? crush + TIRE_WALL.depth * 0.15 : crush, wallContact);
+    contactOffset(ahead, aside, crush, wallContact);
     // 受力点沿墙的那一半力臂随撞击变狠而缩短,见 `WALL_HIT.spreadSpeed`。
     const spread = 1 / (1 + Math.max(0, central) / WALL_HIT.spreadSpeed);
     const slide = (wallContact.left * ahead - wallContact.forward * aside) * (spread - 1);
