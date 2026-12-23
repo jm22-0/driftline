@@ -95,12 +95,89 @@ export function packNormal(x: number, y: number, z: number, kind: number): numbe
   return kind * 1048576 + q(u) * 1024 + q(v);
 }
 
+/** `packNormal` 反过来,法线写进 `out[0..2]`。 */
+export function unpackNormal(code: number, out: number[]): void {
+  const rest = code % 1048576;
+  const u = (Math.floor(rest / 1024) / 1023) * 2 - 1;
+  const v = ((rest % 1024) / 1023) * 2 - 1;
+  const z = 1 - Math.abs(u) - Math.abs(v);
+  const x = z < 0 ? (1 - Math.abs(v)) * (u >= 0 ? 1 : -1) : u;
+  const y = z < 0 ? (1 - Math.abs(u)) * (v >= 0 ? 1 : -1) : v;
+  const length = Math.hypot(x, y, z) || 1;
+  out[0] = x / length;
+  out[1] = y / length;
+  out[2] = z / length;
+}
+
+/** 几棵树挨着放:从第一棵的根走到底就走完全部。所有数都是格子号。 */
+export interface Forest {
+  /** 三角形从这儿开始,三格一个,`cuts[i]` 是第 i 棵的头一个,末尾多一个收尾。 */
+  readonly cuts: readonly number[];
+  /** 每棵树的根,末尾多一个收尾。 */
+  readonly roots: readonly number[];
+}
+
+/** 平的盒子(地面、直墙)没有厚度,射线正好擦过会漏。 */
+const SLACK = 1e-3;
+
+/**
+ * 三角形挪过之后把盒子重新量一遍,树的结构不动。`data` 四个数一格,格子号同 `RayData`。
+ * 节点按深度优先排,从后往前走,轮到父节点时孩子都已经量好了。
+ */
+export function refit(data: Float32Array, root: number, end: number): void {
+  for (let node = end - 2; node >= root; node -= 2) {
+    const o = node * 4;
+    const code = data[o + 3] as number;
+    for (let c = 0; c < 3; c++) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      if (code >= 0) {
+        const from = code >> 3;
+        for (let v = from; v < from + (code & 7) * 3; v++) {
+          lo = Math.min(lo, data[v * 4 + c] as number);
+          hi = Math.max(hi, data[v * 4 + c] as number);
+        }
+        lo -= SLACK;
+        hi += SLACK;
+      } else {
+        const left = o + 8;
+        const right = (data[left + 7] as number) * 4;
+        lo = Math.min(data[left + c] as number, data[right + c] as number);
+        hi = Math.max(data[left + 4 + c] as number, data[right + 4 + c] as number);
+      }
+      data[o + c] = lo;
+      data[o + 4 + c] = hi;
+    }
+  }
+}
+
 /** 一份摊平的数据,四个数一格。节点和三角形混放在一起,下标都是格子号。 */
 export class RayData {
   readonly texels: number[] = [];
 
   /** 加一棵树,返回 [第一个节点的格子号, 结束的格子号]。 */
-  add({ corners, kinds }: Triangles): readonly [number, number] {
+  add(triangles: Triangles): readonly [number, number] {
+    const { roots } = this.plant([triangles]);
+    return [roots[0] as number, roots[1] as number];
+  }
+
+  plant(trees: readonly Triangles[]): Forest {
+    const cuts = [this.texels.length / 4];
+    const nodes: number[] = [];
+    const starts = [0];
+    for (const tree of trees) {
+      this.build(tree, nodes);
+      cuts.push(this.texels.length / 4);
+      starts.push(nodes.length / 4);
+    }
+    const root = this.texels.length / 4;
+    for (let i = 7; i < nodes.length; i += 8) nodes[i] = (nodes[i] as number) + root;
+    for (const value of nodes) this.texels.push(value);
+    return { cuts, roots: starts.map((s) => s + root) };
+  }
+
+  /** 三角形直接写进 `texels`,节点接在 `nodes` 后面(跳转目标先按 `nodes` 里的位置写)。 */
+  private build({ corners, kinds }: Triangles, nodes: number[]): void {
     const count = kinds.length;
     const box = new Float64Array(count * 6);
     for (let t = 0; t < count; t++) {
@@ -113,7 +190,6 @@ export class RayData {
     // 三角形先占好位置,节点里要写它们的格子号。
     const base = this.texels.length / 4;
     const order: number[] = [];
-    const nodes: number[] = [];
     const build = (list: number[]): void => {
       const o = nodes.length;
       nodes.push(0, 0, 0, -1, 0, 0, 0, 0);
@@ -126,9 +202,8 @@ export class RayData {
         }
       }
       for (let c = 0; c < 3; c++) {
-        // 平的盒子(地面、直墙)没有厚度,射线正好擦过会漏。
-        nodes[o + c] = (lo[c] as number) - 1e-3;
-        nodes[o + 4 + c] = (hi[c] as number) + 1e-3;
+        nodes[o + c] = (lo[c] as number) - SLACK;
+        nodes[o + 4 + c] = (hi[c] as number) + SLACK;
       }
       if (list.length <= LEAF) {
         nodes[o + 3] = (base + order.length * 3) * 8 + list.length;
@@ -153,9 +228,5 @@ export class RayData {
         this.texels.push(x, y, z, packNormal(nx, ny, nz, kinds[t] as number));
       }
     }
-    const root = this.texels.length / 4;
-    for (let i = 7; i < nodes.length; i += 8) nodes[i] = (nodes[i] as number) + root;
-    for (const value of nodes) this.texels.push(value);
-    return [root, root + nodes.length / 4];
   }
 }

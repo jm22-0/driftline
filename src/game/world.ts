@@ -184,6 +184,8 @@ export class World {
   private effects: CarEffects | null = null;
   private debris: CarDebris | null = null;
   /** 上一步每辆车各区的损伤,涨了就是刚挨了一下。和 `cars` 同序。 */
+  /** 钣金变了、倒影里还没跟上的车。 */
+  private readonly dented = new Set<number>();
   private readonly lastDamage: DamageZones[] = [];
   private readonly cars: Vehicle[] = [];
   private readonly crafts: Craft[] = [];
@@ -702,7 +704,7 @@ export class World {
       for (const field of [effects.smoke, effects.flames, effects.sparks]) coarse.add(field, ['points', 'attributes']);
     }
     for (const smoke of smokes) coarse.add(smoke, ['points']);
-    if (debris !== null) coarse.add(debris, ['group', 'chunks', 'chips', 'inner', 'field']);
+    if (debris !== null) coarse.add(debris, ['group', 'chunks', 'pieces', 'out', 'chips', 'inner', 'field']);
 
     return new Rewind({
       fine,
@@ -785,12 +787,24 @@ export class World {
       style: i === 0 ? PLAYER_STYLE : rivalStyle(i - 1),
       color: this.liveries[i] as Color,
       group: craft.group,
+      parts: craft.parts,
     }));
     return new RayMirror(cars, walls, roads);
   }
 
   private presentRays(): void {
     if (this.rays === null || !this.rays.on) return;
+    // 一帧弯一辆。关着的时候攒着,打开再补。
+    for (const i of this.dented) {
+      const { zones, spots } = (this.cars[i] as Vehicle).condition;
+      this.rays.bend(i, zones, spots);
+      this.dented.delete(i);
+      break;
+    }
+    this.rays.clearLoose();
+    for (const [part, root] of this.debris?.near(this.craft.group.position) ?? []) {
+      if (!this.rays.addLoose(part, root.position, root.quaternion)) break;
+    }
     for (let i = 0; i < this.crafts.length; i++) {
       const craft = this.crafts[i];
       if (craft === undefined) continue;
@@ -1014,6 +1028,7 @@ export class World {
   /** 返回这一帧有没有重算钣金。 */
   private showDamage(craft: Craft, car: Vehicle): boolean {
     const heavy = craft.setDamage(car.condition.zones, car.condition.spots);
+    if (heavy) this.dented.add(this.cars.indexOf(car));
     // 倒带时零件的来去由磁带管。
     if (!this.rewinding) for (const part of craft.fallen) this.debris?.drop(part, car);
     craft.fallen.length = 0;

@@ -2,8 +2,10 @@ import { BufferAttribute, BufferGeometry, SphereGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
 import { RAYS } from '../../src/game/tuning';
 import { PLAYER_STYLE } from '../../src/gfx/carStyles';
-import { carProxy } from '../../src/gfx/rayMirror';
-import { RayData, type Triangles, simplify } from '../../src/gfx/rayTree';
+import { createCraft } from '../../src/gfx/craft';
+import { createPalette } from '../../src/gfx/palette';
+import { bendProxy, carProxy, copyForest, sharedCorners } from '../../src/gfx/rayProxy';
+import { RayData, type Triangles, packNormal, simplify, unpackNormal } from '../../src/gfx/rayTree';
 import { Rng } from '../../src/core/rng';
 
 type V = readonly [number, number, number];
@@ -68,13 +70,22 @@ function nearest({ corners, kinds }: Triangles, from: V, dir: V): number {
   return best;
 }
 
+const make = (): ReturnType<typeof createCraft> => createCraft(new Rng(1), createPalette(new Rng(1)), PLAYER_STYLE);
+/** 整辆车并成一堆三角形。 */
+function whole(): Triangles {
+  const { trees } = carProxy(PLAYER_STYLE, make().parts);
+  return { corners: trees.flatMap((t) => t.corners), kinds: trees.flatMap((t) => t.kinds) };
+}
+
 describe('反射光追的几何', () => {
   it('树找到的最近交点和逐个三角形试出来的一样,步数在着色器的上限以内', () => {
-    const car = carProxy(PLAYER_STYLE);
+    const { trees } = carProxy(PLAYER_STYLE, make().parts);
+    const car = whole();
     const data = new RayData();
     // 前面先垫一棵别的树:格子号必须是全局的。
     data.add({ corners: Array.from({ length: 18 }, (_, i) => i), kinds: [0] });
-    const span = data.add(car);
+    const { roots } = data.plant(trees);
+    const span = [roots[0] as number, roots.at(-1) as number] as const;
     const rng = new Rng(7);
     let hits = 0;
     let most = 0;
@@ -98,7 +109,7 @@ describe('反射光追的几何', () => {
   });
 
   it('替身比车壳轻得多,尺寸和车一样', () => {
-    const { corners, kinds } = carProxy(PLAYER_STYLE);
+    const { corners, kinds } = whole();
     expect(kinds.length).toBeLessThan(15000);
     const z = corners.filter((_, i) => i % 6 === 2);
     const long = z.reduce((m, v) => Math.max(m, v), -9) - z.reduce((m, v) => Math.min(m, v), 9);
@@ -120,5 +131,65 @@ describe('反射光追的几何', () => {
     const none: Triangles = { corners: [], kinds: [] };
     simplify(flat, 0.15, none);
     expect(none.kinds).toHaveLength(0);
+  });
+
+  it('法线压进一个数再取出来,方向差不到半度', () => {
+    const rng = new Rng(3);
+    const out = [0, 0, 0];
+    for (let i = 0; i < 200; i++) {
+      const v = [rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)] as const;
+      const n = Math.hypot(...v);
+      const code = packNormal(v[0] / n, v[1] / n, v[2] / n, 11);
+      expect(Math.floor(code / 1048576)).toBe(11);
+      unpackNormal(code, out);
+      expect((dot(out as unknown as V, v)) / n).toBeGreaterThan(Math.cos(Math.PI / 360));
+    }
+  });
+
+  it('撞过的车:倒影里车头跟着瘪、掉了的零件打不中;没撞的那份不变,修好了和原来一样', () => {
+    const craft = make();
+    const { trees, names } = carProxy(PLAYER_STYLE, craft.parts);
+    const plan = new RayData();
+    const rest = plan.plant(trees);
+    const size = plan.texels.length;
+    const data = new Float32Array(size * 2);
+    data.set(plan.texels);
+    const own = copyForest(data, rest, size / 4);
+    const same = sharedCorners(data, rest);
+    const shot = (forest: typeof rest, from: V, dir: V): { t: number; steps: number } =>
+      walk({ texels: data } as unknown as RayData, [forest.roots[0] as number, forest.roots.at(-1) as number], from, dir);
+    const head: V = [0.2, 0.1, 6];
+    const back: V = [1e-5, 1e-5, -1];
+    const mirror = craft.parts.find((p) => p.name === 'mirrorLeft');
+    expect(names).toContain('mirrorLeft');
+    const above: V = [mirror?.centre.x ?? 0, 3, mirror?.centre.z ?? 0];
+    const down: V = [1e-5, -1, 1e-5];
+    const nose = shot(rest, head, back).t;
+    const top = shot(rest, above, down).t;
+    expect(shot(own, head, back).t).toBeCloseTo(nose, 6);
+
+    const zones = { front: 1, rear: 1, left: 1, right: 0 };
+    const spots = { front: 0, rear: 0, left: 0, right: 0 };
+    craft.setDamage(zones, spots);
+    expect(mirror?.gone).toBe(true);
+    bendProxy(data, rest, own, same, zones, spots, craft.parts);
+    expect(shot(own, head, back).t).toBeGreaterThan(nose + 0.1);
+    expect(shot(own, above, down).t).toBeGreaterThan(top + 0.1);
+    expect(shot(rest, head, back).t).toBe(nose);
+    let most = 0;
+    const rng = new Rng(5);
+    for (let i = 0; i < 100; i++) {
+      const from: V = [rng.range(-5, 5), rng.range(0, 2), rng.range(-6, 6)];
+      const d: V = [rng.range(-0.8, 0.8) - from[0], rng.range(0, 0.8) - from[1], rng.range(-1.9, 1.9) - from[2]];
+      const n = Math.sqrt(dot(d, d));
+      most = Math.max(most, shot(own, from, [d[0] / n, d[1] / n, d[2] / n]).steps);
+    }
+    expect(most).toBeLessThanOrEqual(RAYS.steps);
+
+    const calm = { front: 0, rear: 0, left: 0, right: 0 };
+    craft.setDamage(calm, spots);
+    bendProxy(data, rest, own, same, calm, spots, craft.parts);
+    expect(shot(own, head, back).t).toBeCloseTo(nose, 5);
+    expect(shot(own, above, down).t).toBeCloseTo(top, 5);
   });
 });

@@ -1,6 +1,5 @@
 import {
   BufferGeometry,
-  CylinderGeometry,
   DataTexture,
   type DirectionalLight,
   FloatType,
@@ -18,11 +17,13 @@ import {
 } from 'three';
 import type { Color } from 'three';
 import { CAR, NIGHT, RAYS } from '../game/tuning';
-import { CAR_COLORS, TIRE_WIDTH, VISUAL_WHEEL_R, WHEEL_Y } from './carBody';
+import type { DamageZones } from '../game/condition';
+import { CAR_COLORS } from './carBody';
+import type { CarPart } from './carParts';
 import { Part } from './carShell';
 import type { CarStyle } from './carStyles';
-import { shellsOf } from './craft';
-import { RayData, simplify, type Triangles } from './rayTree';
+import { KIND_RIM, KIND_SCUFF, KIND_TIRE, bendProxy, carProxy, copyForest, sharedCorners } from './rayProxy';
+import { type Forest, RayData, type Triangles } from './rayTree';
 
 /*
  * 反射光追:车漆、车窗和路面上,每个像素沿反射方向真的射一条光线出去,看打中了哪辆车、哪段护墙。
@@ -35,9 +36,8 @@ import { RayData, simplify, type Triangles } from './rayTree';
  */
 
 const CARS = 8;
+const SLOTS = CARS + RAYS.loose;
 const WIDTH = 512;
-const KIND_TIRE = 10;
-const KIND_RIM = 11;
 
 const f = (v: number): string => v.toFixed(4);
 const rgb = (c: Color): string => `vec3( ${f(c.r)}, ${f(c.g)}, ${f(c.b)} )`;
@@ -48,8 +48,8 @@ uniform samplerCube rayProbe;
 uniform vec4 rayProbeAt;
 // (开着没有, 护墙的树从哪到哪, 几辆车)
 uniform vec4 rayState;
-// 每辆车四格:(原点, 树的起点)、(左, 树的终点)、(前, 尾灯亮度)、(车漆颜色, 大灯亮度)
-uniform vec4 rayCars[ ${CARS * 4} ];
+// 每辆车四格:(原点, 树的起点)、(左, 树的终点)、(前, 尾灯亮度)、(车漆颜色, 大灯亮度;负的是掉在地上的零件)
+uniform vec4 rayCars[ ${SLOTS * 4} ];
 uniform mat4 rayShadow;
 uniform float rayWet;
 `;
@@ -131,9 +131,10 @@ vec3 rayShade( int car, vec3 at, vec3 n, vec3 dir, int kind ) {
   if ( kind == ${Part.Paint} ) { base = livery.rgb; gloss = 1.0; }
   else if ( kind == ${Part.Glass} ) { base = ${rgb(CAR_COLORS.glass)} * 0.5; gloss = 1.0; }
   else if ( kind == ${Part.TailLamp} || kind == ${Part.TailLampRight} ) glow = ${rgb(CAR_COLORS.tailLamp)} * rayCars[ car * 4 + 2 ].w;
-  else if ( kind == ${Part.Drl} || kind == ${Part.Lamp} ) glow = ${rgb(CAR_COLORS.daytimeLight)} * livery.w;
+  else if ( kind == ${Part.Drl} || kind == ${Part.Lamp} ) glow = ${rgb(CAR_COLORS.daytimeLight)} * max( livery.w, 0.0 );
   else if ( kind == ${KIND_TIRE} ) { base = ${rgb(CAR_COLORS.tire)}; gloss = 0.0; }
   else if ( kind == ${KIND_RIM} ) { base = vec3( 0.07 ); gloss = 0.5; }
+  else if ( kind == ${KIND_SCUFF} ) { base = mix( livery.rgb, vec3( 0.16 ), 0.65 ); gloss = 0.15; }
   if ( dot( n, dir ) > 0.0 ) n = -n;
   vec3 light = raySky( n, 1.0 );
   float open = 1.0;
@@ -173,7 +174,7 @@ vec4 rayTrace( vec3 from, vec3 dir, bool walls, out float range ) {
     mat3 turn = mat3( side, cross( ahead, side ), ahead );
     vec3 local = - to * turn;
     // 自己不照自己:替身比真车壳粗,贴着表面出发会打中自己。
-    if ( abs( local.x ) < ${f(CAR.bodyWidth / 2 + 0.06)} && abs( local.z ) < ${f(CAR.bodyLength / 2 + 0.06)} && local.y > -0.3 && local.y < 1.0 ) continue;
+    if ( rayCars[ i * 4 + 3 ].w >= 0.0 && abs( local.x ) < ${f(CAR.bodyWidth / 2 + 0.16)} && abs( local.z ) < ${f(CAR.bodyLength / 2 + 0.06)} && local.y > -0.3 && local.y < 1.0 ) continue;
     if ( rayWalk( int( origin.w ), int( rayCars[ i * 4 + 1 ].w ), local, dir * turn, range, found ) ) {
       car = i;
       best = vec4( turn * found.xyz, found.w );
@@ -235,29 +236,6 @@ if ( rayState.x > 0.0 ) {
 #endif
 `;
 
-/** 一种车型的替身。同车型只减一次。 */
-const proxies = new WeakMap<CarStyle, Triangles>();
-
-export function carProxy(style: CarStyle): Triangles {
-  let proxy = proxies.get(style);
-  if (proxy === undefined) {
-    proxy = { corners: [], kinds: [] };
-    for (const shell of shellsOf(style)) simplify(shell, RAYS.cell, proxy);
-    for (const x of [-1, 1]) {
-      for (const z of [-1, 1]) {
-        const wheel = new CylinderGeometry(VISUAL_WHEEL_R, VISUAL_WHEEL_R, TIRE_WIDTH, 18);
-        // three 的圆柱分三组:侧面、上盖、下盖。
-        wheel.groups.forEach((group, i) => (group.materialIndex = i === 0 ? KIND_TIRE : KIND_RIM));
-        wheel.rotateZ(Math.PI / 2).translate((x * CAR.trackWidth) / 2, WHEEL_Y, (z * CAR.wheelBase) / 2);
-        simplify(wheel, 0.01, proxy);
-        wheel.dispose();
-      }
-    }
-    proxies.set(style, proxy);
-  }
-  return proxy;
-}
-
 /** 护墙朝赛道的那几面(顶面算,背面不算)。没有索引,每三个顶点一个三角形。 */
 function wallTriangles(walls: BufferGeometry | null): Triangles {
   const out: Triangles = { corners: [], kinds: [] };
@@ -278,35 +256,66 @@ export interface RayCar {
   readonly style: CarStyle;
   readonly color: Color;
   readonly group: Group;
+  /** 建的时候必须还没撞过。 */
+  readonly parts: readonly CarPart[];
+}
+
+interface Slot {
+  /** 同车型共用的,没撞过的样子。 */
+  readonly rest: Forest;
+  /** 贴图里给这辆车留的地方,撞了才用。 */
+  readonly room: number;
+  readonly same: () => Uint32Array;
+  own: Forest | null;
+  shown: Forest;
 }
 
 const axis = new Vector3();
+const offset = new Vector3();
 
 export class RayMirror {
   private readonly tree: DataTexture;
-  private readonly spans: (readonly [number, number])[] = [];
+  private readonly data: Float32Array;
+  private readonly forests: Slot[] = [];
+  /** 每个零件是哪辆车的第几棵树。 */
+  private readonly owners = new Map<CarPart, readonly [car: number, tree: number]>();
+  private uploaded = false;
   private readonly state = new Float32Array(4);
   private readonly probeAt = new Float32Array(4);
-  private readonly slots = new Float32Array(CARS * 16);
+  private readonly slots = new Float32Array(SLOTS * 16);
   private readonly shadow = new Float32Array(16);
   private readonly wet = { value: 0 };
   private readonly probe: { value: Texture | null } = { value: null };
 
   constructor(private readonly cars: readonly RayCar[], walls: BufferGeometry | null, roads: readonly Object3D[]) {
     const data = new RayData();
-    const known = new Map<CarStyle, readonly [number, number]>();
-    for (const { style, color } of cars.slice(0, CARS)) {
-      const span = known.get(style) ?? data.add(carProxy(style));
-      known.set(style, span);
-      this.slots.set([color.r, color.g, color.b, 0], this.spans.length * 16 + 12);
-      this.spans.push(span);
-    }
+    const known = new Map<CarStyle, { rest: Forest; same: () => Uint32Array }>();
+    const models = cars.slice(0, CARS).map(({ style, parts }) => {
+      let model = known.get(style);
+      if (model === undefined) {
+        const rest = data.plant(carProxy(style, parts).trees);
+        let same: Uint32Array | null = null;
+        // 只有真撞了才用得上。
+        model = { rest, same: () => (same ??= sharedCorners(this.data, rest)) };
+        known.set(style, model);
+      }
+      return model;
+    });
     const wall = data.add(wallTriangles(walls));
-    this.state.set([0, wall[0], wall[1], this.spans.length]);
-    const height = Math.ceil(data.texels.length / 4 / WIDTH);
-    const pixels = new Float32Array(WIDTH * height * 4);
-    pixels.set(data.texels);
-    this.tree = new DataTexture(pixels, WIDTH, height, RGBAFormat, FloatType);
+    // 每辆车的那一块从整行开始,上传时才能按行传。
+    let row = Math.ceil(data.texels.length / 4 / WIDTH);
+    models.forEach(({ rest, same }, i) => {
+      const { color, parts } = cars[i] as RayCar;
+      this.forests.push({ rest, same, room: row * WIDTH, own: null, shown: rest });
+      row += Math.ceil(((rest.roots.at(-1) as number) - (rest.cuts[0] as number)) / WIDTH);
+      this.slots.set([color.r, color.g, color.b, 0], i * 16 + 12);
+      parts.forEach((part, k) => this.owners.set(part, [i, k + 1]));
+    });
+    this.state.set([0, wall[0], wall[1], this.forests.length]);
+    this.data = new Float32Array(WIDTH * row * 4);
+    this.data.set(data.texels);
+    this.tree = new DataTexture(this.data, WIDTH, row, RGBAFormat, FloatType);
+    this.tree.onUpdate = () => (this.uploaded = true);
     this.tree.minFilter = NearestFilter;
     this.tree.magFilter = NearestFilter;
     this.tree.needsUpdate = true;
@@ -373,17 +382,62 @@ export class RayMirror {
 
   /** 每帧摆好第 `i` 辆车。灯的亮度和画面里那辆车一致。 */
   place(i: number, position: Vector3, orientation: Quaternion, tail: number, head: number): void {
-    const span = this.spans[i];
+    const slot = this.forests[i];
     const car = this.cars[i];
-    if (span === undefined || car === undefined) return;
+    if (slot === undefined || car === undefined) return;
     const o = i * 16;
     position.toArray(this.slots, o);
-    this.slots[o + 3] = car.group.visible ? span[0] : -1;
+    this.slots[o + 3] = car.group.visible ? (slot.shown.roots[0] as number) : -1;
     axis.set(1, 0, 0).applyQuaternion(orientation).toArray(this.slots, o + 4);
-    this.slots[o + 7] = span[1];
+    this.slots[o + 7] = slot.shown.roots.at(-1) as number;
     axis.set(0, 0, 1).applyQuaternion(orientation).toArray(this.slots, o + 8);
     this.slots[o + 11] = tail;
     this.slots[o + 15] = head;
+  }
+
+  /** 第 `i` 辆车的钣金变了,倒影里的那辆跟着弯。零件要先摆好(`Craft.setDamage` 之后调)。 */
+  bend(i: number, zones: DamageZones, spots: DamageZones): void {
+    const slot = this.forests[i];
+    const car = this.cars[i];
+    if (slot === undefined || car === undefined) return;
+    if (zones.front + zones.rear + zones.left + zones.right === 0) {
+      slot.shown = slot.rest;
+      return;
+    }
+    slot.own ??= copyForest(this.data, slot.rest, slot.room);
+    slot.shown = slot.own;
+    bendProxy(this.data, slot.rest, slot.own, slot.same(), zones, spots, car.parts);
+    const rows = Math.ceil(((slot.own.roots.at(-1) as number) - slot.room) / WIDTH);
+    // 第一次整张上传;之后只传这辆车的几行,三维库的分段上传一次只认一行。
+    if (this.uploaded) for (let r = 0; r < rows; r++) this.tree.addUpdateRange((slot.room + r * WIDTH) * 4, WIDTH * 4);
+    this.tree.needsUpdate = true;
+  }
+
+  /** 地上的零件从头摆:先 `clearLoose()`,再一块块 `addLoose()`,放满了返回 false。 */
+  clearLoose(): void {
+    this.state[3] = this.forests.length;
+  }
+
+  addLoose(part: CarPart, position: Vector3, orientation: Quaternion): boolean {
+    const owner = this.owners.get(part);
+    const i = this.state[3] as number;
+    if (owner === undefined) return true;
+    if (i >= this.forests.length + RAYS.loose) return false;
+    const [car, tree] = owner;
+    const { rest } = this.forests[car] as Slot;
+    const o = i * 16;
+    // 替身是车身坐标,零件自己的位置是它的中心。
+    offset.copy(part.centre).applyQuaternion(orientation);
+    axis.copy(position).sub(offset).toArray(this.slots, o);
+    this.slots[o + 3] = rest.roots[tree] as number;
+    axis.set(1, 0, 0).applyQuaternion(orientation).toArray(this.slots, o + 4);
+    this.slots[o + 7] = rest.roots[tree + 1] as number;
+    axis.set(0, 0, 1).applyQuaternion(orientation).toArray(this.slots, o + 8);
+    this.slots[o + 11] = 0;
+    this.slots.copyWithin(o + 12, car * 16 + 12, car * 16 + 15);
+    this.slots[o + 15] = -1;
+    this.state[3] = i + 1;
+    return true;
   }
 
   /** 倒影里的车也要知道自己在不在影子里。阴影相机挪完之后调。 */

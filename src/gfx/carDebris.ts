@@ -65,6 +65,8 @@ function chipGeometry(): BufferGeometry {
 export class CarDebris {
   readonly group = new Group();
   private readonly chunks = new Map<CarPart, Chunk>();
+  private readonly pieces: (readonly [CarPart, Group])[] = [];
+  private readonly out: (readonly [CarPart, Group])[] = [];
   private readonly chips: InstancedMesh;
   private readonly at = new Float32Array(DEBRIS.chips * 3);
   private readonly speed = new Float32Array(DEBRIS.chips * 3);
@@ -107,6 +109,7 @@ export class CarDebris {
       }
       chunk = { root, half: part.half, velocity: new Vector3(), spin: new Vector3(), moving: false, path: new Float32Array(this.history * PATH), stamps: new Int32Array(this.history).fill(-1) };
       this.chunks.set(part, chunk);
+      this.pieces.push([part, root]);
     }
     this.n++;
     const { root, velocity, spin } = chunk;
@@ -199,6 +202,13 @@ export class CarDebris {
       this.place(i);
     }
     this.chips.instanceMatrix.needsUpdate = true;
+  }
+
+  /** 掉在外面的零件,离 `eye` 近的在前。返回的数组下次还用,别留着。 */
+  near(eye: Vector3): readonly (readonly [part: CarPart, root: Group])[] {
+    this.out.length = 0;
+    for (const entry of this.pieces) if (entry[1].parent !== null) this.out.push(entry);
+    return this.out.sort((a, b) => a[1].position.distanceToSquared(eye) - b[1].position.distanceToSquared(eye));
   }
 
   /** 倒带:记下第 `step` 步掉在外面的零件。 */
