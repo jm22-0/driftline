@@ -6930,3 +6930,5 @@ api.polyhaven.com / dl.polyhaven.org。
   压上去不减速,再往外才是松土。
 - 起跑直道上刷了 DRIFTLINE(`gfx/trackLettering.ts`)。
 - 好不好看、线会不会太显眼,需要人类看图确认。
+- **旧赛道的最佳圈速不再读**(`records.ts` 的 `TRACK_REVISION`):同一个编号换了形状之后,旧成绩是在
+  另一条赛道上跑的,留着就永远破不了,新圈和幽灵也存不下来。以后再改赛道生成要把它加一。
