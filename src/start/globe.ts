@@ -67,7 +67,7 @@ export const LENS = Math.tan(17 * RAD);
 export const widenFor = (aspect: number): number => Math.max(1, 1.05 / aspect);
 const FAR = 4.15;
 /** 看明细时离赛道中心多远(赛道半径的倍数)。每条画的大小不一样,这样在画面上才一样大。 */
-const NEAR = 10.5;
+const NEAR = 13;
 /** 确认之后推到多近停着等。再近,真赛道那边地形的边就露出来了。 */
 const HOLD = 5.2;
 /** 线离地面多高(地球半径)。高了会浮起来,太低又会和球面打架。 */
@@ -447,7 +447,7 @@ export class Globe {
     gl.uniform4f(at['patchBox'] ?? null, patch[0] / 360 + 0.5, 0.5 - patch[3] / 180, 360 / (patch[1] - patch[0]), 180 / (patch[3] - patch[2]));
     gl.uniform1f(at['patchAmount'] ?? null, this.patchShown);
     // 云散开多大一片(弧度):跟着赛道的大小走。
-    gl.uniform1f(at['clearing'] ?? null, (this.places[this.focused]?.size ?? 0.03) * 5);
+    gl.uniform1f(at['clearing'] ?? null, (this.places[this.focused]?.size ?? 0.0085) * 14);
     gl.uniform1f(at['focusAmount'] ?? null, Math.max(0, Math.min(1, this.near.value)));
     gl.uniform1f(at['dawn'] ?? null, this.dawn * this.dawn * (3 - 2 * this.dawn));
     gl.uniform1f(at['cloudReady'] ?? null, 1);
