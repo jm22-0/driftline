@@ -409,10 +409,32 @@ export function shellGeometry(rings: readonly (readonly RingPoint[])[], regions:
       k <= size / 2 ? k : size - k,
     );
   }
+  /*
+   * 倒角把中线附近的点挤到一处时,会有面积为零的三角形。光丢掉它们不行:叠在一起的
+   * 两个点还是两个编号,网格从那儿断成两半,往里推的格栅会沿断口长出一道斜着的侧壁,
+   * 车漆上则漏出一串亮点。所以先把重合的点并成一个。
+   */
+  const same = Array.from({ length: rings.length * size }, (_, i) => i);
+  const root = (i: number): number => {
+    let r = i;
+    while (same[r] !== r) r = same[r] as number;
+    return r;
+  };
   for (let t = 0; t < index.length; t += 3) {
-    const [a, b, c] = [index[t] as number, index[t + 1] as number, index[t + 2] as number];
-    // 倒角把中线附近的点挤到一处时,会有面积为零的三角形。
-    if (shell.edge(a, b) < 1e-6 || shell.edge(b, c) < 1e-6 || shell.edge(c, a) < 1e-6) continue;
+    for (let k = 0; k < 3; k++) {
+      const a = root(index[t + k] as number);
+      const b = root(index[t + ((k + 1) % 3)] as number);
+      if (a === b || shell.edge(a, b) >= 1e-6) continue;
+      same[Math.max(a, b)] = Math.min(a, b);
+      const [keep, gone] = [Math.min(a, b) * STRIDE + 3, Math.max(a, b) * STRIDE + 3];
+      const n = [0, 1, 2].map((c) => (shell.v[keep + c] as number) + (shell.v[gone + c] as number));
+      const l = Math.hypot(...n) || 1;
+      n.forEach((v, c) => (shell.v[keep + c] = v / l));
+    }
+  }
+  for (let t = 0; t < index.length; t += 3) {
+    const [a, b, c] = [root(index[t] as number), root(index[t + 1] as number), root(index[t + 2] as number)];
+    if (a === b || b === c || c === a) continue;
     shell.tris.push(a, b, c);
     shell.parts.push(Part.Paint);
   }

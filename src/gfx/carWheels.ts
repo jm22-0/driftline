@@ -414,6 +414,20 @@ const DESIGNS: Readonly<Record<WheelStyle['kind'], Design>> = {
       })),
     ]),
   },
+  // 细 Y 辐七根:主干短,分叉张得开,梢部两两挨近,是锻造轻量圈的样子。
+  fork: {
+    hubX: 0.036,
+    endX: 0.098,
+    spokes: around(7, (a) => [
+      { from: [0.045, a], to: [0.112, a], width: [0.0135, 0.0115] },
+      ...[-1, 1].map((s) => ({
+        from: [0.1, a] as const,
+        to: [SPOKE_END, a + s * 0.27] as const,
+        width: [0.0085, 0.008] as const,
+        sink: 0.0012 * (s + 2),
+      })),
+    ]),
+  },
   // 网格:两组反向斜辐交叉,面平、外唇深。
   mesh: {
     hubX: 0.054,

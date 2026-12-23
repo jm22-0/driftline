@@ -31,6 +31,7 @@ import { Part } from './carShell';
 import { addInterior } from './carInterior';
 import { addLamps } from './carLamps';
 import { addRear } from './carRear';
+import { addAero } from './carAero';
 import { type CarStyle, PLAYER_STYLE } from './carStyles';
 import type { Rng } from '../core/rng';
 import type { DamageZones } from '../game/condition';
@@ -189,7 +190,8 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     materials.map((_, part) => (part === Part.Glass ? none : lining)),
   );
   group.add(liner);
-  addAeroKit(group, shape, trim);
+  const disposeAero = style.aero === true ? addAero(group, { paint, trim }) : null;
+  if (disposeAero === null) addAeroKit(group, shape, trim);
   const disposeRear = addRear(group, shape, { trim, paint, tailLamp }, palette.craftHull);
 
   mergeSmallParts(group);
@@ -258,6 +260,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       cracked.dispose();
       clearCover?.dispose();
       disposeRear();
+      disposeAero?.();
       const seen = new Set<object>();
       group.traverse((child) => {
         if (!(child instanceof Mesh)) {

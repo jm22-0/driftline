@@ -53,6 +53,30 @@ describe('车型', () => {
     });
   });
 
+  it('车头的面不折叠:折过的地方会漏出亮点,格栅里长出一道斜着的侧壁', () => {
+    const geometry = createBodyGeometry(new BodyShape(PLAYER_STYLE));
+    const position = geometry.getAttribute('position');
+    const index = geometry.getIndex();
+    if (index === null) throw new Error('车壳应该有索引');
+    const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+    let checked = 0;
+    for (let t = 0; t < index.count; t += 3) {
+      a.fromBufferAttribute(position, index.getX(t));
+      b.fromBufferAttribute(position, index.getX(t + 1));
+      c.fromBufferAttribute(position, index.getX(t + 2));
+      // 前脸中间,格栅的格子里面:这里只该有一层朝前的面。
+      const inside = [a, b, c].every((v) => v.z > 1.9 && Math.abs(v.x) < 0.42 && v.y - GROUND_Y > 0.23 && v.y - GROUND_Y < 0.34);
+      if (!inside) continue;
+      b.sub(a);
+      c.sub(a);
+      b.cross(c);
+      if (b.length() < 1e-9) continue;
+      expect(b.normalize().z).toBeGreaterThan(0.5);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(50);
+  });
+
   it.each(Object.entries(ALL_STYLES))('%s:画出来的车高和参照的真车一致', (_, style) => {
     const position = createCabinGeometry(new BodyShape(style)).getAttribute('position');
     let top = -Infinity;
