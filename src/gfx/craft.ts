@@ -3,6 +3,7 @@ import {
   BoxGeometry,
   type BufferGeometry,
   Color,
+  CylinderGeometry,
   DataTexture,
   ExtrudeGeometry,
   LinearMipmapLinearFilter,
@@ -199,7 +200,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   });
   group.add(createArchLiners(shape));
   const bay = createCrashBay(shellRest);
-  group.add(bay);
+  group.add(bay.group);
 
   addTrim(group, shape, [bodyShell, cabinShell], paint, trim);
   bodyShell.dispose();
@@ -232,7 +233,8 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   const cracked = new MeshPhysicalMaterial({ map: crackedLensTexture(), roughness: 0.3, transparent: true, depthWrite: false });
   const clearCover = headCover?.material as Material | undefined;
   let frontBroken = false;
-  let rearBroken = false;
+  let leftBroken = false;
+  let rightBroken = false;
   let night = false;
   const lightLamps = (): void => {
     const drive = frontBroken ? 0.02 : night ? CRAFT.nightLampGain : 1;
@@ -253,9 +255,10 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       const gain = CRAFT.thrusterIdleGain + (CRAFT.thrusterFullGain - CRAFT.thrusterIdleGain) * eased;
       glow.copy(CAR_COLORS.tailLamp).multiplyScalar(gain);
       tailLamp.color.copy(glow);
-      // 碎掉的那半边只剩一点红塑料的底色。
-      if (rearBroken) glow.copy(CAR_COLORS.tailLamp).multiplyScalar(0.03);
       tailLampRight.color.copy(glow);
+      // 碎掉的那半边只剩一点红塑料的底色。
+      if (leftBroken) tailLamp.color.copy(CAR_COLORS.tailLamp).multiplyScalar(0.03);
+      if (rightBroken) tailLampRight.color.copy(CAR_COLORS.tailLamp).multiplyScalar(0.03);
     },
     fallen,
     setNight(on: boolean): void {
@@ -275,16 +278,24 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
           if (load >= 1 && !part.gone) fallen.push(part);
           part.gone = load >= 1;
           part.node.visible = !part.gone;
-          if (part.name === 'bumper') bay.visible = load > DAMAGE_LOOK.loose;
+          if (part.name === 'bumper') bay.front.visible = load > DAMAGE_LOOK.loose;
         }
+        // 掉漆最狠的地方也到不了区损伤以上,所以没到这个数就不会有缺口。
+        bay.front.visible ||= zones.front > DAMAGE_LOOK.tear;
+        bay.rear.visible = zones.rear > DAMAGE_LOOK.tear;
+        bay.group.visible = bay.front.visible || bay.rear.visible;
         const { glassCrack, glassGone } = DAMAGE_LOOK;
         const crack = (amount: number): number => clamp((amount - glassCrack) / (glassGone - glassCrack), 0, 1);
         glassDamage.cracks.set(crack(zones.front), crack(zones.rear), crack(zones.left), crack(zones.right));
         glassDamage.at.set(spots.front * 0.4 - 0.15, spots.rear * 0.4 + 0.15);
       }
-      rearBroken = zones.rear > DAMAGE_LOOK.lampBreak;
-      if (rearBroken) tailLampRight.color.copy(CAR_COLORS.tailLamp).multiplyScalar(0.03);
-      else tailLampRight.color.copy(tailLamp.color);
+      // 撞在哪边就碎哪边,撞烂了两边都碎。
+      const rear = zones.rear > DAMAGE_LOOK.lampBreak;
+      const both = zones.rear > DAMAGE_LOOK.glassGone && Math.abs(spots.rear) < 0.4;
+      leftBroken = rear && (both || spots.rear > 0);
+      rightBroken = rear && (both || spots.rear <= 0);
+      if (leftBroken) tailLamp.color.copy(CAR_COLORS.tailLamp).multiplyScalar(0.03);
+      if (rightBroken) tailLampRight.color.copy(CAR_COLORS.tailLamp).multiplyScalar(0.03);
       const front = zones.front > DAMAGE_LOOK.lampBreak;
       if (front !== frontBroken) {
         frontBroken = front;
@@ -351,14 +362,19 @@ function splitShell(style: CarStyle, shell: BufferGeometry): [BufferGeometry, Bu
 
 const NO_SPOTS: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
 
-/** 保险杠掉了以后露出来的东西:防撞梁、吸能盒、散热器,和车壳的内面。平时整组不画。 */
-function createCrashBay(shell: BufferGeometry): Group {
-  const bay = new Group();
-  bay.name = 'crash-bay';
-  bay.visible = false;
+/** 保险杠裂开、掉了以后露出来的东西:防撞梁、吸能盒、散热器、消音器,和车壳的内面。平时整组不画。 */
+function createCrashBay(shell: BufferGeometry): { readonly group: Group; readonly front: Group; readonly rear: Group } {
+  const group = new Group();
+  group.name = 'crash-bay';
+  group.visible = false;
+  const front = new Group();
+  const rear = new Group();
+  group.add(front, rear);
+  let bay = front;
   const dark = new MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.9 });
   const inside = new Mesh(shell, new MeshStandardMaterial({ color: 0x0d0d0e, roughness: 0.9, side: BackSide }));
-  const alloy = new MeshStandardMaterial({ color: 0xb4b7ba, roughness: 0.5, metalness: 0.4 });
+  // 梁在车壳里面,常年沾着灰,不是新铝。
+  const alloy = new MeshStandardMaterial({ color: 0x55575a, roughness: 1, metalness: 0.5, roughnessMap: grainTexture() });
   const core = new MeshStandardMaterial({ map: honeycombTexture(), roughness: 0.6, metalness: 0.5 });
   const box = (material: Material, x: number, y: number, z: number, w: number, h: number, d: number): Mesh => {
     const mesh = new Mesh(new BoxGeometry(w, h, d), material);
@@ -367,14 +383,28 @@ function createCrashBay(shell: BufferGeometry): Group {
     bay.add(mesh);
     return mesh;
   };
-  bay.add(inside);
+  group.add(inside);
   box(dark, 0, -0.06, 1.5, 1.5, 0.42, 0.02);
   box(core, 0, -0.1, 1.56, 0.78, 0.26, 0.05);
   for (const x of [-0.41, 0.41]) box(dark, x, -0.1, 1.56, 0.05, 0.3, 0.07);
   for (const x of [-0.46, 0.46]) box(alloy, x, -0.07, 1.6, 0.09, 0.1, 0.18);
   // 撞过的梁不是直的。
-  for (const side of [-1, 1]) box(alloy, side * 0.29, -0.07, 1.69, 0.62, 0.11, 0.045).rotation.y = side * 0.09;
-  return bay;
+  for (const side of [-1, 1]) box(alloy, side * 0.29, -0.07, 1.63, 0.62, 0.09, 0.045).rotation.y = side * 0.09;
+  // 吸能泡沫,撞碎了一截。
+  const foam = new MeshStandardMaterial({ color: 0x2c2d2f, roughness: 1 });
+  box(foam, -0.2, -0.07, 1.665, 0.7, 0.085, 0.04).rotation.y = -0.08;
+
+  bay = rear;
+  box(dark, 0, -0.02, -1.6, 1.46, 0.4, 0.02);
+  for (const x of [-0.44, 0.44]) box(alloy, x, 0, -1.66, 0.09, 0.1, 0.14);
+  for (const side of [-1, 1]) box(alloy, side * 0.31, 0, -1.72, 0.66, 0.11, 0.04).rotation.y = side * -0.07;
+  // 排气的消音器横在梁底下。
+  const steel = new MeshStandardMaterial({ color: 0x8d8a84, roughness: 0.45, metalness: 0.7 });
+  const muffler = new Mesh(new CylinderGeometry(0.085, 0.085, 0.62, 20), steel);
+  muffler.rotation.z = Math.PI / 2;
+  muffler.position.set(0, -0.17, -1.68);
+  rear.add(muffler);
+  return { group, front, rear };
 }
 
 function shells(shape: BodyShape): BufferGeometry[] {

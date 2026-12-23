@@ -50,6 +50,7 @@ import { CAMERA } from './game/tuning';
 import { Menu } from './game/menu';
 import { initPhysics, isPhysicsReady } from './game/physics';
 import { Stage } from './game/stage';
+import { warmUp } from './gfx/warmUp';
 import { startStagePreview } from './gfx/stagePreview';
 import { dissolve, flyIn, placement } from './start/flyIn';
 import { type Choice, StartScreen } from './start/startScreen';
@@ -257,20 +258,33 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   // 先把下载都发起,免得选好了才开始等网络。
   void loadAssets();
   let renderer: WebGLRenderer | null = null;
+  /** 同一条赛道的白天和夜里各留一份,来回切不用重造。 */
+  const made = new Map<string, Prepared>();
   let current: { readonly key: string; readonly result: Promise<Prepared | null> } | null = null;
+  let leaving = false;
   let queue: Promise<unknown> = Promise.resolve();
   let timer = 0;
 
+  const release = ({ post, stage }: Pick<Prepared, 'post' | 'stage'>): void => {
+    post.dispose();
+    disposeScene(stage.scene);
+  };
   const prepare = async ({ seed, night }: Choice, key: string): Promise<Prepared | null> => {
     const alive = (): boolean => current?.key === key;
     await physicsReady;
     if (!alive()) return null;
+    const kept = made.get(key);
+    if (kept !== undefined) return kept;
+    for (const [old, prepared] of made) {
+      if (prepared.seed === seed) continue;
+      made.delete(old);
+      release(prepared);
+    }
     renderer ??= createRenderer(container);
     const rng = new Rng(seed);
     const { stage, post } = await buildStage(renderer, rng, night);
     const discard = (): null => {
-      post.dispose();
-      disposeScene(stage.scene);
+      release({ post, stage });
       return null;
     };
     await breathe();
@@ -284,14 +298,21 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     const compiled = renderer.compileAsync(stage.scene, world.camera);
     renderer.setRenderTarget(null);
     await compiled;
+    renderer.setRenderTarget(target);
+    const warmed = warmUp(renderer, stage.scene, world.camera, { alive, hurried: () => leaving });
+    renderer.setRenderTarget(null);
+    const wanted = await warmed;
     target.dispose();
-    if (!alive()) return discard();
-    await breathe();
-    // 在地球底下先整张画一遍:贴图和网格这时上传,点了「Race」就不用再等。
+    if (!wanted) return discard();
+    // 最后整张画一遍,后处理那几级和阴影这时才编译,点了「Race」就不用再等。
     world.renderReflections(renderer, false);
+    await breathe();
+    if (!alive()) return discard();
     post.render(world.chase.camera);
     if (!alive()) return discard();
-    return { seed, rng, renderer, stage, post, world };
+    const prepared: Prepared = { seed, rng, renderer, stage, post, world };
+    made.set(key, prepared);
+    return prepared;
   };
   const begin = (choice: Choice): Promise<Prepared | null> => {
     const key = `${choice.seed}${choice.night ? 'n' : ''}`;
@@ -304,11 +325,13 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     return result;
   };
 
+  let shown = Number.NaN;
   const screen = new StartScreen(container, {
-    // 等镜头落稳再动手:造赛道会占住主线程,按钮在那一下点了没反应。
+    // 等镜头落稳(切昼夜时等天色转完)再动手:造赛道会占住主线程,按钮在那一下点了没反应。
     onSelect: (choice) => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => begin(choice).catch(showFatal), 1000);
+      timer = window.setTimeout(() => begin(choice).catch(showFatal), choice.seed === shown ? 2600 : 1000);
+      shown = choice.seed;
     },
     onBack: () => window.clearTimeout(timer),
   });
@@ -317,8 +340,11 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   const choice = await screen.chosen;
   // 让界面先动起来再占主线程。
   await new Promise((resolve) => setTimeout(resolve, 60));
+  leaving = true;
   const prepared = await begin(choice);
   if (prepared === null) throw new Error('赛道没有造出来');
+  for (const other of made.values()) if (other !== prepared) release(other);
+  prepared.stage.activate();
   await boot(container, prepared, screen);
 }
 

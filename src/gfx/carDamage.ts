@@ -57,6 +57,11 @@ function ridge(t: number, width: number): number {
   return Math.max(0, 1 - (Math.sqrt(t * t + 0.0003) - 0.0173) / width);
 }
 
+/** 圆滑的折痕。车门是大平面,网格又粗,直棱的法线会断成一级级台阶。 */
+function swell(t: number, width: number): number {
+  return Math.exp(-((t / width) ** 2));
+}
+
 /** 离最近轮心的侧视距离决定的放行系数;车身中间(轮子够不到)不受限。 */
 function archMask(x: number, y: number, z: number): number {
   const near = smooth(0.45, 0.62, Math.abs(x));
@@ -87,7 +92,9 @@ export function damageField(
   const end = z > 0 ? 1 : -1;
   const a = z > 0 ? zones.front : zones.rear;
   const along = Math.abs(z);
-  if (a > 0 && along > 1.3) {
+  // 尾翼架在支柱上,车尾挨撞它是整片断掉,不跟着钣金起皱。
+  const reach = z > 0 ? 1 : 1 - smooth(0.4, 0.47, y);
+  if (a > 0 && along > 1.3 && reach > 0) {
     const dyWheel = y - WHEEL_Y;
     // 压缩从轮拱开口**外面**才开始:靠「够不着」保证不穿轮,而不是事后遮罩 ——
     // 遮罩会在轮拱边上把钣金折叠过来。
@@ -102,7 +109,7 @@ export function damageField(
     // 撞在角上:那个角整个缩进去,另一头几乎不动。
     const lean = at * clamp(x / 0.7, -1, 1);
     const facet = crumple(x * 2.6 + end * 3.1, y * 3.4);
-    dz = -end * DAMAGE_LOOK.endCrush * a * clamp(0.4 + 0.36 * lean + 0.38 * hit + 0.24 * facet, 0.06, 1) * profile;
+    dz = -end * DAMAGE_LOOK.endCrush * a * reach * clamp(0.3 + 0.36 * lean + 0.5 * hit + 0.16 * facet, 0.06, 1) * profile;
 
     const mask = archMask(x, y, z);
     const top = smooth(0.03, 0.17, y);
@@ -112,14 +119,17 @@ export function damageField(
     const bend = 0.34 * off + 0.05 * (crumple(x * 2.5 + 11, end * 5) - 0.5);
     const tent = 1 - 0.75 * smooth(0.1, 0.75, off);
     const buckle =
-      0.12 * tent * ridge(along - 1.6 - bend, 0.17) +
+      0.15 * tent * ridge(along - 1.6 - bend, 0.18) +
       0.05 * ridge(x - centre * 0.8 - 0.25 * (along - 1.7), 0.12) * smooth(1.5, 1.7, along) -
       0.03 * ridge(x - centre * 0.8 + 0.3 + 0.5 * (along - 1.7), 0.1) * smooth(1.55, 1.75, along);
     const envelope = smooth(1.4, 1.75, along);
-    const wrinkle = envelope * 0.07 * (crumple(x * 4.4 + y, z * 4.6) - 0.5);
-    dy = a * mask * (buckle * top - 0.07 * profile * (0.4 + 0.6 * hit) + wrinkle);
-    dx = a * mask * envelope * 0.05 * (crumple(z * 3.2 + 5, y * 4) - 0.5);
-    paint = a * smooth(1.3, 1.9, along) * clamp(0.6 + 0.4 * lean + 0.45 * hit, 0.15, 1);
+    // 细皱只长在机盖、尾盖上。竖着的那一面(保险杠、尾灯条)皱成波浪就像塑料膜。
+    const wrinkle = envelope * 0.07 * (0.15 + 0.85 * top) * (crumple(x * 4.4 + y, z * 4.6) - 0.5);
+    // 折痕到端面前收掉,不然尾灯条、机盖前沿会被折成 W 形。
+    const inboard = 1 - smooth(1.78, 1.98, along);
+    dy = a * reach * mask * (buckle * top * inboard - 0.07 * profile * (0.4 + 0.6 * hit) + wrinkle);
+    dx = a * reach * mask * envelope * 0.05 * (crumple(z * 3.2 + 5, y * 4) - 0.5);
+    paint = a * reach * smooth(1.3, 1.9, along) * clamp(0.42 + 0.4 * lean + 0.6 * hit, 0.1, 1);
   }
 
   const side = x > 0 ? 1 : -1;
@@ -132,16 +142,15 @@ export function damageField(
     if (env > 0) {
       const at = x > 0 ? spots.left : spots.right;
       const mask = archMask(x, y, z);
-      const facet = crumple(z * 2.2 + side * 2.3, y * 3);
+      const uneven = 0.5 + 0.5 * Math.sin(z * 7.3 + side * 2.1 + y * 5) * Math.cos(z * 3.1 - y * 9);
       // 撞击点一个大坑,外加一道顺着车身斜下去的折线 —— 「侧面被别车怼过」的形状。
-      // 坑的边缘用直线落差:圆滑过渡在车门这种大平面上几乎看不出来。
-      const bowl = clamp((0.56 - Math.hypot(z - at * 0.55 + 0.1 + (y - 0.1) * 0.35, (y - 0.08) * 1.5)) / 0.3, 0, 1);
-      const crease = ridge(y - 0.12 - 0.14 * (z - at * 0.55), 0.075);
-      const lip = ridge(y - 0.29 + 0.05 * z, 0.07);
+      const bowl = 1 - smooth(0.2, 0.56, Math.hypot(z - at * 0.55 + 0.1 + (y - 0.1) * 0.35, (y - 0.08) * 1.5));
+      const crease = swell(y - 0.12 - 0.14 * (z - at * 0.55), 0.06);
+      const lip = swell(y - 0.29 + 0.05 * z, 0.055);
       const depth =
-        DAMAGE_LOOK.sideCrush * clamp(0.12 + 0.62 * bowl + 0.2 * facet + 0.34 * crease - 0.3 * lip, 0, 1);
+        DAMAGE_LOOK.sideCrush * clamp(0.1 + 0.6 * bowl + 0.1 * uneven + 0.3 * crease - 0.25 * lip, 0, 1);
       dx -= side * b * env * mask * depth;
-      dy += b * env * mask * 0.02 * (crumple(z * 2.4 - 3, y * 3) - 0.5);
+      dy += b * env * mask * 0.02 * (uneven - 0.5);
       paint = Math.max(paint, clamp(b * env * (0.45 + 0.4 * bowl + 0.8 * crease), 0, 1));
     }
   }

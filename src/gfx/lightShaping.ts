@@ -1,0 +1,105 @@
+import { type Quaternion, ShaderChunk, ShaderLib, Vector3 } from 'three';
+import { CAR, GROUNDING, SKY } from '../game/tuning';
+
+/*
+ * 两件 three 自带光照里没有的事,接法和 `nightLight.ts` 一样:改公用的着色器片段,所有 PBR 材质自动生效。
+ *
+ * 1. **车底的天光被车挡住。** 阴影图只管太阳;车停在树荫里、看台影子里时,路面只剩天光,
+ *    而天光没人挡,车就像贴在画面上。这里按每辆车的底盘在着色时算挡掉多少,不用贴片,
+ *    路肩、草地、颠簸的路面上都贴得住。
+ * 2. **朝太阳看过去的雾是暖的。** 单一颜色的雾让逆光和顺光的远处一个样。
+ */
+
+const CARS = 8;
+/** 每辆车三个 vec4:(底盘中心在地面上的点, 强度)、(车的左侧方向, 0)、(车头方向, 0)。就地改。 */
+export const carGround = new Float32Array(CARS * 12);
+/** (太阳方向, 暖雾强度)。 */
+const sunHaze = new Float32Array(4);
+
+const f = (v: number): string => v.toFixed(4);
+
+ShaderChunk.lights_pars_begin += /* glsl */ `
+uniform vec4 carGround[ ${CARS * 3} ];
+uniform vec4 sunHaze;
+// 天光还剩几成。
+float carSkyLeft( vec3 at, vec3 up ) {
+  float left = 1.0;
+  for ( int i = 0; i < ${CARS}; i ++ ) {
+    vec4 car = carGround[ i * 3 ];
+    vec3 to = at - car.xyz;
+    if ( car.w <= 0.0 || dot( to, to ) > 16.0 ) continue;
+    vec3 side = carGround[ i * 3 + 1 ].xyz;
+    vec3 ahead = carGround[ i * 3 + 2 ].xyz;
+    vec3 top = cross( ahead, side );
+    float high = dot( to, top );
+    vec2 q = abs( vec2( dot( to, side ), dot( to, ahead ) ) ) - vec2( ${f(GROUNDING.halfWidth)}, ${f(CAR.bodyLength / 2 - GROUNDING.inset)} );
+    float outside = length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 );
+    // 车底几乎全黑,车身边上半米之内收完。
+    float shade = outside < 0.0 ? 1.0 - 0.35 * exp( outside * 4.0 ) : 0.65 * exp( - outside * ${f(GROUNDING.falloff)} );
+    // 只压车底盘以下朝上的面;腾空时地面离得远,跟着变淡。
+    shade *= ( 1.0 - smoothstep( 0.1, 0.34, high ) ) * exp( min( high + 0.08, 0.0 ) * 2.2 );
+    left *= 1.0 - car.w * shade * smoothstep( 0.1, 0.7, dot( up, top ) );
+  }
+  return left;
+}
+`;
+
+ShaderChunk.aomap_fragment += /* glsl */ `
+#if defined( STANDARD ) && defined( RE_IndirectDiffuse )
+{
+  float skyLeft = carSkyLeft( cameraPosition - vViewPosition * mat3( viewMatrix ), ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz );
+  reflectedLight.indirectDiffuse *= skyLeft;
+  reflectedLight.indirectSpecular *= skyLeft;
+}
+#endif
+`;
+
+ShaderChunk.fog_fragment = ShaderChunk.fog_fragment.replace(
+  'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
+  /* glsl */ `
+  #ifdef STANDARD
+    float intoSun = max( dot( normalize( - vViewPosition * mat3( viewMatrix ) ), sunHaze.xyz ), 0.0 );
+    vec3 air = fogColor * mix( vec3( 1.0 ), vec3( ${SKY.hazeWarmth.map(f).join(', ')} ), sunHaze.w * intoSun * intoSun * intoSun );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, air, fogFactor );
+  #else
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+  #endif
+`,
+);
+
+// 用类型化数组:three 克隆材质的 uniform 时普通数组和向量会被复制,这个按引用留着。
+for (const lib of [ShaderLib.standard, ShaderLib.physical]) {
+  Object.assign(lib.uniforms, { carGround: { value: carGround }, sunHaze: { value: sunHaze } });
+}
+
+export function setSunHaze(sun: Vector3, strength: number): void {
+  sunHaze[0] = sun.x;
+  sunHaze[1] = sun.y;
+  sunHaze[2] = sun.z;
+  sunHaze[3] = strength;
+}
+
+const axis = new Vector3();
+
+/** @param ride 车的原点比地面高多少(悬挂长度)。 */
+export function setCarGround(index: number, position: Vector3, orientation: Quaternion, ride: number): void {
+  const o = index * 12;
+  axis.set(0, -ride, 0).applyQuaternion(orientation).add(position);
+  carGround[o] = axis.x;
+  carGround[o + 1] = axis.y;
+  carGround[o + 2] = axis.z;
+  carGround[o + 3] = GROUNDING.strength;
+  axis.set(1, 0, 0).applyQuaternion(orientation);
+  carGround[o + 4] = axis.x;
+  carGround[o + 5] = axis.y;
+  carGround[o + 6] = axis.z;
+  axis.set(0, 0, 1).applyQuaternion(orientation);
+  carGround[o + 8] = axis.x;
+  carGround[o + 9] = axis.y;
+  carGround[o + 10] = axis.z;
+}
+
+/** 换场时清掉上一场的车。 */
+export function clearCarGround(): void {
+  carGround.fill(0);
+}

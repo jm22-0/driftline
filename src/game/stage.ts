@@ -11,6 +11,7 @@ import { Heightfield } from './heightfield';
 import { type PitLane, createPitLane } from './pitLane';
 import { type TrackLayout, alignStartAwayFromSun, generateTrack } from './trackLayout';
 import { NIGHT, SKY, TRACK } from './tuning';
+import { clearCarGround } from '../gfx/lightShaping';
 import { FloodMap, useNight } from '../gfx/nightLight';
 import { lightBuildings } from '../gfx/nightBuildings';
 import { createLampGlow, createMasts, trackLamps } from '../gfx/trackside';
@@ -50,11 +51,14 @@ export class Stage {
 
   /** 夜赛。**不影响随机数**:同一个 seed 白天和夜里是同一条赛道。 */
   readonly night: boolean;
+  private flood: FloodMap | null = null;
 
   constructor(rng: Rng, kind: CourseKind = 'race', night = false) {
     this.kind = kind;
     this.night = night && kind === 'race';
+    // 材质第一次画的时候抄走当时的夜间设定,所以造之前先摆成白天。
     useNight(null);
+    clearCarGround();
     const palette = createPalette(rng.fork());
     this.palette = palette;
 
@@ -88,7 +92,7 @@ export class Stage {
       if (this.night) {
         const lamps = trackLamps(course, pitLane);
         const map = new FloodMap(lamps, (x, z) => course.groundHeightAt(x, z));
-        useNight(map);
+        this.flood = map;
         this.atmosphere.useLamps(map);
         this.scene.add(createLampGlow(lamps));
         this.scene.add(createMasts(lamps));
@@ -103,5 +107,16 @@ export class Stage {
       this.trackMesh = null;
       this.scene.add(createGround(field, rng.fork(), palette));
     }
+    this.activate();
+  }
+
+  /**
+   * 把着色器共用的那几样(灯光图、朝太阳的暖雾、车底的影子)换成这个场景的。
+   * 启动界面会同时留着白天和夜里两份,最后造的不一定是开的那一份。
+   */
+  activate(): void {
+    useNight(this.flood);
+    clearCarGround();
+    this.atmosphere.applyHaze();
   }
 }

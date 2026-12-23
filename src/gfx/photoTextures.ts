@@ -1,4 +1,4 @@
-import { DataTexture, LinearMipmapLinearFilter, RGBAFormat, RepeatWrapping, SRGBColorSpace, UnsignedByteType } from 'three';
+import { DataTexture, LinearMipmapLinearFilter, RGBAFormat, RepeatWrapping, type Source, SRGBColorSpace, UnsignedByteType } from 'three';
 import type { SurfaceOptions, SurfaceTextures } from './textures';
 
 /*
@@ -68,22 +68,69 @@ export async function loadPhotoSurfaces(baseUrl: string): Promise<void> {
 const toLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 
-function texture(data: Uint8Array, size: number, srgb: boolean): DataTexture {
+type Pixels = Source<{ data: Uint8Array; width: number; height: number }>;
+
+function pixels(data: Uint8Array, size: number): Pixels {
   const t = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
+  t.needsUpdate = true;
+  return t.source as Pixels;
+}
+
+function texture(source: Pixels, srgb: boolean): DataTexture {
+  const t = new DataTexture(null, 1, 1, RGBAFormat, UnsignedByteType);
+  t.source = source;
   t.wrapS = RepeatWrapping;
   t.wrapT = RepeatWrapping;
   t.generateMipmaps = true;
   t.minFilter = LinearMipmapLinearFilter;
   if (srgb) t.colorSpace = SRGBColorSpace;
   t.anisotropy = 4;
-  t.needsUpdate = true;
+  // 不用 `needsUpdate`:它会把共用的那份像素也标成「变了」,显卡又要重收一遍。
+  t.version = 1;
   return t;
 }
+
+interface Calibrated {
+  readonly albedo: Pixels;
+  readonly normal: Pixels;
+  readonly rough: Pixels;
+}
+
+/**
+ * 校准一张要一两百毫秒,同一条赛道白天和夜里用的完全一样。像素共用一份(显存里也是),
+ * 贴图对象各给各的,谁释放都不影响别人。只留最近用过的几张。
+ */
+const calibrated = new Map<string, Calibrated>();
+const KEEP = 8;
 
 /** 校准到色板之后的实拍贴图;没加载到就是 null。 */
 export function photoSurface(key: PhotoKey, options: SurfaceOptions): SurfaceTextures | null {
   const raw = loaded.get(key);
   if (raw === undefined) return null;
+  const id = [key, ...options.base, options.roughness].join();
+  const ready = calibrated.get(id) ?? calibrate(raw, options);
+  calibrated.delete(id);
+  calibrated.set(id, ready);
+  for (const oldest of calibrated.keys()) {
+    if (calibrated.size <= KEEP) break;
+    calibrated.delete(oldest);
+  }
+  const map = texture(ready.albedo, true);
+  const normalMap = texture(ready.normal, false);
+  const roughnessMap = texture(ready.rough, false);
+  return {
+    map,
+    normalMap,
+    roughnessMap,
+    dispose(): void {
+      map.dispose();
+      normalMap.dispose();
+      roughnessMap.dispose();
+    },
+  };
+}
+
+function calibrate(raw: RawPhoto, options: SurfaceOptions): Calibrated {
   const n = raw.size * raw.size;
 
   // 反照率:逐通道线性均值 → 缩放到色板基色。
@@ -114,18 +161,5 @@ export function photoSurface(key: PhotoKey, options: SurfaceOptions): SurfaceTex
     rough[i * 4 + 3] = 255;
   }
 
-  const normal = new Uint8Array(raw.normal);
-  const map = texture(albedo, raw.size, true);
-  const normalMap = texture(normal, raw.size, false);
-  const roughnessMap = texture(rough, raw.size, false);
-  return {
-    map,
-    normalMap,
-    roughnessMap,
-    dispose(): void {
-      map.dispose();
-      normalMap.dispose();
-      roughnessMap.dispose();
-    },
-  };
+  return { albedo: pixels(albedo, raw.size), normal: pixels(new Uint8Array(raw.normal), raw.size), rough: pixels(rough, raw.size) };
 }

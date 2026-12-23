@@ -677,8 +677,13 @@ export const SKY = {
    * 黑洞** —— 跑到赛道背光路段时画面下半幅直接归零。晴天实测的直射/天光比
    * 大约是 6:1 到 8:1,现在取到这个量级:阴影仍然分明,暗部还留得住材质。
    */
-  sunIntensity: 11,
-  environmentIntensity: 0.55,
+  sunIntensity: 11.5,
+  environmentIntensity: 1.05,
+  /** 阳光的颜色:太阳越低穿过的空气越厚,越暖。按 `elevationMin`..`elevationMax` 插值。 */
+  sunLow: [1.12, 0.86, 0.58],
+  sunHigh: [1.06, 0.96, 0.82],
+  /** 正对太阳那一侧的远处雾气是什么颜色(乘在雾色上)。 */
+  hazeWarmth: [1.35, 1.12, 0.84],
   /**
    * 实拍天空背景的亮度系数(乘在照片线性值上)。按 Preetham 天空同一视角的地平线
    * 亮度对齐,否则换了天空整张图的曝光就跟着跳。
@@ -686,13 +691,23 @@ export const SKY = {
   photoSkyIntensity: 1.7,
 
   /** 阴影图分辨率。翻倍会让 SwiftShader 的截图回路明显变慢,先取够用的值。 */
-  shadowMapSize: 2048,
+  shadowMapSize: 4096,
   /** 阴影相机覆盖载具周围多少米(半宽)。越小越锐,但远处就没影子了。 */
   /**
-   * 2048 图 × 130 米半宽:每像素 0.127 米,和原来 1024 × 70(0.137 米)一样锐,
+   * 4096 图 × 130 米半宽:每像素 0.063 米,车身和尾翼的影子边才利落;
    * 但覆盖范围接近翻倍 —— 原来车前几十米外的护栏、看台、树就没影子,画面「浮」。
    */
   shadowExtent: 130,
+} as const;
+
+/** 车底挡住的天光(`gfx/lightShaping.ts`)。 */
+export const GROUNDING = {
+  strength: 0.92,
+  halfWidth: 0.86,
+  /** 底盘比车身前后各短多少(米)。 */
+  inset: 0.25,
+  /** 离开车身边缘后收得多快(每米)。 */
+  falloff: 4.2,
 } as const;
 
 /**
@@ -949,6 +964,10 @@ export const POST = {
    */
   vignetteOffset: 0.8,
   vignetteDarkness: 1,
+  /** 调色(和暗角同一级,显示空间)。暗部偏冷、亮部偏暖各多少,饱和度、反差。 */
+  gradeSplit: 0.022,
+  gradeSaturation: 1.1,
+  gradeContrast: 0.06,
 
   /*
    * ── 径向动态模糊(速度感)────────────────────────────────────────────────
@@ -2743,6 +2762,8 @@ export const DAMAGE_LOOK = {
   /** 超过它,那一端/那一侧的玻璃开始裂;超过 `glassGone` 侧窗整块碎掉。 */
   glassCrack: 0.5,
   glassGone: 0.8,
+  /** 区损伤超过它,保险杠可能裂出缺口,开始画里面的防撞梁。 */
+  tear: 0.55,
   /** 零件受力到 1 就掉,过了这个数先松动、歪着。 */
   loose: 0.55,
 } as const;

@@ -47,6 +47,18 @@ describe('会掉的零件', () => {
     expect(craft.fallen).toEqual([]);
   });
 
+  it('撞到裂出缺口才露出里面的防撞梁,前后各管各的', () => {
+    const craft = make();
+    const bay = craft.group.getObjectByName('crash-bay') as Group;
+    const [front, rear] = bay.children as [Group, Group];
+    craft.setDamage(zones(0.2, 0.2));
+    expect(bay.visible).toBe(false);
+    craft.setDamage(zones(0.2, 0.7));
+    expect([bay.visible, front.visible, rear.visible]).toEqual([true, false, true]);
+    craft.setDamage(zones());
+    expect(bay.visible).toBe(false);
+  });
+
   it('左侧挨撞掉左后视镜,右边那只还在', () => {
     const craft = make();
     craft.setDamage(zones(0, 0, 0.6));

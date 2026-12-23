@@ -18,6 +18,7 @@ import { FIXED_DT } from '../core/loop';
 import type { Color, Object3D } from 'three';
 import { rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
+import { setCarGround } from '../gfx/lightShaping';
 import { markInside, setBeam } from '../gfx/nightLight';
 import { applyTrackDamp } from '../gfx/trackMesh';
 import { gridPose } from './startGrid';
@@ -846,7 +847,18 @@ export class World {
     return busy;
   }
 
-  /** 返回这一帧有没有重算钣金。 */
+  /** 八辆车各自挡住车底的天光。 */
+  private presentGrounding(): void {
+    for (let i = 0; i < this.crafts.length; i++) {
+      const craft = this.crafts[i] as Craft;
+      const car = i === 0 ? this.vehicle : this.rivals[i - 1];
+      if (car === undefined) continue;
+      let ride = 0;
+      for (const wheel of car.wheelViews) ride += wheel.length / car.wheelViews.length;
+      setCarGround(i, craft.group.position, craft.group.quaternion, ride);
+    }
+  }
+
   /** 八辆车的大灯照到路上。 */
   private presentBeams(): void {
     if (!this.night) return;
@@ -856,6 +868,7 @@ export class World {
     }
   }
 
+  /** 返回这一帧有没有重算钣金。 */
   private showDamage(craft: Craft, car: Vehicle): boolean {
     const heavy = craft.setDamage(car.condition.zones, car.condition.spots);
     for (const part of craft.fallen) this.debris?.drop(part, car);
@@ -938,6 +951,7 @@ export class World {
 
     // 阴影相机只罩住车周围一小块,必须跟着车走。
     this.presentBeams();
+    this.presentGrounding();
     this.atmosphere.followShadow(shownPosition.x, shownPosition.y, shownPosition.z);
 
     SCENE_MOTION.time.value = this.sceneTime + alpha * FIXED_DT;
