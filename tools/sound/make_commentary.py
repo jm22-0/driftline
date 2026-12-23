@@ -1,20 +1,32 @@
 """由 src/audio/commentary.json(George)和 banter.json(两人的对话、搭档 Kate 的接话)生成解说语音
 (public/sounds/voice/*.mp3)。
 
-模型:Kokoro-82M v1.0(Apache-2.0),https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX
-  需要 onnx/model.onnx、tokenizer.json、voices/<声音>.bin,都放进 --model 指的目录。
-依赖:pip install onnxruntime numpy soundfile espeakng-loader phonemizer-fork pyworld 'setuptools<80';还要 ffmpeg。
+两个模型接力:
+1. Kokoro-82M v1.0(Apache-2.0,https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX)定嗓子:用
+   `CAST` 里的声音各念两段参考,一段平常说话、一段喊。放 --kokoro 指的目录:model.onnx、tokenizer.json、<声音>.bin。
+2. Chatterbox(MIT,https://huggingface.co/onnx-community/chatterbox-ONNX)照着参考的嗓子演:语气、停顿、
+   起伏都是它给的。放 --actor 指的目录:tokenizer.json、onnx/ 下的 speech_encoder、embed_tokens、
+   language_model_q4、conditional_decoder(连同 .onnx_data)。
+每句念完拿 Whisper 听写核对,念错就换个种子重念,最多 `TAKES` 遍,留最像的。
 
-用法:python make_commentary.py --model <目录> [--missing] [--only 名字开头…]
-JSON 里每句是 [文字, 语速, 激动程度 0..1]。换声音或改词,重跑一遍就行;`--missing` 只补没有的。
-文件名要和 src/audio/commentator.ts 的 `CLIPS` 对得上。
+依赖:pip install onnxruntime numpy soundfile tokenizers faster-whisper espeakng-loader phonemizer-fork pyworld 'setuptools<80';还要 ffmpeg。
+用法:python make_commentary.py --kokoro <目录> --actor <目录> [--missing] [--only 名字开头…]
+JSON 里每句是 [文字, 激动程度 0..1]。文件名要和 src/audio/commentator.ts 的 `CLIPS` 对得上。
 """
-import argparse, json, multiprocessing, os, pathlib, subprocess, tempfile
+import argparse, difflib, json, multiprocessing, os, pathlib, re, subprocess, tempfile, zlib
 import numpy as np, onnxruntime as ort, soundfile as sf, pyworld as pw, espeakng_loader
 from phonemizer.backend.espeak.wrapper import EspeakWrapper
 from phonemizer.backend import EspeakBackend
+from tokenizers import Tokenizer
 
 CAST = {'lead': 'bm_george', 'partner': 'af_heart'}
+# 参考录音念的词:平静的和喊的,演的时候按激动程度挑一段。
+REFERENCE = {'calm': ('Well, it is a lovely afternoon for it. Let us see what they can do, shall we?', 1.0, .15),
+             'loud': ('And here they come, down to turn one! Oh, that is absolutely brilliant!', 1.08, .9)}
+TAKES = 4
+# 自己用 onnxruntime 的 quantize_dynamic(MatMul → int8)压过的 conditional_decoder,快四成,
+# 频谱和原版的差比原版念两次的差还小。没有就填 'conditional_decoder'。
+DECODER = 'decoder_q8'
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 RATE = 24000
 # 转播的味道:切掉低频,抬一点齿音,重压缩,激动的和平静的才一样响。
@@ -65,7 +77,7 @@ def excite(x: np.ndarray, amount: float) -> np.ndarray:
 
 
 def clips():
-    """(文件名, 谁说, 文字, 语速, 激动程度)"""
+    """(文件名, 谁说, 文字, 激动程度)"""
     for group, lines in json.loads((ROOT / 'src/audio/commentary.json').read_text()).items():
         for k, line in enumerate(lines):
             yield f'{group}-{k}', 'lead', *line
@@ -76,7 +88,8 @@ def clips():
     for group, lines in banter['hello'].items():
         yield f'{group}-0', 'lead', *lines[0]
     for group, who in (('helloDay', 'partner'), ('helloNight', 'partner'), ('again', 'lead'),
-                       ('shouts', 'partner'), ('cheers', 'partner'), ('acks', 'lead')):
+                       ('shouts', 'partner'), ('cheers', 'partner'), ('acks', 'lead'),
+                       ('backLead', 'lead'), ('backPartner', 'partner')):
         for k, line in enumerate(banter[group]):
             yield f'{group}-{k}', who, *line
     for topic, talk in banter['talks'].items():
@@ -84,37 +97,121 @@ def clips():
             yield f'talk-{topic}-{k}', *line
 
 
-cast = {}
+START, STOP = 6561, 6562
 
 
-def make(job) -> None:
-    model, out, name, who, text, speed, amount = job
-    if who not in cast:
-        cast[who] = Voice(model, CAST[who])
-    x = excite(cast[who].say(text, speed), amount)
+class Actor:
+    def __init__(self, folder: pathlib.Path):
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 1
+        load = lambda name: ort.InferenceSession(str(folder / 'onnx' / f'{name}.onnx'), options)
+        self.ears, self.embed = load('speech_encoder'), load('embed_tokens')
+        self.brain, self.throat = load('language_model_q4'), load(DECODER)
+        self.tokens = Tokenizer.from_file(str(folder / 'tokenizer.json'))
+        self.known = {}
+
+    def say(self, reference: pathlib.Path, text: str, drama: float, seed: int) -> np.ndarray:
+        if reference not in self.known:
+            self.known[reference] = self.ears.run(None, {'audio_values': sf.read(reference, dtype='float32')[0][None]})
+        voice, prompt, speaker, features = self.known[reference]
+        rng = np.random.default_rng(seed)
+        how = np.array([drama], np.float32)
+        ids = np.array([self.tokens.encode(text).ids], np.int64)
+        where = np.where(ids >= START, 0, np.arange(ids.shape[1])[None] - 1)
+        x = np.concatenate([voice, self.embed.run(None, {'input_ids': ids, 'position_ids': where, 'exaggeration': how})[0]], 1)
+        past = {i.name: np.zeros([1, 16, 0, 64], np.float32) for i in self.brain.get_inputs() if 'past' in i.name}
+        mask = np.ones(x.shape[:2], np.int64)
+        said = [START]
+        # 每秒 25 个记号;再长就是停不下来了。
+        for i in range(60 + 14 * len(text.split())):
+            logits, *present = self.brain.run(None, {'inputs_embeds': x, 'attention_mask': mask, **past})
+            score = logits[0, -1].astype(np.float64)
+            seen = np.unique(said)
+            score[seen] = np.where(score[seen] < 0, score[seen] * 1.2, score[seen] / 1.2)
+            p = np.exp((score - score.max()) / .8)
+            p[p < .05] = 0
+            token = int(rng.choice(len(p), p=p / p.sum()))
+            said.append(token)
+            if token == STOP:
+                break
+            x = self.embed.run(None, {'input_ids': np.array([[token]], np.int64), 'position_ids': np.array([[i + 1]], np.int64), 'exaggeration': how})[0]
+            mask = np.concatenate([mask, np.ones((1, 1), np.int64)], 1)
+            past = dict(zip(past, present))
+        speech = np.concatenate([prompt, np.array([[t for t in said if t < START]], np.int64)], 1)
+        return self.throat.run(None, {'speech_tokens': speech, 'speaker_embeddings': speaker, 'speaker_features': features})[0].reshape(-1)
+
+
+NUMBERS = {'1': 'one', '2': 'two', '3': 'three', '9': 'nine', '10': 'ten', '20': 'twenty', '25': 'twentyfive', '40': 'forty', '50': 'fifty', '64': 'sixtyfour'}
+
+
+def plain(text: str) -> str:
+    text = re.sub(r'\d+', lambda m: NUMBERS.get(m[0], m[0]), text.lower())
+    return re.sub('[^a-z]', '', text)
+
+
+def check(ear, x: np.ndarray, text: str) -> tuple[float, float]:
+    """念对了多少(0..1),最后一个词在第几秒收尾。"""
+    at16 = np.interp(np.arange(0, len(x), RATE / 16000), np.arange(len(x)), x).astype(np.float32)
+    words = [w for s in ear.transcribe(at16, beam_size=1, language='en', word_timestamps=True, condition_on_previous_text=False)[0] for w in s.words]
+    heard = plain(''.join(w.word for w in words))
+    return difflib.SequenceMatcher(None, heard, plain(text), autojunk=False).ratio(), words[-1].end if words else 0
+
+
+tools = {}
+
+
+def reference(who: str, mood: str) -> pathlib.Path:
+    return pathlib.Path(tempfile.gettempdir()) / f'reference-{who}-{mood}.wav'
+
+
+def make(job) -> tuple[str, float]:
+    folder, out, name, who, text, amount = job
+    if not tools:
+        from faster_whisper import WhisperModel
+        tools.update(actor=Actor(folder), ear=WhisperModel('base.en', device='cpu', compute_type='int8', cpu_threads=1))
+    best = (-1.0, 0.0, np.zeros(1))
+    for take in range(TAKES):
+        x = tools['actor'].say(reference(who, 'loud' if amount >= .6 else 'calm'), text, .45 + .55 * amount, zlib.crc32(name.encode()) + take)
+        right, end = check(tools['ear'], x, text)
+        if right > best[0]:
+            best = (right, end, x)
+        if right > .94:
+            break
+    right, end, x = best
+    # 它有时说完还哼一声,按听写的结尾剪掉。
+    if end > 0:
+        x = x[:int((end + .35) * RATE)]
     loud = np.flatnonzero(np.abs(x) > .01)
-    x = x[max(0, loud[0] - 480):loud[-1] + 2400]
+    x = x[max(0, loud[0] - 480):loud[-1] + 1800].copy()
+    x[-1200:] *= np.linspace(1, 0, 1200)
     wav = pathlib.Path(tempfile.gettempdir()) / f'line-{os.getpid()}.wav'
     sf.write(wav, x, RATE)
-    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(wav), '-af', AF, '-ac', '1', '-b:a', '64k',
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(wav), '-af', AF, '-ac', '1', '-b:a', '56k',
                     '-map_metadata', '-1', str(out / f'{name}.mp3')], check=True)
     wav.unlink()
+    return name, right
 
 
 def main() -> None:
     args = argparse.ArgumentParser()
-    args.add_argument('--model', type=pathlib.Path, required=True)
+    args.add_argument('--kokoro', type=pathlib.Path, required=True)
+    args.add_argument('--actor', type=pathlib.Path, required=True)
     args.add_argument('--out', type=pathlib.Path, default=ROOT / 'public/sounds/voice')
     args.add_argument('--only', nargs='*', help='只重做名字以这些开头的')
     args.add_argument('--missing', action='store_true', help='只补还没有的')
-    args.add_argument('--jobs', type=int, default=3)
+    args.add_argument('--jobs', type=int, default=4)
     a = args.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    jobs = [(a.model, a.out, *clip) for clip in clips()
+    for who, name in CAST.items():
+        voice = Voice(a.kokoro, name)
+        for mood, (text, speed, amount) in REFERENCE.items():
+            x = excite(voice.say(text, speed), amount)
+            sf.write(reference(who, mood), x / np.abs(x).max() * .8, RATE)
+    jobs = [(a.actor, a.out, *clip) for clip in clips()
             if (not a.only or clip[0].startswith(tuple(a.only))) and not (a.missing and (a.out / f'{clip[0]}.mp3').exists())]
     with multiprocessing.get_context('spawn').Pool(a.jobs) as pool:
-        for _ in pool.imap_unordered(make, jobs):
-            pass
+        for name, right in pool.imap_unordered(make, jobs):
+            print(name, round(right, 2), '' if right > .94 else '<- 听一下', flush=True)
     print('done', len(jobs))
 
 

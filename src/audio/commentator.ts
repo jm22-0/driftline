@@ -9,20 +9,33 @@ export type LineGroup = keyof typeof lines;
 /** 每组有几句。单测拿它核对录音文件齐不齐。 */
 export const LINE_COUNTS = Object.fromEntries(Object.entries(lines).map(([name, group]) => [name, group.length])) as Record<LineGroup, number>;
 
-type Speaker = 'lead' | 'partner';
+export type Speaker = 'lead' | 'partner';
 
 const REPLIES: Partial<Record<LineGroup, readonly unknown[]>> = banter.replies;
 const TALKS = Object.entries(banter.talks).map(([topic, { when, lines: turns }]) => ({ topic, when, who: turns.map((turn) => turn[0] as Speaker) }));
 
 /** 所有录音的名字,起跑和撞车那几句排在前面。单测拿它核对文件齐不齐。 */
 export const CLIPS: readonly string[] = [
-  ...Object.entries({ ...LINE_COUNTS, helloDay: banter.helloDay.length, helloNight: banter.helloNight.length, again: banter.again.length, shouts: banter.shouts.length, cheers: banter.cheers.length, acks: banter.acks.length }),
+  ...Object.entries({ ...LINE_COUNTS, helloDay: banter.helloDay.length, helloNight: banter.helloNight.length, again: banter.again.length, shouts: banter.shouts.length, cheers: banter.cheers.length, acks: banter.acks.length, backLead: banter.backLead.length, backPartner: banter.backPartner.length }),
   ...Object.entries(banter.hello).map(([place, list]) => [place, list.length] as const),
   ...Object.entries(REPLIES).map(([group, list]) => [`re-${group}`, list.length] as const),
   ...TALKS.map(({ topic, who }) => [`talk-${topic}`, who.length] as const),
 ].flatMap(([name, count]) => Array.from({ length: count }, (_, k) => `${name}-${k}`));
 
-/** 听见这几件事,搭档会当场叫出来。 */
+/** 每段录音说的是什么,字幕用。 */
+const TEXT: ReadonlyMap<string, string> = new Map([
+  ...Object.entries({ ...lines, ...banter.hello, helloDay: banter.helloDay, helloNight: banter.helloNight, again: banter.again, shouts: banter.shouts, cheers: banter.cheers, acks: banter.acks, backLead: banter.backLead, backPartner: banter.backPartner }),
+  ...Object.entries(REPLIES).map(([group, list]) => [`re-${group}`, list] as const),
+  ...Object.entries(banter.talks).map(([topic, talk]) => [`talk-${topic}`, talk.lines.map((turn) => turn.slice(1))] as const),
+].flatMap(([name, list]) => (list as readonly (readonly (string | number)[])[]).map((line, k) => [`${name}-${k}`, String(line[0])] as const)));
+
+/** 字幕:谁在说、说的什么。 */
+export interface Caption {
+  readonly who: Speaker;
+  readonly text: string;
+}
+
+/** 听见这几件事,搭档会先叫一声。 */
 const SHOUT: Partial<Record<LineGroup, 'shouts' | 'cheers'>> = {
   crash: 'shouts',
   wide: 'shouts',
@@ -86,34 +99,38 @@ export function callFor(moment: Moment): Call | null {
 
 /** 真正出声的那一头。 */
 export interface Mouth {
-  /** 开始说,返回这句有多长(秒);放不出来返回 0。 */
+  /** 开始说,返回这句有多长(秒);还不知道就返回 0,说没说完看 `talking`。 */
   say(name: string): number;
   /** 立刻收声。 */
   stop(): void;
-  /** 还在响。`say` 返回的可能只是估计,以这个为准。 */
+  /** 还在响,或者马上要响。 */
   readonly talking: boolean;
 }
 
 /**
- * 解说员:听 `RaceMoments` 报的事,决定现在说什么。一次只说一句;说着的时候来了新的事,
- * 急的打断,不急的排一个位子,排到时已经过了气就不说了。没事的时候隔一阵找句闲话。
+ * 解说员:听 `RaceMoments` 报的事,决定现在说什么。**任何时候只有一个人在说,说出口的句子一定说完**
+ * (人类要求:不许抢话)。说着的时候来了新的事就排一个位子,急的把不急的挤掉,排到时已经过了气就不说。
  *
- * 有搭档时变成两个人:出了大事搭档先叫一声(和解说员叠着),说完接一句,有时再被回一句;
- * 没事就聊天。聊到一半赛道上出了事,话头就断在那儿。
+ * 有搭档时变成两个人:出了大事搭档先叫一声,解说员报事,搭档接一句,有时再被回一句;没事就聊天。
+ * 聊到一半赛道上出了要紧的事,这句说完就去报,报完再把话头捡回来。
  */
 export class Commentator {
   private left = 0;
-  private urgency = 0;
+  /** 说完之后还要停多久。 */
+  private rest = 0;
   private waiting: Call | null = null;
   private age = 0;
   private silence = 0;
   private over = false;
   private position = 0;
   /** 排着队要接着说的(接话、聊天的下一句)。 */
-  private readonly script: Turn[] = [];
-  /** 搭档的叫声还有多久响。 */
-  private shoutIn = 0;
-  private shout: 'shouts' | 'cheers' = 'shouts';
+  private script: Turn[] = [];
+  /** 排着的是聊天,不是接话。 */
+  private chatting = false;
+  /** 被打断的聊天还剩哪几句,放了多久。 */
+  private parked: Turn[] = [];
+  private parkedAge = 0;
+  private saying: Turn | null = null;
   private patience: number;
   /** 这场还欠一段开场介绍:先说有谁、从哪儿发车,再说赛道。 */
   private readonly opening: string[] = [];
@@ -136,6 +153,9 @@ export class Commentator {
   get speaking(): boolean {
     return this.left > 0 || this.mouth.talking || this.partner?.talking === true;
   }
+
+  /** 正在说的这句;没人说话是 null。同一句话一直是同一个对象。 */
+  caption: Caption | null = null;
 
   /** 镜头飞向赛道时打招呼。后面的介绍留到发车之后第一次空下来再说。 */
   welcome(): void {
@@ -160,7 +180,7 @@ export class Commentator {
     if (moment.kind === 'finish') this.over = true;
     const call = callFor(moment);
     if (call === null) return;
-    if (!this.speaking || call.urgency > this.urgency + 1) this.speak(call);
+    if (!this.speaking && (this.script.length === 0 || call.urgency >= RACE_CALL.cutIn)) this.speak(call);
     else if (this.waiting === null || call.urgency >= this.waiting.urgency) {
       this.waiting = call;
       this.age = 0;
@@ -171,16 +191,17 @@ export class Commentator {
     this.position = position;
     this.left = Math.max(0, this.left - dt);
     this.age += dt;
-    if (this.shoutIn > 0 && this.partner !== null) {
-      this.shoutIn -= dt;
-      if (this.shoutIn <= 0) this.partner.say(this.clip(this.shout, banter[this.shout].length));
-    }
+    this.parkedAge += dt;
     if (this.speaking) return;
-    if (this.waiting !== null) {
+    this.caption = null;
+    this.saying = null;
+    this.rest -= dt;
+    if (this.rest > 0) return;
+    if (this.waiting !== null && (this.script.length === 0 || this.waiting.urgency >= RACE_CALL.cutIn)) {
       const call = this.waiting;
       this.waiting = null;
       if (this.age <= (RACE_CALL.stale[call.urgency] ?? 0)) this.speak(call);
-      return;
+      if (this.saying !== null) return;
     }
     const next = this.script.shift();
     if (next !== undefined) {
@@ -190,7 +211,7 @@ export class Commentator {
     if (!running || this.over) return;
     this.silence += dt;
     if (this.silence < this.patience) return;
-    if (this.partner !== null && (this.opening.length > 0 || this.rng.next() < RACE_CALL.chat)) this.chat();
+    if (this.partner !== null && (this.parked.length > 0 || this.opening.length > 0 || this.rng.next() < RACE_CALL.chat)) this.chat();
     else this.speak({ group: this.small(), urgency: 0 });
   }
 
@@ -198,12 +219,15 @@ export class Commentator {
   hush(): void {
     this.mouth.stop();
     this.partner?.stop();
-    this.script.length = 0;
-    this.shoutIn = 0;
+    this.script = [];
+    this.parked = [];
+    this.chatting = false;
     this.left = 0;
-    this.urgency = 0;
+    this.rest = 0;
     this.waiting = null;
     this.silence = 0;
+    this.saying = null;
+    this.caption = null;
   }
 
   private small(): LineGroup {
@@ -211,31 +235,41 @@ export class Commentator {
     return this.night && this.rng.next() < 0.4 ? 'night' : 'idle';
   }
 
+  /** 只在没人说话的时候调。 */
   private speak(call: Call): void {
-    if (this.speaking) {
-      this.mouth.stop();
-      this.partner?.stop();
+    if (this.chatting && this.script.length > 0) {
+      this.parked = this.script;
+      this.parkedAge = 0;
     }
-    this.script.length = 0;
-    this.shoutIn = 0;
-    this.urgency = call.urgency;
+    this.script = [];
+    this.chatting = false;
     const { group } = call;
-    this.utter({ who: 'lead', name: this.clip(group, LINE_COUNTS[group]) });
-    if (this.partner === null) return;
+    const report: Turn = { who: 'lead', name: this.clip(group, LINE_COUNTS[group]) };
     const C = RACE_CALL;
     const shout = SHOUT[group];
-    if (shout !== undefined && this.rng.next() < C.shout) {
-      this.shout = shout;
-      this.shoutIn = C.shoutDelay;
-    }
+    if (this.partner !== null && shout !== undefined && this.rng.next() < C.shout) {
+      this.utter({ who: 'partner', name: this.clip(shout, banter[shout].length) });
+      this.rest = 0;
+      this.script.push(report);
+    } else this.utter(report);
+    if (this.partner === null) return;
     const replies = REPLIES[group]?.length ?? 0;
     if (replies === 0 || this.rng.next() >= C.reply) return;
     this.script.push({ who: 'partner', name: this.clip(`re-${group}`, replies) });
     if (this.rng.next() < C.answer) this.script.push({ who: 'lead', name: this.clip('acks', banter.acks.length) });
   }
 
-  /** 挑一段没聊过的;都聊过了从最早那段重来。 */
+  /** 挑一段没聊过的;都聊过了从最早那段重来。刚才被打断的先聊完。 */
   private chat(): void {
+    this.chatting = true;
+    const [picked] = this.parked;
+    if (picked !== undefined && this.parkedAge < RACE_CALL.pickUp) {
+      const back = picked.who === 'lead' ? 'backLead' : 'backPartner';
+      this.script.push({ who: picked.who, name: this.clip(back, banter[back].length) }, ...this.parked);
+      this.parked = [];
+      return;
+    }
+    this.parked = [];
     const due = this.opening.shift();
     const place = this.position === 1 ? 'lead' : this.position >= 5 ? 'back' : '';
     const fits = TALKS.map((_, i) => i).filter((i) => {
@@ -249,7 +283,6 @@ export class Commentator {
     if (pick === undefined || talk === undefined) return;
     if (this.talked.includes(pick)) this.talked.splice(this.talked.indexOf(pick), 1);
     this.talked.push(pick);
-    this.urgency = 0;
     talk.who.forEach((who, k) => this.script.push({ who, name: `talk-${talk.topic}-${k}` }));
   }
 
@@ -258,25 +291,31 @@ export class Commentator {
     let pick = this.rng.int(count);
     if (count > 1 && pick === this.last.get(group)) pick = (pick + 1) % count;
     this.last.set(group, pick);
-    return `voice/${group}-${pick}`;
+    return `${group}-${pick}`;
   }
 
-  private utter({ who, name }: Turn): void {
+  private utter(turn: Turn): void {
+    const { who, name } = turn;
     const mouth = who === 'partner' && this.partner !== null ? this.partner : this.mouth;
     this.silence = 0;
     const [from, to] = RACE_CALL.chatAfter;
     this.patience = this.partner === null ? RACE_CALL.idleAfter : from + (to - from) * this.rng.next();
-    this.left = mouth.say(name.startsWith('voice/') ? name : `voice/${name}`);
-    if (this.left > 0) this.left += this.script.length > 0 ? RACE_CALL.beat : RACE_CALL.breath;
+    this.saying = turn;
+    this.left = mouth.say(`voice/${name}`);
+    const [beat, pause] = RACE_CALL.beat;
+    this.rest = this.script.length > 0 ? beat + (pause - beat) * this.rng.next() : RACE_CALL.breath;
+    const text = TEXT.get(name);
+    this.caption = text === undefined ? null : { who, text };
   }
 }
 
-/** 用录音说话。还没解码的句子要等一下才响,先返回一个估计的长度占住位子。 */
+/** 用录音说话。 */
 export class RecordedVoice implements Mouth {
   private readonly gain: GainNode;
   private source: AudioBufferSourceNode | null = null;
   private turn = 0;
   private endsAt = 0;
+  private loading = false;
 
   constructor(
     private readonly context: AudioContext,
@@ -293,7 +332,7 @@ export class RecordedVoice implements Mouth {
   }
 
   get talking(): boolean {
-    return this.context.currentTime < this.endsAt;
+    return this.loading || this.context.currentTime < this.endsAt;
   }
 
   say(name: string): number {
@@ -303,15 +342,21 @@ export class RecordedVoice implements Mouth {
       this.play(buffer);
       return buffer.duration;
     }
+    // 下载、解码的工夫也算在说:位子占着,另一个人才不会抢进来,等这句到了又叠在一起。
+    this.loading = true;
     void this.samples.load(name).then((loaded) => {
-      // 解码的工夫里可能已经改口了。
-      if (loaded !== null && turn === this.turn) this.play(loaded);
+      if (turn !== this.turn) return;
+      this.loading = false;
+      if (loaded !== null) this.play(loaded);
+      // 没有声音也留够看字幕的时间。
+      else this.endsAt = this.context.currentTime + RACE_CALL.guessSeconds;
     });
-    return RACE_CALL.guessSeconds;
+    return 0;
   }
 
   stop(): void {
     this.turn++;
+    this.loading = false;
     this.endsAt = 0;
     const { source } = this;
     if (source === null) return;

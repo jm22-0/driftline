@@ -21,6 +21,8 @@
 ## 解说(`voice/`)
 
 由 `tools/sound/make_commentary.py` 从 `src/audio/commentary.json`、`src/audio/banter.json` 的台词生成,不是任何真人的录音。
-语音模型:Kokoro-82M v1.0,Apache License 2.0,https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX,
+嗓子:Kokoro-82M v1.0,Apache License 2.0,https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX,
 George 用声音 `bm_george`,搭档 Kate 用 `af_heart`(声音文件取自 npm 包 `kokoro-js` 1.2.1,同一许可)。
+演法(语气、起伏、停顿):Chatterbox,MIT License,https://huggingface.co/onnx-community/chatterbox-ONNX,
+照着上面两个合成嗓子念的参考录音来演,没有用任何真人的声音。
 仓库里只放生成出来的音频,不放模型。加载失败就没有解说。

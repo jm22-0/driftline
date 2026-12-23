@@ -13,6 +13,7 @@ export interface MenuAudioState {
   volume: number;
   muted: boolean;
   commentary: boolean;
+  captions: boolean;
   /** 不给:这一局没有光追,不显示这个开关。 */
   rays?: boolean | null;
 }
@@ -81,6 +82,7 @@ export class Menu {
   private readonly line: Choice;
   private readonly view: Choice;
   private readonly commentary: Choice;
+  private readonly captions: Choice;
   private readonly rays: Choice;
   private readonly statusValues = new Map<string, HTMLElement>();
   private readonly statusList = element('dl', 'menu-status');
@@ -96,6 +98,7 @@ export class Menu {
       onVolumeChange: (volume: number) => void;
       onToggleMute: () => void;
       onToggleCommentary: () => void;
+      onToggleCaptions: () => void;
       onToggleRays: () => void;
       onToggleDrivingLine: () => void;
       onToggleView: () => void;
@@ -132,6 +135,8 @@ export class Menu {
 
     this.commentary = new Choice('Commentary', ['Off', 'On'], () => callbacks.onToggleCommentary());
     this.commentary.set(audio.commentary ? 1 : 0);
+    this.captions = new Choice('Captions', ['Off', 'On'], () => callbacks.onToggleCaptions());
+    this.captions.set(audio.captions ? 1 : 0);
     this.rays = new Choice('Ray tracing', ['Off', 'On'], () => callbacks.onToggleRays());
     this.rays.set(audio.rays === true ? 1 : 0);
     this.rays.root.hidden = typeof audio.rays !== 'boolean';
@@ -167,7 +172,7 @@ export class Menu {
     if (circuit !== null && circuit.map !== null) race.append(circuit.map);
     race.append(this.statusList);
     const settings = element('div', 'menu-settings');
-    settings.append(this.view.root, this.line.root, this.commentary.root, this.rays.root, volumeRow);
+    settings.append(this.view.root, this.line.root, this.commentary.root, this.captions.root, this.rays.root, volumeRow);
     const keys = element('div', 'menu-keys');
     for (const [caps, what] of KEYS) {
       const item = element('span', 'menu-key');
@@ -226,6 +231,10 @@ export class Menu {
 
   setCommentary(on: boolean): void {
     this.commentary.set(on ? 1 : 0);
+  }
+
+  setCaptions(on: boolean): void {
+    this.captions.set(on ? 1 : 0);
   }
 
   setRays(on: boolean): void {

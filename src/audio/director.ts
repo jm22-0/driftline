@@ -4,7 +4,7 @@ import { normalize01 } from '../core/mathx';
 import type { Rng } from '../core/rng';
 import { CROWD_SOUND, ENGINE_SOUND, GEARBOX, LIMITED_TOP_SPEED, RACE_CALL, REFERENCE_TOP_SPEED } from '../game/tuning';
 import type { Vehicle } from '../game/vehicle';
-import { Commentator, RecordedVoice, prepareVoices } from './commentator';
+import { type Caption, Commentator, RecordedVoice, prepareVoices } from './commentator';
 import { AudioBus, loadCommentary, saveCommentary } from './context';
 import { CrowdMood, CrowdSound, type CrowdSource, loopRecording } from './crowd';
 import { CabinAlerts, type CabinReadings, CabinSound } from './cabin';
@@ -198,6 +198,11 @@ export class AudioDirector {
   /** 暂停:解说别对着菜单说下去。 */
   pause(): void {
     this.commentator.hush();
+  }
+
+  /** 正在说的那句,字幕用。 */
+  get caption(): Caption | null {
+    return this.commentaryOn ? this.commentator.caption : null;
   }
 
   get commentary(): boolean {

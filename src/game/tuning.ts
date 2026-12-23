@@ -2959,6 +2959,11 @@ export const RIVAL_SOUND = {
 } as const;
 
 /** 什么算「值得喊一声」(`audio/raceMoments.ts`)。 */
+export const CAPTIONS = {
+  /** 说完之后字幕再留多久(秒)。 */
+  linger: 0.7,
+} as const;
+
 export const RACE_CALL = {
   /** 名次守住这么久(秒)才报。 */
   placeHold: 1.6,
@@ -2989,14 +2994,16 @@ export const RACE_CALL = {
   stretch: 0.6,
   rewindEvery: 45,
 
-  /** 搭档:多大机会接一句、再被回一句、当场叫出声;叫声晚多少秒;接话前停多久。 */
+  /** 搭档:多大机会接一句、再被回一句、先叫一声;接话前停多久(从…到…)。 */
   reply: 0.75,
   answer: 0.4,
-  shout: 0.6,
-  shoutDelay: 0.45,
-  beat: 0.12,
+  shout: 0.45,
+  beat: [0.1, 0.45],
+  /** 多急的事才打断聊天(也要等这句说完);不到这么急就等聊完。打断之后这么久(秒)之内还会把话头捡回来。 */
+  cutIn: 2,
+  pickUp: 25,
   /** 有搭档时,安静多久(秒,从…到…)就开始聊天。 */
-  chatAfter: [1.5, 5],
+  chatAfter: [1.2, 4],
   /** 这时多大机会是两个人对聊(不然解说员自己说一句)。 */
   chat: 0.85,
   /** 两个人坐在左右两边一点点。 */
@@ -3007,7 +3014,7 @@ export const RACE_CALL = {
   breath: 0.5,
   idleAfter: 17,
   voiceGain: 1,
-  /** 还没解码时先按这么长(秒)占着,免得两句叠在一起。 */
+  /** 声音放不出来时,字幕留这么久(秒)。 */
   guessSeconds: 4.2,
 } as const;
 
