@@ -31,7 +31,7 @@ export function startStagePreview(
 ): () => void {
   const camera = new PerspectiveCamera(60, 1, 0.5, 6000);
   const label = document.createElement('div');
-  label.textContent = '正在加载物理引擎…';
+  label.textContent = 'LOADING PHYSICS…';
   label.className = 'stage-preview-label';
   label.style.cssText =
     'position:absolute;left:50%;bottom:12%;transform:translateX(-50%);' +

@@ -1,13 +1,15 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Rng } from '../../src/core/rng';
-import { Hud, formatDelta, formatGap, formatTime } from '../../src/game/hud';
-import type { StandingRow } from '../../src/game/standings';
+import { Hud, type HudFrame, formatClock, formatDelta, formatLap } from '../../src/game/hud';
+import { damageStep } from '../../src/game/hudCluster';
+import { GlyphText } from '../../src/game/hudGlyphs';
 import { RaceSession } from '../../src/game/raceSession';
 import { Standings } from '../../src/game/standings';
 import { Race } from '../../src/game/race';
+import type { Weather } from '../../src/game/weather';
 import { type PitLane, createPitLane } from '../../src/game/pitLane';
 import { type TrackLayout, generateTrack } from '../../src/game/trackLayout';
-import { MINIMAP_TUNING, TRACK } from '../../src/game/tuning';
+import { HUD_TUNING, MINIMAP_TUNING, RACE_FORMAT, RIVAL_NAMES, TRACK } from '../../src/game/tuning';
 
 // 确保在 Node.js 环境下拥有完备的轻量级 DOM 模拟
 class MockNode {
@@ -59,6 +61,10 @@ class MockNode {
     }
   }
 
+  replaceChildren(): void {
+    this.children.length = 0;
+  }
+
   querySelector(selector: string): MockNode | null {
     return querySelectorImpl(this, selector);
   }
@@ -89,6 +95,49 @@ function matchesSelector(node: MockNode, selector: string): boolean {
   return node.tagName.toLowerCase() === selector.toLowerCase();
 }
 
+/** 一帧读数,只写这条测试关心的那几项。 */
+function makeFrame(over: Partial<Omit<HudFrame, 'car'>> & { car?: Partial<HudFrame['car']> } = {}): HudFrame {
+  const { car, ...rest } = over;
+  return {
+    cars: [],
+    race: null,
+    standings: null,
+    session: null,
+    pit: null,
+    ...rest,
+    car: {
+      speed: 0,
+      rpm: 0,
+      gear: 0,
+      throttle: 0,
+      airBrake: 0,
+      reverse: 0,
+      fuel: 1,
+      tireWear: 0,
+      damage: { front: 0, rear: 0, left: 0, right: 0 },
+      ...car,
+    },
+  };
+}
+
+/** 四辆车依次排开,`distances[i]` 是第 i 辆跑了多远(第 0 辆是玩家)。 */
+function makeStandings(distances: readonly number[]): Standings {
+  const ids = distances.map((_, i) => (i === 0 ? 'player' : `rival${i - 1}`));
+  const standings = new Standings(ids, 10000);
+  standings.reset(ids.map(() => 0));
+  // 一步跨太大会被当成倒车绕圈,分小步走。
+  for (let step = 1; step <= 10; step++) {
+    distances.forEach((d, i) => standings.setArc(i, (d * step) / 10));
+    standings.update();
+  }
+  return standings;
+}
+
+/** 仪表数字画的是路径,文字在 `aria-label` 上。 */
+function digits(root: ParentNode, selector: string): string | null {
+  return root.querySelector(selector)?.getAttribute('aria-label') ?? null;
+}
+
 beforeAll(() => {
   // 注入 __BUILD_ID__ 全局定义
   (globalThis as unknown as { __BUILD_ID__: string }).__BUILD_ID__ = '#test-build 123456';
@@ -117,19 +166,21 @@ describe('HUD 与小地图 UI 逻辑', () => {
     container = (globalThis.document as unknown as { createElement: (t: string) => MockNode }).createElement('div') as unknown as HTMLDivElement;
   });
 
-  it('时间格式化 formatTime 正确输出 MM:SS.hh', () => {
-    expect(formatTime(0)).toBe('--:--.--');
-    expect(formatTime(-1)).toBe('--:--.--');
-    expect(formatTime(5.32)).toBe('00:05.32');
-    expect(formatTime(65.04)).toBe('01:05.04');
-    expect(formatTime(125.89)).toBe('02:05.89');
+  it('时间格式化:走着的表从 0 开始,没有成绩的显示横线', () => {
+    expect(formatClock(0)).toBe("0'00.000");
+    expect(formatClock(-1)).toBe("0'00.000");
+    expect(formatClock(5.32)).toBe("0'05.320");
+    expect(formatLap(65.04)).toBe("1'05.040");
+    expect(formatLap(125.89)).toBe("2'05.890");
+    expect(formatLap(0)).toBe("-'--.---");
+    expect(formatLap(-1)).toBe("-'--.---");
   });
 
   it('Delta 格式化 formatDelta 正确输出带符号秒数', () => {
-    expect(formatDelta(-0.35)).toBe('-0.35s');
-    expect(formatDelta(0.42)).toBe('+0.42s');
-    expect(formatDelta(-1.05)).toBe('-1.05s');
-    expect(formatDelta(0)).toBe('±0.00s');
+    expect(formatDelta(-0.35)).toBe('−0.35');
+    expect(formatDelta(0.42)).toBe('+0.42');
+    expect(formatDelta(-1.05)).toBe('−1.05');
+    expect(formatDelta(0)).toBe('±0.00');
   });
 
   it('Hud 初始化创建所有必要节点且包含构建号', () => {
@@ -146,12 +197,12 @@ describe('HUD 与小地图 UI 逻辑', () => {
     const speed = container.querySelector('.readout-speed');
     expect(speed).not.toBeNull();
 
-    // 计时卡片节点
-    const timingCard = container.querySelector('.hud-timing-card');
-    expect(timingCard).not.toBeNull();
-    expect(timingCard?.querySelector('.hud-lap-badge')?.textContent).toBe('LAP 1');
-    expect(timingCard?.querySelector('.hud-current-time')?.textContent).toBe('00:00.00');
-    expect(timingCard?.querySelector('.hud-delta-badge')?.textContent).toBe('—');
+    // 圈数、本圈时间、分段差
+    expect(container.querySelector('.hud-lap-badge')?.textContent).toBe('1');
+    expect(
+      container.querySelector('.hud-current-time')?.querySelector('.hud-digits')?.getAttribute('aria-label'),
+    ).toBe("0'00.000");
+    expect((container.querySelector('.hud-delta-badge') as HTMLElement | null)?.hidden).toBe(true);
 
     // 小地图 SVG
     const minimapCard = container.querySelector('.hud-minimap-card');
@@ -186,16 +237,22 @@ describe('HUD 与小地图 UI 逻辑', () => {
     race.delta = -0.45;
     race.deltaTimer = 2.0;
 
-    hud.update(25.0, race, { x: 10, y: 0, z: 20 }, 0.5);
+    hud.update(
+      makeFrame({
+        race,
+        car: { speed: 25 },
+        cars: [{ position: { x: 10, z: 20 }, yaw: 0.5, groundSpeed: 25 }],
+      }),
+    );
 
-    const speedNum = container.querySelector('.hud-speed-num');
-    expect(speedNum?.textContent).toBe('90'); // 25 m/s * 3.6 = 90 km/h
-
-    const currentTime = container.querySelector('.hud-current-time');
-    expect(currentTime?.textContent).toBe('00:14.28');
+    expect(digits(container, '.hud-speed-num')).toBe('90'); // 25 m/s * 3.6 = 90 km/h
+    expect(
+      container.querySelector('.hud-current-time')?.querySelector('.hud-digits')?.getAttribute('aria-label'),
+    ).toBe("0'14.280");
+    expect(container.querySelector('.hud-map-player')?.getAttribute('transform')).toContain('rotate');
 
     const deltaBadge = container.querySelector('.hud-delta-badge');
-    expect(deltaBadge?.textContent).toContain('-0.45s');
+    expect(deltaBadge?.textContent).toBe('−0.45');
     expect(deltaBadge?.className).toContain('hud-delta-ahead');
 
     hud.dispose();
@@ -212,12 +269,12 @@ describe('HUD 与小地图 UI 逻辑', () => {
 
     const hudWith = new Hud(container, 135, layout, race, {
       seed: 135,
-      name: '荒漠 #135',
+      name: 'Desert #135',
       theme: '荒漠',
       targetLapTime: 67.06,
     });
     const targetVal = container.querySelector('.hud-target-val');
-    expect(targetVal?.textContent).toBe(formatTime(67.06));
+    expect(targetVal?.textContent).toBe(formatLap(67.06));
     hudWith.dispose();
   });
 
@@ -228,95 +285,154 @@ describe('HUD 与小地图 UI 逻辑', () => {
 
     // update 正常执行不崩溃
     expect(() => {
-      hud.update(10, null, { x: 0, y: 0, z: 0 }, 0);
+      hud.update(
+        makeFrame({
+          car: { speed: 10 },
+          cars: [{ position: { x: 0, z: 0 }, yaw: 0, groundSpeed: 10 }],
+        }),
+      );
     }).not.toThrow();
 
     hud.dispose();
   });
 });
 
-describe('名次显示(M7)', () => {
-  function makeRow(over: Partial<StandingRow> = {}): StandingRow {
-    return {
-      id: 'player',
-      distance: 0,
-      laps: 0,
-      position: 1,
-      gapToLeader: 0,
-      gapToAhead: 0,
-      gapToBehind: 0,
-      ...over,
-    };
-  }
+describe('名次与排名表', () => {
+  const cars = [50, 50, 50, 50].map((groundSpeed) => ({ position: { x: 0, z: 0 }, yaw: 0, groundSpeed }));
+  const cells = (board: Element | null, row: number): string[] =>
+    ((board as unknown as MockNode).children[row]?.children ?? []).map((c) => c.textContent);
 
-  it('formatGap 用符号区分领先/落后,和分段 delta 的约定一致', () => {
-    expect(formatGap(0)).toBe('±0m');
-    expect(formatGap(0.4)).toBe('±0m');
-    expect(formatGap(42.4)).toBe('+42m');
-    expect(formatGap(-42.4)).toBe('−42m');
-    expect(formatGap(Number.NaN)).toBe('—');
-  });
-
-  it('formatGap 超过一公里改用 km,免得 HUD 上出现读不快的四位数', () => {
-    expect(formatGap(1834)).toBe('+1.83km');
-    expect(formatGap(-2500)).toBe('−2.50km');
-  });
-
-  it('有对手时显示 P几/几,领跑时挂上高亮类', () => {
+  it('有对手时显示名次,领跑时挂上高亮类', () => {
     const container = document.createElement('div');
     const hud = new Hud(container, 1, null, null, null);
-    hud.update(10, null, undefined, undefined, makeRow({ position: 1 }), 2);
+    hud.update(makeFrame({ cars, standings: makeStandings([400, 300]) }));
 
     const badge = container.querySelector('.hud-pos-badge') as HTMLElement | null;
-    expect(badge).not.toBeNull();
     expect(badge?.hidden).toBe(false);
-    expect(badge?.textContent).toBe('P1/2');
+    expect(badge?.textContent).toBe('1');
+    expect(container.querySelector('.hud-pos-total')?.textContent).toBe('/ 2');
     expect(badge?.className).toContain('hud-pos-lead');
 
-    hud.update(10, null, undefined, undefined, makeRow({ position: 2, gapToAhead: 30 }), 2);
-    expect(badge?.textContent).toBe('P2/2');
+    hud.update(makeFrame({ cars, standings: makeStandings([300, 400]) }));
+    expect(badge?.textContent).toBe('2');
     expect(badge?.className).not.toContain('hud-pos-lead');
     hud.dispose();
   });
 
-  it('领跑时 GAP 显示的是甩开后车的距离(负号),不是恒为 0', () => {
+  it('排名表按名次排,时间差是到第一名的秒数,自己那行高亮', () => {
     const container = document.createElement('div');
     const hud = new Hud(container, 1, null, null, null);
-    hud.update(10, null, undefined, undefined, makeRow({ position: 1, gapToBehind: 88 }), 2);
+    // 50 m/s:落后 100 m = 2 秒,落后 200 m = 4 秒。
+    hud.update(makeFrame({ cars, standings: makeStandings([300, 400, 200, 100]) }));
 
-    const gapRow = container.querySelector('.hud-gap-row') as HTMLElement | null;
-    expect(gapRow).not.toBeNull();
-    expect(gapRow?.hidden).toBe(false);
-    expect(gapRow?.querySelector('.hud-record-val')?.textContent).toBe('−88m');
+    const board = container.querySelector('.hud-board');
+    expect(cells(board, 0)).toEqual(['1', '', RIVAL_NAMES[0], '']);
+    expect(cells(board, 1)).toEqual(['2', '', 'YOU', '+2.0']);
+    expect(cells(board, 2)).toEqual(['3', '', RIVAL_NAMES[1], '+4.0']);
+    expect(cells(board, 3)).toEqual(['4', '', RIVAL_NAMES[2], '+6.0']);
+    const rows = (board as unknown as MockNode).children.map((r) => r.className);
+    expect(rows.map((c) => c.includes('is-player'))).toEqual([false, true, false, false]);
     hud.dispose();
   });
 
-  it('没有对手(flat 场地)时名次与 GAP 整个隐藏,不占位', () => {
+  it('停着的车时间差不会变成几百秒', () => {
     const container = document.createElement('div');
     const hud = new Hud(container, 1, null, null, null);
-    hud.update(10, null, undefined, undefined, null, 0);
+    const parked = cars.map((c) => ({ ...c, groundSpeed: 0 }));
+    hud.update(makeFrame({ cars: parked, standings: makeStandings([400, 376]) }));
+    expect(cells(container.querySelector('.hud-board'), 1)[3]).toBe(
+      `+${(24 / HUD_TUNING.gapMinSpeed).toFixed(1)}`,
+    );
+    hud.dispose();
+  });
 
-    const badge = container.querySelector('.hud-pos-badge') as HTMLElement | null;
-    expect(badge?.hidden).toBe(true);
+  it('每个对手都有名字', () => {
+    expect(RIVAL_NAMES.length).toBeGreaterThanOrEqual(RACE_FORMAT.rivalCount);
+    expect(new Set(RIVAL_NAMES).size).toBe(RIVAL_NAMES.length);
+  });
+
+  it('没有对手(flat 场地)时名次与排名表整个隐藏,不占位', () => {
+    const container = document.createElement('div');
+    const hud = new Hud(container, 1, null, null, null);
+    hud.update(makeFrame());
+    expect((container.querySelector('.hud-pos-badge') as HTMLElement | null)?.hidden).toBe(true);
+    expect((container.querySelector('.hud-board') as unknown as MockNode).children).toHaveLength(0);
     hud.dispose();
   });
 });
 
-describe('赛制显示(M7)', () => {
-  function makeRow(over: Partial<StandingRow> = {}): StandingRow {
-    return {
-      id: 'player', distance: 0, laps: 0, position: 1,
-      gapToLeader: 0, gapToAhead: 0, gapToBehind: 0, ...over,
-    };
+describe('仪表组', () => {
+  function mount(car: Partial<HudFrame['car']>): HTMLElement {
+    const container = document.createElement('div');
+    new Hud(container, 1, null, null, null).update(makeFrame({ car }));
+    return container;
   }
+  const lit = (root: HTMLElement): number => {
+    let count = 0;
+    const walk = (node: MockNode): void => {
+      count += node.className.includes('is-lit') ? 1 : 0;
+      node.children.forEach(walk);
+    };
+    walk(root as unknown as MockNode);
+    return count;
+  };
 
+  it('挡位、踏板、转速条跟着读数走', () => {
+    const root = mount({ gear: 3, throttle: 1, airBrake: 0.5, rpm: 3600 });
+    expect(digits(root, '.hud-gear')).toBe('4');
+    const throttle = Number(root.querySelector('.hud-pedal-throttle')?.getAttribute('height'));
+    const brake = Number(root.querySelector('.hud-pedal-brake')?.getAttribute('height'));
+    expect(brake).toBeCloseTo(throttle / 2, 0);
+    // 3600 / 7200 转 = 亮一半。
+    expect(lit(root)).toBe(HUD_TUNING.cluster.revSegments / 2);
+    expect(digits(mount({ reverse: 1 }), '.hud-gear')).toBe('R');
+  });
+
+  it('该换挡时整条变红,转速落回去就恢复', () => {
+    const container = document.createElement('div');
+    const hud = new Hud(container, 1, null, null, null);
+    hud.update(makeFrame({ car: { rpm: 6800 } }));
+    const cluster = container.querySelector('.hud-cluster');
+    expect(cluster?.getAttribute('class')).toContain('is-shifting');
+    const high = lit(container);
+    hud.update(makeFrame({ car: { rpm: 4000 } }));
+    expect(cluster?.getAttribute('class')).not.toContain('is-shifting');
+    expect(lit(container)).toBeLessThan(high);
+  });
+
+  it('车身哪边坏了就哪边变色', () => {
+    const root = mount({ damage: { front: 0.9, rear: 0, left: 0.1, right: 0.4 } });
+    const level = (zone: string): string =>
+      root.querySelector(`.hud-zone-${zone}`)?.getAttribute('class') ?? '';
+    expect(level('front')).toContain('is-level-3');
+    expect(level('rear')).toContain('is-level-0');
+    expect(level('left')).toContain('is-level-1');
+    expect(level('right')).toContain('is-level-2');
+    expect([0, 0.04, 0.05, 0.3, 0.6, 1].map(damageStep)).toEqual([0, 0, 1, 2, 3, 3]);
+  });
+
+  it('油快没了变红', () => {
+    expect(mount({ fuel: 0.5 }).querySelector('.hud-fuel')?.getAttribute('class')).toBe('hud-fuel');
+    expect(mount({ fuel: 0.1 }).querySelector('.hud-fuel')?.getAttribute('class')).toContain('is-low');
+  });
+
+  it('数字变短时多出来的那几位清空', () => {
+    const text = new GlyphText(0, 0, 16, 'end', 3);
+    const inner = (text.element as unknown as MockNode).children[0];
+    text.set('100');
+    text.set('99');
+    expect(inner?.children.map((c) => c.getAttribute('d') !== '')).toEqual([true, true, false]);
+  });
+});
+
+describe('赛制显示(M7)', () => {
   it('倒计时期间在画面中央显示剩余秒数', () => {
     const container = document.createElement('div');
     const hud = new Hud(container, 1, null, null, null);
     const session = new RaceSession();
     session.begin();
 
-    hud.update(0, null, undefined, undefined, makeRow(), 2, session);
+    hud.update(makeFrame({ session }));
     const el = container.querySelector('.hud-countdown') as HTMLElement | null;
     expect(el).not.toBeNull();
     expect(el?.hidden).toBe(false);
@@ -324,21 +440,21 @@ describe('赛制显示(M7)', () => {
     hud.dispose();
   });
 
-  it('圈数徽章显示 LAP n/N,冲线后不会变成 LAP 4/3', () => {
+  it('圈数显示 n/N,冲线后不会变成 4/3', () => {
     const container = document.createElement('div');
     const race = new Race(generateTrack(new Rng(1)));
     const hud = new Hud(container, 1, null, race, null);
     const session = new RaceSession(3);
     session.begin({ skipCountdown: true });
 
-    hud.update(0, race, undefined, undefined, makeRow(), 2, session);
+    hud.update(makeFrame({ race, session }));
     const badge = container.querySelector('.hud-lap-badge') as HTMLElement | null;
-    expect(badge?.textContent).toBe('LAP 1/3');
+    expect(badge?.textContent).toBe('1/3');
 
     // 跑完 3 圈之后 race.laps 会到 3,显示要停在 3/3。
     (race as unknown as { laps: number }).laps = 3;
-    hud.update(0, race, undefined, undefined, makeRow(), 2, session);
-    expect(badge?.textContent).toBe('LAP 3/3');
+    hud.update(makeFrame({ race, session }));
+    expect(badge?.textContent).toBe('3/3');
     hud.dispose();
   });
 
@@ -362,7 +478,7 @@ describe('赛制显示(M7)', () => {
     }
     expect(session.phase).toBe('finished');
 
-    hud.update(0, null, undefined, undefined, makeRow(), 2, session);
+    hud.update(makeFrame({ session }));
     const panel = container.querySelector('.hud-results') as HTMLElement | null;
     expect(panel?.hidden).toBe(false);
     const rows = container.querySelector('.hud-results-body');
@@ -373,8 +489,8 @@ describe('赛制显示(M7)', () => {
         (c) => c.textContent ?? '',
       );
     const first = cells(rows?.children[0]);
-    expect(first[0]).toBe('P1');
-    expect(first[1]).toBe('你');
+    expect(first[0]).toBe('1');
+    expect(first[1]).toBe('YOU');
     // 没冲线的那辆记 DNF。
     expect(cells(rows?.children[1])[2]).toBe('DNF');
     hud.dispose();
@@ -383,9 +499,40 @@ describe('赛制显示(M7)', () => {
   it('没有赛制(flat 场地)时倒计时与结算都不出现', () => {
     const container = document.createElement('div');
     const hud = new Hud(container, 1, null, null, null);
-    hud.update(0, null, undefined, undefined, null, 0, null);
+    hud.update(makeFrame());
     expect((container.querySelector('.hud-countdown') as HTMLElement | null)?.hidden).toBe(true);
     expect((container.querySelector('.hud-results') as HTMLElement | null)?.hidden).toBe(true);
+    hud.dispose();
+  });
+});
+
+describe('界面文字', () => {
+  // 人类定的:游戏里一律英文。漏一句中文,只有切到那个状态的玩家才看得见。
+  it('任何状态下都不出现中文', () => {
+    const container = document.createElement('div');
+    const layout = generateTrack(new Rng(42).fork());
+    const race = new Race(layout);
+    const hud = new Hud(container, 135, layout, race, null, null);
+    hud.setTrackState({ damp: 0.5, trackTempC: 24 } as Weather);
+    const session = new RaceSession(3);
+    session.begin();
+    const seen: string[] = [];
+    const walk = (node: MockNode): void => {
+      seen.push(node.textContent);
+      node.children.forEach(walk);
+    };
+    const pits = [
+      { phase: 'idle', remaining: 0, inside: false, inLane: true, limited: true },
+      { phase: 'idle', remaining: 0, inside: false, inLane: true, limited: false },
+      { phase: 'idle', remaining: 0, inside: true, inLane: true, limited: false },
+      { phase: 'servicing', remaining: 5, inside: true, inLane: true, limited: false },
+    ] as const;
+    for (const pit of pits) {
+      hud.update(makeFrame({ race, session, pit }));
+      walk(container as unknown as MockNode);
+    }
+    expect(seen).toContain('PIT LANE');
+    expect(seen.filter((text) => /[\u4e00-\u9fff]/.test(text))).toEqual([]);
     hud.dispose();
   });
 });
@@ -397,7 +544,7 @@ describe('小地图上的维修道入口', () => {
    *
    * 标的是一个点而不是整条岔路 —— 那是量出来的:比例尺约 0.18 单位/米,
    * 维修道离中心线 14.5~26.5 米折算成 2.6~4.7 个单位,而赛道自己的描边就有
-   * 6 个单位宽,岔路整条会被压在赛道的线里面。
+   * 8 个单位宽,岔路整条会被压在赛道的线里面。
    */
   function layoutWithPit(): { layout: TrackLayout; lane: PitLane } {
     const rng = new Rng(42);

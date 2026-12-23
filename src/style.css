@@ -12,7 +12,7 @@ body {
   height: 100%;
   overflow: hidden;
   background: #05060a;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
 }
 
 #app {
@@ -40,235 +40,460 @@ body {
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
- * HUD 全屏 DOM 覆盖层
+ * HUD 全屏 DOM 覆盖层(版式见 `game/hud.ts` 的类注释)
+ *
+ * 全部尺寸用 em,只在 #readout 上按窗口高度定一次字号,整套一起缩放。
  * ══════════════════════════════════════════════════════════════════════════ */
 #readout {
+  --hud-white: #ffffff;
+  --hud-dim: rgb(255 255 255 / 80%);
+  --hud-red: #ff3b30;
+  --hud-amber: #ffb020;
+  --hud-green: #37d67a;
+  --hud-blue: #4aa8ff;
+
   position: fixed;
   inset: 0;
   pointer-events: none;
   user-select: none;
+  -webkit-user-select: none;
   z-index: 10;
-  color: #e8ecff;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  font-size: clamp(9px, 1.75vh, 20px);
+  line-height: 1.2;
+  color: var(--hud-white);
+  font-variant-numeric: tabular-nums;
+  /*
+   * 没有底板,白字在亮天空上靠两层东西:字自己的阴影,和两个上角往里化开的压暗
+   * (像镜头暗角,看不出边)。
+   */
+  background:
+    radial-gradient(ellipse 30em 24em at 0 0, rgb(0 0 0 / 55%), transparent),
+    radial-gradient(ellipse 27em 32em at 100% 0, rgb(0 0 0 / 50%), transparent),
+    radial-gradient(ellipse 24em 12em at 0 100%, rgb(0 0 0 / 40%), transparent);
+  text-shadow:
+    0 0 0.15em rgb(0 0 0 / 65%),
+    0 0.08em 0.35em rgb(0 0 0 / 55%);
 }
 
-.hud-card {
-  background: rgba(5, 8, 18, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+#readout svg {
+  display: block;
+  overflow: visible;
 }
 
-/* 顶部左侧:计时面板 */
-.hud-timing-card {
+#readout [hidden] {
+  display: none;
+}
+
+/* ── 左上:名次与排名表 ── */
+.hud-race {
   position: absolute;
-  top: 1.25rem;
-  left: 1.25rem;
-  padding: 0.65rem 0.95rem;
-  min-width: 180px;
-}
-
-.hud-timing-header {
+  top: 1.6em;
+  left: 1.8em;
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
+  align-items: stretch;
+  gap: 1.1em;
 }
 
-.hud-lap-badge {
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: #38bdf8;
-  letter-spacing: 0.08em;
-}
-
-/* 名次徽章(M7)。默认中性色,领跑时变金——和 BEST 那栏的金是同一个语义。 */
 .hud-pos-badge {
-  font-size: 0.75rem;
+  display: grid;
+  place-items: center;
+  min-width: 1.35em;
+  font-size: 3.5em;
   font-weight: 700;
-  color: #e8ecff;
+  font-style: italic;
+  line-height: 1.08;
+  color: #0b0d12;
+  background: var(--hud-white);
+  text-shadow: none;
+}
+
+.hud-pos-badge.hud-pos-lead {
+  background: #ffd23e;
+}
+
+.hud-stat {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.hud-stat-label {
+  font-size: 0.78em;
+  font-weight: 600;
   letter-spacing: 0.08em;
-  padding: 0.12rem 0.4rem;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.08);
-  font-variant-numeric: tabular-nums;
+  color: var(--hud-dim);
 }
 
-.hud-pos-lead {
-  color: #fbbf24;
-  background: rgba(251, 191, 36, 0.14);
-}
-
-.hud-delta-badge {
-  font-size: 0.78rem;
-  font-weight: 700;
-  padding: 0.12rem 0.45rem;
-  border-radius: 4px;
-  letter-spacing: 0.04em;
-  font-variant-numeric: tabular-nums;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.hud-delta-idle {
-  color: #64748b;
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.hud-delta-ahead {
-  color: #4ade80;
-  background: rgba(74, 222, 128, 0.18);
-  box-shadow: 0 0 10px rgba(74, 222, 128, 0.25);
-}
-
-.hud-delta-behind {
-  color: #f87171;
-  background: rgba(248, 113, 113, 0.18);
-  box-shadow: 0 0 10px rgba(248, 113, 113, 0.25);
-}
-
-.hud-delta-equal {
-  color: #94a3b8;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.hud-current-time {
-  font-size: 1.95rem;
-  font-weight: 700;
-  color: #f8fafc;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  margin: 0.2rem 0 0.35rem 0;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
-}
-
-.hud-timing-footer {
-  display: flex;
-  gap: 0.85rem;
-  font-size: 0.72rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  padding-top: 0.35rem;
-}
-
-.hud-record-row {
-  display: flex;
-  gap: 0.3rem;
-  align-items: baseline;
-}
-
-.hud-record-label {
-  font-size: 0.65rem;
-  color: #64748b;
-  letter-spacing: 0.05em;
+.hud-stat-value {
+  font-size: 1.85em;
   font-weight: 600;
+  line-height: 1.1;
 }
 
-.hud-record-val {
-  font-weight: 600;
-  color: #cbd5e1;
-  font-variant-numeric: tabular-nums;
-}
-
-.hud-best-val {
-  color: #fbbf24;
-}
-
-.hud-target-val {
-  color: #38bdf8;
-}
-
-/* 顶部右侧:SVG 程序化小地图 */
-.hud-minimap-card {
+.hud-board {
   position: absolute;
-  top: 1.25rem;
-  right: 1.25rem;
-  width: 170px;
-  height: 170px;
-  padding: 0.35rem;
-  border-radius: 12px;
+  top: 6.8em;
+  left: 1.8em;
+  width: 15.5em;
+}
+
+.hud-board-row {
+  display: grid;
+  grid-template-columns: 1.4em 0.3em 1fr auto;
+  align-items: center;
+  column-gap: 0.55em;
+  height: 1.75em;
+  padding: 0 0.6em 0 0.35em;
+  font-weight: 500;
+  background: linear-gradient(90deg, rgb(0 0 0 / 38%), rgb(0 0 0 / 14%));
+}
+
+.hud-board-row.is-player {
+  font-weight: 700;
+  color: #0b0d12;
+  background: rgb(255 255 255 / 92%);
+  text-shadow: none;
+}
+
+.hud-board-pos {
+  text-align: right;
+}
+
+.hud-board-swatch {
+  height: 1.1em;
+}
+
+.hud-board-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hud-board-gap {
+  font-size: 0.92em;
+}
+
+/* ── 右上:赛道图与圈速记录 ── */
+.hud-right {
+  position: absolute;
+  top: 1.2em;
+  right: 1.8em;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.55em;
+}
+
+.hud-minimap-card {
+  width: 15em;
+  height: 15em;
 }
 
 .hud-minimap-svg {
   width: 100%;
   height: 100%;
-  display: block;
 }
 
-.hud-map-path-bg {
-  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.35));
+.hud-map-player,
+.hud-map-rival {
+  stroke: rgb(255 255 255 / 95%);
+  stroke-width: 1.4;
 }
 
-.hud-map-start-node {
-  filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.6));
-}
-
-.hud-map-player {
-  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.8));
-}
-
-/* 底部右侧:大字时速表 */
-.hud-speed-card {
-  position: absolute;
-  bottom: 1.25rem;
-  right: 1.25rem;
-  padding: 0.5rem 1rem;
-  text-align: right;
-  min-width: 140px;
-}
-
-.hud-speed-display {
-  margin: 0;
-  font-size: 0.95rem;
-  letter-spacing: 0.04em;
-  opacity: 0.95;
-}
-
-.hud-speed-num {
-  font-size: 2.5rem;
+.hud-map-pit-letter {
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-  color: #ffffff;
-  text-shadow: 0 0 12px rgba(56, 189, 248, 0.4);
+  fill: #ffffff;
 }
 
-.hud-speed-unit {
-  font-size: 0.82rem;
+.hud-track-state {
+  margin: 0;
+  font-size: 0.82em;
   font-weight: 600;
-  color: #94a3b8;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
+  color: var(--hud-dim);
 }
 
-/* 底部左侧:操作说明与构建标识 */
+.hud-track-state.is-damp {
+  color: #8fd0ff;
+}
+
+.hud-records {
+  display: grid;
+  gap: 0.15em;
+}
+
+.hud-record-row {
+  display: grid;
+  grid-template-columns: auto 5.6em;
+  align-items: baseline;
+  column-gap: 0.7em;
+  text-align: right;
+}
+
+.hud-record-label {
+  font-size: 0.78em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--hud-dim);
+}
+
+.hud-record-val {
+  font-weight: 600;
+}
+
+/* ── 左下:本圈时间、操作提示、构建号 ── */
 .hud-info-card {
   position: absolute;
-  bottom: 1.1rem;
-  left: 1.25rem;
-  margin: 0;
+  bottom: 1.3em;
+  left: 1.8em;
+  max-width: min(19em, 17vw);
 }
 
-.readout-help {
-  margin: 0;
-  font-size: 0.72rem;
-  letter-spacing: 0.03em;
-  opacity: 0.65;
-  color: #e8ecff;
+.hud-current-time {
+  width: 12.5em;
+  max-width: 100%;
+}
+
+.readout-help,
+.readout-build {
+  margin: 0.8em 0 0;
+  font-size: 0.75em;
+  line-height: 1.45;
+  color: var(--hud-dim);
 }
 
 .readout-build {
-  margin: 0.35rem 0 0;
-  font-size: 0.7rem;
-  opacity: 0.45;
-  letter-spacing: 0.03em;
-  color: #94a3b8;
+  margin-top: 0.35em;
+  color: rgb(255 255 255 / 50%);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hud-speed-num,
-  .hud-delta-badge,
-  .hud-pos-badge,
-  .hud-map-player {
-    transition: none;
+/* ── 正中下方:仪表组 ── */
+.hud-digits {
+  stroke: var(--hud-white);
+}
+
+.hud-cluster {
+  position: absolute;
+  left: 50%;
+  bottom: 0.3em;
+  width: min(62vw, 52em);
+  transform: translateX(-50%);
+  /* 没有边的暗影:车尾和亮路面都会跑到仪表后面,但不能看得出是一块板。 */
+  background: radial-gradient(closest-side, rgb(0 0 0 / 62%) 30%, transparent);
+}
+
+.hud-divider {
+  stroke: rgb(255 255 255 / 45%);
+  stroke-width: 1.5;
+}
+
+.hud-label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  fill: rgb(255 255 255 / 78%);
+}
+
+.hud-rev {
+  fill: rgb(255 255 255 / 24%);
+}
+
+.hud-rev.is-lit {
+  fill: var(--hud-white);
+}
+
+.hud-rev-red .hud-rev {
+  fill: rgb(210 40 32 / 60%);
+}
+
+.hud-rev-red .hud-rev.is-lit,
+.hud-cluster.is-shifting .hud-rev.is-lit {
+  fill: var(--hud-red);
+}
+
+.hud-pedal-track,
+.hud-tire-track {
+  fill: rgb(255 255 255 / 24%);
+}
+
+.hud-pedal-throttle {
+  fill: var(--hud-white);
+}
+
+.hud-pedal-brake {
+  fill: var(--hud-red);
+}
+
+.hud-fuel-track,
+.hud-fuel-fill {
+  fill: none;
+  stroke-width: 7;
+}
+
+.hud-fuel-track {
+  stroke: rgb(255 255 255 / 24%);
+}
+
+.hud-fuel-fill {
+  stroke: var(--hud-white);
+}
+
+.hud-icon {
+  fill: none;
+  stroke: var(--hud-white);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+.hud-fuel.is-low .hud-fuel-fill,
+.hud-fuel.is-low .hud-icon {
+  stroke: var(--hud-red);
+}
+
+.hud-tire {
+  fill: var(--hud-white);
+}
+
+.hud-tire.is-worn {
+  fill: var(--hud-red);
+}
+
+.hud-cabin {
+  fill: rgb(10 12 16 / 60%);
+}
+
+.hud-zone {
+  fill: rgb(255 255 255 / 80%);
+}
+
+.hud-zone.is-level-1 {
+  fill: #ffe08a;
+}
+
+.hud-zone.is-level-2 {
+  fill: var(--hud-amber);
+}
+
+.hud-zone.is-level-3 {
+  fill: var(--hud-red);
+}
+
+/* 手机上没有键盘,键位提示只会占地方;仪表两头要让开拇指按的键。 */
+@media (pointer: coarse) {
+  .readout-help {
+    display: none;
   }
+
+  .hud-cluster {
+    width: 44vw;
+  }
+}
+
+/* ── 正中:分段差、进站、倒计时 ── */
+.hud-delta-badge,
+.hud-pit-banner,
+.hud-countdown {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.hud-delta-badge {
+  top: 15%;
+  padding: 0.1em 0.55em;
+  font-size: 2em;
+  font-weight: 700;
+  color: #0b0d12;
+  text-shadow: none;
+}
+
+.hud-delta-ahead {
+  background: var(--hud-green);
+}
+
+.hud-delta-behind {
+  color: var(--hud-white);
+  background: #d62a20;
+}
+
+.hud-delta-equal {
+  background: var(--hud-white);
+}
+
+.hud-pit-banner {
+  top: 24%;
+  padding: 0.3em 0.9em;
+  font-size: 1.5em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: #1463c8;
+  text-shadow: none;
+}
+
+.hud-pit-banner.is-working {
+  color: #0b0d12;
+  background: var(--hud-amber);
+}
+
+.hud-countdown {
+  top: 24%;
+  font-size: 11em;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1;
+}
+
+/* ── 结算 ── */
+.hud-results {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(40em, 88vw);
+  padding: 1.6em 1.8em;
+  background: rgb(10 12 16 / 82%);
+  text-shadow: none;
+}
+
+.hud-results-title {
+  margin-bottom: 0.7em;
+  font-size: 1.7em;
+  font-weight: 700;
+  font-style: italic;
+}
+
+.hud-results-row {
+  display: grid;
+  grid-template-columns: 1.8em 1fr auto 5em;
+  align-items: center;
+  column-gap: 0.9em;
+  padding: 0.55em 0.7em;
+  font-size: 1.15em;
+  border-top: 1px solid rgb(255 255 255 / 14%);
+}
+
+.hud-results-row.is-player {
+  font-weight: 700;
+  color: #0b0d12;
+  background: var(--hud-white);
+}
+
+.hud-results-pos {
+  font-weight: 700;
+  text-align: center;
+}
+
+.hud-results-time,
+.hud-results-gap {
+  text-align: right;
+}
+
+.hud-results-hint {
+  margin-top: 1.1em;
+  font-size: 0.9em;
+  color: var(--hud-dim);
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -296,7 +521,7 @@ body {
   z-index: 20;
   display: grid;
   place-content: center;
-  background: rgba(5, 6, 10, 0.55);
+  background: rgb(6 8 12 / 60%);
 }
 
 .menu-card {
@@ -305,19 +530,17 @@ body {
   gap: 0.85rem;
   min-width: 280px;
   padding: 1.75rem 2rem;
-  background: rgba(5, 8, 18, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
-  color: #e8ecff;
+  max-width: 26rem;
+  background: rgb(10 12 16 / 82%);
+  color: #ffffff;
 }
 
 .menu-title {
   margin: 0 0 0.35rem;
-  font-size: 1.1rem;
+  font-size: 1.7rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  color: #38bdf8;
+  font-style: italic;
+  color: #ffffff;
 }
 
 .menu-button {
@@ -325,10 +548,9 @@ body {
   font: inherit;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: #e8ecff;
+  color: #ffffff;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 6px;
   cursor: pointer;
 }
 
@@ -337,12 +559,13 @@ body {
 }
 
 .menu-button-primary {
-  background: rgba(56, 189, 248, 0.22);
-  border-color: rgba(56, 189, 248, 0.5);
+  color: #0b0d12;
+  background: #ffffff;
+  border-color: #ffffff;
 }
 
 .menu-button-primary:hover {
-  background: rgba(56, 189, 248, 0.32);
+  background: #d9dde4;
 }
 
 .menu-seed-row {
@@ -356,7 +579,7 @@ body {
 
 .menu-seed-label {
   font-size: 0.7rem;
-  color: #94a3b8;
+  color: rgb(255 255 255 / 68%);
   letter-spacing: 0.06em;
 }
 
@@ -365,10 +588,9 @@ body {
   min-width: 0;
   padding: 0.4rem 0.5rem;
   font: inherit;
-  color: #e8ecff;
+  color: #ffffff;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 4px;
 }
 
 .menu-button-small {
@@ -379,7 +601,7 @@ body {
 .menu-curated-label {
   margin: 0.5rem 0 0;
   font-size: 0.65rem;
-  color: #64748b;
+  color: rgb(255 255 255 / 62%);
   letter-spacing: 0.05em;
   font-weight: 600;
 }
@@ -405,7 +627,7 @@ body {
 .menu-volume-input {
   flex: 1;
   min-width: 0;
-  accent-color: #38bdf8;
+  accent-color: #ff3b30;
 }
 
 .menu-help {
@@ -413,80 +635,6 @@ body {
   font-size: 0.7rem;
   opacity: 0.65;
   letter-spacing: 0.02em;
-}
-
-/* ══════════════════════════════════════════════════════════════════════════
- * 赛制(M7):发车倒计时与结算面板
- * ══════════════════════════════════════════════════════════════════════════ */
-
-.hud-countdown {
-  position: absolute;
-  top: 38%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  font-size: clamp(4rem, 14vw, 10rem);
-  font-weight: 800;
-  line-height: 1;
-  color: #e8ecff;
-  letter-spacing: 0.04em;
-  text-shadow: 0 0.08em 0.3em rgba(0, 0, 0, 0.75);
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-
-.hud-results {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  min-width: min(22rem, 80vw);
-  padding: 1.4rem 1.6rem;
-  border-radius: 10px;
-  background: rgba(5, 8, 18, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  pointer-events: none;
-}
-
-.hud-results-title {
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  color: #94a3b8;
-  margin-bottom: 0.9rem;
-}
-
-.hud-results-row {
-  display: flex;
-  align-items: baseline;
-  gap: 0.9rem;
-  padding: 0.35rem 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.hud-results-row:first-child .hud-results-pos,
-.hud-results-row:first-child .hud-results-who {
-  color: #fbbf24;
-}
-
-.hud-results-pos {
-  font-weight: 700;
-  color: #e8ecff;
-  min-width: 2.2rem;
-}
-
-.hud-results-who {
-  flex: 1;
-  color: #e8ecff;
-}
-
-.hud-results-time {
-  color: #94a3b8;
-}
-
-.hud-results-hint {
-  margin-top: 1rem;
-  font-size: 0.72rem;
-  color: #64748b;
 }
 
 /*
@@ -544,69 +692,4 @@ body {
   background: rgb(255 255 255 / 42%);
   transform: translate(-50%, -50%);
   pointer-events: none;
-}
-
-/*
- * 油量条。挂在时速表下面 —— 它是"偶尔瞄一眼"的信息,不该和圈速/名次争同一级
- * 的注意力,所以做得很细、很淡,只有快见底时才变红跳出来。
- */
-.hud-fuel-bar {
-  margin-top: 6px;
-  height: 3px;
-  border-radius: 2px;
-  background: rgb(255 255 255 / 14%);
-  overflow: hidden;
-}
-
-.hud-fuel-fill {
-  height: 100%;
-  width: 100%;
-  border-radius: 2px;
-  background: rgb(140 210 255 / 75%);
-  transition: width 240ms linear, background-color 200ms ease;
-}
-
-.hud-fuel-bar.is-low .hud-fuel-fill {
-  background: rgb(255 120 100 / 90%);
-}
-
-/*
- * 路面状态。挂在时速表底下,和油量条同一档"偶尔瞄一眼"的信息 —— 做得比
- * 时速小得多,潮湿时才提亮跳出来。
- */
-.hud-track-state {
-  margin: 6px 0 0;
-  font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
-  letter-spacing: 0.06em;
-  color: rgb(255 255 255 / 45%);
-  text-align: right;
-}
-
-.hud-track-state.is-damp {
-  color: rgb(120 200 255 / 85%);
-}
-
-/*
- * 进站提示。画面中央偏下 —— 这是需要**立刻看到**的信息,和右下角那两条
- * "偶尔瞄一眼"的不是一个量级,所以位置和字号都往上提一档。
- */
-.hud-pit-banner {
-  position: absolute;
-  left: 50%;
-  bottom: 22%;
-  transform: translateX(-50%);
-  padding: 8px 18px;
-  border-radius: 6px;
-  background: rgb(12 18 26 / 72%);
-  border: 1px solid rgb(120 190 255 / 45%);
-  color: rgb(190 225 255 / 95%);
-  font: 600 18px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
-  letter-spacing: 0.12em;
-  backdrop-filter: blur(3px);
-  pointer-events: none;
-}
-
-.hud-pit-banner.is-working {
-  border-color: rgb(255 200 120 / 60%);
-  color: rgb(255 220 170 / 95%);
 }

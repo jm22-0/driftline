@@ -32,17 +32,18 @@ export interface CuratedTrack {
   seed: number;
   /** 展示名,主题 + seed,不编故事/背景,和 CLAUDE.md「不做剧情」的方向一致。 */
   name: string;
+  /** 主题的内部键,和 `gfx/palette.ts` 一致,不显示给玩家。 */
   theme: string;
   /** 目标单圈时间(秒)。 */
   targetLapTime: number;
 }
 
 export const CURATED_TRACKS: readonly CuratedTrack[] = [
-  { seed: 135, name: '荒漠 #135', theme: '荒漠', targetLapTime: 72.04 },
-  { seed: 325, name: '荒漠 #325', theme: '荒漠', targetLapTime: 72.57 },
-  { seed: 107, name: '高原岩地 #107', theme: '高原岩地', targetLapTime: 72.41 },
-  { seed: 110, name: '高原岩地 #110', theme: '高原岩地', targetLapTime: 70.53 },
-  { seed: 154, name: '火山 #154', theme: '火山', targetLapTime: 74.49 },
+  { seed: 135, name: 'Desert #135', theme: '荒漠', targetLapTime: 72.04 },
+  { seed: 325, name: 'Desert #325', theme: '荒漠', targetLapTime: 72.57 },
+  { seed: 107, name: 'Highland #107', theme: '高原岩地', targetLapTime: 72.41 },
+  { seed: 110, name: 'Highland #110', theme: '高原岩地', targetLapTime: 70.53 },
+  { seed: 154, name: 'Volcano #154', theme: '火山', targetLapTime: 74.49 },
 ];
 
 export function getCuratedTrack(seed: number): CuratedTrack | null {

@@ -15,8 +15,8 @@ import { fatalMessage } from '../../src/core/fatalMessage';
 describe('fatalMessage', () => {
   it('WebGL 失败给一句人话,而且保留原始信息', () => {
     const text = fatalMessage(new Error('Error creating WebGL context.'));
-    expect(text).toContain('创建不了 WebGL');
-    expect(text).toContain('硬件加速');
+    expect(text).toContain('could not create a WebGL context');
+    expect(text).toContain('hardware acceleration');
     // 原文要留着 —— 人话是给用户的,原文是给来帮忙排查的人的。
     expect(text).toContain('Error creating WebGL context.');
   });
@@ -28,14 +28,14 @@ describe('fatalMessage', () => {
       'WebGL2 not supported',
       'webgl unavailable',
     ]) {
-      expect(fatalMessage(new Error(raw)), raw).toContain('创建不了 WebGL');
+      expect(fatalMessage(new Error(raw)), raw).toContain('could not create a WebGL context');
     }
   });
 
   it('其他失败照常显示原始信息,不硬套 WebGL 那套说辞', () => {
     const text = fatalMessage(new Error('缺少 #app 挂载点'));
     expect(text).toContain('缺少 #app 挂载点');
-    expect(text).not.toContain('硬件加速');
+    expect(text).not.toContain('hardware acceleration');
   });
 
   it('抛出来的不是 Error 也不能炸', () => {

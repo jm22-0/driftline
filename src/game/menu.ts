@@ -11,6 +11,7 @@
  * 写在 docs/HANDOFF.md 里留给人类确认。
  */
 import { CURATED_TRACKS } from './curatedTracks';
+import { HUD_TUNING } from './tuning';
 
 export interface MenuAudioState {
   volume: number;
@@ -46,18 +47,18 @@ export class Menu {
 
     const title = document.createElement('h1');
     title.className = 'menu-title';
-    title.textContent = '已暂停';
+    title.textContent = 'PAUSED';
 
     const resumeButton = document.createElement('button');
     resumeButton.type = 'button';
     resumeButton.className = 'menu-button menu-button-primary';
-    resumeButton.textContent = '继续 (Esc)';
+    resumeButton.textContent = 'Resume (Esc)';
     resumeButton.addEventListener('click', () => callbacks.onResume());
 
     const restartButton = document.createElement('button');
     restartButton.type = 'button';
     restartButton.className = 'menu-button';
-    restartButton.textContent = '重开本圈';
+    restartButton.textContent = 'Restart race';
     restartButton.addEventListener('click', () => callbacks.onRestart());
 
     const seedRow = document.createElement('form');
@@ -65,7 +66,7 @@ export class Menu {
 
     const seedLabel = document.createElement('label');
     seedLabel.className = 'menu-seed-label';
-    seedLabel.textContent = 'SEED';
+    seedLabel.textContent = 'TRACK SEED';
     seedLabel.htmlFor = 'menu-seed-input';
 
     this.seedInput = document.createElement('input');
@@ -79,7 +80,7 @@ export class Menu {
     const seedButton = document.createElement('button');
     seedButton.type = 'submit';
     seedButton.className = 'menu-button menu-button-small';
-    seedButton.textContent = '换赛道';
+    seedButton.textContent = 'Load';
 
     seedRow.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -107,7 +108,7 @@ export class Menu {
 
     const volumeLabel = document.createElement('label');
     volumeLabel.className = 'menu-seed-label';
-    volumeLabel.textContent = '音量';
+    volumeLabel.textContent = 'VOLUME';
     volumeLabel.htmlFor = 'menu-volume-input';
 
     this.volumeInput = document.createElement('input');
@@ -128,18 +129,18 @@ export class Menu {
     this.muteButton = document.createElement('button');
     this.muteButton.type = 'button';
     this.muteButton.className = 'menu-button menu-button-small';
-    this.muteButton.textContent = audio.muted ? '取消静音' : '静音';
+    this.muteButton.textContent = audio.muted ? 'Unmute' : 'Mute';
     this.muteButton.addEventListener('click', () => callbacks.onToggleMute());
 
     volumeRow.append(volumeLabel, this.volumeInput, this.muteButton);
 
     const help = document.createElement('p');
     help.className = 'menu-help';
-    help.textContent = 'W/S 油门倒车 · A/D 转向 · Space 空气刹 · 点击画面后移动鼠标环视 · Esc 暂停';
+    help.textContent = HUD_TUNING.controlsHelp;
 
     const curatedLabel = document.createElement('p');
     curatedLabel.className = 'menu-curated-label';
-    curatedLabel.textContent = '精选赛道';
+    curatedLabel.textContent = 'FEATURED TRACKS';
 
     card.append(title, resumeButton, restartButton, seedRow, curatedLabel, curatedRow, volumeRow, help);
     this.root.append(card);
@@ -170,7 +171,7 @@ export class Menu {
 
   /** 静音按钮的文案是「取消静音」还是「静音」由外部状态决定,主循环切换后同步一次。 */
   setMuted(muted: boolean): void {
-    this.muteButton.textContent = muted ? '取消静音' : '静音';
+    this.muteButton.textContent = muted ? 'Unmute' : 'Mute';
   }
 
   dispose(): void {
