@@ -279,8 +279,10 @@ async function runTracked(
       let done = 0;
       while (done < count) {
         const chunk = Math.min(stride, count - done);
-        api.advance(chunk);
         done += chunk;
+        // 中途只读侧向速度,没人看画面。
+        if (done < count) api.skim(chunk);
+        else api.advance(chunk);
         peak = Math.max(peak, Math.abs(api.snapshot()['lateralSpeed'] ?? 0));
       }
       return { snapshot: api.snapshot(), peakLateralSpeed: peak };

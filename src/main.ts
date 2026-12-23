@@ -117,7 +117,6 @@ const stages: readonly PostStage[] =
  */
 // 反射光追。测试默认不编进去:软件渲染追不动,画面基线也不该跟着变。
 const raysParam = params.get('rt');
-const raysWanted = raysParam === null ? !testMode : raysParam === '1';
 const rewindWanted = !testMode || params.get('rewind') === '1';
 const forceTouch = params.get('touch') === '1';
 
@@ -164,6 +163,16 @@ interface Prepared {
 
 /** 从启动界面进来时,开跑之前先把镜头飞过来。 */
 type Arrival = Pick<StartScreen, 'land' | 'follow' | 'leave' | 'outline'>;
+
+/** 没有显卡、靠处理器画的浏览器追不动光线,一开就掉到几帧;`?rt=1` 仍然可以硬开。 */
+function wantsRays(renderer: WebGLRenderer): boolean {
+  if (raysParam !== null) return raysParam === '1';
+  if (testMode) return false;
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const name: unknown = gl.getParameter(info === null ? gl.RENDERER : info.UNMASKED_RENDERER_WEBGL);
+  return !/swiftshader|llvmpipe|softpipe|basic render/i.test(String(name));
+}
 
 function createRenderer(container: HTMLDivElement): WebGLRenderer {
   const renderer = new WebGLRenderer({
@@ -250,7 +259,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
 
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
-  const world = new World(rng, courseKind, { skipCountdown: testMode, rays: raysWanted, rewind: rewindWanted }, stage);
+  const world = new World(rng, courseKind, { skipCountdown: testMode, rays: wantsRays(renderer), rewind: rewindWanted }, stage);
   await boot(container, { seed, rng, renderer, stage, post, world }, null);
 }
 
@@ -295,7 +304,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     };
     await breathe();
     if (!alive()) return discard();
-    const world = new World(rng, courseKind, { skipCountdown: false, rays: raysWanted, rewind: rewindWanted }, stage);
+    const world = new World(rng, courseKind, { skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted }, stage);
     await breathe();
     if (!alive()) return discard();
     // 着色器按「画进渲染目标」编译,和后处理链里真正用的那一套才对得上。
@@ -898,6 +907,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           post.rememberMotion(world.camera);
         });
       },
+      skim: (frames) => loop.skim(frames),
       setCamera: (preset) => {
         world.setCameraPreset(preset);
         world.present(1);

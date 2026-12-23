@@ -116,6 +116,14 @@ export class Loop {
     this.handlers.render(1);
   }
 
+  /** 同 `advance()`,但不渲染。 */
+  skim(frames: number): void {
+    if (!Number.isInteger(frames) || frames < 0) {
+      throw new RangeError(`skim() 需要非负整数,收到 ${String(frames)}`);
+    }
+    for (let i = 0; i < frames; i++) this.step();
+  }
+
   private step(): void {
     this.handlers.update(this.fixedDt);
     this.frameCount++;
