@@ -65,10 +65,21 @@ function archMask(x: number, y: number, z: number): number {
   return 1 - near * (1 - smooth(ARCH_FIXED, ARCH_FREE, d));
 }
 
+/** 正中间挨的撞击。 */
+const CENTRED: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
+
 /**
  * 车身局部坐标 (x, y, z) 处的位移写进 `out[0..2]`,漆面破损程度写进 `out[3]`。
+ * `spots` 是每个区撞在哪儿(见 `CarCondition.spots`),凹坑长在那儿。
  */
-export function damageField(x: number, y: number, z: number, zones: DamageZones, out: Float64Array): void {
+export function damageField(
+  x: number,
+  y: number,
+  z: number,
+  zones: DamageZones,
+  out: Float64Array,
+  spots: DamageZones = CENTRED,
+): void {
   let dx = 0;
   let dy = 0;
   let dz = 0;
@@ -84,24 +95,31 @@ export function damageField(x: number, y: number, z: number, zones: DamageZones,
     const u = clamp((along - start) / (HALF_LENGTH - start), 0, 1);
     // 接近直线的剖面:斜率始终小于 1/最大压缩量,站位之间不会互相穿越。
     const profile = 0.7 * u + 0.3 * u * u * (3 - 2 * u);
-    // 压入深度只看 (x, y),不看 z —— 同样是为了不翻面。撞击点偏右一点,左右不对称。
-    const hit = Math.exp(-((x + end * 0.22) ** 2) / 0.12);
+    // 压入深度只看 (x, y),不看 z —— 同样是为了不翻面。
+    const at = z > 0 ? spots.front : spots.rear;
+    const centre = at * 0.62 - end * 0.12;
+    const hit = Math.exp(-((x - centre) ** 2) / 0.1);
+    // 撞在角上:那个角整个缩进去,另一头几乎不动。
+    const lean = at * clamp(x / 0.7, -1, 1);
     const facet = crumple(x * 2.6 + end * 3.1, y * 3.4);
-    dz = -end * DAMAGE_LOOK.endCrush * a * clamp(0.58 + 0.3 * hit + 0.22 * facet, 0, 1) * profile;
+    dz = -end * DAMAGE_LOOK.endCrush * a * clamp(0.4 + 0.36 * lean + 0.38 * hit + 0.24 * facet, 0.06, 1) * profile;
 
     const mask = archMask(x, y, z);
     const top = smooth(0.03, 0.17, y);
-    const skew = 0.13 * Math.abs(x) + 0.06 * (crumple(x * 2.5 + 11, end * 5) - 0.5);
-    // 机盖/尾盖被挤得拱起来:两道横向山脊夹一道沟。
+    // 机盖/尾盖折成一顶帐篷:折线从撞击点斜着往两边跑,中间拱、两头平。横贯的平行
+    // 皱褶读起来像一张嘴。
+    const off = Math.abs(x - centre);
+    const bend = 0.34 * off + 0.05 * (crumple(x * 2.5 + 11, end * 5) - 0.5);
+    const tent = 1 - 0.75 * smooth(0.1, 0.75, off);
     const buckle =
-      0.1 * ridge(along - 1.6 - skew, 0.15) -
-      0.055 * ridge(along - 1.82 + skew * 0.6, 0.11) +
-      0.035 * ridge(along - 1.93 - x * 0.12, 0.09);
+      0.12 * tent * ridge(along - 1.6 - bend, 0.17) +
+      0.05 * ridge(x - centre * 0.8 - 0.25 * (along - 1.7), 0.12) * smooth(1.5, 1.7, along) -
+      0.03 * ridge(x - centre * 0.8 + 0.3 + 0.5 * (along - 1.7), 0.1) * smooth(1.55, 1.75, along);
     const envelope = smooth(1.4, 1.75, along);
-    const wrinkle = envelope * 0.065 * (crumple(x * 3.2 + y, z * 3.6) - 0.5);
+    const wrinkle = envelope * 0.07 * (crumple(x * 4.4 + y, z * 4.6) - 0.5);
     dy = a * mask * (buckle * top - 0.07 * profile * (0.4 + 0.6 * hit) + wrinkle);
     dx = a * mask * envelope * 0.05 * (crumple(z * 3.2 + 5, y * 4) - 0.5);
-    paint = a * smooth(1.3, 1.9, along);
+    paint = a * smooth(1.3, 1.9, along) * clamp(0.6 + 0.4 * lean + 0.45 * hit, 0.15, 1);
   }
 
   const side = x > 0 ? 1 : -1;
@@ -112,12 +130,13 @@ export function damageField(x: number, y: number, z: number, zones: DamageZones,
       (1 - smooth(0.42, 0.64, y)) *
       (1 - smooth(0.55, 1.3, Math.abs(z + 0.05)));
     if (env > 0) {
+      const at = x > 0 ? spots.left : spots.right;
       const mask = archMask(x, y, z);
       const facet = crumple(z * 2.2 + side * 2.3, y * 3);
       // 撞击点一个大坑,外加一道顺着车身斜下去的折线 —— 「侧面被别车怼过」的形状。
       // 坑的边缘用直线落差:圆滑过渡在车门这种大平面上几乎看不出来。
-      const bowl = clamp((0.56 - Math.hypot(z + 0.1 + (y - 0.1) * 0.35, (y - 0.08) * 1.5)) / 0.3, 0, 1);
-      const crease = ridge(y - 0.12 - 0.14 * z, 0.075);
+      const bowl = clamp((0.56 - Math.hypot(z - at * 0.55 + 0.1 + (y - 0.1) * 0.35, (y - 0.08) * 1.5)) / 0.3, 0, 1);
+      const crease = ridge(y - 0.12 - 0.14 * (z - at * 0.55), 0.075);
       const lip = ridge(y - 0.29 + 0.05 * z, 0.07);
       const depth =
         DAMAGE_LOOK.sideCrush * clamp(0.12 + 0.62 * bowl + 0.2 * facet + 0.34 * crease - 0.3 * lip, 0, 1);
@@ -134,8 +153,8 @@ export function damageField(x: number, y: number, z: number, zones: DamageZones,
 
 /** 超过这个尺寸的零件逐顶点变形,小的按中心整体挪。 */
 const RIGID_SIZE = 0.2;
-/** 车壳/座舱只需要切开端盖这类大三角形;网格本身(最宽约 12 厘米)够用,别跟着翻倍。 */
-const MAX_EDGE = 0.13;
+/** 折痕要折得出棱角,网格得比折痕细。 */
+const MAX_EDGE = 0.085;
 /** 贴在表面的件切得更细,折痕处的弦高差才不会让车身从底下顶出来。 */
 const MAX_EDGE_DECAL = 0.045;
 /** 表面件额外抬起(米,按损伤程度),同样是盖住弦高差。 */
@@ -275,7 +294,7 @@ interface SoftPart {
   readonly normal: Float32Array;
   /** 未变形时的车身局部坐标。 */
   readonly rest: Float32Array;
-  /** 网格局部 → 车身局部,及其逆。零件都是 `group` 的直接子节点。 */
+  /** 网格局部 → 车身局部,及其逆。零件的父节点(`group` 或零件节点)平时都是单位阵。 */
   readonly toCar: Matrix4;
   readonly fromCar: Matrix4;
   readonly lift: number;
@@ -320,7 +339,7 @@ function sideReach(x: number, y: number, z: number): boolean {
 }
 
 /** 写 `centre`(位移与漆损)和三列 I + ∂d/∂p。返回这一点是否受影响。 */
-function sample(at: Vector3, zones: DamageZones): boolean {
+function sample(at: Vector3, zones: DamageZones, spots: DamageZones): boolean {
   // 大部分顶点哪个区都够不着,省下四次位移场(重算耗时的大头)。
   const end = at.z > 0 ? zones.front : zones.rear;
   const side = at.x > 0 ? zones.left : zones.right;
@@ -328,7 +347,7 @@ function sample(at: Vector3, zones: DamageZones): boolean {
     centre.fill(0);
     return false;
   }
-  damageField(at.x, at.y, at.z, zones, centre);
+  damageField(at.x, at.y, at.z, zones, centre, spots);
   let moved = centre[0] !== 0 || centre[1] !== 0 || centre[2] !== 0 || centre[3] !== 0;
   for (let axis = 0; axis < 3; axis++) {
     damageField(
@@ -337,6 +356,7 @@ function sample(at: Vector3, zones: DamageZones): boolean {
       at.z + (axis === 2 ? EPS : 0),
       zones,
       probe,
+      spots,
     );
     for (let c = 0; c < 3; c++) {
       const d = ((probe[c] as number) - (centre[c] as number)) / EPS;
@@ -364,6 +384,7 @@ export class CarDamageRig {
   private readonly dirtyEnd = [false, false];
   private readonly dirtySide = [false, false];
   private readonly applied: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
+  private readonly spots: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
 
   /** `model` 相同的车共用切好的网格,所以零件清单也必须完全相同。 */
   constructor(model: object, targets: readonly DamageTarget[]) {
@@ -397,8 +418,9 @@ export class CarDamageRig {
   }
 
   /** 损伤变化够大才重算。返回是否重算了。 */
-  update(zones: DamageZones): boolean {
+  update(zones: DamageZones, spots: DamageZones = CENTRED): boolean {
     const a = this.applied;
+    const s = this.spots;
     const changed = (now: number, was: number): boolean =>
       Math.abs(now - was) > DAMAGE_LOOK.updateStep || (now === 0 && was !== 0);
     if (
@@ -410,14 +432,18 @@ export class CarDamageRig {
       return false;
     }
     // 只重算够得着「变了的那一区」的顶点:车已经四面全损时再挨一下,不该重算整车。
-    this.dirtyEnd[0] = zones.rear !== a.rear;
-    this.dirtyEnd[1] = zones.front !== a.front;
-    this.dirtySide[0] = zones.right !== a.right;
-    this.dirtySide[1] = zones.left !== a.left;
+    this.dirtyEnd[0] = zones.rear !== a.rear || spots.rear !== s.rear;
+    this.dirtyEnd[1] = zones.front !== a.front || spots.front !== s.front;
+    this.dirtySide[0] = zones.right !== a.right || spots.right !== s.right;
+    this.dirtySide[1] = zones.left !== a.left || spots.left !== s.left;
     a.front = zones.front;
     a.rear = zones.rear;
     a.left = zones.left;
     a.right = zones.right;
+    s.front = spots.front;
+    s.rear = spots.rear;
+    s.left = spots.left;
+    s.right = spots.right;
     for (const part of this.soft) this.deform(part, a);
     for (const part of this.rigid) this.move(part, a);
     return true;
@@ -442,7 +468,7 @@ export class CarDamageRig {
         continue;
       }
       touched = true;
-      if (!sample(p, zones)) {
+      if (!sample(p, zones, this.spots)) {
         // 原样拷回,归零才能逐位还原。
         for (let c = 0; c < 3; c++) {
           out[o + c] = part.position[o + c] as number;
@@ -480,7 +506,7 @@ export class CarDamageRig {
 
   private move(part: RigidPart, zones: DamageZones): void {
     p.copy(part.position);
-    if (!sample(p, zones)) {
+    if (!sample(p, zones, this.spots)) {
       part.mesh.position.copy(part.position);
       part.mesh.quaternion.copy(part.quaternion);
       return;

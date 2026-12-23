@@ -35,8 +35,10 @@ import { addAero } from './carAero';
 import { type CarStyle, PLAYER_STYLE } from './carStyles';
 import type { Rng } from '../core/rng';
 import type { DamageZones } from '../game/condition';
+import { clamp } from '../core/mathx';
+import { type CarPart, carveParts, hang, splitBumper, strain } from './carParts';
 import { CarDamageRig, type DamageTarget } from './carDamage';
-import { addScuffs, crackedLensTexture } from './carScuffs';
+import { addGlassCracks, addScuffs, crackedLensTexture } from './carScuffs';
 import { addSeams, addTrim, mirrorGlass } from './carTrim';
 import type { MirrorOutline } from './cockpit';
 import { CAR, CRAFT, DAMAGE_LOOK } from '../game/tuning';
@@ -57,8 +59,17 @@ export interface Craft {
    * 穿进车身里。
    */
   setThrust(level: number): void;
-  /** 按分区损伤变形、刮漆、碎灯。每帧调用即可,变化够大才重算;归零完全复原。 */
-  setDamage(zones: DamageZones): void;
+  /**
+   * 按分区损伤变形、刮漆、碎灯碎玻璃、掉零件。每帧调用即可,变化够大才重算;归零完全复原。
+   * `spots` 是每个区撞在哪儿,不给就当正中间。
+   *
+   * 返回这一次有没有重算钣金(几十毫秒),几辆车一起撞时 `World` 靠它错开。
+   */
+  setDamage(zones: DamageZones, spots?: DamageZones): boolean;
+  /** 左右后视镜还牢不牢。 */
+  mirrorFirm(side: 'mirrorLeft' | 'mirrorRight'): boolean;
+  /** 刚掉下来、还没人领走的零件。`World` 每帧取走,扔到赛道上。 */
+  readonly fallen: CarPart[];
   /**
    * 摆放一个车轮。**每帧四次,不许在这里分配对象。**
    *
@@ -160,6 +171,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   const materials = Object.values(byPart);
   addScuffs(paint);
   addScuffs(trim);
+  const glassDamage = addGlassCracks(glass);
 
   addSeams(paint, shape);
 
@@ -172,17 +184,21 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     tailLeft: tailLamp,
     tailRight: tailLampRight,
   });
-  for (const geometry of [bodyShell, cabinShell]) {
+  const [shellRest, shellBumper] = splitShell(style, bodyShell);
+  const panels = [shellRest, cabinShell, shellBumper].map((geometry) => {
     const mesh = new Mesh(geometry, materials);
     // 车身投影是唯一真实的高度参照,必须投也必须接(自阴影)。
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
-  }
-
+    return mesh;
+  });
   group.add(createArchLiners(shape));
+  const bay = createCrashBay(shellRest);
+  group.add(bay);
 
   addTrim(group, shape, [bodyShell, cabinShell], paint, trim);
+  bodyShell.dispose();
   const interior = addInterior(group, shape);
   // 车顶和立柱的内衬:车壳只有朝外的一面,从车窗看进去顶棚和对面的立柱会是透明的。
   const lining = new MeshStandardMaterial({ color: CAR_COLORS.trim, roughness: 0.95, side: BackSide });
@@ -197,10 +213,12 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   const disposeRear = addRear(group, shape, { trim, paint, tailLamp }, palette.craftHull);
 
   mergeSmallParts(group);
+  const parts = carveParts(group, style, panels[2] ?? null);
+  const fallen: CarPart[] = [];
 
   // 轮子是 Group、还没挂上来,不在这张表里 —— 钣金变形,轮子不动。
   const targets: DamageTarget[] = [];
-  for (const child of group.children) {
+  for (const child of [...group.children, ...parts.flatMap((part) => part.meshes)]) {
     if (child instanceof Mesh && child.userData['damage'] !== 'fixed') {
       targets.push({ mesh: child, decal: child.userData['damage'] === 'decal' });
     }
@@ -229,8 +247,24 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       if (rearBroken) glow.copy(CAR_COLORS.tailLamp).multiplyScalar(0.03);
       tailLampRight.color.copy(glow);
     },
-    setDamage(zones: DamageZones): void {
-      rig.update(zones);
+    fallen,
+    mirrorFirm: (side) => !parts.some((part) => part.name === side && (part.gone || part.node.position.lengthSq() > 0)),
+    setDamage(zones: DamageZones, spots: DamageZones = NO_SPOTS): boolean {
+      const changed = rig.update(zones, spots);
+      if (changed) {
+        for (const part of parts) {
+          const load = strain(part.name, zones, spots);
+          hang(part, load);
+          if (load >= 1 && !part.gone) fallen.push(part);
+          part.gone = load >= 1;
+          part.node.visible = !part.gone;
+          if (part.name === 'bumper') bay.visible = load > DAMAGE_LOOK.loose;
+        }
+        const { glassCrack, glassGone } = DAMAGE_LOOK;
+        const crack = (amount: number): number => clamp((amount - glassCrack) / (glassGone - glassCrack), 0, 1);
+        glassDamage.cracks.set(crack(zones.front), crack(zones.rear), crack(zones.left), crack(zones.right));
+        glassDamage.at.set(spots.front * 0.4 - 0.15, spots.rear * 0.4 + 0.15);
+      }
       rearBroken = zones.rear > DAMAGE_LOOK.lampBreak;
       if (rearBroken) tailLampRight.color.copy(CAR_COLORS.tailLamp).multiplyScalar(0.03);
       else tailLampRight.color.copy(tailLamp.color);
@@ -241,6 +275,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
         drl.color.copy(CAR_COLORS.daytimeLight).multiplyScalar(front ? 0.02 : 1);
         reflector.color.copy(CAR_COLORS.reflector).multiplyScalar(front ? 0.2 : 1);
       }
+      return changed;
     },
     setBrakeGlow: (level) => wheels.setBrakeGlow(level),
     setWheel(index: number, suspensionLength: number, steerAngle: number, rollAngle: number): void {
@@ -285,6 +320,46 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
  * 幽灵)各切一遍,开局就多等将近一秒。拿到的是拷贝:每辆车要单独变形、单独释放。
  */
 const shellMasters = new WeakMap<CarStyle, readonly BufferGeometry[]>();
+
+/** 切好的 [车壳其余部分, 前保险杠],同样按车型存。 */
+const splitMasters = new WeakMap<CarStyle, [BufferGeometry, BufferGeometry]>();
+
+function splitShell(style: CarStyle, shell: BufferGeometry): [BufferGeometry, BufferGeometry] {
+  let masters = splitMasters.get(style);
+  if (masters === undefined) {
+    masters = splitBumper(shell);
+    splitMasters.set(style, masters);
+  }
+  return [masters[0].clone(), masters[1].clone()];
+}
+
+const NO_SPOTS: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
+
+/** 保险杠掉了以后露出来的东西:防撞梁、吸能盒、散热器,和车壳的内面。平时整组不画。 */
+function createCrashBay(shell: BufferGeometry): Group {
+  const bay = new Group();
+  bay.name = 'crash-bay';
+  bay.visible = false;
+  const dark = new MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.9 });
+  const inside = new Mesh(shell, new MeshStandardMaterial({ color: 0x0d0d0e, roughness: 0.9, side: BackSide }));
+  const alloy = new MeshStandardMaterial({ color: 0xb4b7ba, roughness: 0.5, metalness: 0.4 });
+  const core = new MeshStandardMaterial({ map: honeycombTexture(), roughness: 0.6, metalness: 0.5 });
+  const box = (material: Material, x: number, y: number, z: number, w: number, h: number, d: number): Mesh => {
+    const mesh = new Mesh(new BoxGeometry(w, h, d), material);
+    mesh.position.set(x, y, z);
+    mesh.receiveShadow = true;
+    bay.add(mesh);
+    return mesh;
+  };
+  bay.add(inside);
+  box(dark, 0, -0.06, 1.5, 1.5, 0.42, 0.02);
+  box(core, 0, -0.1, 1.56, 0.78, 0.26, 0.05);
+  for (const x of [-0.41, 0.41]) box(dark, x, -0.1, 1.56, 0.05, 0.3, 0.07);
+  for (const x of [-0.46, 0.46]) box(alloy, x, -0.07, 1.6, 0.09, 0.1, 0.18);
+  // 撞过的梁不是直的。
+  for (const side of [-1, 1]) box(alloy, side * 0.29, -0.07, 1.69, 0.62, 0.11, 0.045).rotation.y = side * 0.09;
+  return bay;
+}
 
 function shells(shape: BodyShape): BufferGeometry[] {
   let masters = shellMasters.get(shape.style);

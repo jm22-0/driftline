@@ -46,6 +46,12 @@ export class CarCondition {
   readonly zones: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
 
   /**
+   * 每个区**撞在哪儿**,−1..1:车头车尾是左右(正 = 左),两侧是前后(正 = 前)。
+   * 只给外观用(凹坑的位置、先掉哪个零件),不影响性能。
+   */
+  readonly spots: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
+
+  /**
    * 车体总损伤 0..1。
    *
    * 不取平均:一个区撞烂了,另外三个好着,平均下来只有 0.25,读数和进站
@@ -149,17 +155,19 @@ export class CarCondition {
     // 按分量平方分:两份加起来恰好是一整下,斜着撞不会比正着撞多坏。
     const along = (severity * dirForward * dirForward) / lengthSq;
     const across = (severity * dirLeft * dirLeft) / lengthSq;
-    const zones = this.zones;
-    if (dirForward > 0) {
-      zones.front = Math.min(1, zones.front + along);
-    } else {
-      zones.rear = Math.min(1, zones.rear + along);
-    }
-    if (dirLeft > 0) {
-      zones.left = Math.min(1, zones.left + across);
-    } else {
-      zones.right = Math.min(1, zones.right + across);
-    }
+    const length = Math.sqrt(lengthSq);
+    // 墙和车头成角度时先碰到的是那个角:法向偏左多少,落点就偏左多少。
+    this.hurt(dirForward > 0 ? 'front' : 'rear', along, clamp((dirLeft / length) * 1.5, -1, 1));
+    this.hurt(dirLeft > 0 ? 'left' : 'right', across, clamp((dirForward / length) * 1.5, -1, 1));
+  }
+
+  private hurt(zone: keyof DamageZones, amount: number, spot: number): void {
+    const before = this.zones[zone];
+    const after = Math.min(1, before + amount);
+    if (after === before) return;
+    // 按轻重加权:后来的一下轻蹭不会把旧的大坑挪走。
+    this.spots[zone] += (spot - this.spots[zone]) * ((after - before) / after);
+    this.zones[zone] = after;
   }
 
   /** 修好车身。轮胎和刹车不归这里管。 */
@@ -168,6 +176,10 @@ export class CarCondition {
     this.zones.rear = 0;
     this.zones.left = 0;
     this.zones.right = 0;
+    this.spots.front = 0;
+    this.spots.rear = 0;
+    this.spots.left = 0;
+    this.spots.right = 0;
   }
 
   /** 换新车。只在一局开始时调,出界回收不调。 */

@@ -2673,6 +2673,38 @@ export const DAMAGE_LOOK = {
   smokeRate: [9, 28],
   /** 一团烟活多久(秒)。 */
   smokeLife: 1.4,
+  /** 超过它,那一端/那一侧的玻璃开始裂;超过 `glassGone` 侧窗整块碎掉。 */
+  glassCrack: 0.5,
+  glassGone: 0.8,
+  /** 零件受力到 1 就掉,过了这个数先松动、歪着。 */
+  loose: 0.55,
+} as const;
+
+/**
+ * 撞到多重零件会掉(`gfx/carParts.ts`)。只管外观:性能损失照旧按分区损伤算。
+ *
+ * `at`:那一区损伤到多少就掉。`corner`:+1 是左前角、−1 右前角的件,撞在哪个角先掉哪个角。
+ * `hang`:快掉时绕三轴歪多少(弧度);`pivot`:还连着的那一点在零件盒子的哪儿(−1..1)。
+ */
+export const PART_BREAK = {
+  canardLeft: { zone: 'front', at: 0.34, corner: 1, hang: [0.2, 0, -0.5], pivot: [-1, 0, 0] },
+  canardRight: { zone: 'front', at: 0.34, corner: -1, hang: [0.2, 0, 0.5], pivot: [1, 0, 0] },
+  splitter: { zone: 'front', at: 0.48, corner: 0, hang: [0.03, 0, 0.05], pivot: [0.8, 0, -1] },
+  bumper: { zone: 'front', at: 0.78, corner: 0, hang: [0.05, 0.03, -0.07], pivot: [-0.9, 0.8, -1] },
+  mirrorLeft: { zone: 'left', at: 0.42, corner: 0, hang: [0.3, 0.7, -0.6], pivot: [-1, -1, 0] },
+  mirrorRight: { zone: 'right', at: 0.42, corner: 0, hang: [0.3, -0.7, 0.6], pivot: [1, -1, 0] },
+  skirtLeft: { zone: 'left', at: 0.62, corner: 0, hang: [0.04, 0, 0], pivot: [0, 0, -1] },
+  skirtRight: { zone: 'right', at: 0.62, corner: 0, hang: [0.04, 0, 0], pivot: [0, 0, -1] },
+  plate: { zone: 'rear', at: 0.36, corner: 0, hang: [0, 0, 0.5], pivot: [-0.8, 0.8, 0] },
+  wing: { zone: 'rear', at: 0.6, corner: 0, hang: [-0.1, 0.05, 0.16], pivot: [-0.55, -1, 0] },
+  diffuser: { zone: 'rear', at: 0.74, corner: 0, hang: [-0.05, 0, 0.05], pivot: [0.8, 1, 1] },
+} as const;
+
+/** 撞下来的碎片(`gfx/carDebris.ts`):同屏上限、一次最多几片、每米/秒撞击几片。 */
+export const DEBRIS = {
+  chips: 900,
+  perBurst: 70,
+  perImpact: 3.2,
 } as const;
 
 /**
