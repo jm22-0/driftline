@@ -358,7 +358,7 @@ export const TIRE_WALL = {
  */
 export const WALL_HIT = {
   /** 前后保险杠有吸能的弹性件,低速弹得多;车门和门槛没有。 */
-  front: { restitution: 0.32, softening: 4, friction: 0.46 },
+  front: { restitution: 0.32, softening: 5, friction: 0.46 },
   side: { restitution: 0.16, softening: 5, friction: 0.32 },
   rear: { restitution: 0.36, softening: 5, friction: 0.4 },
   /**
@@ -380,12 +380,38 @@ export const WALL_HIT = {
    * 侧滑扫到墙会转到每秒 700 度。
    */
   spreadSpeed: 14,
-  /** 接触点比质心低多少(米)。撞上去车头往下扎、被撞的一侧往下沉。 */
-  height: 0.12,
-  /** 点头和侧倾的角速度一次最多改多少(rad/s)。再大车会翻起来,悬挂也接不住。 */
-  tiltMax: 1.1,
+  /**
+   * 再快也剩这么一点弹性:钣金压溃之后车身骨架还是会把车推回来一小段。没有它,
+   * 140 km/h 正撞是「粘」在墙上的。
+   */
+  residual: 0.015,
   /** 一次撞击最多把车拧到多快(rad/s)。约等于一秒转一圈,失控打转的录像里很少比这更快。 */
   spinMax: 6,
+} as const;
+
+/**
+ * 撞击让车身在**竖直方向**上的反应,撞墙和撞车共用。
+ *
+ * 保险杠和护墙顶着的地方比质心低,正撞时车头往下扎、车尾翘离地面;侧面挨撞时朝撞击的
+ * 那一侧压下去、另一侧轮子抬起来。改之前 140 km/h 撞墙只点头 3 度、一厘米都不离地,
+ * 像一块平板在桌面上滑。
+ */
+export const IMPACT_TILT = {
+  /** 受力点比质心低多少(米)。 */
+  height: 0.27,
+  /** 车撞车打几折:两边的保险杠差不多一样高,顶不出那么大的力臂。 */
+  betweenCars: 0.2,
+  /**
+   * 俯仰、侧倾的角速度一次最多改多少(rad/s),越接近越难加。车尾翘起的角度大约是它的
+   * 平方除以 7.5(弧度);再大会竖起来翻过去。
+   */
+  pitchMax: 3,
+  rollMax: 1.9,
+  /** 撞掉的速度里有多少变成往上跳,以及上限(m/s)。 */
+  hop: 0.05,
+  hopMax: 1.3,
+  /** 别的车一下撞掉多少速度(m/s)以上才有这些反应;再轻是互相挤,不该颠。 */
+  bumpFrom: 1.5,
 } as const;
 
 export const TRACK = {
