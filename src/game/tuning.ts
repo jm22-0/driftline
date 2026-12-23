@@ -2847,6 +2847,30 @@ export const RIVAL_SOUND = {
   highpass: 140,
 } as const;
 
+/** 什么算「值得喊一声」(`audio/raceMoments.ts`)。 */
+export const RACE_CALL = {
+  /** 名次守住这么久(秒)才报。 */
+  placeHold: 1.6,
+  /** 和前车或后车差这么近(米)算缠斗;缠了多久开口;隔多久才再说一次。 */
+  battleGap: 14,
+  battleSeconds: 7,
+  battleEvery: 40,
+  /** 撞击速度(m/s):多重才算、多重算满;同一辆车隔多久才再报。 */
+  crashSpeed: 7,
+  crashFull: 28,
+  crashEvery: 6,
+  /** `hard` 到这么大才算大事故(解说喊的词不一样,观众惊呼)。 */
+  bigCrash: 0.45,
+
+  /** 解说:排队的话超过这么久(秒)就过气了,按急的程度 0..4 排;两句之间喘口气;多久没话说就聊两句。 */
+  stale: [0, 3.5, 6, 10, 30],
+  breath: 0.5,
+  idleAfter: 17,
+  voiceGain: 1,
+  /** 还没解码时先按这么长(秒)占着,免得两句叠在一起。 */
+  guessSeconds: 4.2,
+} as const;
+
 /** 观众声(`audio/crowd.ts`):一段人群底噪 + 一段欢呼,都在构造时合成。 */
 export const CROWD_SOUND = {
   /** 人声的能量在 3 kHz 以下,用低采样率渲染省一半时间。 */
@@ -2915,4 +2939,17 @@ export const CROWD_SOUND = {
   overtakeSpeed: 8,
   /** 过线。最后一圈给满。 */
   lapBoost: 0.75,
+
+  /** 只响一次的实录。 */
+  shots: ['cheer-0', 'cheer-1', 'cheer-2', 'cheer-3', 'gasp'],
+  shotGain: 0.55,
+  /** 大事发生时离看台很远,还听得见几成。 */
+  shotFar: 0.22,
+  /** 解说在说话时观众压低几成。 */
+  duck: 0.35,
+  /** 循环段两头多抄了多少秒。每段的周期都是整秒。 */
+  loopPad: 0.25,
+  /** 场地的底子:白天鸟叫,夜里虫鸣。车一跑起来就被盖过去。 */
+  ambienceGain: 0.16,
+  ambienceSpeed: 22,
 } as const;

@@ -65,6 +65,25 @@ function saveSettings(settings: StoredAudioSettings): void {
   }
 }
 
+const COMMENTARY_KEY = 'driftline:commentary';
+
+/** 解说开没开。没存过、读不到都算开。 */
+export function loadCommentary(): boolean {
+  try {
+    return getStorage()?.getItem(COMMENTARY_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+export function saveCommentary(on: boolean): void {
+  try {
+    getStorage()?.setItem(COMMENTARY_KEY, on ? 'on' : 'off');
+  } catch {
+    // 存不下就算了,这一局仍然按选的来。
+  }
+}
+
 /**
  * 唯一的 `AudioContext` 与主音量总线。
  *

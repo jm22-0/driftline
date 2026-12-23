@@ -1,0 +1,25 @@
+# 声音来源
+
+## 观众和环境(CC0 实录)
+
+都是 Freesound 上 CC0(公有领域)的录音,经 FSD50K 数据集(`Fhrozen/FSD50k`,Hugging Face)下载,
+每条的许可按数据集自带的 `*_clips_info_FSD50K.json` 核过。`tools/sound/make_crowd.py` 剪成这里的文件。
+
+| 文件 | Freesound 编号 | 标题 | 作者 |
+|---|---|---|---|
+| crowd-bed.mp3 | 360702 | Large_crowd_far_away_stereo.wav | eguobyte |
+| crowd-roar.mp3、cheer-0.mp3 | 397434 | Crowd Cheer | FoolBoyMedia |
+| cheer-1.mp3 | 346684 | Crowd applause.wav | Adam_N |
+| cheer-2.mp3 | 346689 | Crowd cheer 2.wav | Adam_N |
+| cheer-3.mp3 | 340965 | Crowd cheering at parade | SoundsAreGr8 |
+| gasp.mp3 | 333412 | Gasp 1 with surprise.wav | jayfrosting |
+| night.mp3 | 395222 | crickets2.wav | AGC66 |
+| birds.mp3 | 427085 | Forest Birds singing | Maxyspb |
+
+加载失败时观众退回 `audio/crowd.ts` 合成的那两段;一次性的喊声和环境声就没有。
+
+## 解说(`voice/`)
+
+由 `tools/sound/make_commentary.py` 从 `src/audio/commentary.json` 的台词生成,不是任何真人的录音。
+语音模型:Kokoro-82M v1.0,Apache License 2.0,https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX,
+声音 `bm_george`。仓库里只放生成出来的音频,不放模型。加载失败就没有解说。

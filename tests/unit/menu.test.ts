@@ -117,6 +117,7 @@ const NOOP_CALLBACKS = {
   onChangeCircuit: () => {},
   onVolumeChange: (_volume: number) => {},
   onToggleMute: () => {},
+  onToggleCommentary: () => {},
   onToggleDrivingLine: () => {},
       onToggleView: () => {},
 };
@@ -129,7 +130,7 @@ describe('Menu 暂停菜单', () => {
   });
 
   it('初始隐藏,show/hide/toggle 正确切换', () => {
-    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false, commentary: true }, {
       ...NOOP_CALLBACKS,
     });
 
@@ -151,7 +152,7 @@ describe('Menu 暂停菜单', () => {
 
   it('继续按钮触发 onResume', () => {
     let resumed = false;
-    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false, commentary: true }, {
       ...NOOP_CALLBACKS,
       onResume: () => { resumed = true; },
     });
@@ -166,7 +167,7 @@ describe('Menu 暂停菜单', () => {
 
   it('重开按钮触发 onRestart', () => {
     let restarted = false;
-    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false, commentary: true }, {
       ...NOOP_CALLBACKS,
       onRestart: () => { restarted = true; },
     });
@@ -183,7 +184,7 @@ describe('Menu 暂停菜单', () => {
 
   it('换赛道按钮触发 onChangeCircuit', () => {
     let changed = false;
-    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false, commentary: true }, {
       ...NOOP_CALLBACKS,
       onChangeCircuit: () => { changed = true; },
     });
@@ -197,7 +198,7 @@ describe('Menu 暂停菜单', () => {
 
   it('音量滑块预填当前音量,拖动触发 onVolumeChange', () => {
     let received: number | null = null;
-    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.42, muted: false }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.42, muted: false, commentary: true }, {
       ...NOOP_CALLBACKS,
       onVolumeChange: (volume) => { received = volume; },
     });
@@ -215,7 +216,7 @@ describe('Menu 暂停菜单', () => {
 
   it('静音按钮文案随初始状态与外部 setMuted 同步', () => {
     let toggled = false;
-    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: true }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: true, commentary: true }, {
       ...NOOP_CALLBACKS,
       onToggleMute: () => { toggled = true; },
     });
@@ -232,7 +233,7 @@ describe('Menu 暂停菜单', () => {
   });
 
   it('dispose 移除挂载的节点', () => {
-    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false, commentary: true }, {
       ...NOOP_CALLBACKS,
     });
     expect(container.querySelector('#menu-overlay')).not.toBeNull();

@@ -3,6 +3,7 @@ import type { Rng } from '../core/rng';
 import { CROWD_SOUND } from '../game/tuning';
 import type { AudioBus } from './context';
 import { toBuffer } from './engine';
+import type { Samples } from './samples';
 
 /** 一处观众:位置,和它有多大(0..1,大看台是 1)。 */
 export interface CrowdSource {
@@ -89,13 +90,20 @@ export class CrowdMood {
  * 每帧只调两个音量。
  */
 export class CrowdSound {
-  private readonly bed: AudioBufferSourceNode;
-  private readonly cheer: AudioBufferSourceNode;
+  private bed: AudioBufferSourceNode;
+  private cheer: AudioBufferSourceNode;
   private readonly bedGain: GainNode;
   private readonly cheerGain: GainNode;
   private lastExcitement = 0;
+  /** 惊呼、掌声这些只响一次的。 */
+  private readonly shots = new Map<string, AudioBuffer>();
+  private readonly shotGain: GainNode;
+  private near = 0;
 
-  constructor(bus: AudioBus, rng: Rng) {
+  constructor(
+    private readonly bus: AudioBus,
+    rng: Rng,
+  ) {
     const context = bus.context;
     const C = CROWD_SOUND;
     const loop = (data: Float32Array, gain: GainNode): AudioBufferSourceNode => {
@@ -112,16 +120,63 @@ export class CrowdSound {
     this.cheerGain = context.createGain();
     this.bed = loop(renderCrowdLoop(C.sampleRate, rng, 'bed'), this.bedGain);
     this.cheer = loop(renderCrowdLoop(C.sampleRate, rng, 'cheer'), this.cheerGain);
+    this.shotGain = context.createGain();
+    this.shotGain.connect(bus.master);
   }
 
-  update(closeness: number, excitement: number, context: AudioContext): void {
+  /** 实录到了就换掉合成的那两段。没到或者解不开,合成的一直用着。 */
+  async useRecordings(samples: Samples): Promise<void> {
+    const [bed, roar] = await Promise.all([samples.load('crowd-bed'), samples.load('crowd-roar')]);
+    if (bed !== null) this.bed = this.swap(this.bed, bed, this.bedGain);
+    if (roar !== null) this.cheer = this.swap(this.cheer, roar, this.cheerGain);
+    for (const name of CROWD_SOUND.shots) {
+      const buffer = await samples.load(name);
+      if (buffer !== null) this.shots.set(name, buffer);
+    }
+  }
+
+  private swap(old: AudioBufferSourceNode, buffer: AudioBuffer, gain: GainNode): AudioBufferSourceNode {
+    old.stop();
+    old.disconnect();
+    const source = loopRecording(this.bus.context, buffer);
+    source.connect(gain);
+    source.start(0, source.loopStart);
+    return source;
+  }
+
+  /**
+   * 出了件大事,看台上「轰」的一声。大事整个场地都听得见,只是远处小得多。
+   * `pick` 0..1 挑哪一段,`level` 0..1 多大声。
+   */
+  react(kind: 'cheer' | 'gasp', level: number, pick: number): void {
+    const names = kind === 'gasp' ? ['gasp'] : CROWD_SOUND.shots.filter((name) => name !== 'gasp');
+    const buffer = this.shots.get(names[Math.min(names.length - 1, Math.floor(pick * names.length))] as string);
+    if (buffer === undefined) return;
+    const C = CROWD_SOUND;
+    const { context } = this.bus;
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    gain.gain.value = C.shotGain * level * Math.max(C.shotFar, Math.sqrt(this.near));
+    source.buffer = buffer;
+    // 每次高低差一点点,同一段听不出是同一段。
+    source.playbackRate.value = 0.94 + 0.12 * ((pick * 7.3) % 1);
+    source.connect(gain);
+    gain.connect(this.shotGain);
+    source.onended = () => gain.disconnect();
+    source.start();
+  }
+
+  /** `duck` 0..1:解说在说话,观众小声一点。 */
+  update(closeness: number, excitement: number, context: AudioContext, duck = 0): void {
     const C = CROWD_SOUND;
     const now = context.currentTime;
     const near = clamp(closeness, 0, 1);
+    this.near = near;
+    const quiet = 1 - C.duck * duck;
     const mood = clamp(excitement, 0, 1);
-    this.bedGain.gain.setTargetAtTime(C.bedGain * near * (1 + C.bedLift * mood), now, C.bedSmoothing);
+    this.bedGain.gain.setTargetAtTime(quiet * C.bedGain * near * (1 + C.bedLift * mood), now, C.bedSmoothing);
     this.cheerGain.gain.setTargetAtTime(
-      C.cheerGain * mood * Math.sqrt(near),
+      quiet * C.cheerGain * mood * Math.sqrt(near),
       now,
       mood > this.lastExcitement ? C.attackSmoothing : C.releaseSmoothing,
     );
@@ -133,9 +188,20 @@ export class CrowdSound {
       node.stop();
       node.disconnect();
     }
+    this.shotGain.disconnect();
     this.bedGain.disconnect();
     this.cheerGain.disconnect();
   }
+}
+
+/** 录音循环:只转中间那个完整的周期,两头各 `loopPad` 秒是多抄的(`tools/sound/make_crowd.py`)。 */
+export function loopRecording(context: AudioContext, buffer: AudioBuffer): AudioBufferSourceNode {
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.loop = true;
+  source.loopStart = CROWD_SOUND.loopPad;
+  source.loopEnd = source.loopStart + Math.round(buffer.duration - 2 * CROWD_SOUND.loopPad);
+  return source;
 }
 
 /**

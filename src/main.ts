@@ -449,7 +449,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    * `AudioContext` 起不来,建了也是空跑。`rng.fork()` 排在 World 已经
    * 消耗完的那些 fork 之后,不影响赛道/地形/配色的既有随机数序列。
    */
-  const audio = testMode ? null : new AudioDirector(rng.fork(), findCrowdSources(stage.trackMesh));
+  const audio = testMode ? null : new AudioDirector(rng.fork(), findCrowdSources(stage.trackMesh), { night: stage.night, base: import.meta.env.BASE_URL });
 
   /*
    * 鼠标自由视角。测试模式不构造——`?test=1` 下不该有任何监听器改动相机,
@@ -676,6 +676,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         status.push(['Current lap', race.lapTime > 0 ? formatLap(race.lapTime) : '–'], ['Best lap', race.bestLapTime > 0 ? formatLap(race.bestLapTime) : '–']);
       }
       pauseMap?.update(hudFrame.cars);
+      audio?.pause();
       container.classList.add('is-paused');
       menu?.show(status);
     };
@@ -686,7 +687,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     };
     menu = new Menu(
       container,
-      { volume: audio?.masterVolume ?? AUDIO.masterVolume, muted: audio?.muted ?? false },
+      { volume: audio?.masterVolume ?? AUDIO.masterVolume, muted: audio?.muted ?? false, commentary: audio?.commentary ?? true },
       {
         onResume: () => {
           audio?.triggerUiClick();
@@ -718,6 +719,11 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           }
           audio.setMuted(!audio.muted);
           menu?.setMuted(audio.muted);
+        },
+        onToggleCommentary: () => {
+          if (audio === null) return;
+          audio.setCommentary(!audio.commentary);
+          menu?.setCommentary(audio.commentary);
         },
         onToggleDrivingLine: () => setLine(!lineOn),
         onToggleView: () => setView(!cockpitView),
