@@ -5,7 +5,9 @@ import { Rng } from '../../src/core/rng';
 import { Course } from '../../src/game/course';
 import { Ghost } from '../../src/game/ghost';
 import { Physics, initPhysics } from '../../src/game/physics';
+import { gridPose } from '../../src/game/startGrid';
 import { generateTrack } from '../../src/game/trackLayout';
+import { RACE_FORMAT } from '../../src/game/tuning';
 import { Vehicle } from '../../src/game/vehicle';
 import { createPalette } from '../../src/gfx/palette';
 
@@ -32,11 +34,8 @@ it('幽灵用同一段录制重放,跟玩家实际跑出来的落点一致', () 
   const course = new Course(layout, rng.fork());
   const palette = createPalette(rng.fork());
 
-  const start = layout.samples[0];
-  if (start === undefined) {
-    throw new Error('测试赛道没有采样点');
-  }
-  const startYaw = Math.atan2(start.tangentX, start.tangentZ);
+  const start = gridPose(layout, RACE_FORMAT.rivalCount);
+  const startYaw = start.yaw;
 
   const player = new Vehicle(course, new Physics());
   player.reset(start.x, start.z, startYaw);
@@ -84,10 +83,7 @@ it('放完录制后幽灵输出全零,不回绕,restartLap 才重新出发', () 
   const course = new Course(layout, rng.fork());
   const palette = createPalette(rng.fork());
 
-  const start = layout.samples[0];
-  if (start === undefined) {
-    throw new Error('测试赛道没有采样点');
-  }
+  const start = gridPose(layout, RACE_FORMAT.rivalCount);
 
   const recorder = new InputRecorder();
   const frame = createInputFrame();

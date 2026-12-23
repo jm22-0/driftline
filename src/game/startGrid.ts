@@ -1,19 +1,17 @@
 import { clamp } from '../core/mathx';
+import type { TrackLayout } from './trackLayout';
 import { RACE_FORMAT } from './tuning';
 
 /** 发车格离路面边缘至少留这么多(米),车身不压线。 */
 export const GRID_EDGE_MARGIN = 1.5;
 
 /**
- * 发车格:第 `slot` 位(0 = 玩家的杆位)相对起跑线的纵向后退距离与横向偏移。
+ * 发车格:第 `slot` 位(0 = 杆位,玩家在最后一位)相对起跑线的纵向后退距离与横向偏移。
  *
  * 两两一排交错(和真实发车格一样),不是一字纵队——纵队里后车全程被前车
  * 挡着,永远看不到超车。
  */
 export function gridSlot(slot: number): { back: number; lateral: number } {
-  // 杆位(玩家)留在中心线上。真实发车格杆位也是偏一侧的,但把玩家摆偏之后
-  // 一上来就得先并回赛道中间,而且「起跑在中心线」是既有截图测试钉住的行为
-  // (smoke.spec.ts「起跑时在赛道上」断言 |lateral| < 1)。对手才交错排开。
   if (slot <= 0) {
     return { back: 0, lateral: 0 };
   }
@@ -44,5 +42,22 @@ export function gridPlacement(
   return {
     back: Math.round(back / spacing) * spacing,
     lateral: clamp(lateral, -room, room),
+  };
+}
+
+/** 第 `slot` 位的车在世界里的位置和朝向。玩家、对手、幽灵都从这里拿。 */
+export function gridPose(layout: TrackLayout, slot: number): { x: number; z: number; yaw: number } {
+  const { samples, spacing, halfWidth } = layout;
+  const count = samples.length;
+  const { back, lateral } = gridPlacement(slot, spacing, halfWidth);
+  const sample = samples[((-Math.round(back / spacing) % count) + count) % count];
+  if (sample === undefined) {
+    return { x: 0, z: 0, yaw: 0 };
+  }
+  // 赛道右手法向 = (tangentZ, -tangentX)。
+  return {
+    x: sample.x + sample.tangentZ * lateral,
+    z: sample.z - sample.tangentX * lateral,
+    yaw: Math.atan2(sample.tangentX, sample.tangentZ),
   };
 }

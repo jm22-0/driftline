@@ -1851,6 +1851,9 @@ export const RACING_AI = {
   brakePerSpeed: 0.55,
   pedalHold: 0.2,
   coastBand: 0.4,
+  /** 起步守自己那条道,守到这个车速(m/s),最多守这么久(秒)。见 `RacingPilot.launch()`。 */
+  launchSpeed: 45,
+  launchTime: 9,
   /** 转向越多、油门给得越少(牵引力控制)。比 Autopilot 的 0.5 温和,那个太保守。 */
   tractionCut: 0.3,
   /*
@@ -1923,6 +1926,9 @@ export const RACING_AI = {
   /** 正在超的车横向离开多远(米)才算超出去了;选定一侧后最多允许挤多少(米)还不换边。 */
   rivalPassHold: 6,
   passSqueeze: 1,
+  /** 前后差不到 `sideReach` 米算并排(车长 4.4 米),横向至少给它留 `sideRoom` 米(车宽 1.9 米)。 */
+  sideReach: 6,
+  sideRoom: 2.7,
   /**
    * 「追不上前车」限速里留的跟车距离(米,车头到车头)。车长 4.2 米,
    * 留 8 米是贴着但不碰,见 `RacingPilot.blockerSpeedCap()`。

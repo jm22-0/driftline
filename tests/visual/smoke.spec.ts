@@ -2,6 +2,7 @@ import path from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
 import type { InputFrame } from '../../src/core/input';
+import { RACE_FORMAT, TRACK } from '../../src/game/tuning';
 import { OUTPUT_DIR, VISUAL_TEST_PORT, driveScene, previewUrl } from '../../scripts/harness';
 
 const BASE_URL = previewUrl(VISUAL_TEST_PORT);
@@ -162,7 +163,9 @@ test('渲染出有内容的画面,且页面没有报错', async ({ page }) => {
 
 test('油门真的能开动车,并且画面跟着变', async ({ page }) => {
   const problems = watchForProblems(page);
-  await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase' });
+  // 发车位在起跑线后面,弧长要减掉起点再比。
+  const start = await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase' });
+  const grid = start['arc'] ?? 0;
 
   const idle = await run(page, {}, 90);
   const idleStats = await shoot(page, 'smoke-idle.png');
@@ -178,8 +181,8 @@ test('油门真的能开动车,并且画面跟着变', async ({ page }) => {
   // - 理论位移: s(1.5s) = 0.5 * a * t² ≈ 0.5 * 6.94 * 1.5² = 7.81 m。
   // 旧阈值 (>15 m/s 与 >10 m) 对应 a ≥ 10.0 m/s² (0-100 仅需 2.7s 的超跑/直线加速赛车),
   // 与项目 4 秒写实 GT 赛车目标不符。因此严格严谨的阈值下界为 speed > 10 m/s, arc > 7 m。
-  expect(idle['arc'] ?? 99).toBeLessThan(1);
-  expect(moved['arc'] ?? 0).toBeGreaterThan(7);
+  expect((idle['arc'] ?? 99) - grid).toBeLessThan(1);
+  expect((moved['arc'] ?? 0) - grid).toBeGreaterThan(7);
   expect(moved['groundSpeed'] ?? 0).toBeGreaterThan(10);
   expect(movedStats.meanColor).not.toEqual(idleStats.meanColor);
   expect(problems).toEqual([]);
@@ -269,13 +272,17 @@ test('起跑时在赛道上,且圈计时从零开始', async ({ page }) => {
 
   expect(snapshot['onTrack']).toBe(1);
   expect(snapshot['laps']).toBe(0);
-  expect(Math.abs(snapshot['lateral'] ?? 99)).toBeLessThan(1);
-  // 出生在起跑线上, 无任何寄生力矩与溜车, 初始弧长精确为 0。
-  expect(snapshot['arc']).toBe(0);
+  // 玩家从最后一位发车:偏在一侧的格子里,前面的车都在。
+  expect(Math.abs(snapshot['lateral'] ?? 99)).toBeCloseTo(RACE_FORMAT.gridLateral, 1);
+  expect(snapshot['position']).toBe(snapshot['fieldSize']);
+  // 最后一排在起跑线后面。摆车吸附到采样点,差不过半个采样间距。
+  const lastRow = Math.ceil(RACE_FORMAT.rivalCount / 2) * RACE_FORMAT.gridRow;
+  expect(Math.abs((snapshot['playerDistance'] ?? 0) + lastRow)).toBeLessThan(TRACK.spacing);
 });
 
 test('起步静止半秒不溜车,弧长位移落在几何与沉降残差内', async ({ page }) => {
-  const idle = await driveScene(page, BASE_URL, { seed: SEED, frames: 30, camera: 'chase', input: {} });
+  const start = await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase' });
+  const idle = await run(page, {}, 30);
   // 阈值物理推导 (30 帧 = 0.5 秒, 零油门输入):
   // 1. 悬挂自然沉降: 刚出生在赛道上时, 4 个悬挂弹簧从初始状态沉降至静平衡行程, 导致车身在带坡度起跑线上产生约 0.003~0.010m 微小位移。
   // 2. 样条投影几何残差: Course.sample 三维 Catmull-Rom 样条弧长重采样切线投影存在约 0.001m 的离散几何残差。
@@ -286,7 +293,7 @@ test('起步静止半秒不溜车,弧长位移落在几何与沉降残差内', a
   //    - Seed 1337: 30 帧 arc = 0.0204 m (2.0 cm)
   //    - Seed 1:    30 帧 arc = 0.0459 m (4.6 cm)
   // 因此严格确立科学阈值上限 |arc| < 0.08 m (8 cm), 既严格拦截任何持续异常大溜车 bug, 又不拍脑袋设死。
-  expect(Math.abs(idle['arc'] ?? 99)).toBeLessThan(0.08);
+  expect(Math.abs((idle['arc'] ?? 99) - (start['arc'] ?? 0))).toBeLessThan(0.08);
 });
 
 test('沿赛道跑会推进弧长,且圈计时字段接通了', async ({ page }) => {

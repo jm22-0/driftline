@@ -14,7 +14,7 @@ import type { Color, Object3D } from 'three';
 import { rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
 import { applyTrackDamp } from '../gfx/trackMesh';
-import { gridPlacement } from './startGrid';
+import { gridPose } from './startGrid';
 import { findStartLamps, setStartLamps, startLampsLit } from '../gfx/startFacilities';
 import type { MeshStandardMaterial } from 'three';
 import { normalize01 } from '../core/mathx';
@@ -324,33 +324,21 @@ export class World {
 
     {
       /*
-       * 发车格。玩家占杆位(slot 0),对手依次往后排;两两一排交错开,
-       * 横向偏移压在半宽以内。上一版是「对手沿赛道往回退 20 米」的一字纵队,
-       * 多辆车之后那样排会全叠在同一条线上互相追尾。
+       * 发车格。对手从杆位往后排,最快的在最前;玩家排最后。玩家在杆位的话
+       * 一脚油门就没人了,整场只看得见空赛道。两两一排交错开,不是一字纵队。
        */
-      const { samples, spacing, halfWidth } = this.track;
-      const count = samples.length;
+      const track = this.track;
       const placeAt = (vehicle: Vehicle, slot: number): void => {
-        // 地上画的发车格读的是同一个函数(`trackMesh.ts`),车和格子才对得上。
-        const { back, lateral: offset } = gridPlacement(slot, spacing, halfWidth);
-        const behindIndex = ((-Math.round(back / spacing) % count) + count) % count;
-        const sample = samples[behindIndex];
-        if (sample === undefined) {
-          return;
-        }
-        // 赛道右手法向 = (tangentZ, -tangentX)。
-        vehicle.reset(
-          sample.x + sample.tangentZ * offset,
-          sample.z - sample.tangentX * offset,
-          Math.atan2(sample.tangentX, sample.tangentZ),
-        );
+        const pose = gridPose(track, slot);
+        vehicle.reset(pose.x, pose.z, pose.yaw);
       };
 
-      placeAt(this.vehicle, 0);
+      placeAt(this.vehicle, this.rivals.length);
       for (let i = 0; i < this.rivals.length; i++) {
         const rival = this.rivals[i];
         if (rival !== undefined) {
-          placeAt(rival, i + 1);
+          placeAt(rival, i);
+          this.rivalPilots[i]?.launch(rival);
         }
       }
     }

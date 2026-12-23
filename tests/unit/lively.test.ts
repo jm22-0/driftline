@@ -70,4 +70,23 @@ describe('场面', () => {
       expect(course.surfaceEdgeDistance(p.x, p.z)).toBeGreaterThan(0.5);
     }
   });
+
+  it('起步先守住自己那条道,不一窝蜂往走线上挤', () => {
+    for (const seed of [7, 42, 135]) {
+      const world = new World(new Rng(seed), 'race', { skipCountdown: true });
+      const input = createInputFrame();
+      const grid = world.rivals.map((r) => r.lateral);
+      let bumps = 0;
+      for (let i = 0; i < 300; i++) {
+        world.update(input, DT);
+        for (const rival of world.rivals) if (rival.bumpSpeed > 0.5) bumps++;
+      }
+      expect(bumps, `seed ${seed}`).toBe(0);
+      world.rivals.forEach((rival, i) => {
+        expect(Math.abs(rival.lateral - (grid[i] ?? 0)), `seed ${seed} 第 ${i} 台`).toBeLessThan(1);
+        // 都是全油门出去的,没有谁还趴在原地。
+        expect(rival.groundSpeed, `seed ${seed} 第 ${i} 台`).toBeGreaterThan(30);
+      });
+    }
+  });
 });
