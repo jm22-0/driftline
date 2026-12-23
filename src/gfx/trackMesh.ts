@@ -18,6 +18,7 @@ import { RACE_FORMAT, TRACK, WEATHER } from '../game/tuning';
 import { racingLine } from '../game/racingLine';
 import { gridPlacement } from '../game/startGrid';
 import { createBrakeBoards } from './brakeBoards';
+import { createTrackLettering } from './trackLettering';
 import { createStartFacilities } from './startFacilities';
 import { createLandscape } from './landscape';
 import { createSurroundings, planSurroundings } from './surroundings';
@@ -140,6 +141,7 @@ export function createTrackMesh(
   // 不消耗随机数:放在最后也不影响前面几样拿到的随机序列。
   group.add(createBrakeBoards(course, pit));
   group.add(createStartFacilities(course, palette, pit));
+  group.add(createTrackLettering(course, 'DRIFTLINE'));
   group.add(createTrackside(course, palette, pit));
   group.add(createSurroundings(course, pit));
   group.add(createLandscape(course, palette, pit, planSurroundings(course, pit)));
@@ -293,6 +295,9 @@ export function rubberLine(course: Course): { offset: Float32Array; strength: Fl
   return { offset, strength };
 }
 
+/** 路缘外绿漆带的绝对反照率(线性):晒褪了色的路面漆,不是荧光绿。 */
+const APRON_GREEN: readonly [number, number, number] = [0.045, 0.16, 0.07];
+
 /** 路面标线着色器的参数。导出给单测核对:数值要和设计意图一致。 */
 export interface RoadMarkingUniforms {
   /** 路面半宽(米):边线的外沿、路肩的起点。 */
@@ -411,6 +416,7 @@ function applyRoadMarkings(material: MeshStandardMaterial, course: Course, palet
     shader.uniforms['uMarkKerbWidth'] = { value: u.kerbWidth };
     shader.uniforms['uMarkKerbStripe'] = { value: u.kerbStripeLength };
     shader.uniforms['uMarkKerbRed'] = { value: new Color(...u.kerbRedAlbedo) };
+    shader.uniforms['uMarkApron'] = { value: new Color(...APRON_GREEN) };
     shader.uniforms['uMarkLength'] = { value: u.trackLength };
     shader.uniforms['uMarkGrid'] = { value: u.gridSlots.map(([arc, lateral]) => new Vector2(arc, lateral)) };
     shader.uniforms['uMarkGridReach'] = { value: u.gridReach };
@@ -457,6 +463,7 @@ uniform vec3 uMarkAsphalt;
 uniform float uMarkKerbWidth;
 uniform float uMarkKerbStripe;
 uniform vec3 uMarkKerbRed;
+uniform vec3 uMarkApron;
 uniform float uMarkLength;
 uniform vec2 uMarkGrid[${GRID_SLOTS}];
 uniform vec3 uMarkGridBox;
@@ -608,6 +615,11 @@ float looseGround = 0.0;
   float white = clamp((wave - 0.5) / max(fwidth(wave), 1e-4) + 0.5, 0.0, 1.0);
   vec3 kerbColor = mix(uMarkKerbRed, uMarkPaint, white);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * kerbColor * paintGrain, kerbBand * kerbOn);
+
+  // 红白条外面的绿漆带:刷在硬边上,靠外的一侧被带上来的碎石盖掉一些。
+  float apron = markBand(side, uMarkHalfWidth + uMarkKerbWidth, uMarkHalfWidth + uMarkKerbWidth + ${TRACK.kerbMargin.toFixed(3)});
+  float apronWear = 0.45 + 0.5 * smoothstep(0.2, 0.55, wearNoise(vec2(arc * 0.5, lateral * 2.3)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * uMarkApron * paintGrain, apron * kerbOn * apronWear * (1.0 - looseGround));
 
   // 边线:紧贴路面边缘内侧。漆面只透出一部分颗粒。
   float edge = markBand(side, uMarkHalfWidth - uMarkEdgeWidth, uMarkHalfWidth) * lineEnabled;

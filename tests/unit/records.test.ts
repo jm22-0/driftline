@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   GHOST_PHYSICS_REVISION,
+  TRACK_REVISION,
   clearAllRecords,
   clearRecord,
   decodeGhostInput,
@@ -128,13 +129,23 @@ describe('Records 存储与持久化', () => {
     }
   });
 
+  it('旧赛道上跑的成绩不算数:同一个编号已经换了形状', () => {
+    for (const track of [undefined, TRACK_REVISION - 1]) {
+      store.set('driftline:record:3', JSON.stringify({ bestLapTime: 41, bestSectorTimes: [0, 20], track }));
+      expect(loadRecord(3)).toBeNull();
+    }
+    // 在新赛道上跑出来的(哪怕更慢)能存下来、读得回来。
+    saveRecord(3, { bestLapTime: 80, bestSectorTimes: [0, 40] });
+    expect(loadRecord(3)?.bestLapTime).toBe(80);
+  });
+
   it('saveRecord/loadRecord 原样透传 ghostInput,旧记录没有这个字段也能读', () => {
     const encoded = encodeGhostInput(Int8Array.from([127, 0, -127, 0]));
     saveRecord(1, { bestLapTime: 30, bestSectorTimes: [0, 15], ghostInput: encoded });
     expect(loadRecord(1)?.ghostInput).toBe(encoded);
 
     // 没有 ghostInput 字段的旧记录(M4 之前存的)按「没有幽灵」处理,不是错误。
-    store.set('driftline:record:2', JSON.stringify({ bestLapTime: 20, bestSectorTimes: [0, 10] }));
+    store.set('driftline:record:2', JSON.stringify({ bestLapTime: 20, bestSectorTimes: [0, 10], track: TRACK_REVISION }));
     const legacy = loadRecord(2);
     expect(legacy).not.toBeNull();
     expect(legacy?.ghostInput).toBeUndefined();

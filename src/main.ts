@@ -1,7 +1,7 @@
 import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { loadSkyPhoto, PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U } from './gfx/skyPhoto';
 import { ACESFilmicToneMapping, type Color, PCFSoftShadowMap, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
-import { decodeGhostInput, loadRecord, setStorageEnabled } from './game/records';
+import { decodeGhostInput, loadDrivingLine, loadRecord, saveDrivingLine, setStorageEnabled } from './game/records';
 import {
   type InputFrame,
   KeyboardInput,
@@ -470,6 +470,13 @@ async function boot(container: HTMLDivElement): Promise<void> {
    */
   let menu: Menu | null = null;
   if (!testMode) {
+    let lineOn = loadDrivingLine();
+    const setLine = (on: boolean): void => {
+      lineOn = on;
+      world.showDrivingLine(on);
+      menu?.setDrivingLine(on);
+      saveDrivingLine(on);
+    };
     menu = new Menu(
       container,
       seed,
@@ -507,10 +514,17 @@ async function boot(container: HTMLDivElement): Promise<void> {
           audio.setMuted(!audio.muted);
           menu?.setMuted(audio.muted);
         },
+        onToggleDrivingLine: () => setLine(!lineOn),
       },
     );
 
+    setLine(lineOn);
+
     window.addEventListener('keydown', (event) => {
+      if (event.code === 'KeyL' && !event.repeat) {
+        setLine(!lineOn);
+        return;
+      }
       if (event.code !== 'Escape') {
         return;
       }

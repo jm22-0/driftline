@@ -22,6 +22,9 @@ export interface RacingLine {
   readonly centre: Float32Array;
 }
 
+/** 高过任何车能跑到的速度(m/s):直道上「没有限制」用它表示。 */
+const SPEED_CEILING = 200;
+
 const cache = new WeakMap<TrackLayout, RacingLine>();
 
 /** 同一份布局只算一次:三辆对手、路面痕迹、行车线共用。 */
@@ -140,4 +143,23 @@ export function cornerSpeed(kappa: number, grip: number): number {
 export function parallelCurvature(line: RacingLine, row: number, offset: number): number {
   const kappa = line.centre[row] ?? 0;
   return Math.abs(kappa) / Math.max(0.3, 1 + kappa * offset);
+}
+
+/**
+ * 每一行最快能开多少(m/s):弯速,加上「来得及刹到后面那个弯」的限制。
+ *
+ * `pace` 同 `RacingPilot` 的 aggression。倒着扫两圈:起点也得接上下一圈的第一个弯。
+ */
+export function speedProfile(layout: TrackLayout, pace: number): Float32Array {
+  const { curvature } = racingLine(layout);
+  const n = curvature.length;
+  const out = new Float32Array(n);
+  const gain = 2 * RACING_AI.brakeAccel * pace * layout.spacing;
+  let next: number = SPEED_CEILING;
+  for (let i = n * 2 - 1; i >= 0; i--) {
+    const row = i % n;
+    next = Math.min(cornerSpeed(curvature[row] ?? 0, pace), Math.sqrt(next * next + gain), SPEED_CEILING);
+    out[row] = next;
+  }
+  return out;
 }

@@ -41,6 +41,8 @@ export class Stage {
   readonly pitLane: PitLane | null;
   /** 路面网格(起跑灯、湿度要从它上面找)。`flat` 场地下是 null。 */
   readonly trackMesh: Group | null;
+  /** 赛道几何。`flat` 场地下是 null。 */
+  readonly course: Course | null;
   readonly kind: CourseKind;
 
   constructor(rng: Rng, kind: CourseKind = 'race') {
@@ -70,6 +72,7 @@ export class Stage {
       const course = new Course(layout, rng.fork(), pitLane);
       this.track = layout;
       this.field = course;
+      this.course = course;
       this.pitLane = pitLane;
       this.scene.add(createTerrainMesh(course, rng.fork(), palette));
       this.trackMesh = createTrackMesh(course, rng.fork(), palette, pitLane);
@@ -78,6 +81,7 @@ export class Stage {
       const field = new Heightfield(rng.fork());
       this.track = null;
       this.field = field;
+      this.course = null;
       this.pitLane = null;
       this.trackMesh = null;
       this.scene.add(createGround(field, rng.fork(), palette));

@@ -22,7 +22,15 @@ export interface LapRecord {
   ghostInput?: string | undefined;
   /** 录这段输入时的 `GHOST_PHYSICS_REVISION`。对不上的幽灵不放,成绩照样保留。 */
   ghostPhysics?: number | undefined;
+  /** 跑这一圈时的 `TRACK_REVISION`。 */
+  track?: number | undefined;
 }
+
+/**
+ * 赛道生成改过几版。同一个编号换了形状之后,旧圈速是在另一条赛道上跑的:留着的话
+ * 最佳成绩永远破不了,新圈也就存不下来。**改了会让同 seed 赛道变样的东西,就把它加一。**
+ */
+export const TRACK_REVISION = 2;
 
 /**
  * 车辆物理改过几版。幽灵只存输入、靠重算还原,物理一变,旧输入跑出来就是另一条线,
@@ -114,6 +122,25 @@ export function getStorageEnabled(): boolean {
   return storageEnabled;
 }
 
+const DRIVING_LINE_KEY = 'driftline:driving-line';
+
+/** 行车线开没开。没设过算开:第一次玩的人最需要它。 */
+export function loadDrivingLine(): boolean {
+  try {
+    return getStorage()?.getItem(DRIVING_LINE_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function saveDrivingLine(on: boolean): void {
+  try {
+    getStorage()?.setItem(DRIVING_LINE_KEY, on ? '1' : '0');
+  } catch {
+    // 存不下就只在这一局里生效。
+  }
+}
+
 /** 读取指定 seed 赛道的最佳成绩。不存在或解析失败时返回 null。 */
 export function loadRecord(seed: number): LapRecord | null {
   const storage = getStorage();
@@ -136,6 +163,9 @@ export function loadRecord(seed: number): LapRecord | null {
       Array.isArray((data as LapRecord).bestSectorTimes)
     ) {
       const parsed = data as LapRecord;
+      if (parsed.track !== TRACK_REVISION) {
+        return null;
+      }
       return {
         bestLapTime: parsed.bestLapTime,
         bestSectorTimes: parsed.bestSectorTimes.map((t) => (typeof t === 'number' && t >= 0 ? t : 0)),
@@ -166,6 +196,7 @@ export function saveRecord(seed: number, record: LapRecord): boolean {
       bestLapTime: record.bestLapTime,
       bestSectorTimes: record.bestSectorTimes,
       updatedAt: Date.now(),
+      track: TRACK_REVISION,
       ghostInput: record.ghostInput,
       ghostPhysics: record.ghostInput === undefined ? undefined : GHOST_PHYSICS_REVISION,
     };
