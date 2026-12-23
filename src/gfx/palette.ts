@@ -53,11 +53,13 @@ export interface Palette {
   themeName: string;
 }
 
+/** 玩家车漆的色相:高原蓝。 */
+const PLAYER_HUE = 0.628;
+
 interface Theme {
   name: string;
   /** 地形基色(线性空间)。 */
   terrain: readonly [number, number, number];
-  craftHue: number;
 }
 
 /**
@@ -65,9 +67,9 @@ interface Theme {
  * 玄武岩 0.08 上下 —— 都比「好看的颜色」暗得多,这正是写实的一部分。
  */
 const THEMES: readonly Theme[] = [
-  { name: '荒漠', terrain: [0.29, 0.22, 0.14], craftHue: 0.55 },
-  { name: '高原岩地', terrain: [0.19, 0.19, 0.17], craftHue: 0.08 },
-  { name: '火山', terrain: [0.08, 0.07, 0.07], craftHue: 0.11 },
+  { name: '荒漠', terrain: [0.29, 0.22, 0.14] },
+  { name: '高原岩地', terrain: [0.19, 0.19, 0.17] },
+  { name: '火山', terrain: [0.08, 0.07, 0.07] },
 ];
 
 export function createPalette(rng: Rng): Palette {
@@ -123,8 +125,9 @@ export function createPalette(rng: Rng): Palette {
     // 金属材质下基色是**反射的色调**而不是亮度,所以要比直觉暗:
     // 上一版取 0.34 亮度,配上高强度太阳和 IBL 直接过曝成一片惨白。
     // 电介质车漆下基色直接决定车身颜色,可以给足饱和度。
-    craftHull: new Color().setHSL(theme.craftHue, 0.55, 0.16),
-    craftAccent: new Color().setHSL(theme.craftHue, 0.45, 0.26),
+    // 玩家的车固定是蓝色,和参照的那台 A110 一样;原来跟着地貌换色,换张图就认不出自己的车。
+    craftHull: new Color().setHSL(PLAYER_HUE, 0.95, 0.23),
+    craftAccent: new Color().setHSL(PLAYER_HUE, 0.45, 0.26),
     craftGlow: new Color().setHSL(0.55, 0.9, 0.62),
   };
 }

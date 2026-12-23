@@ -57,13 +57,13 @@ interface Shapes {
 
 const FRONT_LAMPS: Readonly<Record<string, (s: Shapes) => void>> = {
   MID(s) {
-    s.projector(0.675, 0.668, 0.056);
-    s.chromeRing(0.675, 0.668, 0.093, 0.0055);
-    s.drlRing(0.675, 0.668, 0.078, 0.0038);
-    s.projector(0.475, 0.605, 0.033);
-    s.chromeRing(0.475, 0.605, 0.056, 0.004);
-    s.drlDot(0.433, 0.578, 0.008);
-    s.gloss(AMBER, [[0.72, 0.6], [0.745, 0.618]], 0.007, 0.45);
+    s.projector(0.675, 0.662, 0.046);
+    s.chromeRing(0.675, 0.664, 0.082, 0.004);
+    s.drlRing(0.675, 0.664, 0.07, 0.0042);
+    // 圆灯一圈亮环,是这台车夜里最好认的地方。
+    s.projector(0.475, 0.612, 0.026);
+    s.drlRing(0.475, 0.612, 0.044, 0.0036);
+    s.gloss(AMBER, [[0.725, 0.694], [0.755, 0.7]], 0.005, 0.45);
   },
   MID_TRACK(s) {
     s.projector(0.685, 0.69, 0.052);

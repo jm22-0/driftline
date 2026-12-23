@@ -74,13 +74,17 @@ export interface CarStyle {
   readonly back: readonly Graphic[];
   /** 侧面的黑色件或进气口 [z, 离地高度]。 */
   readonly vents: readonly { readonly part: Part; readonly shape: Line; readonly round?: number; readonly recess: number }[];
+  /** 机盖上的出风口 [|x|, z],左右镜像。 */
+  readonly hood?: readonly { readonly shape: Line; readonly round?: number; readonly recess: number }[];
+  /** 装 Blender 建的空力套件(`gfx/carAero.ts`)。模型拿不到时退回 `splitter` 那一套。 */
+  readonly aero?: boolean;
   readonly wing: 'none' | 'gt' | 'deck' | 'roof';
   /** 前唇、侧裙这类赛道套件。 */
   readonly splitter: boolean;
   readonly exhaust: { readonly x: readonly number[]; readonly height: number; readonly radius: number };
   readonly wheel: {
     /** 辐条排布,造型在 `carWheels.ts`。 */
-    readonly kind: 'twin' | 'ten' | 'five' | 'y' | 'mesh' | 'austin';
+    readonly kind: 'twin' | 'ten' | 'five' | 'y' | 'fork' | 'mesh' | 'austin';
     /** 轮圈和辐条侧面的漆色(线性)。 */
     readonly color: readonly [number, number, number];
     /** 辐条正面和外唇:车亮面轮毂比侧面亮,单色轮毂和 `color` 一样。 */
@@ -107,6 +111,16 @@ const disc = (x: number, y: number, r: number): Pick<Graphic, 'shape' | 'round'>
   round: r,
 });
 
+/**
+ * 躺在斜面上的圆灯在正视图里的轮廓。正视图上直接画正圆,落到往后倒的机盖上会拉成水滴。
+ * `slant` 是横向走到边上时跟着翼子板抬多少。
+ */
+const oval = (x: number, y: number, rx: number, slant: number, ry: number): Line =>
+  Array.from({ length: 24 }, (_, i) => {
+    const a = (i / 24) * Math.PI * 2;
+    return [x + Math.cos(a) * rx, y + Math.cos(a) * slant + Math.sin(a) * ry];
+  });
+
 /** 中后置双座:Alpine A110(2017),高 1.252 m。机盖低、座舱靠前、溜背落到鸭尾。玩家开的这台。 */
 const MID: CarStyle = {
   reference: { car: 'Alpine A110 (2017)', height: 1.252 },
@@ -121,15 +135,15 @@ const MID: CarStyle = {
   tumblehome: 0.5,
   bow: [0.2, 0.1],
   glass: { screen: 0.27, rear: [-0.72, -1.52], side: { front: [1.0, 0.4], rear: [-0.98, -0.62] }, pillars: [], top: 0.075 },
-  blackRoof: false,
+  blackRoof: true,
   doors: [[[0.72, 0.3], [0.78, 0.55], [0.7, 1.2], [-0.42, 1.2], [-0.46, 0.8], [-0.34, 0.42], [-0.2, 0.3]]],
   seat: 0,
   upholstery: [0.2, 0.075, 0.03],
   face: [
-    { part: Part.Lamp, ...disc(0.675, 0.668, 0.102), recess: 0.11, detail: 0.028 },
-    { part: Part.Lamp, ...disc(0.475, 0.605, 0.064), recess: 0.11, detail: 0.028 },
-    { part: Part.Grille, shape: [[0, 0.2], [0.44, 0.2], [0.5, 0.31], [0.4, 0.37], [0, 0.38]], round: 0.015, recess: 0.08 },
-    { part: Part.Grille, shape: [[0.6, 0.23], [0.76, 0.25], [0.77, 0.4], [0.64, 0.37]], round: 0.015, recess: 0.064 },
+    { part: Part.Lamp, shape: oval(0.675, 0.666, 0.104, 0.026, 0.046), recess: 0.09, detail: 0.018 },
+    { part: Part.Lamp, shape: oval(0.475, 0.612, 0.064, -0.006, 0.034), recess: 0.09, detail: 0.018 },
+    { part: Part.Grille, shape: [[0, 0.2], [0.5, 0.2], [0.555, 0.29], [0.47, 0.36], [0, 0.375]], round: 0.015, recess: 0.09 },
+    { part: Part.Grille, shape: [[0.645, 0.215], [0.765, 0.245], [0.785, 0.43], [0.7, 0.4]], round: 0.015, recess: 0.064 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.165) },
   ],
   back: [
@@ -140,10 +154,15 @@ const MID: CarStyle = {
     { part: Part.Trim, shape: [[0, 0.435], [0.11, 0.435], [0.19, 0.39], [0.54, 0.39], [0.6, 0.2], [0, 0.2]], recess: 0.23, on: [Part.Paint, Part.Trim], detail: 0.03 },
   ],
   vents: [{ part: Part.Grille, shape: [[-0.52, 0.86], [-0.7, 0.86], [-0.8, 0.72], [-0.62, 0.6]], round: 0.01, recess: 0.07 }],
+  hood: [
+    { shape: [[0, 1.62], [0.27, 1.605], [0.33, 1.62], [0.3, 1.67], [0, 1.688]], round: 0.008, recess: 0.05 },
+    { shape: [[0.2, 1.31], [0.44, 1.34], [0.41, 1.44], [0.25, 1.42]], round: 0.01, recess: 0.055 },
+  ],
+  aero: true,
   wing: 'none',
-  splitter: false,
+  splitter: true,
   exhaust: { x: [0], height: 0.37, radius: 0.055 },
-  wheel: { kind: 'twin', color: SILVER, face: MACHINED, caliper: BLUE },
+  wheel: { kind: 'fork', color: BLACK, face: [0.045, 0.045, 0.05], caliper: BLUE },
 };
 
 /** 中置双座的赛道版:Porsche 718 Cayman GT4,高 1.269 m。黑顶、三个进气口、大尾翼。 */

@@ -41,6 +41,7 @@ import type { GroundQuery } from './groundQuery';
 import { Physics } from './physics';
 import { Race } from './race';
 import { Blimp } from '../gfx/blimp';
+import { CarReflections } from '../gfx/carReflections';
 import { Cockpit, type CockpitModel, wheelAngle } from '../gfx/cockpit';
 import { createCockpitReadings } from '../gfx/cockpitScreens';
 import { DrivingLine } from '../gfx/drivingLine';
@@ -154,6 +155,7 @@ export class World {
   readonly pit = new PitStop();
 
   private readonly craft: Craft;
+  private readonly reflections: CarReflections;
   private readonly cockpitCamera = new CockpitCamera();
   private cockpit: Cockpit | null = null;
   private readonly cockpitReadings = createCockpitReadings();
@@ -271,6 +273,7 @@ export class World {
       this.rivalCrafts.push(craft);
       this.scene.add(craft.group);
     }
+    this.reflections = new CarReflections([this.craft, ...this.rivalCrafts].map((c) => c.group));
     for (let i = 0; i <= this.rivals.length; i++) {
       const smoke = new CarSmoke();
       this.smokes.push(smoke);
@@ -596,6 +599,11 @@ export class World {
   setLookAngles(yaw: number, pitch: number, dt: number): void {
     this.chase.setLookAngles(yaw, pitch, dt);
     this.cockpitCamera.setLookAngles(yaw, pitch, dt);
+  }
+
+  /** 重拍车身倒影。`whole` 给测试用:一次拍齐,画面才和帧数无关。 */
+  renderReflections(renderer: WebGLRenderer, whole: boolean): void {
+    this.reflections.update(renderer, this.scene, this.craft.group.position, whole);
   }
 
   private presentCockpit(): void {

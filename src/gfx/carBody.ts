@@ -197,10 +197,13 @@ export function bodyHalfSection(shape: BodyShape, z: number): Vector2[] {
 }
 
 /** 轮拱口的唇边:口沿保持原来的宽度,外面一圈往里压出一道沟,翼子板才有厚度。 */
-function archRelief(x: number, y: number, z: number): number {
+function archRelief(shape: BodyShape, x: number, y: number, z: number): number {
   if (x < 0.6) return x;
+  // 沟只压在侧面上。压过肩线会把翼子板顶也推歪,反射一扭一扭的,像化了的蜡。
+  const belt = shape.shoulder(z);
+  const side = 1 - smooth(belt - 0.17, belt - 0.08, y);
   const d = (Math.hypot(y - WHEEL_Y, Math.abs(z) - HALF_BASE) - ARCH_R - 0.062) / 0.03;
-  return x - 0.016 * Math.exp(-d * d);
+  return x - 0.016 * side * Math.exp(-d * d);
 }
 
 /** 半截面 → 整圈(镜像),去掉中线上重复的两个点。 */
@@ -215,7 +218,7 @@ function mirrorRing(half: readonly RingPoint[]): RingPoint[] {
 
 /** 截面往里缩 `d`(沿截面自己的法线),给两端倒圆角用。 */
 function inset(half: readonly Vector2[], d: number): Vector2[] {
-  return half.map((p, i) => {
+  const moved = half.map((p, i) => {
     const a = half[Math.max(0, i - 1)] as Vector2;
     const b = half[Math.min(half.length - 1, i + 1)] as Vector2;
     const tx = b.x - a.x;
@@ -224,6 +227,25 @@ function inset(half: readonly Vector2[], d: number): Vector2[] {
     // 从底部逆时针走,里侧在行进方向左边。
     return new Vector2(Math.max(0, p.x - (ty / l) * d), p.y + (tx / l) * d);
   });
+  // 拐角处的点比 `d` 还密,往里一缩就前后调了个儿,端面上折出一条反着的细褶。调了个儿的并成一点。
+  const groups: { from: number; to: number; at: Vector2 }[] = [];
+  moved.forEach((p, i) => {
+    let g = { from: i, to: i, at: p.clone() };
+    for (let last = groups[groups.length - 1]; last !== undefined; last = groups[groups.length - 1]) {
+      const a = half[last.to] as Vector2;
+      const b = half[g.from] as Vector2;
+      if ((b.x - a.x) * (g.at.x - last.at.x) + (b.y - a.y) * (g.at.y - last.at.y) > 0.05 * a.distanceToSquared(b)) break;
+      const n = last.to - last.from + 1;
+      const m = g.to - g.from + 1;
+      g = { from: last.from, to: g.to, at: last.at.multiplyScalar(n).addScaledVector(g.at, m).divideScalar(n + m) };
+      groups.pop();
+    }
+    groups.push(g);
+  });
+  // 首尾两点钉在中线上,左右两半才合得拢。
+  (groups[0] as { at: Vector2 }).at.x = 0;
+  (groups[groups.length - 1] as { at: Vector2 }).at.x = 0;
+  return groups.flatMap((g) => Array.from({ length: g.to - g.from + 1 }, () => g.at.clone()));
 }
 
 const BODY_STATIONS = 80;
@@ -302,7 +324,7 @@ class EndZone {
     for (let k = 0; k < this.count; k++) {
       const z = this.from + (this.limit(k) - this.from) * t;
       const p = this.point(z, k);
-      out.push([archRelief(p.x, p.y, z), p.y, z]);
+      out.push([archRelief(this.shape, p.x, p.y, z), p.y, z]);
     }
     return out;
   }
@@ -335,7 +357,7 @@ export function createBodyGeometry(shape: BodyShape): BufferGeometry {
   const reach = FRONT - END_REACH;
   for (let i = 0; i <= BODY_STATIONS; i++) {
     const z = -reach + (2 * reach * i) / BODY_STATIONS;
-    rings.push(mirrorRing(bodyHalfSection(shape, z).map((p) => [archRelief(p.x, p.y, z), p.y, z])));
+    rings.push(mirrorRing(bodyHalfSection(shape, z).map((p) => [archRelief(shape, p.x, p.y, z), p.y, z])));
   }
   for (let i = 1; i <= END_STATIONS; i++) rings.push(mirrorRing(front.ring(i / END_STATIONS)));
   rings.push(...front.cap());
@@ -422,6 +444,12 @@ function bodyRegions(shape: BodyShape): Region[] {
     const field = (p: ShellPoint): number => Math.max(f(p.z, height(p)), 0.3 - Math.abs(p.nx));
     regions.push({ part: Part.Trim, field, detail: 0.025 });
     regions.push({ part: v.part, field: (p) => field(p) + 0.012, on: [Part.Trim], detail: 0.025, recess: v.recess, recessAxis: 0 });
+  }
+  // 机盖上的出风口:从上往下看的轮廓,往下凹。
+  for (const v of style.hood ?? []) {
+    const f = polygonField(v.shape, v.round ?? 0);
+    const field = (p: ShellPoint): number => Math.max(f(Math.abs(p.x), p.z), 0.35 - p.ny);
+    regions.push({ part: Part.Trim, field, detail: 0.02, recess: v.recess, recessAxis: 1 });
   }
   return regions;
 }

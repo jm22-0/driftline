@@ -181,7 +181,7 @@ function leatherGrain(): DataTexture {
 }
 
 /** 斜纹碳纤维:2×2 斜纹,一格是一束丝。颜色和法线各一张。 */
-function carbonWeave(): { readonly map: DataTexture; readonly normal: DataTexture } {
+export function carbonWeave(): { readonly map: DataTexture; readonly normal: DataTexture } {
   const n = 64;
   const tow = n / 4;
   const warp = (x: number, y: number): boolean => (((Math.floor(x / tow) + Math.floor(y / tow)) % 4) + 4) % 4 < 2;
@@ -200,7 +200,7 @@ function carbonWeave(): { readonly map: DataTexture; readonly normal: DataTextur
 }
 
 /** 盒式投影的 uv,单位是米:模型里只带遮蔽贴图那套 uv。 */
-function detailUv(g: BufferGeometry): void {
+export function detailUv(g: BufferGeometry): void {
   const p = g.getAttribute('position');
   const n = g.getAttribute('normal');
   const uv = new Float32Array(p.count * 2);

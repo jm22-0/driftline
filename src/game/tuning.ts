@@ -271,6 +271,21 @@ export const CAMERA = {
   lookFocusAngle: 0.3,
 } as const;
 
+/** 车身倒影,实现见 `gfx/carReflections.ts`。 */
+export const REFLECTIONS = {
+  /** 立方体每面的像素。滤波会再糊一层,再大也看不出来。 */
+  size: 256,
+  /** 每帧拍几面。60 帧下拍齐一圈要 50 毫秒。 */
+  facesPerFrame: 2,
+  near: 0.3,
+  far: 3000,
+  /** 探头离车身原点多高(米):齐腰线。 */
+  height: 0.35,
+  strength: 0.8,
+  /** 截图模式里挪动超过这么远才重拍(米)。 */
+  stillWithin: 6,
+} as const;
+
 /** 第一人称视角。实现见 `cockpitCamera.ts` 和 `gfx/cockpit.ts`。 */
 export const COCKPIT = {
   /** 驾驶员眼睛,车体坐标(米):左舵,头枕前面、车顶下 20 厘米。 */

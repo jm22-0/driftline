@@ -26,6 +26,7 @@ import { findCrowdSources } from './gfx/crowdSources';
 import { TouchOverlay, shouldShowTouchControls } from './game/touchOverlay';
 import { type PerfLevel, PerfGovernor } from './core/perfGovernor';
 import { Hud } from './game/hud';
+import { loadAero } from './gfx/carAero';
 import { loadCockpit } from './gfx/cockpit';
 import { MouseLook } from './core/mouseLook';
 import { CAMERA } from './game/tuning';
@@ -131,6 +132,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
   // 实拍贴图和物理并行下载;造 Stage 之前必须到齐,否则会先用程序化贴图造出来。
   const photosReady = loadPhotoSurfaces(import.meta.env.BASE_URL);
   const skyPhotoReady = loadSkyPhoto(import.meta.env.BASE_URL);
+  const aeroReady = loadAero(import.meta.env.BASE_URL);
   if (testMode) {
     await physicsReady;
   }
@@ -158,7 +160,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
   renderer.shadowMap.type = PCFSoftShadowMap;
   container.append(renderer.domElement);
 
-  await photosReady;
+  await Promise.all([photosReady, aeroReady]);
   const rng = new Rng(seed);
   const stage = new Stage(rng, courseKind);
   // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
@@ -447,8 +449,9 @@ async function boot(container: HTMLDivElement): Promise<void> {
   // 路面状态一局之内不变,开局写一次就行(见 `Hud.setTrackState()`)。
   readout?.setTrackState(world.weather);
 
-  // 后视镜是画面里的一张贴图,要赶在整帧之前画好。
+  // 倒影和后视镜都是画面里的贴图,要赶在整帧之前画好。
   const draw = (): void => {
+    world.renderReflections(renderer, testMode);
     world.renderMirrors(renderer);
     post.render(world.camera);
   };
@@ -456,7 +459,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
   // 速度缓冲只画标记过的子树。
   post.markMoving(world.movingGroups);
 
-  // 精细座舱约 3 MB,不挡首屏:测试模式里等它到齐再开始,实际游玩时到了再换上。
+  // 精细座舱约 4 MB,不挡首屏:测试模式里等它到齐再开始,实际游玩时到了再换上。
   const cockpitReady = loadCockpit(import.meta.env.BASE_URL)
     .then((model) => {
       if (model !== null) post.markMoving([world.installCockpit(model)]);
