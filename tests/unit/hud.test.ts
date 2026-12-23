@@ -279,7 +279,6 @@ describe('HUD 与小地图 UI 逻辑', () => {
       place: 'High Atlas',
       country: 'Morocco',
       flag: 'ma',
-      at: [31.3, -6.2],
       terrain: 'Desert',
       theme: '荒漠',
       targetLapTime: 67.06,

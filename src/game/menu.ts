@@ -1,22 +1,83 @@
 /**
- * 暂停/设置菜单。DOM overlay,和 `Hud` 一样不往 canvas 里排文字。
+ * 暂停菜单。DOM overlay,和 `Hud` 一样不往 canvas 里排文字。
  *
- * 选赛道不在这里:「Change circuit」回到启动界面(`start/startScreen.ts`),那边有地球和明细。
- * 原来的种子输入框和精选赛道按钮由人类要求去掉(「不需要写什么 seed 多少多少」)。
+ * 版式和启动界面(`start/startScreen.ts`)是一家:左下一列大字的操作,底是停住的那一帧
+ * (虚化压暗)。右边是比赛停在什么状态、和几个马上生效的设置。
+ *
+ * 选赛道不在这里:「Change circuit」回到启动界面,那边有地球和明细。
  */
-import { HUD_TUNING } from './tuning';
+import { clamp } from '../core/mathx';
+import { element } from './hudDom';
 
 export interface MenuAudioState {
   volume: number;
   muted: boolean;
 }
 
+/** 抬头那几行。没有对应赛场(自己填的种子)就不显示名字。 */
+export interface MenuCircuit {
+  readonly name: string;
+  readonly place: string;
+  readonly flag: string;
+  /** 赛道图,由外面画好。 */
+  readonly map: Element | null;
+}
+
+/** 停下来那一刻的比赛状态:[说明, 数值]。 */
+export type MenuStatus = readonly (readonly [label: string, value: string])[];
+
+const KEYS: readonly (readonly [keys: readonly string[], what: string])[] = [
+  [['W'], 'Throttle'],
+  [['S'], 'Brake, reverse'],
+  [['A', 'D'], 'Steer'],
+  [['Space'], 'Brake'],
+  [['C'], 'Camera'],
+  [['L'], 'Driving line'],
+  [['Esc'], 'Resume'],
+];
+
+/** 两选一的开关:两块并排,选中的那块是白的。 */
+class Choice {
+  readonly root = element('div', 'menu-setting');
+  private readonly options: readonly HTMLButtonElement[];
+  private chosen = -1;
+
+  constructor(label: string, names: readonly [string, string], onToggle: () => void) {
+    const group = element('div', 'menu-choice');
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', label);
+    this.options = names.map((name, i) => {
+      const button = element('button', 'menu-option', name);
+      button.type = 'button';
+      button.setAttribute('role', 'radio');
+      button.addEventListener('click', () => {
+        if (i !== this.chosen) onToggle();
+      });
+      return button;
+    });
+    group.append(...this.options);
+    this.root.append(element('span', 'menu-label', label), group);
+  }
+
+  set(chosen: number): void {
+    this.chosen = chosen;
+    this.options.forEach((button, i) => {
+      button.className = i === chosen ? 'menu-option is-on' : 'menu-option';
+      button.setAttribute('aria-checked', String(i === chosen));
+    });
+  }
+}
+
 export class Menu {
   private readonly root: HTMLDivElement;
+  private readonly actions: readonly HTMLButtonElement[];
   private readonly volumeInput: HTMLInputElement;
-  private readonly lineButton: HTMLButtonElement;
+  private readonly volumeText: HTMLSpanElement;
   private readonly muteButton: HTMLButtonElement;
-  private readonly viewButton: HTMLButtonElement;
+  private readonly line: Choice;
+  private readonly view: Choice;
+  private readonly statusValues = new Map<string, HTMLElement>();
+  private readonly statusList = element('dl', 'menu-status');
   private open = false;
 
   constructor(
@@ -31,92 +92,101 @@ export class Menu {
       onToggleDrivingLine: () => void;
       onToggleView: () => void;
     },
+    circuit: MenuCircuit | null = null,
   ) {
-    this.root = document.createElement('div');
+    this.root = element('div', 'menu-overlay');
     this.root.id = 'menu-overlay';
-    this.root.className = 'menu-overlay';
     this.root.hidden = true;
+    this.root.setAttribute('role', 'dialog');
+    this.root.setAttribute('aria-modal', 'true');
+    this.root.setAttribute('aria-label', 'Paused');
 
-    const card = document.createElement('div');
-    card.className = 'menu-card';
+    const action = (extra: string, text: string, run: () => void): HTMLButtonElement => {
+      const button = element('button', `menu-button${extra}`, text);
+      button.type = 'button';
+      button.addEventListener('click', run);
+      return button;
+    };
+    const resume = action(' menu-button-primary', 'Resume', () => callbacks.onResume());
+    this.actions = [
+      resume,
+      action('', 'Restart race', () => callbacks.onRestart()),
+      action(' menu-circuit-button', 'Change circuit', () => callbacks.onChangeCircuit()),
+    ];
 
-    const title = document.createElement('h1');
-    title.className = 'menu-title';
-    title.textContent = 'PAUSED';
+    const main = element('div', 'menu-main');
+    if (circuit !== null) {
+      const where = element('p', 'menu-where');
+      where.append(element('span', `menu-flag flag-${circuit.flag}`), element('span', '', `${circuit.name}, ${circuit.place}`));
+      main.append(where);
+    }
+    main.append(element('h1', 'menu-title', 'Paused'), ...this.actions);
 
-    const resumeButton = document.createElement('button');
-    resumeButton.type = 'button';
-    resumeButton.className = 'menu-button menu-button-primary';
-    resumeButton.textContent = 'Resume (Esc)';
-    resumeButton.addEventListener('click', () => callbacks.onResume());
+    this.view = new Choice('Camera', ['Chase', 'Cockpit'], () => callbacks.onToggleView());
+    this.line = new Choice('Driving line', ['Off', 'On'], () => callbacks.onToggleDrivingLine());
 
-    const restartButton = document.createElement('button');
-    restartButton.type = 'button';
-    restartButton.className = 'menu-button';
-    restartButton.textContent = 'Restart race';
-    restartButton.addEventListener('click', () => callbacks.onRestart());
-
-    const circuitButton = document.createElement('button');
-    circuitButton.type = 'button';
-    circuitButton.className = 'menu-button menu-circuit-button';
-    circuitButton.textContent = 'Change circuit';
-    circuitButton.addEventListener('click', () => callbacks.onChangeCircuit());
-
-    const volumeRow = document.createElement('div');
-    volumeRow.className = 'menu-volume-row';
-
-    const volumeLabel = document.createElement('label');
-    volumeLabel.className = 'menu-label';
-    volumeLabel.textContent = 'VOLUME';
-    volumeLabel.htmlFor = 'menu-volume-input';
-
-    this.volumeInput = document.createElement('input');
+    this.volumeInput = element('input', 'menu-volume-input');
     this.volumeInput.id = 'menu-volume-input';
     this.volumeInput.type = 'range';
-    this.volumeInput.className = 'menu-volume-input';
     this.volumeInput.min = '0';
     this.volumeInput.max = '1';
     this.volumeInput.step = '0.01';
     this.volumeInput.value = String(audio.volume);
+    this.volumeText = element('span', 'menu-volume-value');
     this.volumeInput.addEventListener('input', () => {
       const volume = Number.parseFloat(this.volumeInput.value);
       if (Number.isFinite(volume)) {
+        this.showVolume(volume);
         callbacks.onVolumeChange(volume);
       }
     });
-
-    this.muteButton = document.createElement('button');
+    this.showVolume(audio.volume);
+    this.muteButton = element('button', 'menu-mute');
     this.muteButton.type = 'button';
-    this.muteButton.className = 'menu-button menu-button-small';
-    this.muteButton.textContent = audio.muted ? 'Unmute' : 'Mute';
     this.muteButton.addEventListener('click', () => callbacks.onToggleMute());
+    const volumeLabel = element('label', 'menu-label', 'Volume');
+    volumeLabel.htmlFor = this.volumeInput.id;
+    const volumeRow = element('div', 'menu-setting menu-volume-row');
+    volumeRow.append(volumeLabel, this.volumeInput, this.volumeText, this.muteButton);
 
-    this.lineButton = document.createElement('button');
-    this.lineButton.type = 'button';
-    this.lineButton.className = 'menu-button menu-button-small menu-line-button';
-    this.lineButton.addEventListener('click', () => callbacks.onToggleDrivingLine());
-    this.setDrivingLine(true);
+    const side = element('div', 'menu-side');
+    const race = element('div', 'menu-race');
+    if (circuit !== null && circuit.map !== null) race.append(circuit.map);
+    race.append(this.statusList);
+    const settings = element('div', 'menu-settings');
+    settings.append(this.view.root, this.line.root, volumeRow);
+    const keys = element('div', 'menu-keys');
+    for (const [caps, what] of KEYS) {
+      const item = element('span', 'menu-key');
+      item.append(...caps.map((cap) => element('kbd', '', cap)), element('span', '', what));
+      keys.append(item);
+    }
+    side.append(race, settings, keys);
 
-    this.viewButton = document.createElement('button');
-    this.viewButton.type = 'button';
-    this.viewButton.className = 'menu-button menu-button-small menu-line-button';
-    this.viewButton.addEventListener('click', () => callbacks.onToggleView());
-    this.setCockpitView(false);
-
-    volumeRow.append(volumeLabel, this.volumeInput, this.muteButton);
-
-    const help = document.createElement('p');
-    help.className = 'menu-help';
-    help.textContent = HUD_TUNING.controlsHelp;
-
-    card.append(title, resumeButton, restartButton, circuitButton, volumeRow, this.viewButton, this.lineButton, help);
-    this.root.append(card);
+    this.root.append(main, side);
+    this.root.addEventListener('keydown', (event) => this.navigate(event));
     parent.append(this.root);
+    this.setMuted(audio.muted);
+    this.setDrivingLine(true);
+    this.setCockpitView(false);
   }
 
-  show(): void {
+  show(status: MenuStatus = []): void {
     this.open = true;
+    for (const [label, value] of status) {
+      let node = this.statusValues.get(label);
+      if (node === undefined) {
+        node = element('dd', '');
+        this.statusValues.set(label, node);
+        const cell = element('div', '');
+        cell.append(element('dt', '', label), node);
+        this.statusList.append(cell);
+      }
+      node.textContent = value;
+    }
     this.root.hidden = false;
+    // 键盘党按完 Esc 手还在键盘上:上下选、回车确认。
+    this.actions[0]?.focus();
   }
 
   hide(): void {
@@ -142,14 +212,30 @@ export class Menu {
   }
 
   setDrivingLine(on: boolean): void {
-    this.lineButton.textContent = `Driving Line: ${on ? 'On' : 'Off'}`;
+    this.line.set(on ? 1 : 0);
   }
 
   setCockpitView(on: boolean): void {
-    this.viewButton.textContent = `Camera: ${on ? 'Cockpit' : 'Chase'}`;
+    this.view.set(on ? 1 : 0);
   }
 
   dispose(): void {
     this.root.remove();
+  }
+
+  private showVolume(volume: number): void {
+    const percent = Math.round(volume * 100);
+    this.volumeText.textContent = String(percent);
+    // Safari 的滑块没有「已经滑过的那段」,用渐变画。
+    this.volumeInput.setAttribute('style', `--filled: ${percent}%`);
+  }
+
+  private navigate(event: KeyboardEvent): void {
+    const step = event.code === 'ArrowDown' || event.code === 'KeyS' ? 1 : event.code === 'ArrowUp' || event.code === 'KeyW' ? -1 : 0;
+    if (step === 0) return;
+    const stops = [...this.root.querySelectorAll<HTMLElement>('button, input')];
+    const from = stops.findIndex((node) => node === document.activeElement);
+    stops[clamp(from + step, 0, stops.length - 1)]?.focus();
+    event.preventDefault();
   }
 }

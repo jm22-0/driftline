@@ -254,6 +254,7 @@ export class World {
         new RacingPilot(
           track as TrackLayout,
           RACING_AI.defaultAggression - i * RACING_AI.aggressionSpread,
+          i,
         ),
       );
       // 只给 AI 开卡住检测:玩家停车是合法操作,见 TrackRecovery 的构造注释。

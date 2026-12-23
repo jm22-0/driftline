@@ -41,17 +41,17 @@ import { AudioDirector } from './audio/director';
 import { findCrowdSources } from './gfx/crowdSources';
 import { TouchOverlay, shouldShowTouchControls } from './game/touchOverlay';
 import { type PerfLevel, PerfGovernor } from './core/perfGovernor';
-import { Hud } from './game/hud';
+import { Hud, formatLap } from './game/hud';
+import { Minimap } from './game/hudMap';
 import { loadAero } from './gfx/carAero';
 import { loadCockpit } from './gfx/cockpit';
 import { MouseLook } from './core/mouseLook';
 import { CAMERA } from './game/tuning';
-import { prefersReducedMotion } from './core/reducedMotion';
 import { Menu } from './game/menu';
 import { initPhysics, isPhysicsReady } from './game/physics';
 import { Stage } from './game/stage';
 import { startStagePreview } from './gfx/stagePreview';
-import { dissolve, flyIn } from './start/flyIn';
+import { dissolve, flyIn, placement } from './start/flyIn';
 import { StartScreen } from './start/startScreen';
 import { type CourseKind, World } from './game/world';
 import './style.css';
@@ -154,10 +154,7 @@ interface Prepared {
 }
 
 /** 从启动界面进来时,开跑之前先把镜头飞过来。 */
-interface Arrival {
-  /** 底下已经画好第一帧,可以把盖在上面的启动界面揭掉了。 */
-  readonly reveal: () => void;
-}
+type Arrival = Pick<StartScreen, 'land' | 'follow' | 'leave' | 'outline'>;
 
 function createRenderer(container: HTMLDivElement): WebGLRenderer {
   const renderer = new WebGLRenderer({
@@ -287,6 +284,11 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     await compiled;
     target.dispose();
     if (!alive()) return discard();
+    await breathe();
+    // 在地球底下先整张画一遍:贴图和网格这时上传,点了「Race」就不用再等。
+    world.renderReflections(renderer, false);
+    post.render(world.chase.camera);
+    if (!alive()) return discard();
     return { seed, rng, renderer, stage, post, world };
   };
   const begin = (seed: number): Promise<Prepared | null> => {
@@ -303,18 +305,18 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     // 等镜头落稳再动手:造赛道会占住主线程,按钮在那一下点了没反应。
     onSelect: (seed) => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => begin(seed).catch(showFatal), 1500);
+      timer = window.setTimeout(() => begin(seed).catch(showFatal), 1000);
     },
     onBack: () => window.clearTimeout(timer),
   });
   document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
 
   const seed = await screen.chosen;
-  // 云没盖满之前先别占主线程,界面收场的动画还在走。
-  await screen.covered;
+  // 让界面先动起来再占主线程。
+  await new Promise((resolve) => setTimeout(resolve, 60));
   const prepared = await begin(seed);
   if (prepared === null) throw new Error('赛道没有造出来');
-  await boot(container, prepared, { reveal: () => screen.leave() });
+  await boot(container, prepared, screen);
 }
 
 /** 让浏览器喘口气:处理积压的点击、画一帧。 */
@@ -614,7 +616,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     .catch((error: unknown) => {
       console.warn('座舱装不上,第一人称用简单内饰:', error);
     });
-  // 座舱在飞行途中换上会顿一下,从启动界面进来时趁云还盖着等它到齐。
+  // 座舱在飞行途中换上会顿一下,从启动界面进来时趁地球还盖着等它到齐。
   if (testMode || arrival !== null) await cockpitReady;
 
   /*
@@ -634,10 +636,16 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
   let arriving = arrival !== null;
   let enterCockpit = (): void => {};
   if (!testMode) {
+    // 暂停时没有下一帧了:设置改了要自己补画一张。改窗口大小会清空画布,也一样。
+    const redrawIfPaused = (): void => {
+      if (menu?.isOpen === true) draw();
+    };
+    window.addEventListener('resize', redrawIfPaused);
     let lineOn = loadDrivingLine();
     const setLine = (on: boolean): void => {
       lineOn = on;
       world.showDrivingLine(on);
+      redrawIfPaused();
       menu?.setDrivingLine(on);
       saveDrivingLine(on);
     };
@@ -647,9 +655,31 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       mouseLook?.reset();
       world.setCameraPreset(on ? 'cockpit' : 'chase');
       world.present(1);
+      redrawIfPaused();
       container.classList.toggle('is-cockpit', on);
       menu?.setCockpitView(on);
       saveCockpitView(on);
+    };
+    const curated = getCuratedTrack(seed);
+    const pauseMap = world.track === null ? null : new Minimap(world.track.samples, world.pitLane, world.liveries.map(hudColor));
+    const pause = (): void => {
+      loop.stop();
+      const { race, session, standings } = world;
+      const row = standings?.rowOf('player');
+      const status: [string, string][] = [];
+      if (row !== undefined && row !== null && standings !== null) status.push(['Position', `${row.position} / ${standings.rows.length}`]);
+      if (race !== null) {
+        if (session !== null) status.push(['Lap', `${Math.min(race.laps + 1, session.totalLaps)} / ${session.totalLaps}`]);
+        status.push(['Current lap', race.lapTime > 0 ? formatLap(race.lapTime) : '–'], ['Best lap', race.bestLapTime > 0 ? formatLap(race.bestLapTime) : '–']);
+      }
+      pauseMap?.update(hudFrame.cars);
+      container.classList.add('is-paused');
+      menu?.show(status);
+    };
+    const resume = (): void => {
+      container.classList.remove('is-paused');
+      menu?.hide();
+      loop.start();
     };
     menu = new Menu(
       container,
@@ -657,8 +687,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       {
         onResume: () => {
           audio?.triggerUiClick();
-          menu?.hide();
-          loop.start();
+          resume();
         },
         onRestart: () => {
           // 开始按钮自己解锁一次,不指望 pointerdown 冒泡到 window 那个监听器
@@ -669,8 +698,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           world.spawnAtStart();
           world.chase.snapTo(world.vehicle);
           hudCar.tripMetres = 0;
-          menu?.hide();
-          loop.start();
+          resume();
         },
         // 整页重来:World 只在进场时造一次。先淡到太空的底色,启动界面就从那片黑里亮起来。
         onChangeCircuit: () => {
@@ -691,6 +719,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         onToggleDrivingLine: () => setLine(!lineOn),
         onToggleView: () => setView(!cockpitView),
       },
+      curated === null ? null : { name: curated.name, place: curated.place, flag: curated.flag, map: pauseMap?.element ?? null },
     );
 
     setLine(lineOn);
@@ -714,13 +743,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         return;
       }
       event.preventDefault();
-      if (menu?.isOpen) {
-        menu.hide();
-        loop.start();
-      } else {
-        menu?.show();
-        loop.stop();
-      }
+      if (menu?.isOpen) resume();
+      else pause();
     });
 
     /*
@@ -864,10 +888,24 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     if (arrival !== null) {
       // 点过「Race」,浏览器已经准许出声。
       audio?.resume();
-      const flight = flyIn(world.chase.camera, world.vehicle.position, draw, prefersReducedMotion());
-      draw(flight.camera);
-      arrival.reveal();
-      await flight.done;
+      const goal = world.chase.camera;
+      // 着色器和贴图趁地球还盖着先上好,不然镜头一动就卡。
+      draw(goal);
+      const from = await arrival.land();
+      if (from === null || world.track === null) {
+        arrival.leave();
+      } else {
+        await flyIn({
+          renderer,
+          scene: world.scene,
+          goal,
+          car: world.vehicle.position,
+          where: placement(world.track, arrival.outline),
+          from,
+          draw,
+          globe: (pose, opacity) => arrival.follow(pose, opacity),
+        });
+      }
       if (world.cameraPreset !== 'cockpit' && loadCockpitView()) {
         dissolve(renderer.domElement, container);
         enterCockpit();

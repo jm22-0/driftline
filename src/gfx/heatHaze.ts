@@ -1,6 +1,9 @@
 import { Vector4 } from 'three';
 import { HAZE_SPOTS } from './carEffects';
 
+/** 景物最多被推开多远(热气半径的几成)。0.075 的时候车尾像隔着一层水(人类:「热浪太强烈了」)。 */
+const HAZE_SHIFT = '0.026';
+
 /**
  * 排气口后面的热浪:热空气折射率不一样,后面的景物会抖。
  *
@@ -47,7 +50,7 @@ export const HeatHazeShader = {
         if (inside <= 0.0) continue;
         vec2 q = d * 4.5 + vec2(float(i) * 7.0, -time * 7.0);
         vec2 wave = vec2(noise(q), noise(q + 31.7)) + 0.5 * vec2(noise(q * 2.3), noise(q * 2.3 + 11.1)) - 0.75;
-        shift += wave * inside * s.w * s.z * 0.075 / vec2(aspect, 1.0);
+        shift += wave * inside * s.w * s.z * ${HAZE_SHIFT} / vec2(aspect, 1.0);
       }
       gl_FragColor = texture2D(tDiffuse, clamp(vUv + shift, 0.0, 1.0));
     }`,

@@ -5,7 +5,7 @@ import { Autopilot } from '../../src/game/autopilot';
 import { Course } from '../../src/game/course';
 import { CURATED_TRACKS } from '../../src/game/curatedTracks';
 import { Physics, initPhysics } from '../../src/game/physics';
-import { racingLine } from '../../src/game/racingLine';
+import { habitLine, racingLine } from '../../src/game/racingLine';
 import { RacingPilot } from '../../src/game/racingPilot';
 import { type TrackLayout, generateTrack } from '../../src/game/trackLayout';
 import { RACING_AI } from '../../src/game/tuning';
@@ -498,5 +498,28 @@ describe('瞄点不许跑到路面外', () => {
       );
     }
     expect(limit).toBeLessThanOrEqual(pilot.lineRoom);
+  });
+});
+
+describe('对手各走各的线', () => {
+  const layoutOf = (seed: number): ReturnType<typeof generateTrack> => {
+    const rng = new Rng(seed);
+    rng.fork();
+    return generateTrack(rng.fork());
+  };
+
+  it('每个车手都和地上画的那条线不一样,彼此也不一样,而且都在路面里', () => {
+    // 人类:「不要让这个人机车完全跟这个地上的那个线走」。
+    const layout = layoutOf(110);
+    const lines = [racingLine(layout), ...[0, 1, 2, 3, 4, 5, 6].map((driver) => habitLine(layout, driver))];
+    const apart = (a: Float32Array, b: Float32Array): number => a.reduce((sum, v, i) => sum + Math.abs(v - (b[i] ?? 0)), 0) / a.length;
+    lines.forEach((a, i) => {
+      for (const v of a.offset) expect(Math.abs(v)).toBeLessThanOrEqual(layout.halfWidth - 1);
+      lines.slice(i + 1).forEach((b) => expect(apart(a.offset, b.offset)).toBeGreaterThan(0.5));
+    });
+  });
+
+  it('同一个车手每次都是同一条线', () => {
+    expect(habitLine(layoutOf(135), 3).offset).toEqual(habitLine(layoutOf(135), 3).offset);
   });
 });

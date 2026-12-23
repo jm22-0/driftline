@@ -1,12 +1,14 @@
 import {
   CLOUD_FRAGMENT,
   EARTH_FRAGMENT,
+  GLOW_SPAN,
   LINE_FRAGMENT,
   LINE_VERTEX,
   PIN_FRAGMENT,
   PIN_VERTEX,
   SCREEN_VERTEX,
 } from './globeShaders';
+import type { Place } from './places';
 import { type TrackInfo, trackInfo } from './trackInfo';
 
 /** 主线程 → 地球。 */
@@ -17,15 +19,32 @@ export type GlobeCommand =
   | { readonly type: 'hover'; readonly index: number }
   | { readonly type: 'focus'; readonly index: number }
   | { readonly type: 'browse' }
+  /** 确认了:镜头开始往下推,等 `land`。 */
   | { readonly type: 'dive' }
+  /** 真赛道画好了。把现在的机位报回来(`pose`),之后每帧由主线程发机位。 */
+  | { readonly type: 'land' }
+  | { readonly type: 'pose'; readonly pose: Pose }
   | { readonly type: 'drag'; readonly x: number; readonly y: number }
   | { readonly type: 'release' }
   | { readonly type: 'stop' };
 
+/** 镜头相对赛道的位置。地球和真赛道用同一套量,两边才叠得上。 */
+export interface Pose {
+  /** 离赛道中心多远,单位是赛道半径(中心到最远处)。 */
+  readonly distance: number;
+  /** 从正上方往后仰多少(弧度)。 */
+  readonly tilt: number;
+  /** 画面朝上的方向:从正北往东转多少(弧度)。 */
+  readonly turn: number;
+  /** 赛道中心在画面上偏多少(半屏)。 */
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface GlobeOptions {
   /** 贴图目录,带结尾的斜杠,必须是绝对地址(后台线程里相对地址的基准不一样)。 */
   readonly assets: string;
-  readonly circuits: readonly { readonly seed: number; readonly at: readonly [number, number] }[];
+  readonly circuits: readonly Place[];
   /** 系统开了「减少动态效果」:镜头直接到位,不飞。 */
   readonly still: boolean;
 }
@@ -35,22 +54,24 @@ export type GlobeReport =
   | { readonly type: 'info'; readonly index: number; readonly info: TrackInfo }
   /** 每个赛场 [x, y, 可见度],x/y 是 0~1 的屏幕位置。 */
   | { readonly type: 'pins'; readonly pins: Float32Array }
-  /** 云已经盖满画面。 */
-  | { readonly type: 'covered' }
+  /** 答 `land`。`speed` 是 ln(distance) 每秒变多少,`at` 是报的那一刻(Unix 毫秒)。 */
+  | { readonly type: 'pose'; readonly pose: Pose; readonly speed: number; readonly at: number }
   | { readonly type: 'failed'; readonly reason: string };
 
 type Vec = [number, number, number];
 
 const RAD = Math.PI / 180;
 /** 竖直视野的一半的正切。 */
-const LENS = Math.tan(17 * RAD);
+export const LENS = Math.tan(17 * RAD);
+/** 窄屏要把视野拉宽多少,赛道才放得下。 */
+export const widenFor = (aspect: number): number => Math.max(1, 1.05 / aspect);
 const FAR = 4.15;
-const NEAR = 1.4;
-/** 赛道画在球面上有多大(弧度)。按真实比例画只有一个像素的几百分之一。 */
-const TRACK_SIZE = 0.062;
-const TRACK_LIFT = 0.011;
-/** 赛道的起伏放大几倍。照实画看不出来。 */
-const RELIEF = 3;
+/** 看明细时离赛道中心多远(赛道半径的倍数)。每条画的大小不一样,这样在画面上才一样大。 */
+const NEAR = 10.5;
+/** 确认之后推到多近停着等。再近,真赛道那边地形的边就露出来了。 */
+const HOLD = 5.2;
+/** 线离地面多高(地球半径)。高了会浮起来,太低又会和球面打架。 */
+const TRACK_LIFT = 0.00012;
 
 const add = (a: Vec, b: Vec, k: number): Vec => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -91,8 +112,9 @@ interface Program {
 
 interface Track {
   readonly ribbon: WebGLVertexArrayObject;
-  readonly curtain: WebGLVertexArrayObject;
   readonly count: number;
+  readonly glow: WebGLTexture;
+  readonly outline: Float32Array;
 }
 
 /**
@@ -110,7 +132,7 @@ export class Globe {
   private readonly pinArray: WebGLVertexArrayObject;
   private readonly pinState: WebGLBuffer;
   private readonly pinData: Float32Array<ArrayBuffer>;
-  private readonly places: readonly { lat: number; lon: number; point: Vec }[];
+  private readonly places: readonly { lat: number; lon: number; point: Vec; seed: number; size: number; patch: Place['patch'] }[];
   private readonly tracks: (Track | null)[];
   private readonly dayMap: WebGLTexture;
   private readonly dataMap: WebGLTexture;
@@ -139,11 +161,13 @@ export class Globe {
   private dragging = false;
   private heading = 0;
   private reveal = 0;
-  private cover = 0;
   private diving = 0;
-  private rush = 0;
+  private driven: Pose | null = null;
+  /** 选中那个赛场的高清地表:是谁的、淡进来几成。 */
+  private patchOf = -1;
+  private patchShown = 0;
+  private readonly patchMap: WebGLTexture;
   private dawn = 0;
-  private reported = false;
   private time = 0;
   private last = 0;
   private handle = 0;
@@ -168,7 +192,7 @@ export class Globe {
     this.earth = this.compile(SCREEN_VERTEX, EARTH_FRAGMENT);
     this.line = this.compile(LINE_VERTEX, LINE_FRAGMENT);
     this.pin = this.compile(PIN_VERTEX, PIN_FRAGMENT);
-    this.places = options.circuits.map(({ at }) => ({ lat: at[0] * RAD, lon: at[1] * RAD, point: onGlobe(at[0] * RAD, at[1] * RAD) }));
+    this.places = options.circuits.map(({ at, seed, size, patch }) => ({ seed, size, patch, lat: at[0] * RAD, lon: at[1] * RAD, point: onGlobe(at[0] * RAD, at[1] * RAD) }));
     this.highlight = this.places.map(() => new Spring(0));
     this.tracks = this.places.map(() => null);
 
@@ -186,6 +210,7 @@ export class Globe {
     this.dayMap = this.blank([5, 14, 30, 255]);
     this.dataMap = this.blank([0, 0, 0, 255]);
     this.cloudMap = this.blank([0, 0, 0, 255]);
+    this.patchMap = this.blank([0, 0, 0, 255]);
     this.paintClouds();
     if (options.still) this.dawn = 1;
     void this.load();
@@ -225,6 +250,7 @@ export class Globe {
         this.mode = 'focus';
         this.focused = message.index;
         this.heading = -0.5;
+        void this.loadPatch(message.index);
         break;
       case 'browse':
         this.mode = 'browse';
@@ -233,6 +259,21 @@ export class Globe {
         break;
       case 'dive':
         this.mode = 'dive';
+        break;
+      case 'land': {
+        const size = this.places[this.focused]?.size ?? 1;
+        const pose: Pose = {
+          distance: Math.exp(this.far.value) / size,
+          tilt: this.tilt.value,
+          turn: this.heading * this.near.value,
+          x: this.shiftX.value,
+          y: this.shiftY.value,
+        };
+        this.report({ type: 'pose', pose, speed: this.far.speed, at: Date.now() });
+        break;
+      }
+      case 'pose':
+        this.driven = message.pose;
         break;
       case 'drag':
         if (this.mode === 'dive') break;
@@ -276,13 +317,13 @@ export class Globe {
       this.pending = null;
     }
     const gap = this.last === 0 ? 16 : now - this.last;
-    // 云盖满之后只剩等赛道造好。分辨率降到底还画不动的机器,把时间让给造赛道,云慢点飘就慢点飘。
+    // 推到跟前之后只剩等赛道造好。分辨率降到底还画不动的机器,把时间让给造赛道。
     if (this.diving > 2.5 && this.scale <= 0.3 && gap > 100) setTimeout(() => (this.handle = requestAnimationFrame(this.frame)), 1500);
     else this.handle = requestAnimationFrame(this.frame);
     this.last = now;
     this.pace(gap);
     // 卡了一大下之后别让镜头瞬移过去。
-    this.step(Math.min(gap / 1000, 0.05), Math.min(gap / 1000, 0.5));
+    this.step(Math.min(gap / 1000, 0.05));
     this.draw();
     this.pending = this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     this.gl.flush();
@@ -303,20 +344,19 @@ export class Globe {
     this.slow = 0;
   }
 
-  /** `real` 是没怎么掐过的真实时长:进云是玩家在等的,机器再慢也不能跟着拖长。 */
-  private step(dt: number, real: number): void {
+  private step(dt: number): void {
     this.time += dt;
     this.dawn = Math.min(1, this.dawn + dt / 2.6);
     const place = this.places[this.focused];
     const focus = this.mode !== 'browse' && place !== undefined;
     let far = Math.log(FAR - 1);
+    const near = place?.size ?? 1;
     let tilt = 0;
     if (focus) {
       this.goalLat = place.lat;
       this.goalLon = place.lon;
-      if (!this.dragging) this.heading += dt * 0.055;
+      if (!this.dragging && this.mode === 'focus') this.heading += dt * 0.055;
       tilt = 0.72;
-      far = Math.log(NEAR - 1);
     } else if (!this.dragging) {
       // 松手之后靠惯性再转一会儿,没人管的时候慢慢自转。
       const idle = this.hovered < 0 ? 0.045 : 0;
@@ -328,22 +368,15 @@ export class Globe {
     if (focus) {
       // 离得远先拔高再落下去,贴着地面平移会晕。
       const away = Math.hypot(this.goalLon - this.lon.value, this.goalLat - this.lat.value);
-      far = Math.log(NEAR - 1 + Math.min(2.4, away * 1.7));
+      far = Math.log(near * NEAR + Math.min(2.4, away * 1.7));
       tilt *= Math.max(0, 1 - away * 2.5);
     }
-    let pace = this.mode === 'browse' ? (this.dragging ? 0.12 : 0.75) : 0.62;
+    const pace = this.mode === 'browse' ? (this.dragging ? 0.12 : 0.75) : 0.62;
     if (this.mode === 'dive') {
-      far = Math.log(0.012);
-      tilt = 0.1;
-      pace = 0.9;
-      this.rush += dt * (1 + this.rush * 0.6) * (this.rush < 2.6 ? 1 : 2.6 / this.rush);
-      // 先扑近一点再进云,太空里不该飘着云。
-      this.diving += real;
-      if (this.diving > 0.55) this.cover = Math.min(1, this.cover + real / 1.35);
-      if (this.cover >= 1 && !this.reported) {
-        this.reported = true;
-        this.report({ type: 'covered' });
-      }
+      // 赛道还没造好也不停下来,一直慢慢往前推;造好了由主线程接过去(`pose`)。
+      this.diving += dt;
+      far = Math.log(near * (HOLD + 1.3 * Math.exp(-this.diving / 6)));
+      tilt = 0.5;
     }
     const layoutX = this.mode === 'dive' ? 0 : this.layoutX;
     const layoutY = this.mode === 'dive' ? 0 : this.layoutY;
@@ -352,7 +385,7 @@ export class Globe {
     }
     this.lat.to(this.goalLat, pace, dt);
     this.lon.to(this.goalLon, pace, dt);
-    this.far.to(far, this.time < 3 ? 1.5 : this.mode === 'browse' ? 0.8 : 0.72, dt);
+    this.far.to(far, this.time < 3 ? 1.5 : this.mode === 'browse' ? 0.8 : this.mode === 'dive' ? 0.95 : 0.72, dt);
     this.tilt.to(tilt, 0.9, dt);
     this.shiftX.to(layoutX, 0.8, dt);
     this.shiftY.to(layoutY, 0.8, dt);
@@ -360,6 +393,16 @@ export class Globe {
     this.sunLon.to(focus ? 38 * RAD : 64 * RAD, 1.4, dt);
     // 镜头快到了才开始画赛道。
     if (focus && this.near.value > 0.8) this.reveal = Math.min(1, this.reveal + dt / (this.options.still ? 0.01 : 1.9));
+    if (this.driven !== null) {
+      const { distance, tilt: lean, turn, x, y } = this.driven;
+      this.far.snap(Math.log(distance * near));
+      this.tilt.snap(lean);
+      this.heading = turn;
+      this.near.snap(1);
+      this.shiftX.snap(x);
+      this.shiftY.snap(y);
+    }
+    if (this.patchOf === this.focused && focus) this.patchShown = Math.min(1, this.patchShown + dt / 0.7);
     this.highlight.forEach((spring, i) => spring.to(i === this.hovered || (focus && i === this.focused) ? 1 : 0, 0.25, dt));
   }
 
@@ -378,8 +421,8 @@ export class Globe {
     const right = unit(cross(fwd, ahead));
     const up = cross(right, fwd);
     const aspect = this.canvas.width / this.canvas.height;
-    // 竖屏按宽度取景,不然地球两边都出画。冲进云里时视野拉宽。
-    const widen = Math.max(1, 1.05 / aspect) ** (1 - 0.5 * this.near.value) * (1 + 0.5 * this.cover);
+    // 竖屏按宽度取景,不然地球两边都出画。
+    const widen = widenFor(aspect) ** (1 - 0.5 * this.near.value);
     const lens: [number, number] = [LENS * aspect * widen, LENS * widen];
     const shift: [number, number] = [this.shiftX.value, this.shiftY.value];
     const sun = onGlobe(lat * 0.4 + 16 * RAD, lon + this.sunLon.value);
@@ -400,27 +443,48 @@ export class Globe {
     const at = this.earth.at;
     gl.uniform3fv(at['sun'] ?? null, sun);
     gl.uniform3fv(at['spot'] ?? null, this.places[this.focused]?.point ?? n);
-    gl.uniform1f(at['cover'] ?? null, this.cover);
+    const patch = this.places[this.patchOf]?.patch ?? [0, 1, 0, 1];
+    gl.uniform4f(at['patchBox'] ?? null, patch[0] / 360 + 0.5, 0.5 - patch[3] / 180, 360 / (patch[1] - patch[0]), 180 / (patch[3] - patch[2]));
+    gl.uniform1f(at['patchAmount'] ?? null, this.patchShown);
+    // 云散开多大一片(弧度):跟着赛道的大小走。
+    gl.uniform1f(at['clearing'] ?? null, (this.places[this.focused]?.size ?? 0.03) * 5);
     gl.uniform1f(at['focusAmount'] ?? null, Math.max(0, Math.min(1, this.near.value)));
-    gl.uniform1f(at['rush'] ?? null, this.rush);
     gl.uniform1f(at['dawn'] ?? null, this.dawn * this.dawn * (3 - 2 * this.dawn));
     gl.uniform1f(at['cloudReady'] ?? null, 1);
-    [this.detailReady ? (this.detailMap as WebGLTexture) : this.dayMap, this.dataMap, this.cloudMap].forEach((map, i) => {
+    [this.detailReady ? (this.detailMap as WebGLTexture) : this.dayMap, this.dataMap, this.cloudMap, this.patchMap].forEach((map, i) => {
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, map);
     });
     gl.uniform1i(at['dayMap'] ?? null, 0);
     gl.uniform1i(at['dataMap'] ?? null, 1);
     gl.uniform1i(at['cloudMap'] ?? null, 2);
+    gl.uniform1i(at['patchMap'] ?? null, 3);
+    const chosen = this.places[this.focused];
+    const track = this.tracks[this.focused] ?? null;
+    if (chosen !== undefined && track !== null) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, track.glow);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform3fv(at['glowEast'] ?? null, eastAt(chosen.lon));
+      gl.uniform3fv(at['glowNorth'] ?? null, northAt(chosen.lat, chosen.lon));
+      gl.uniform1f(at['glowSize'] ?? null, chosen.size);
+      const lap = ((this.time * 0.09) % 1) * (track.outline.length / 3);
+      const [row, part] = [Math.floor(lap), lap % 1];
+      const next = (row + 1) % (track.outline.length / 3);
+      const between = (c: number): number => (track.outline[row * 3 + c] ?? 0) * (1 - part) + (track.outline[next * 3 + c] ?? 0) * part;
+      gl.uniform2f(at['runner'] ?? null, between(0), between(1));
+    }
+    gl.uniform1i(at['glowMap'] ?? null, 4);
+    // 往下推的时候收掉:化成真赛道那一刻,地面得是本来的亮度。
+    const height = Math.exp(this.far.value) / (chosen?.size ?? 1);
+    gl.uniform1f(at['glowAmount'] ?? null, track === null ? 0 : Math.max(0, this.near.value * 3 - 2) * this.reveal * Math.max(0, Math.min(1, (height - 4) / 4)));
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.screen);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const clear = 1 - Math.min(1, this.cover * 2.4);
-    const track = this.tracks[this.focused] ?? null;
-    if (track !== null && this.reveal > 0 && clear > 0) this.drawTrack(view, track, back, clear * Math.max(0, this.near.value * 3 - 2));
+    if (track !== null && this.reveal > 0) this.drawTrack(view, track, back, Math.max(0, this.near.value * 3 - 2));
 
     // 球背面的点不画,标签也收起来。
     const pins = new Float32Array(this.places.length * 3);
@@ -430,7 +494,7 @@ export class Globe {
       const d = add(p, eye, -1);
       const facing = dot(place.point, unit([-d[0], -d[1], -d[2]]));
       const z = dot(d, fwd);
-      const seen = Math.max(0, Math.min(1, (facing - 0.06) / 0.16)) * shown * (1 - Math.min(1, this.near.value * 1.6)) * clear;
+      const seen = Math.max(0, Math.min(1, (facing - 0.06) / 0.16)) * shown * (1 - Math.min(1, this.near.value * 1.6));
       this.pinData[i * 2] = seen;
       this.pinData[i * 2 + 1] = this.highlight[i]?.value ?? 0;
       pins[i * 3] = 0.5 + 0.5 * (dot(d, right) / lens[0] / z + shift[0]);
@@ -452,16 +516,15 @@ export class Globe {
     view(this.line);
     gl.uniform1f(at['reveal'] ?? null, this.reveal >= 1 ? 1 : 1 - (1 - this.reveal) ** 2);
     gl.uniform1f(at['alpha'] ?? null, Math.min(1, alpha));
-    const pass = (array: WebGLVertexArrayObject, width: number, curtain: number, halo: number): void => {
-      gl.uniform1f(at['width'] ?? null, width * back);
-      gl.uniform1f(at['curtain'] ?? null, curtain);
-      gl.uniform1f(at['halo'] ?? null, halo);
-      gl.bindVertexArray(array);
+    // 先压一道软的暗边再画线:贴着地面的东西边上会暗下去,浮着的不会。
+    // 细到不足一个像素会断成虚线。
+    const pixel = (2 * LENS) / this.canvas.height;
+    for (const [width, shade] of [[0.0062, 1], [0.0031, 0]] as const) {
+      gl.uniform1f(at['width'] ?? null, Math.max(width, pixel * 1.2) * back);
+      gl.uniform1f(at['shade'] ?? null, shade);
+      gl.bindVertexArray(track.ribbon);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, track.count);
-    };
-    pass(track.curtain, 0, 1, 0);
-    pass(track.ribbon, 0.017, 0, 1);
-    pass(track.ribbon, 0.0032, 0, 0);
+    }
   }
 
   /** 把一条赛道摆到它的地点上。 */
@@ -477,12 +540,11 @@ export class Globe {
     const north = northAt(place.lat, place.lon);
     const points: Vec[] = [];
     for (let i = 0; i < count; i++) {
-      const [x, y, h] = [info.outline[i * 3] ?? 0, info.outline[i * 3 + 1] ?? 0, info.outline[i * 3 + 2] ?? 0];
-      const down = unit(add(add(place.point, east, x * TRACK_SIZE), north, y * TRACK_SIZE));
-      points.push(add([0, 0, 0], down, 1 + TRACK_LIFT + h * TRACK_SIZE * RELIEF));
+      const [x, y] = [info.outline[i * 3] ?? 0, info.outline[i * 3 + 1] ?? 0];
+      const down = unit(add(add(place.point, east, x * place.size), north, y * place.size));
+      points.push(add([0, 0, 0], down, 1 + TRACK_LIFT));
     }
     const ribbon: number[] = [];
-    const curtain: number[] = [];
     for (let i = 0; i <= count; i++) {
       const p = points[i % count] as Vec;
       const along = unit(add(points[(i + 1) % count] as Vec, points[(i + count - 1) % count] as Vec, -1));
@@ -490,14 +552,55 @@ export class Globe {
       const side = unit(cross(down, along));
       const f = i / count;
       for (const s of [-1, 1]) ribbon.push(...p, side[0] * s, side[1] * s, side[2] * s, f, 1, s);
-      curtain.push(...p, 0, 0, 0, f, 1, 0, ...add([0, 0, 0], down, 1.0005), 0, 0, 0, f, 0, 0);
     }
     const layout = [['position', 3], ['side', 3], ['extra', 3]] as const;
     this.tracks[index] = {
       ribbon: this.vertices(this.line.program, new Float32Array(ribbon), layout),
-      curtain: this.vertices(this.line.program, new Float32Array(curtain), layout),
       count: (count + 1) * 2,
+      glow: this.paintGlow(info.outline),
+      outline: info.outline,
     };
+  }
+
+  /** 打在地面上的那束光,俯视画成一张小图:红 = 离赛道多近,绿 = 圈里圈外(边缘是软的)。 */
+  private paintGlow(outline: Float32Array): WebGLTexture {
+    const { gl } = this;
+    const size = 192;
+    const count = outline.length / 3;
+    const step = Math.max(1, Math.floor(count / 160));
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (let i = 0; i < count; i += step) {
+      xs.push(outline[i * 3] ?? 0);
+      ys.push(outline[i * 3 + 1] ?? 0);
+    }
+    const data = new Uint8Array(size * size * 4);
+    for (let row = 0; row < size; row++) {
+      for (let col = 0; col < size; col++) {
+        const x = ((col + 0.5) / size - 0.5) * 2 * GLOW_SPAN;
+        const y = ((row + 0.5) / size - 0.5) * 2 * GLOW_SPAN;
+        let nearest = Infinity;
+        let inside = false;
+        for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) {
+          const [ax, ay, bx, by] = [xs[j] as number, ys[j] as number, xs[i] as number, ys[i] as number];
+          const [dx, dy] = [bx - ax, by - ay];
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+          nearest = Math.min(nearest, (x - ax - dx * t) ** 2 + (y - ay - dy * t) ** 2);
+          if (ay > y !== by > y && x < ax + ((y - ay) / (by - ay)) * dx) inside = !inside;
+        }
+        const d = Math.sqrt(nearest);
+        const rim = Math.max(0, Math.min(1, (GLOW_SPAN - Math.hypot(x, y)) / 0.4));
+        const o = (row * size + col) * 4;
+        data[o] = 255 * rim * (0.6 * Math.exp(-d / 0.035) + 0.4 * Math.exp(-d / 0.16));
+        data[o + 1] = 255 * rim * (inside ? 1 : Math.exp(-((d / 0.2) ** 2)));
+        data[o + 3] = 255;
+      }
+    }
+    const map = this.blank([0, 0, 0, 255]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return map;
   }
 
   private paintClouds(): void {
@@ -519,18 +622,40 @@ export class Globe {
     this.smooth(this.cloudMap);
   }
 
+  /** 选中的赛场换上高清地表。没拿到就还是整张的那一份,只是糊一点。 */
+  private async loadPatch(index: number): Promise<void> {
+    const place = this.places[index];
+    if (place === undefined || this.patchOf === index) return;
+    const image = await this.fetchImage(`near-${place.seed}.jpg`);
+    if (image === null) return;
+    // 等的工夫玩家可能已经换了一个。
+    if (this.stopped || this.focused !== index || this.patchOf === index) {
+      image.close();
+      return;
+    }
+    const { gl } = this;
+    gl.bindTexture(gl.TEXTURE_2D, this.patchMap);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    this.smooth(this.patchMap);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    image.close();
+    this.patchOf = index;
+    this.patchShown = this.options.still ? 1 : 0;
+  }
+
+  private async fetchImage(name: string): Promise<ImageBitmap | null> {
+    try {
+      const response = await fetch(this.options.assets + name);
+      if (!response.ok) throw new Error(String(response.status));
+      return await createImageBitmap(await response.blob());
+    } catch (error) {
+      console.warn(`地球贴图 ${name} 没拿到:`, error);
+      return null;
+    }
+  }
+
   private async load(): Promise<void> {
     const { gl } = this;
-    const fetchImage = async (name: string): Promise<ImageBitmap | null> => {
-      try {
-        const response = await fetch(this.options.assets + name);
-        if (!response.ok) throw new Error(String(response.status));
-        return await createImageBitmap(await response.blob());
-      } catch (error) {
-        console.warn(`地球贴图 ${name} 没拿到:`, error);
-        return null;
-      }
-    };
     const put = (map: WebGLTexture, image: ImageBitmap): void => {
       gl.bindTexture(gl.TEXTURE_2D, map);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
@@ -538,8 +663,8 @@ export class Globe {
       image.close();
     };
     await Promise.all([
-      fetchImage('day-2k.jpg').then((image) => image !== null && !this.stopped && put(this.dayMap, image)),
-      fetchImage('data.jpg').then((image) => {
+      this.fetchImage('day-2k.jpg').then((image) => image !== null && !this.stopped && put(this.dayMap, image)),
+      this.fetchImage('data.jpg').then((image) => {
         if (image === null || this.stopped) return;
         put(this.dataMap, image);
         this.dataReady = true;
@@ -547,7 +672,7 @@ export class Globe {
     ]);
     // 手机上不拿 8k 的:显存吃不消,屏幕也看不出来。
     if (this.width < 900 || (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) < 8192) return;
-    const image = await fetchImage('day-8k.jpg');
+    const image = await this.fetchImage('day-8k.jpg');
     if (image === null || this.stopped) return;
     // 一口气上传会顿一下,切成条,一帧一条。
     const map = this.blank([0, 0, 0, 255]);

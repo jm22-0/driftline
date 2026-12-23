@@ -59,6 +59,8 @@ class MockNode {
     void prevented;
   }
 
+  focus(): void {}
+
   remove(): void {
     if (this.parent !== null) {
       const idx = this.parent.children.indexOf(this);
