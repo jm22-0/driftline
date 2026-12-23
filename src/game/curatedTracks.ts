@@ -23,8 +23,20 @@
 
 export interface CuratedTrack {
   seed: number;
-  /** 展示名,主题 + seed,不编故事/背景,和 CLAUDE.md「不做剧情」的方向一致。 */
+  /** 展示名。 */
   name: string;
+  /**
+   * 摆在地球上的哪里。**赛道和这些地方都是虚构的对应**:赛道由代码生成,只按地貌
+   * (荒漠/高原/火山)挑了现实里长得像的地方,不是任何真实赛道。
+   */
+  place: string;
+  country: string;
+  /** HUD 国旗样式名,见 `style.css` 的 `.flag-*`。 */
+  flag: string;
+  /** 纬度、经度(度)。 */
+  at: readonly [number, number];
+  /** 地貌,显示给玩家。 */
+  terrain: string;
   /** 主题的内部键,和 `gfx/palette.ts` 一致,不显示给玩家。 */
   theme: string;
   /** 目标单圈时间(秒)。 */
@@ -32,11 +44,11 @@ export interface CuratedTrack {
 }
 
 export const CURATED_TRACKS: readonly CuratedTrack[] = [
-  { seed: 135, name: 'Desert #135', theme: '荒漠', targetLapTime: 84.16 },
-  { seed: 325, name: 'Desert #325', theme: '荒漠', targetLapTime: 86.23 },
-  { seed: 107, name: 'Highland #107', theme: '高原岩地', targetLapTime: 85.97 },
-  { seed: 110, name: 'Highland #110', theme: '高原岩地', targetLapTime: 86.36 },
-  { seed: 154, name: 'Volcano #154', theme: '火山', targetLapTime: 90.02 },
+  { seed: 110, name: 'Hohenwald Ring', place: 'Black Forest', country: 'Germany', flag: 'de', at: [48.0, 8.2], terrain: 'Highland', theme: '高原岩地', targetLapTime: 86.36 },
+  { seed: 107, name: 'Glen Cairn', place: 'Cairngorms', country: 'Scotland', flag: 'sct', at: [57.0, -3.8], terrain: 'Highland', theme: '高原岩地', targetLapTime: 85.97 },
+  { seed: 135, name: 'Atlas Circuit', place: 'High Atlas', country: 'Morocco', flag: 'ma', at: [31.3, -6.2], terrain: 'Desert', theme: '荒漠', targetLapTime: 84.16 },
+  { seed: 325, name: 'Mojave Speedway', place: 'Mojave Desert', country: 'United States', flag: 'us', at: [35.2, -116.2], terrain: 'Desert', theme: '荒漠', targetLapTime: 86.23 },
+  { seed: 154, name: 'Aso Caldera', place: 'Kyushu', country: 'Japan', flag: 'jp', at: [32.9, 131.1], terrain: 'Volcano', theme: '火山', targetLapTime: 90.02 },
 ];
 
 export function getCuratedTrack(seed: number): CuratedTrack | null {

@@ -1,0 +1,398 @@
+import { prefersReducedMotion } from '../core/reducedMotion';
+import { type CuratedTrack, CURATED_TRACKS } from '../game/curatedTracks';
+import { formatLap } from '../game/hud';
+import { element } from '../game/hudDom';
+import { svg } from '../game/hudGlyphs';
+import { loadRecord } from '../game/records';
+import { Globe, type GlobeCommand, type GlobeOptions, type GlobeReport } from './globe';
+import type { GlobeWorkerMessage } from './globe.worker';
+import type { TrackInfo } from './trackInfo';
+import './start.css';
+
+export interface StartCallbacks {
+  /** 停在某个赛场的明细上了。可以开始在后面悄悄造这条赛道。 */
+  readonly onSelect: (seed: number) => void;
+  /** 从明细退回列表。 */
+  readonly onBack: () => void;
+}
+
+/** 面板占左边多宽时,地球往右让多少(单位是半屏)。 */
+const SHIFT_WIDE = 0.34;
+const SHIFT_TALL = 0.36;
+
+/**
+ * 启动界面:转着的地球 → 选赛场 → 镜头落到那个地方、画出赛道、看明细 → 确认 → 冲进云里。
+ *
+ * 地球在 `Globe` 里,这个类只管 DOM 和流程。按钮和列表都是真的 HTML,键盘能走完全程,
+ * 地球画不出来(没有 WebGL2)时照样能选。
+ */
+export class StartScreen {
+  /** 玩家确认了哪条赛道。 */
+  readonly chosen: Promise<number>;
+  /** 云已经盖满,后面换成什么都看不见。 */
+  readonly covered: Promise<void>;
+
+  private readonly root = element('div', 'start');
+  private readonly rows: HTMLButtonElement[] = [];
+  private readonly labels: HTMLButtonElement[] = [];
+  private readonly list = element('section', 'start-list');
+  private readonly detail = element('section', 'start-detail');
+  private readonly infos: (TrackInfo | null)[] = CURATED_TRACKS.map(() => null);
+  private readonly wait = element('div', 'start-wait', 'Preparing the circuit');
+  private race!: HTMLButtonElement;
+  private send: (command: GlobeCommand) => void = () => {};
+  private choose!: (seed: number) => void;
+  private cover!: () => void;
+  private mode: 'browse' | 'focus' | 'dive' = 'browse';
+  private index = 0;
+  private pointed = -1;
+  private dragX = 0;
+  private dragY = 0;
+  private dragging = false;
+  private waitTimer = 0;
+
+  constructor(
+    parent: HTMLElement,
+    private readonly callbacks: StartCallbacks,
+  ) {
+    this.chosen = new Promise((resolve) => (this.choose = resolve));
+    this.covered = new Promise((resolve) => (this.cover = resolve));
+
+    const brand = element('header', 'start-brand');
+    brand.append(element('h1', '', 'DRIFTLINE'));
+    this.buildList();
+    this.detail.inert = true;
+    const pins = element('div', 'start-pins');
+    for (const [i, track] of CURATED_TRACKS.entries()) {
+      const label = element('button', 'start-pin', track.name);
+      label.type = 'button';
+      // 列表里已经有同样的按钮,键盘不用走两遍。
+      label.tabIndex = -1;
+      label.setAttribute('aria-hidden', 'true');
+      this.wireHover(label, i);
+      label.addEventListener('click', () => this.open(i));
+      this.labels.push(label);
+      pins.append(label);
+    }
+    this.root.append(pins, element('div', 'start-shade'), brand, this.list, this.detail, this.wait);
+    this.setMode('browse');
+    parent.append(this.root);
+
+    this.startGlobe();
+    this.resize();
+    window.addEventListener('resize', this.resize);
+    window.addEventListener('keydown', this.onKey);
+    this.root.addEventListener('pointerdown', this.onDown);
+    window.addEventListener('pointermove', this.onMove);
+    window.addEventListener('pointerup', this.onUp);
+    window.addEventListener('pointercancel', this.onUp);
+    requestAnimationFrame(() => this.root.classList.add('is-in'));
+  }
+
+  /** 淡出并拆掉。底下的画面这时必须已经画好。 */
+  leave(): void {
+    window.clearTimeout(this.waitTimer);
+    this.root.classList.add('is-out');
+    window.setTimeout(() => this.dispose(), 1500);
+  }
+
+  private dispose(): void {
+    this.send({ type: 'stop' });
+    this.root.remove();
+  }
+
+  /** 按键和指针都撒手,之后归游戏管。 */
+  private unhook(): void {
+    window.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('pointermove', this.onMove);
+    window.removeEventListener('pointerup', this.onUp);
+    window.removeEventListener('pointercancel', this.onUp);
+  }
+
+  private startGlobe(): void {
+    const options: GlobeOptions = {
+      assets: new URL(`${import.meta.env.BASE_URL}earth/`, window.location.href).href,
+      circuits: CURATED_TRACKS.map(({ seed, at }) => ({ seed, at })),
+      still: prefersReducedMotion(),
+    };
+    const place = (): HTMLCanvasElement => {
+      const canvas = element('canvas', 'start-globe');
+      canvas.setAttribute('aria-hidden', 'true');
+      this.root.querySelector('.start-globe')?.remove();
+      this.root.prepend(canvas);
+      return canvas;
+    };
+    const direct = (): void => {
+      try {
+        const globe = new Globe(place(), options, this.onReport);
+        this.send = (command) => globe.command(command);
+        this.resize();
+      } catch (error) {
+        this.onReport({ type: 'failed', reason: String(error) });
+      }
+    };
+    const canvas = place();
+    if (typeof canvas.transferControlToOffscreen !== 'function' || typeof Worker === 'undefined') {
+      direct();
+      return;
+    }
+    const worker = new Worker(new URL('./globe.worker.ts', import.meta.url), { type: 'module' });
+    // 老一点的 Safari 有 OffscreenCanvas 但后台线程里拿不到 WebGL2,换回主线程再试一次。
+    const retreat = (): void => {
+      worker.terminate();
+      direct();
+    };
+    worker.addEventListener('message', ({ data }: MessageEvent<GlobeReport>) => {
+      if (data.type === 'failed') retreat();
+      else this.onReport(data);
+    });
+    worker.addEventListener('error', retreat, { once: true });
+    const offscreen = canvas.transferControlToOffscreen();
+    const start: GlobeWorkerMessage = { type: 'start', canvas: offscreen, options };
+    worker.postMessage(start, [offscreen]);
+    this.send = (command) => {
+      worker.postMessage(command);
+      if (command.type === 'stop') window.setTimeout(() => worker.terminate(), 100);
+    };
+  }
+
+  private readonly onReport = (message: GlobeReport): void => {
+    switch (message.type) {
+      case 'info':
+        this.infos[message.index] = message.info;
+        if (this.mode === 'focus' && this.index === message.index) this.fillDetail(message.index);
+        break;
+      case 'pins':
+        for (const [i, label] of this.labels.entries()) {
+          const seen = message.pins[i * 3 + 2] ?? 0;
+          label.style.opacity = seen.toFixed(2);
+          label.style.visibility = seen < 0.05 ? 'hidden' : 'visible';
+          label.style.transform = `translate(${((message.pins[i * 3] ?? 0) * this.root.clientWidth).toFixed(1)}px, ${((message.pins[i * 3 + 1] ?? 0) * this.root.clientHeight).toFixed(1)}px)`;
+        }
+        break;
+      case 'covered':
+        this.cover();
+        break;
+      case 'failed':
+        console.warn('地球画不出来,只留列表:', message.reason);
+        this.root.classList.add('is-flat');
+        this.send = (command) => {
+          if (command.type === 'dive') window.setTimeout(() => this.cover(), 400);
+        };
+        break;
+    }
+  };
+
+  private buildList(): void {
+    this.list.append(element('h2', '', 'Choose a circuit'));
+    const items = element('ol', 'start-rows');
+    for (const [i, track] of CURATED_TRACKS.entries()) {
+      const row = element('button', 'start-row');
+      row.type = 'button';
+      const text = element('span', 'start-row-text');
+      text.append(element('span', 'start-row-name', track.name), element('span', 'start-row-place', `${track.place}, ${track.country}`));
+      row.append(element('span', `start-flag flag-${track.flag}`), text);
+      row.addEventListener('focus', () => this.point(i));
+      this.wireHover(row, i);
+      row.addEventListener('click', () => this.open(i));
+      const item = element('li', '');
+      item.style.setProperty('--i', String(i));
+      item.append(row);
+      this.rows.push(row);
+      items.append(item);
+    }
+    this.list.append(items);
+  }
+
+  private wireHover(node: HTMLElement, i: number): void {
+    // 不用 pointerenter:名字跟着地球走,从停着的鼠标底下滑过也会触发,地球就自己转跑了。
+    node.addEventListener('pointermove', (event) => {
+      const moved = event.movementX !== 0 || event.movementY !== 0;
+      if (moved && event.pointerType === 'mouse' && !this.dragging && this.pointed !== i) this.point(i);
+    });
+    node.addEventListener('pointerleave', (event) => {
+      if (event.pointerType === 'mouse') this.point(-1);
+    });
+  }
+
+  private point(i: number): void {
+    this.pointed = i;
+    if (this.mode !== 'browse') return;
+    this.send({ type: 'hover', index: i });
+    for (const [k, label] of this.labels.entries()) label.classList.toggle('is-on', k === i);
+    for (const [k, row] of this.rows.entries()) row.classList.toggle('is-on', k === i);
+  }
+
+  private setMode(mode: 'browse' | 'focus' | 'dive'): void {
+    this.mode = mode;
+    this.root.dataset['mode'] = mode;
+    this.list.inert = mode !== 'browse';
+    this.detail.inert = mode !== 'focus';
+  }
+
+  private open(i: number): void {
+    const track = CURATED_TRACKS[i];
+    if (track === undefined || this.mode === 'dive') return;
+    this.point(-1);
+    this.index = i;
+    this.fillDetail(i);
+    this.setMode('focus');
+    this.send({ type: 'focus', index: i });
+    this.race.focus({ preventScroll: true });
+    this.callbacks.onSelect(track.seed);
+  }
+
+  private back(): void {
+    this.setMode('browse');
+    this.send({ type: 'browse' });
+    this.rows[this.index]?.focus({ preventScroll: true });
+    this.callbacks.onBack();
+  }
+
+  private go(): void {
+    const track = CURATED_TRACKS[this.index];
+    if (track === undefined || this.mode !== 'focus') return;
+    this.setMode('dive');
+    this.unhook();
+    this.send({ type: 'dive' });
+    // 赛道通常这时已经造好了。真没好才说一声,云一直在往后退,画面不会停。
+    this.waitTimer = window.setTimeout(() => this.root.classList.add('is-waiting'), 3600);
+    this.choose(track.seed);
+  }
+
+  private fillDetail(i: number): void {
+    const track = CURATED_TRACKS[i] as CuratedTrack;
+    const info = this.infos[i] ?? null;
+    const card = element('div', 'start-card');
+
+    const back = element('button', 'start-back', 'All circuits');
+    back.type = 'button';
+    back.addEventListener('click', () => this.back());
+
+    const where = element('p', 'start-where');
+    where.append(element('span', `start-flag flag-${track.flag}`), `${track.place}, ${track.country}`);
+
+    const stats = element('dl', 'start-stats');
+    const stat = (name: string, value: string): void => {
+      const cell = element('div', '');
+      cell.append(element('dt', '', name), element('dd', '', value));
+      stats.append(cell);
+    };
+    const best = loadRecord(track.seed)?.bestLapTime ?? null;
+    stat('Length', info === null ? '–' : `${(info.length / 1000).toFixed(2)} km`);
+    stat('Corners', info === null ? '–' : String(info.corners));
+    stat('Longest straight', info === null ? '–' : `${Math.round(info.straight / 10) * 10} m`);
+    stat('Elevation change', info === null ? '–' : `${Math.round(info.climb)} m`);
+    stat('Terrain', track.terrain);
+    stat('Target lap', formatLap(track.targetLapTime));
+    if (best !== null) stat('Your best', formatLap(best));
+
+    const actions = element('div', 'start-actions');
+    this.race = element('button', 'start-race', 'Race');
+    this.race.type = 'button';
+    this.race.addEventListener('click', () => this.go());
+    const step = (delta: number, name: string, glyph: string): HTMLButtonElement => {
+      const button = element('button', 'start-step', glyph);
+      button.type = 'button';
+      button.setAttribute('aria-label', name);
+      button.addEventListener('click', () => this.step(delta));
+      return button;
+    };
+    actions.append(this.race, step(-1, 'Previous circuit', '‹'), step(1, 'Next circuit', '›'));
+
+    card.append(back, where, element('h2', '', track.name), ...(info === null ? [] : [outline(info)]), stats, actions);
+    // 每一样依次滑进来。
+    [...card.children].forEach((child, k) => (child as HTMLElement).style.setProperty('--i', String(k)));
+    const hadFocus = this.detail.contains(document.activeElement);
+    this.detail.replaceChildren(card);
+    if (hadFocus) this.race.focus({ preventScroll: true });
+  }
+
+  private step(delta: number): void {
+    this.open((this.index + delta + CURATED_TRACKS.length) % CURATED_TRACKS.length);
+  }
+
+  private readonly resize = (): void => {
+    const width = this.root.clientWidth || window.innerWidth;
+    const height = this.root.clientHeight || window.innerHeight;
+    const tall = width < height * 1.05;
+    this.root.classList.toggle('is-tall', tall);
+    this.send({ type: 'layout', x: tall ? 0 : SHIFT_WIDE, y: tall ? SHIFT_TALL : 0 });
+    this.send({ type: 'resize', width, height, ratio: Math.min(window.devicePixelRatio, 2) });
+  };
+
+  private readonly onKey = (event: KeyboardEvent): void => {
+    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+    const arrow = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.code];
+    if (this.mode === 'browse') {
+      if (arrow === undefined) return;
+      const at = this.rows.indexOf(document.activeElement as HTMLButtonElement);
+      const next = at < 0 ? (arrow > 0 ? 0 : this.rows.length - 1) : (at + arrow + this.rows.length) % this.rows.length;
+      this.rows[next]?.focus({ preventScroll: true });
+      event.preventDefault();
+    } else if (this.mode === 'focus') {
+      if (event.code === 'Escape') this.back();
+      else if (event.code === 'ArrowLeft') this.step(-1);
+      else if (event.code === 'ArrowRight') this.step(1);
+      else return;
+      event.preventDefault();
+    }
+  };
+
+  private readonly onDown = (event: PointerEvent): void => {
+    if (event.target instanceof Element && event.target.closest('button') !== null) return;
+    this.dragging = true;
+    this.dragX = event.clientX;
+    this.dragY = event.clientY;
+    this.root.classList.add('is-dragging');
+  };
+
+  private readonly onMove = (event: PointerEvent): void => {
+    if (!this.dragging) return;
+    const size = Math.max(1, this.root.clientHeight);
+    this.send({ type: 'drag', x: (event.clientX - this.dragX) / size, y: (event.clientY - this.dragY) / size });
+    this.dragX = event.clientX;
+    this.dragY = event.clientY;
+  };
+
+  private readonly onUp = (): void => {
+    if (!this.dragging) return;
+    this.dragging = false;
+    this.root.classList.remove('is-dragging');
+    this.send({ type: 'release' });
+  };
+}
+
+/** 赛道平面图:一笔画出来,起点一道短线。 */
+function outline(info: TrackInfo): SVGSVGElement {
+  const { outline: points } = info;
+  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (let i = 0; i < points.length; i += 3) {
+    const [x, y] = [points[i] ?? 0, -(points[i + 1] ?? 0)];
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+    y1 = Math.max(y1, y);
+  }
+  // 横竖都放得下:长的那边转成横的看得更清楚,但会和地球上的朝向对不上,所以不转。
+  const scale = 100;
+  const pad = 5;
+  let d = '';
+  for (let i = 0; i < points.length; i += 9) {
+    d += `${i === 0 ? 'M' : 'L'}${((points[i] ?? 0) * scale).toFixed(1)},${(-(points[i + 1] ?? 0) * scale).toFixed(1)}`;
+  }
+  const map = svg('svg', {
+    class: 'start-map',
+    viewBox: `${x0 * scale - pad} ${y0 * scale - pad} ${(x1 - x0) * scale + pad * 2} ${(y1 - y0) * scale + pad * 2}`,
+    role: 'img',
+    'aria-label': 'Circuit map',
+  });
+  const [sx, sy, nx, ny] = [points[0] ?? 0, -(points[1] ?? 0), points[3] ?? 0, -(points[4] ?? 0)];
+  const l = Math.hypot(nx - sx, ny - sy) || 1;
+  const [px, py] = [(-(ny - sy) / l) * 5, ((nx - sx) / l) * 5];
+  map.append(
+    svg('path', { d: `${d}Z`, pathLength: '1', class: 'start-map-line' }),
+    svg('path', { d: `M${sx * scale - px},${sy * scale - py}L${sx * scale + px},${sy * scale + py}`, class: 'start-map-start' }),
+  );
+  return map;
+}

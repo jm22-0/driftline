@@ -90,7 +90,8 @@ async function main(): Promise<void> {
   });
   const browser = await chromium.launch({ args: CHROMIUM_ARGS });
   try {
-    const url = previewUrl(PORT);
+    // 不带种子会停在启动界面,等不到 data-booted。
+    const url = `${previewUrl(PORT)}?seed=1337`;
     const rows: Measurement[] = [];
     for (const profile of PROFILES) {
       rows.push(await measure(browser, url, profile));

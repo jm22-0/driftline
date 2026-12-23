@@ -249,6 +249,18 @@ float gravelMask(vec2 p, float edge) {
         `if (vSurfaceEdge < -uSurfaceOverlap) discard;
 #include <clipping_planes_fragment>`,
       )
+      // 离得远(开场从空中飞下来)时贴图重复成一片格子:换成它的平均色,再盖一层大块的深浅。
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+float groundPixel = min(length(dFdx(vGroundXZ)), length(dFdy(vGroundXZ)));
+float farAway = smoothstep(0.1, 0.45, groundPixel);
+if (farAway > 0.0) {
+  vec3 plain = textureLod(map, vMapUv, 20.0).rgb;
+  float patches = gravelNoise(vGroundXZ * 0.021) * 0.55 + gravelNoise(vGroundXZ * 0.075 + 9.0) * 0.3 + gravelNoise(vGroundXZ * 0.29 + 4.0) * 0.15;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * plain * (0.72 + 0.56 * patches), farAway);
+}`,
+      )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>

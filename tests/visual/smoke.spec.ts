@@ -506,8 +506,8 @@ test('固定机位可用,且未知机位会明确报错', async ({ page }) => {
 test('不带 test=1 时自行跑主循环,且不暴露测试接口', async ({ page }) => {
   const problems = watchForProblems(page);
 
-  // 这条路径就是 Pages 上线后真实用户看到的那条:它挂了页面就是黑屏。
-  await page.goto(BASE_URL, { waitUntil: 'load' });
+  // 带种子直接进比赛;不带参数的入口现在是启动界面,见下一组测试。
+  await page.goto(`${BASE_URL}?seed=1337`, { waitUntil: 'load' });
   await page.waitForSelector('#app canvas');
   // canvas 元素出现 ≠ 画面上有东西。等主循环自己报告首帧已画完,
   // 否则在慢机器上拍到的是一张空白,而失败信息只会说「方差不够」。
@@ -521,6 +521,49 @@ test('不带 test=1 时自行跑主循环,且不暴露测试接口', async ({ pa
   expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
   expect(exposed).toBe(false);
   expect(readout).toContain('km/h');
+  expect(problems).toEqual([]);
+});
+
+test('启动界面:地球画得出来,选赛场看得到明细,退得回去', async ({ page }) => {
+  const problems = watchForProblems(page);
+
+  // 这条路径就是 Pages 上线后真实用户看到的那条:它挂了页面就是黑屏。
+  await page.goto(BASE_URL, { waitUntil: 'load' });
+  await expect(page.locator('.start-row')).toHaveCount(5);
+  // 名字要等地球转到正面、亮起来之后才出现:它出现了,就说明后台线程真的在画。
+  await expect(page.locator('.start-pin:visible').first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.start.is-flat')).toHaveCount(0);
+  const stats = await shoot(page, 'smoke-start.png');
+  expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+  // 玩家不该看见种子。
+  expect(await page.locator('.start').innerText()).not.toMatch(/seed|#\d/i);
+
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.start-card h2')).toHaveText('Hohenwald Ring');
+  await expect(page.locator('.start-stats')).toContainText(/\d\.\d\d km/);
+  await expect(page.locator('.start-map-line')).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.start-row').first()).toBeFocused();
+  expect(problems).toEqual([]);
+});
+
+test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page }) => {
+  // 选赛场、造赛道、编译着色器、进比赛全在一条里,软件渲染上要一分多钟。
+  test.setTimeout(240_000);
+  const problems = watchForProblems(page);
+  // 「减少动态效果」会跳过飞行,这里要的是流程走得通,不是动画。
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await stopLoopAfter(page, 2);
+  await page.goto(BASE_URL, { waitUntil: 'load' });
+  await page.locator('.start-row').nth(2).click();
+  await page.locator('.start-race').click();
+  await page.waitForFunction(() => document.documentElement.dataset['stopped'] === '1', null, { timeout: 200_000 });
+  await expect(page.locator('.start')).toHaveCount(0);
+  await expect(page.locator('#app.is-arriving')).toHaveCount(0);
+  await expect(page.locator('#readout')).toContainText('km/h');
+  const stats = await shoot(page, 'smoke-start-race.png');
+  expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
   expect(problems).toEqual([]);
 });
 
@@ -839,8 +882,10 @@ test('实时模式下 Esc 打开/关闭暂停菜单,且暂停时物理不推进'
   expect(await isMenuOpen()).toBe(true);
   await shoot(page, 'smoke-pause-menu.png');
 
-  const seedInput = await page.inputValue('.menu-seed-input');
-  expect(seedInput).toBe(String(SEED));
+  // 换赛道走启动界面(人类要求界面上不出现种子),菜单里是一个按钮,不再是种子输入框。
+  const menu = page.locator('#menu-overlay');
+  await expect(menu.getByRole('button', { name: 'Change circuit' })).toBeVisible();
+  expect(await menu.innerText()).not.toMatch(/seed/i);
 
   await page.keyboard.press('Escape');
   expect(await isMenuOpen()).toBe(false);
