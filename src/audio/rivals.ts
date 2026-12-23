@@ -204,12 +204,21 @@ export class RivalEngines {
     let bestDistance: number = RIVAL_SOUND.range;
     for (let i = 0; i < count; i++) {
       const d = this.distances[i] ?? Infinity;
-      if (d < bestDistance && !this.voices.some((voice) => voice.car === i)) {
+      if (d < bestDistance && !this.isPlaying(i)) {
         best = i;
         bestDistance = d;
       }
     }
     return best;
+  }
+
+  private isPlaying(car: number): boolean {
+    for (const voice of this.voices) {
+      if (voice.car === car) {
+        return true;
+      }
+    }
+    return false;
   }
 
   dispose(): void {

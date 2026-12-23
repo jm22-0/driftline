@@ -15,7 +15,7 @@ const DT = 1 / 60;
 describe('场面', () => {
   it('发车格上每台车都在路面上,谁也不压着谁', () => {
     for (const seed of [1, 42, 135]) {
-      const world = new World(new Rng(seed), 16 / 9);
+      const world = new World(new Rng(seed));
       const cars = [world.vehicle, ...world.rivals];
       expect(cars.length).toBe(RACE_FORMAT.rivalCount + 1);
       for (let i = 0; i < cars.length; i++) {
@@ -33,7 +33,7 @@ describe('场面', () => {
 
   it('观众的时间跟着物理步走:不推进就不动,同样的步数得到同样的时间', () => {
     const run = (): number[] => {
-      const world = new World(new Rng(7), 16 / 9);
+      const world = new World(new Rng(7));
       const input = createInputFrame();
       const seen: number[] = [];
       world.present(0);
