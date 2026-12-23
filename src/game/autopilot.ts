@@ -23,6 +23,9 @@ const AUTOPILOT_STEER_GAIN = 8.0;
 
 export class Autopilot {
   private readonly layout: TrackLayout;
+  /** 顶着东西走不动多久了、还要倒多久(步)。 */
+  private stalled = 0;
+  private backing = 0;
 
   constructor(layout: TrackLayout) {
     this.layout = layout;
@@ -65,6 +68,21 @@ export class Autopilot {
     // 打满舵」来定,和车速无关。
     out.steer = clamp(-error * AUTOPILOT_STEER_GAIN, -1, 1);
 
+    // 撞墙不再把车弹回来,车头顶在墙上只能倒出来。倒车时反打,车头才往赛道方向转。
+    if (this.backing > 0) {
+      this.backing--;
+      out.steer = -out.steer;
+      out.throttle = 0;
+      out.airBrake = 0;
+      out.reverse = 1;
+      return;
+    }
+    this.stalled = vehicle.groundSpeed < 1 && out.throttle > 0 ? this.stalled + 1 : 0;
+    if (this.stalled > 60) {
+      this.stalled = 0;
+      this.backing = 90;
+    }
+
     // 前方越弯,油门收得越多。看得比转向更远,给减速留出距离。
     const scanIndex = (here + Math.round((lookAhead * 2.0) / spacing)) % count;
     const currSample = samples[here] ?? samples[0]!;
@@ -83,7 +101,8 @@ export class Autopilot {
     // 跟线回路只是丢时间。所以给它一份最朴素的牵引力控制:方向打得越多,
     // 油门给得越少。人类玩家自己决定要不要甩,这里只负责把圈跑完。
     const traction = 1 - 0.5 * Math.abs(out.steer);
-    out.throttle = wantsSlowing ? 0 : traction;
+    // 弯里稳住油门:全松会吃到发动机制动,一路拖到比弯道需要的慢得多。
+    out.throttle = wantsSlowing ? (speed01 > 0.4 ? 0 : 0.25) : traction;
     out.reverse = 0;
     out.airBrake = wantsSlowing && speed01 > 0.45 ? 1 : 0;
   }
