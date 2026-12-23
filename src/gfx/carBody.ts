@@ -107,7 +107,10 @@ export class BodyShape {
 
   /** 车头弧面在 (x, y) 处的 z。 */
   frontAt(x: number, y: number): number {
-    return FRONT - FRONT_PLAN(Math.abs(x)) - this.nose(y - GROUND_Y);
+    const ax = Math.abs(x);
+    // 机盖往后倒,两侧翼子板的前缘却是立着的:照中间那样倒,前轮会从翼子板顶上露出来。
+    const lean = 1 - 0.8 * smooth(0.5, 0.86, ax);
+    return FRONT - FRONT_PLAN(ax) - this.nose(y - GROUND_Y) * lean;
   }
 
   /** 车尾弧面在 (x, y) 处的 z。 */
@@ -163,13 +166,15 @@ function bodyHalfSection(shape: BodyShape, z: number): Vector2[] {
   // 最宽处在前后轮之间稍低(门板下半内收),过轮拱时跟着翼子板。
   const wide = Math.min(bulge + GROUND_Y, belt - 0.12);
   const rise = belt - wide;
+  // 门板下半往里收一道,过轮拱处收平:侧面因此有一条明暗交界,不再是一整面鼓包。
+  const scoop = 0.03 * (1 - smooth(0.45, 0.95, Math.abs(z)));
   return smoothPolyline(
     [
       new Vector2(0, floor),
       new Vector2(w - 0.2, floor),
       new Vector2(w - 0.085, floor + 0.012),
-      new Vector2(w - 0.05, floor + 0.07),
-      new Vector2(w - 0.022, floor + (wide - floor) * 0.6),
+      new Vector2(w - 0.05 - scoop * 0.35, floor + 0.07),
+      new Vector2(w - 0.022 - scoop, floor + (wide - floor) * 0.58),
       new Vector2(w, wide),
       new Vector2(w - tuck * 0.32, wide + rise * 0.62),
       new Vector2(w - tuck * 0.75, belt - 0.018),
@@ -205,14 +210,15 @@ function inset(half: readonly Vector2[], d: number): Vector2[] {
   });
 }
 
-const BODY_STATIONS = 62;
+const BODY_STATIONS = 52;
 /** 两端弧面那一段的站位数。 */
-const END_STATIONS = 22;
-/** 从离端面这么远开始,站位往弧面上靠。翼子板上沿的弧面能退到轮心附近,短了够不着。 */
-const END_REACH = 0.86;
+const END_STATIONS = 28;
+/** 从离端面这么远开始,站位往弧面上靠。翼子板上沿的弧面能退到轮心后面,短了
+ * 够不着,几圈点挤在一处,翼子板上就戳出一个尖角。 */
+const END_REACH = 1.05;
 const FILLET = 0.045;
 const FILLET_RINGS = 5;
-const CAP_RINGS = 11;
+const CAP_RINGS = 16;
 
 /**
  * 端头一段的站位曲线:第 k 个截面点从 `from` 走到弧面(扣掉倒角)。
@@ -344,6 +350,15 @@ function graphicRegions(list: readonly Graphic[], end: 1 | -1): Region[] {
       ...(g.detail === undefined ? {} : { detail: g.detail }),
       ...(g.recess === undefined ? {} : { recess: g.recess }),
     });
+    // 格栅先切一圈黑色边框再往里凹:真车格栅和车漆之间总有一道框,也盖住凹口的棱。
+    if (g.part === Part.Grille && g.on === undefined) {
+      const frame = base(Part.Trim, () => -1);
+      const mesh = base(Part.Grille, () => -1);
+      return [
+        { ...frame, field: (p) => frame.field(p) - GRILLE_FRAME, detail: 0.022, recess: undefined },
+        { ...mesh, detail: 0.022, on: [Part.Trim] },
+      ];
+    }
     // 尾灯分左右两种材质,撞坏时能只灭一边。
     if (g.part === Part.TailLamp) {
       return [base(Part.TailLamp, (p) => -p.x), base(Part.TailLampRight, (p) => p.x)];
@@ -352,6 +367,8 @@ function graphicRegions(list: readonly Graphic[], end: 1 | -1): Region[] {
   });
 }
 
+/** 格栅黑框的宽度(米)。 */
+const GRILLE_FRAME = 0.011;
 const SEAM = 0.008;
 
 function bodyRegions(shape: BodyShape): Region[] {

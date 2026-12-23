@@ -368,6 +368,7 @@ const SALOON: CarStyle = {
     { part: Part.Reflector, ...disc(0.465, 0.68, 0.03), on: [Part.Lamp], detail: 0.01 },
     { part: Part.Drl, ...disc(0.64, 0.68, 0.06), outline: { inset: 0, line: 0.008 }, on: [Part.Lamp], detail: 0.01 },
     { part: Part.Grille, shape: [[0, 0.61], [0.36, 0.61], [0.36, 0.75], [0, 0.75]], on: [Part.Trim], recess: 0.03 },
+    { part: Part.Reflector, shape: [[0.024, 0.628], [0.1, 0.628], [0.11, 0.734], [0.02, 0.734]], outline: { inset: 0, line: 0.01 }, round: 0.006, on: [Part.Grille, Part.Trim], detail: 0.012 },
     { part: Part.Grille, shape: [[0, 0.22], [0.5, 0.22], [0.54, 0.36], [0, 0.36]], round: 0.01, recess: 0.05 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.16) },
   ],

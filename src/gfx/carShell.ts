@@ -114,7 +114,7 @@ export interface Region {
   /** 轮廓附近的三角形先细分到这个边长,小图形(灯珠)才切得圆。 */
   readonly detail?: number;
   /** 沿 z 往里凹多少米,四周补一圈侧壁。 */
-  readonly recess?: number;
+  readonly recess?: number | undefined;
 }
 
 const STRIDE = 7;
