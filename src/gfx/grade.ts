@@ -1,0 +1,46 @@
+/**
+ * 暗角和调色,链上最后一级,在显示空间(sRGB)里做。
+ *
+ * 真实照片的暗部偏冷(天光)、亮部偏暖(阳光);再加一点点反差和饱和度。最后抖掉不到一级的误差,
+ * 天空和夜里的大片渐变才没有一圈一圈的色带。
+ */
+export const GradeShader = {
+  name: 'GradeShader',
+  uniforms: {
+    tDiffuse: { value: null },
+    offset: { value: 1 },
+    darkness: { value: 1 },
+    split: { value: 0 },
+    saturation: { value: 1 },
+    contrast: { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float offset;
+    uniform float darkness;
+    uniform float split;
+    uniform float saturation;
+    uniform float contrast;
+    varying vec2 vUv;
+    void main() {
+      vec4 texel = texture2D(tDiffuse, vUv);
+      vec3 c = texel.rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = max(mix(vec3(l), c, saturation), 0.0);
+      // S 形曲线,黑和白两头不动。
+      c = mix(c, c * c * (3.0 - 2.0 * c), contrast);
+      // 纯黑、纯白不染色,只染中间。
+      float tint = split * 4.0 * l * (1.0 - l);
+      c += tint * mix(vec3(-0.7, 0.05, 1.0), vec3(1.0, 0.25, -0.9), smoothstep(0.2, 0.7, l));
+      vec2 uv = (vUv - 0.5) * offset;
+      c = mix(c, vec3(1.0 - darkness), dot(uv, uv));
+      float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      gl_FragColor = vec4(c + (grain - 0.5) / 255.0, texel.a);
+    }`,
+};

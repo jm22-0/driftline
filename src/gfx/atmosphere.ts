@@ -1,4 +1,5 @@
 import {
+  Color,
   DirectionalLight,
   type IUniform,
   type Mesh,
@@ -9,10 +10,18 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { clamp } from '../core/mathx';
 import type { Rng } from '../core/rng';
 import { NIGHT, SKY } from '../game/tuning';
 import type { FloodMap } from './nightLight';
+import { setSunHaze } from './lightShaping';
 import { buildNightEnvironment, createNightSky } from './nightSky';
+
+/** 太阳在这个仰角(度)时阳光的颜色(线性)。 */
+export function sunColor(elevation: number): Color {
+  const t = clamp((elevation - SKY.elevationMin) / (SKY.elevationMax - SKY.elevationMin), 0, 1);
+  return new Color(...SKY.sunLow).lerp(new Color(...SKY.sunHigh), t);
+}
 
 /**
  * 大气散射天空 + 由它生成的环境贴图(IBL)。
@@ -38,6 +47,8 @@ export class Atmosphere {
   /** 夜赛:赛道灯定影子的方向;白天是 null。 */
   private lamps: FloodMap | null = null;
   private readonly lightFrom = new Vector3();
+  private readonly across = new Vector3();
+  private readonly along = new Vector3();
   private environmentTexture: Texture | null = null;
 
   constructor(rng: Rng, private readonly night = false) {
@@ -71,7 +82,7 @@ export class Atmosphere {
     if (night) sky.geometry.dispose();
 
     // 平行光要和天空里那颗太阳指向一致,否则影子方向和天空对不上,一眼假。
-    this.sunLight = night ? new DirectionalLight(NIGHT.moonColor, NIGHT.moonIntensity) : new DirectionalLight(0xffffff, SKY.sunIntensity);
+    this.sunLight = night ? new DirectionalLight(NIGHT.moonColor, NIGHT.moonIntensity) : new DirectionalLight(sunColor(elevation), SKY.sunIntensity);
     this.sunLight.name = 'sun';
     this.sunLight.position.copy(this.sunDirection).multiplyScalar(600);
 
@@ -105,6 +116,11 @@ export class Atmosphere {
   /** 月亮挂得比太阳高,正对着的时候不会贴在地平线上。 */
   private moon(): Vector3 {
     return new Vector3(this.sunDirection.x, 0.42, this.sunDirection.z).normalize();
+  }
+
+  /** 朝太阳那边的雾带暖色;夜里没有。着色器全局共用一份,见 `Stage.activate`。 */
+  applyHaze(): void {
+    setSunHaze(this.sunDirection, this.night ? 0 : 1);
   }
 
   /**
@@ -161,6 +177,19 @@ export class Atmosphere {
   followShadow(x: number, y: number, z: number): void {
     const from = this.lightFrom.copy(this.sunDirection);
     this.lamps?.shadowFrom(x, y, z, from);
+    if (this.lamps === null) {
+      // 按阴影图的一格一格挪:不对齐的话车一动,所有影子的边都在爬。夜里方向自己在转,对齐也没用。
+      const texel = (2 * SKY.shadowExtent) / SKY.shadowMapSize;
+      this.across.set(from.z, 0, -from.x).normalize();
+      this.along.crossVectors(from, this.across);
+      const a = x * this.across.x + z * this.across.z;
+      const b = x * this.along.x + y * this.along.y + z * this.along.z;
+      const da = Math.round(a / texel) * texel - a;
+      const db = Math.round(b / texel) * texel - b;
+      x += this.across.x * da + this.along.x * db;
+      y += this.along.y * db;
+      z += this.across.z * da + this.along.z * db;
+    }
     this.sunLight.target.position.set(x, y, z);
     this.sunLight.target.updateMatrixWorld();
     this.sunLight.position.set(

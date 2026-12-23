@@ -14,7 +14,6 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { VignetteShader } from 'three/examples/jsm/shaders/VignetteShader.js';
 import { POST } from '../game/tuning';
 import { MotionBlurShader, motionBlurStrength } from './motionBlur';
 import {
@@ -22,6 +21,7 @@ import {
   VelocityBuffer,
   objectMotionStrength,
 } from './objectMotionBlur';
+import { GradeShader } from './grade';
 import { HeatHazeShader } from './heatHaze';
 import { prefersReducedMotion } from '../core/reducedMotion';
 
@@ -217,9 +217,12 @@ export class Postprocess {
     }
 
     if (enabled.has('vignette')) {
-      const vignette = new ShaderPass(VignetteShader);
+      const vignette = new ShaderPass(GradeShader);
       setNumberUniform(vignette, 'offset', POST.vignetteOffset);
       setNumberUniform(vignette, 'darkness', POST.vignetteDarkness);
+      setNumberUniform(vignette, 'split', POST.gradeSplit);
+      setNumberUniform(vignette, 'saturation', POST.gradeSaturation);
+      setNumberUniform(vignette, 'contrast', POST.gradeContrast);
       this.composer.addPass(vignette);
       this.effects.push(vignette);
     }
