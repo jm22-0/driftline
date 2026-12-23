@@ -28,7 +28,7 @@ export interface LapRecord {
  * 车辆物理改过几版。幽灵只存输入、靠重算还原,物理一变,旧输入跑出来就是另一条线,
  * 多半一头撞墙。**改了会影响行驶结果的物理或数值,就把它加一。**
  */
-export const GHOST_PHYSICS_REVISION = 3;
+export const GHOST_PHYSICS_REVISION = 4;
 
 /**
  * `InputRecorder.toRecording()` 的输出(`Int8Array`)编码成 base64 字符串。
