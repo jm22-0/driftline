@@ -2366,10 +2366,43 @@ export const HUD_TUNING = {
    * 差距会显示成几百秒。
    */
   gapMinSpeed: 12,
+  /** 排名表。 */
+  board: {
+    /** 后车要领先这么多米才算超过去:并排缠斗时两辆车每帧互换先后,排名表会闪。 */
+    swapMargin: 1.2,
+    /** 两次换位之间至少隔多久(毫秒),让上一次滑动走完。 */
+    holdMs: 600,
+  },
+  /** 过线后正中圈时面板停多久(毫秒)。 */
+  lapPanelMs: 3000,
+  /** 开起来多少秒后按键提示淡出。 */
+  hintFadeSeconds: 10,
+  /** 指示灯点亮的门槛。 */
+  lamps: {
+    brakeHot: 0.6,
+    tyreWorn: 0.5,
+    /** 方向跑偏(弧度)。 */
+    steerPull: 0.004,
+    damage: 0.05,
+    /** 后轮滑移率到这里就算牵引力控制在兜着(上限是 0.75 × 峰值 0.12)。 */
+    slip: 0.085,
+    /** 瞬时信号至少亮这么久(毫秒),否则一帧一闪看着像坏灯。 */
+    latchMs: 250,
+  },
+  /** 车头顶上的名牌。 */
+  tags: {
+    max: 3,
+    /** 多远以内才挂(米)。 */
+    range: 90,
+    /** 从这个距离开始淡出。 */
+    fadeFrom: 45,
+    /** 挂在车身原点上方多高(米)。 */
+    height: 1.55,
+  },
   /** 底部仪表组。 */
   cluster: {
     /** 转速条分多少格。 */
-    revSegments: 40,
+    revSegments: 80,
     /** 超过这个转速整条变红。放在升挡点(6900)前面一点,看得到「快换挡了」。 */
     shiftRpm: 6450,
     /** 油量低于百分之几变红。 */
@@ -2392,6 +2425,9 @@ export const RIVAL_NAMES: readonly string[] = [
   'T. Novak',
   'C. Bellamy',
 ];
+
+/** 与 `RIVAL_NAMES` 同序。旗子是 CSS 画的,类名 `flag-xx`。 */
+export const RIVAL_FLAGS: readonly string[] = ['de', 'jp', 'it', 'se', 'pt', 'cz', 'fr'];
 
 /**
  * 幽灵回放(M4)。幽灵不是新造型,是玩家自己最佳圈的半透明重播 —— 材质在
@@ -2419,9 +2455,13 @@ export const MINIMAP_TUNING = {
   /** 赛道边界到小地图边缘的留白比例。 */
   paddingRatio: 0.12,
   /** 赛道底衬线宽。 */
-  trackBgWidth: 8,
+  trackBgWidth: 9,
   /** 赛道中心线宽。 */
-  trackLineWidth: 4,
+  trackLineWidth: 4.5,
+  /** 车头前方高亮的那一段占整圈的比例,和上面画几个箭头。 */
+  aheadRatio: 0.11,
+  aheadChevrons: 5,
+  aheadColor: '#6fc4ff',
   /** 赛道底衬颜色。 */
   trackBgColor: 'rgba(0, 0, 0, 0.45)',
   /** 赛道主线颜色。 */
