@@ -229,10 +229,10 @@ export function refineGeometry(geometry: BufferGeometry, maxEdge: number): void 
 }
 
 /**
- * 切好的网格,按零件序号存。每辆车的车壳几何完全一样,只有颜色不同;切一次要
- * 几十毫秒,五辆车(含幽灵)各切一遍,开局就多等将近半秒。
+ * 切好的网格,按「车型 + 零件序号」存。同一种车型的车壳几何完全一样,只有颜色
+ * 不同;切一次要几十毫秒,每辆车(含幽灵)各切一遍,开局就多等将近半秒。
  */
-const refined: BufferGeometry[] = [];
+const refined = new WeakMap<object, BufferGeometry[]>();
 
 /**
  * 把 `geometry` 换成切细的版本。
@@ -240,8 +240,10 @@ const refined: BufferGeometry[] = [];
  * 数据每辆车拷一份,不共用同一个 `BufferAttribute`:three 在一个几何 dispose 时会删掉
  * 它名下的 GPU 缓冲,别的车还在用的话画出来就是乱的。拷贝本身不到一毫秒。
  */
-function refineShared(geometry: BufferGeometry, slot: number, maxEdge: number, toCar: Matrix4): void {
-  let master = refined[slot];
+function refineShared(model: object, geometry: BufferGeometry, slot: number, maxEdge: number, toCar: Matrix4): void {
+  const parts = refined.get(model) ?? [];
+  refined.set(model, parts);
+  let master = parts[slot];
   if (master === undefined) {
     master = geometry.clone();
     refineGeometry(master, maxEdge);
@@ -251,7 +253,7 @@ function refineShared(geometry: BufferGeometry, slot: number, maxEdge: number, t
       p.fromBufferAttribute(position, i).applyMatrix4(toCar).toArray(rest, i * 3);
     }
     master.setAttribute('aRest', new BufferAttribute(rest, 3));
-    refined[slot] = master;
+    parts[slot] = master;
   }
   for (const name of Object.keys(master.attributes)) {
     geometry.setAttribute(name, (master.getAttribute(name) as BufferAttribute).clone());
@@ -363,7 +365,8 @@ export class CarDamageRig {
   private readonly dirtySide = [false, false];
   private readonly applied: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
 
-  constructor(targets: readonly DamageTarget[]) {
+  /** `model` 相同的车共用切好的网格,所以零件清单也必须完全相同。 */
+  constructor(model: object, targets: readonly DamageTarget[]) {
     for (let slot = 0; slot < targets.length; slot++) {
       const { mesh, decal } = targets[slot] as DamageTarget;
       const geometry = mesh.geometry;
@@ -378,7 +381,7 @@ export class CarDamageRig {
       }
       mesh.updateMatrix();
       const toCar = mesh.matrix.clone();
-      refineShared(geometry, slot, decal ? MAX_EDGE_DECAL : MAX_EDGE, toCar);
+      refineShared(model, geometry, slot, decal ? MAX_EDGE_DECAL : MAX_EDGE, toCar);
       const position = geometry.getAttribute('position') as BufferAttribute;
       const normal = geometry.getAttribute('normal') as BufferAttribute;
       this.soft.push({

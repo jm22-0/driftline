@@ -130,6 +130,20 @@ export function createPalette(rng: Rng): Palette {
 }
 
 /**
+ * 每个发车位的漆色 [饱和度, 明度]。只换色相的话 7 台车是同一种灰扑扑的调子,
+ * 排在一起像一个车队;实车赛场上白车、黑车、亮色车是混着的。
+ */
+const RIVAL_TONES: readonly (readonly [number, number])[] = [
+  [0.85, 0.17],
+  [0.04, 0.5],
+  [0.8, 0.2],
+  [0.75, 0.24],
+  [0.9, 0.3],
+  [0.12, 0.03],
+  [0.85, 0.24],
+];
+
+/**
  * 从一份基础配色派生「和玩家明显不同」的车身配色,给 M7 的对手车用。
  *
  * 不重新挑主题 —— 地形/路面/护墙必须和玩家共享同一个环境,只有车身颜色
@@ -147,9 +161,10 @@ export function rivalCraftColors(base: Palette, index = 0, count = 1): Palette {
    */
   const spread = (index + 1) / (count + 1);
   const rivalHue = (hsl.h + spread) % 1;
+  const [s, l] = RIVAL_TONES[index % RIVAL_TONES.length] ?? [0.55, 0.16];
   return {
     ...base,
-    craftHull: new Color().setHSL(rivalHue, 0.55, 0.16),
+    craftHull: new Color().setHSL(rivalHue, s, l),
     craftAccent: new Color().setHSL(rivalHue, 0.45, 0.26),
   };
 }

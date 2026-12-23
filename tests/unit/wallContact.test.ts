@@ -8,7 +8,8 @@ import { createPitLane } from '../../src/game/pitLane';
 import { generateTrack } from '../../src/game/trackLayout';
 import { CAR, TIRE_WALL, TRACK } from '../../src/game/tuning';
 import { Vehicle, wallReach } from '../../src/game/vehicle';
-import { createBodyGeometry } from '../../src/gfx/carBody';
+import { BodyShape, createBodyGeometry } from '../../src/gfx/carBody';
+import { ALL_STYLES } from '../../src/gfx/carStyles';
 
 /*
  * 护墙接触(HANDOFF 第一百零七节):车身占多宽要看朝向。只看半宽的那一版,车头正对着
@@ -61,8 +62,10 @@ describe('撞墙用的车身轮廓', () => {
     expect(wallReach(0)).toBe(CAR.halfWidth);
   });
 
-  it('和画出来的车身对得上:任何朝向都不会多空一截,也不会少算', () => {
-    const position = createBodyGeometry().getAttribute('position');
+  it.each(Object.keys(ALL_STYLES))('和画出来的车身对得上:任何朝向都不会多空一截,也不会少算(%s)', (name) => {
+    const style = ALL_STYLES[name];
+    if (style === undefined) throw new Error(name);
+    const position = createBodyGeometry(new BodyShape(style)).getAttribute('position');
     for (let deg = -90; deg <= 90; deg += 5) {
       const along = Math.sin((deg * Math.PI) / 180);
       const across = Math.cos((deg * Math.PI) / 180);

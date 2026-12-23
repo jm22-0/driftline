@@ -7,6 +7,7 @@ import {
 import { type InputFrame, InputRecorder, createInputFrame } from '../core/input';
 import { rollAt } from './wheelView';
 import { Rng } from '../core/rng';
+import { rivalStyle } from '../gfx/carStyles';
 import { type Craft, createCraft } from '../gfx/craft';
 import { CarSmoke } from '../gfx/carSmoke';
 import { FIXED_DT } from '../core/loop';
@@ -255,7 +256,7 @@ export class World {
     this.scene.add(this.craft.group);
     for (let i = 0; i < this.rivals.length; i++) {
       const colors = rivalCraftColors(palette, i, this.rivals.length);
-      const craft = createCraft(rng.fork(), colors);
+      const craft = createCraft(rng.fork(), colors, rivalStyle(i));
       this.liveries.push(colors.craftHull);
       this.rivalCrafts.push(craft);
       this.scene.add(craft.group);
