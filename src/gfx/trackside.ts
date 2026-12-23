@@ -3,19 +3,24 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
+  CylinderGeometry,
   DoubleSide,
   Group,
   InstancedMesh,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Quaternion,
+  SphereGeometry,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course } from '../game/course';
 import { SignCanvas, textWidth } from './signText';
 import { type PitLane, pitRowIndex } from '../game/pitLane';
+import { NIGHT } from '../game/tuning';
+import { floodAt, type Lamp } from './nightLight';
 import { cornerOutsideSide } from './corners';
 import type { Palette } from './palette';
 import {
@@ -26,7 +31,10 @@ import {
   CROWD_TEX_HEIGHT,
   CROWD_TEX_WIDTH,
   CROWD_U_PER_METRE,
+  STAND_DEPTH,
+  STAND_SETBACK,
   crowdPixels,
+  startLamps,
   sweep,
   tiledTexture,
 } from './startFacilities';
@@ -68,7 +76,7 @@ const LAMP_EVERY = 48;
 /** 灯柱离条带外缘多远(米):在刹车牌(1.3)和岗亭后面,不和它们穿插。 */
 export const LAMP_OFFSET = 3.2;
 const LAMP_HEIGHT = 9;
-const LAMP_ARM = 2.6;
+const LAMP_ARM = 2.2;
 
 /** 裁判岗亭中心离条带外缘多远(米)。 */
 export const MARSHAL_OFFSET = 2;
@@ -547,13 +555,100 @@ function createInstances(
     // 局部 +X 转到「朝赛道」:赛道在这一侧的反方向。
     rotation.setFromAxisAngle(
       up,
-      Math.atan2(-site.side * sample.tangentX, -site.side * sample.tangentZ),
+      Math.atan2(site.side * sample.tangentX, site.side * sample.tangentZ),
     );
     matrix.compose(position, rotation, scale);
     mesh.setMatrixAt(i, matrix);
   });
   mesh.instanceMatrix.needsUpdate = true;
   // 实例散在整条赛道上,原始几何体的包围球只罩得住原点那一个。
+  mesh.computeBoundingSphere();
+  return mesh;
+}
+
+/** 夜赛的灯在哪:每根灯柱的灯头、起终点的投光灯、补的高杆灯。 */
+export function trackLamps(course: Course, pit: PitLane | null): Lamp[] {
+  const samples = course.layout.samples;
+  const posts = planTrackside(course, pit).lamps.flatMap(({ row, side }) => {
+    const s = samples[row];
+    if (s === undefined) return [];
+    const foot = side * (course.outerHalfWidth + LAMP_OFFSET);
+    const head = side * (course.outerHalfWidth + LAMP_OFFSET - LAMP_ARM + 0.3);
+    const y = course.groundHeightAt(s.x - s.tangentZ * foot, s.z + s.tangentX * foot) + LAMP_HEIGHT - 0.27;
+    return [{ x: s.x - s.tangentZ * head, y, z: s.z + s.tangentX * head, power: 1 }];
+  });
+  const lamps: Lamp[] = [...posts, ...startLamps(course, pit)];
+  return [...lamps, ...fillLamps(course, pit, lamps)];
+}
+
+const MAST_HEIGHT = 14;
+/** 两处补灯检查点隔多远(米)。 */
+const FILL_EVERY = 12;
+
+/**
+ * 灯柱照不到的地方(弯道看台前、维修道旁、起终点两头)夜赛补高杆灯。返回灯头位置。
+ *
+ * 不进 `planTrackside`:那份名单白天也用,多一根杆子白天的画面就变了。
+ */
+function fillLamps(course: Course, pit: PitLane | null, lamps: Lamp[]): Lamp[] {
+  const samples = course.layout.samples;
+  const count = samples.length;
+  const stands = planTrackside(course, pit).stands;
+  const added: Lamp[] = [];
+  const every = Math.max(1, Math.round(FILL_EVERY / course.layout.spacing));
+  const outer = course.outerHalfWidth;
+  for (let row = 0; row < count; row += every) {
+    const s = samples[row];
+    if (s === undefined) continue;
+    const light = [...lamps, ...added].reduce((sum, lamp) => sum + floodAt(lamp, Math.hypot(lamp.x - s.x, lamp.z - s.z), lamp.y - s.y), 0);
+    if (light >= NIGHT.fillBelow) continue;
+    // 能立杆的地方里挑离路最近的。
+    let best: Lamp | null = null;
+    let nearest = Infinity;
+    for (const side of [-1, 1] as const) {
+      const behind = stands.some((stand) => stand.side === side && wrap(row - stand.from + 2, count) <= stand.to - stand.from + 4);
+      const inPit = side === 1 && pit !== null && pitRowIndex(pit, row) >= 0;
+      const main = side === -1 && (row * course.layout.spacing <= STAND_AFTER + 4 || (count - row) * course.layout.spacing <= STAND_BEFORE + 4);
+      const d = main
+        ? outer + STAND_SETBACK + STAND_DEPTH + 1.6
+        : inPit
+          ? pit.lateralMax + 1.1
+          : behind
+            ? outer + CORNER_STAND_SETBACK + CORNER_STAND_DEPTH + 0.8
+            : outer + LAMP_OFFSET;
+      const x = s.x - s.tangentZ * side * d;
+      const z = s.z + s.tangentX * side * d;
+      if (d >= nearest || samples.some((other) => Math.hypot(x - other.x, z - other.z) < d - 0.5)) continue;
+      nearest = d;
+      best = { x, y: course.groundHeightAt(x, z) + MAST_HEIGHT, z, power: 2.4, mast: true };
+    }
+    if (best !== null) added.push(best);
+  }
+  return added;
+}
+
+/** 高杆灯的杆子。 */
+export function createMasts(lamps: readonly Lamp[]): InstancedMesh {
+  const feet = lamps.filter((lamp) => lamp.mast === true);
+  const mesh = new InstancedMesh(
+    new CylinderGeometry(0.09, 0.2, MAST_HEIGHT + 1, 8).translate(0, (MAST_HEIGHT - 1) / 2, 0),
+    new MeshStandardMaterial({ color: 0x8b8e92, roughness: 0.5, metalness: 0.6 }),
+    feet.length,
+  );
+  const matrix = new Matrix4();
+  feet.forEach((foot, i) => mesh.setMatrixAt(i, matrix.makeTranslation(foot.x, foot.y - MAST_HEIGHT, foot.z)));
+  mesh.name = 'lamp-masts';
+  mesh.computeBoundingSphere();
+  return mesh;
+}
+
+/** 亮着的灯头。HDR 亮度,过了泛光阈值自己会有光晕。 */
+export function createLampGlow(lamps: readonly Lamp[]): InstancedMesh {
+  const material = new MeshBasicMaterial({ color: new Color(...NIGHT.floodColor).multiplyScalar(NIGHT.lampGlow), fog: false });
+  const mesh = new InstancedMesh(new SphereGeometry(0.24, 10, 6), material, lamps.length);
+  const matrix = new Matrix4();
+  lamps.forEach((lamp, i) => mesh.setMatrixAt(i, matrix.makeScale(1, 0.35, 1).setPosition(lamp.x, lamp.y, lamp.z)));
+  mesh.name = 'lamp-glow';
   mesh.computeBoundingSphere();
   return mesh;
 }

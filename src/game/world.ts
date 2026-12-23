@@ -18,6 +18,7 @@ import { FIXED_DT } from '../core/loop';
 import type { Color, Object3D } from 'three';
 import { rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
+import { markInside, setBeam } from '../gfx/nightLight';
 import { applyTrackDamp } from '../gfx/trackMesh';
 import { gridPose } from './startGrid';
 import { findStartLamps, setStartLamps, startLampsLit } from '../gfx/startFacilities';
@@ -123,6 +124,7 @@ export class World {
   readonly track: TrackLayout | null;
   /** 大气与太阳。环境贴图要等渲染器就绪后才能烘。 */
   readonly atmosphere: Atmosphere;
+  readonly night: boolean;
   /** 检查点与圈计时。`flat` 场地下是 null —— 那块地没有赛道可计圈。 */
   readonly race: Race | null;
   /** 物理世界。**造 World 之前必须 await `initPhysics()`**,否则这里会抛。 */
@@ -236,6 +238,7 @@ export class World {
     const palette = stage.palette;
     const trackMesh = stage.trackMesh;
     this.atmosphere = stage.atmosphere;
+    this.night = stage.night;
     this.track = stage.track;
     this.field = stage.field;
     this.course = stage.course;
@@ -316,6 +319,12 @@ export class World {
     }
     this.cars.push(this.vehicle, ...this.rivals);
     this.crafts.push(this.craft, ...this.rivalCrafts);
+    for (const craft of this.crafts) {
+      craft.setNight(this.night);
+      if (!this.night) continue;
+      markInside(craft.interior);
+      markInside(craft.liner);
+    }
     this.controls.push(this.input, ...this.rivalInputs);
     const [r, g, b] = palette.terrainSurface.base;
     this.effects = new CarEffects(
@@ -625,6 +634,7 @@ export class World {
   installCockpit(model: CockpitModel): Object3D {
     this.cockpit = new Cockpit(model, [this.craft.interior], this.craft.liner, this.liveries[0] as Color, this.track?.samples ?? [], this.craft.mirrorGlass);
     this.craft.group.add(this.cockpit.group);
+    if (this.night) markInside(this.cockpit.group);
     this.cockpit.show(this.preset === COCKPIT_PRESET);
     this.cockpit.showSideMirrors(this.craft.mirrorFirm('mirrorLeft'), this.craft.mirrorFirm('mirrorRight'));
     return this.cockpit.group;
@@ -837,6 +847,15 @@ export class World {
   }
 
   /** 返回这一帧有没有重算钣金。 */
+  /** 八辆车的大灯照到路上。 */
+  private presentBeams(): void {
+    if (!this.night) return;
+    for (let i = 0; i < this.crafts.length; i++) {
+      const craft = this.crafts[i] as Craft;
+      setBeam(i, craft.group.position, craft.group.quaternion, craft.headlight);
+    }
+  }
+
   private showDamage(craft: Craft, car: Vehicle): boolean {
     const heavy = craft.setDamage(car.condition.zones, car.condition.spots);
     for (const part of craft.fallen) this.debris?.drop(part, car);
@@ -918,6 +937,7 @@ export class World {
     this.ghost?.present(alpha);
 
     // 阴影相机只罩住车周围一小块,必须跟着车走。
+    this.presentBeams();
     this.atmosphere.followShadow(shownPosition.x, shownPosition.y, shownPosition.z);
 
     SCENE_MOTION.time.value = this.sceneTime + alpha * FIXED_DT;

@@ -14,6 +14,7 @@ import {
   Vector4,
   type WebGLRenderer,
 } from 'three';
+import { nightPuff } from './nightLight';
 import { clamp } from '../core/mathx';
 import type { DamageZones } from '../game/condition';
 import { DAMAGE_LOOK } from '../game/tuning';
@@ -107,10 +108,13 @@ export class CarSmoke {
         uniform float halfHeight;
         uniform float lead;
         varying vec2 vLook;
+        varying vec3 vNight;
         #include <fog_pars_vertex>
+        ${nightPuff.declare}
         void main() {
           // lead 把固定步的位置外推到渲染插值时刻,高刷屏上烟才不和车错位。
           vec4 mvPosition = modelViewMatrix * vec4(position + velocity * lead, 1.0);
+          vNight = puffLight(position);
           gl_Position = projectionMatrix * mvPosition;
           float size = look.x * projectionMatrix[1][1] * halfHeight / max(0.1, -mvPosition.z);
           gl_PointSize = min(size, ${MAX_POINT_SIZE.toFixed(1)});
@@ -121,18 +125,20 @@ export class CarSmoke {
       fragmentShader: /* glsl */ `
         uniform sampler2D map;
         varying vec2 vLook;
+        varying vec3 vNight;
         #include <fog_pars_fragment>
         void main() {
           vec4 puff = texture2D(map, gl_PointCoord);
           // 上亮下暗,假装有来自天空的光。
           float lit = mix(1.15, 0.7, gl_PointCoord.y);
-          gl_FragColor = vec4(vec3(vLook.y) * puff.r * lit, puff.a * vLook.x);
+          gl_FragColor = vec4(vNight * vLook.y * puff.r * lit, puff.a * vLook.x);
           #include <fog_fragment>
         }`,
       transparent: true,
       depthWrite: false,
       fog: true,
     });
+    Object.assign(material.uniforms, nightPuff.uniforms);
     // `merge` 会克隆贴图,合并之后再赋值,全场才真的共用一张。
     (material.uniforms['map'] as { value: DataTexture | null }).value = puffTexture();
 

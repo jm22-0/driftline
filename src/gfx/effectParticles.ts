@@ -13,6 +13,7 @@ import {
   Vector4,
   type WebGLRenderer,
 } from 'three';
+import { nightPuff } from './nightLight';
 import { puffTexture } from './carSmoke';
 
 /*
@@ -118,12 +119,13 @@ export class PuffField {
         varying vec4 vColor;
         varying vec2 vTurn;
         #include <fog_pars_vertex>
+        ${glow ? '' : nightPuff.declare}
         void main() {
           vec4 mvPosition = modelViewMatrix * vec4(position + velocity * lead, 1.0);
           gl_Position = projectionMatrix * mvPosition;
           gl_PointSize = min(look.x * projectionMatrix[1][1] * halfHeight / max(0.1, -mvPosition.z), ${MAX_POINT_SIZE.toFixed(1)});
           // 贴到镜头上时淡掉,否则一团糊满整屏。
-          vColor = vec4(tint, look.y * smoothstep(${glow ? '0.2, 0.6' : '0.8, 3.0'}, -mvPosition.z));
+          vColor = vec4(tint${glow ? '' : ' * puffLight(position)'}, look.y * smoothstep(${glow ? '0.2, 0.6' : '0.8, 3.0'}, -mvPosition.z));
           vTurn = vec2(cos(look.z), sin(look.z));
           vSun = normalize((viewMatrix * vec4(sun, 0.0)).xyz);
           // 图案上一点离地多高 = 中心离地 + 往上偏的量。viewMatrix 第二行是镜头的「上」。
@@ -158,6 +160,7 @@ export class PuffField {
       fog: true,
       blending: glow ? AdditiveBlending : NormalBlending,
     });
+    if (!glow) Object.assign(material.uniforms, nightPuff.uniforms);
     // `merge` 会克隆贴图,合并之后再赋值,全场才真的共用一张。
     (material.uniforms['map'] as { value: unknown }).value = puffTexture();
     this.points = new Points(geometry, material);
