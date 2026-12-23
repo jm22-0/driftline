@@ -262,19 +262,23 @@ export class Globe {
 
   private readonly frame = (now: number): void => {
     if (this.stopped) return;
-    this.handle = requestAnimationFrame(this.frame);
     const gap = this.last === 0 ? 16 : now - this.last;
+    // 云盖满之后只剩等赛道造好。分辨率降到底还画不动的机器,把时间让给造赛道,云慢点飘就慢点飘。
+    if (this.diving > 2.5 && this.scale <= 0.3 && gap > 100) setTimeout(() => (this.handle = requestAnimationFrame(this.frame)), 1500);
+    else this.handle = requestAnimationFrame(this.frame);
     this.last = now;
     this.pace(gap);
     // 卡了一大下之后别让镜头瞬移过去。
-    this.step(Math.min(gap / 1000, 0.05));
+    this.step(Math.min(gap / 1000, 0.05), Math.min(gap / 1000, 0.5));
     this.draw();
   };
 
   /** 画不动就降分辨率:地球糊一点无所谓,一顿一顿的不行。 */
   private pace(gap: number): void {
-    this.frames++;
-    if (gap > 24) this.slow++;
+    // 几分之一秒才出一帧的,等不到凑满一轮再降。单独一次大停顿(切走标签页)不算数。
+    const weight = gap > 250 ? 5 : 1;
+    this.frames += weight;
+    if (gap > 24) this.slow += weight;
     if (this.frames < 14) return;
     if (this.slow > 9 && this.scale > 0.3) {
       this.scale = Math.max(0.3, this.scale * 0.75);
@@ -284,7 +288,8 @@ export class Globe {
     this.slow = 0;
   }
 
-  private step(dt: number): void {
+  /** `real` 是没怎么掐过的真实时长:进云是玩家在等的,机器再慢也不能跟着拖长。 */
+  private step(dt: number, real: number): void {
     this.time += dt;
     this.dawn = Math.min(1, this.dawn + dt / 2.6);
     const place = this.places[this.focused];
@@ -318,8 +323,8 @@ export class Globe {
       pace = 0.9;
       this.rush += dt * (1 + this.rush * 0.6) * (this.rush < 2.6 ? 1 : 2.6 / this.rush);
       // 先扑近一点再进云,太空里不该飘着云。
-      this.diving += dt;
-      if (this.diving > 0.55) this.cover = Math.min(1, this.cover + dt / 1.35);
+      this.diving += real;
+      if (this.diving > 0.55) this.cover = Math.min(1, this.cover + real / 1.35);
       if (this.cover >= 1 && !this.reported) {
         this.reported = true;
         this.report({ type: 'covered' });

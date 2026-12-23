@@ -50,6 +50,7 @@ export class StartScreen {
   private dragY = 0;
   private dragging = false;
   private waitTimer = 0;
+  private coverTimer = 0;
 
   constructor(
     parent: HTMLElement,
@@ -92,6 +93,7 @@ export class StartScreen {
   /** 淡出并拆掉。底下的画面这时必须已经画好。 */
   leave(): void {
     window.clearTimeout(this.waitTimer);
+    window.clearTimeout(this.coverTimer);
     this.root.classList.add('is-out');
     window.setTimeout(() => this.dispose(), 1500);
   }
@@ -257,6 +259,8 @@ export class StartScreen {
     this.send({ type: 'dive' });
     // 赛道通常这时已经造好了。真没好才说一声,云一直在往后退,画面不会停。
     this.waitTimer = window.setTimeout(() => this.root.classList.add('is-waiting'), 3600);
+    // 地球那边慢到连云都盖不满,也不能把人拦在外面。
+    this.coverTimer = window.setTimeout(() => this.cover(), 8000);
     this.choose(track.seed);
   }
 
