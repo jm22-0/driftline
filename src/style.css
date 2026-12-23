@@ -1138,83 +1138,340 @@ body {
   inset: 0;
   z-index: 20;
   display: grid;
-  place-content: center;
-  background: rgb(6 8 12 / 60%);
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 3em;
+  padding: 3.2em;
+  overflow: auto;
+  box-sizing: border-box;
+  font-size: clamp(14px, 0.55vw + 0.62vh, 20px);
+  color: #fff;
+  background: linear-gradient(90deg, rgb(4 6 10 / 76%), rgb(4 6 10 / 26%) 46%, rgb(4 6 10 / 30%) 58%, rgb(4 6 10 / 74%) 80%);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+  animation: menu-in 0.22s ease-out;
 }
 
-.menu-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-  min-width: 280px;
-  padding: 1.75rem 2rem;
-  max-width: 26rem;
-  background: rgb(10 12 16 / 82%);
-  color: #ffffff;
+@keyframes menu-in {
+  from {
+    opacity: 0;
+  }
 }
 
-.menu-title {
-  margin: 0 0 0.35rem;
-  font-size: 1.7rem;
-  font-weight: 700;
-  font-style: italic;
-  color: #ffffff;
+@keyframes menu-slide {
+  from {
+    opacity: 0;
+    translate: -1.2em 0;
+  }
 }
 
-.menu-button {
-  padding: 0.6rem 1rem;
+.menu-overlay button {
+  border: 0;
+  border-radius: 0;
   font: inherit;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: inherit;
   cursor: pointer;
 }
 
-.menu-button:hover {
-  background: rgba(255, 255, 255, 0.12);
+.menu-overlay :focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
 }
 
-.menu-button-primary {
-  color: #0b0d12;
-  background: #ffffff;
-  border-color: #ffffff;
+/* ── 左:操作 ── */
+.menu-main {
+  display: flex;
+  flex-direction: column;
+  width: 21em;
+  max-width: 100%;
 }
 
-.menu-button-primary:hover {
-  background: #d9dde4;
+.menu-main > * {
+  animation: menu-slide 0.42s cubic-bezier(0.16, 0.9, 0.3, 1) backwards;
+}
+
+.menu-main > :nth-child(3) {
+  animation-delay: 0.04s;
+}
+
+.menu-main > :nth-child(4) {
+  animation-delay: 0.08s;
+}
+
+.menu-main > :nth-child(5) {
+  animation-delay: 0.12s;
+}
+
+.menu-where {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  margin: 0 0 0.5em;
+  color: rgb(255 255 255 / 78%);
+}
+
+.menu-flag {
+  flex: none;
+  width: 2em;
+  height: 1.34em;
+  border-radius: 0.12em;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 16%);
+}
+
+.menu-title {
+  margin: 0 0 0.45em;
+  font-size: 3.1em;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.menu-overlay .menu-button {
+  padding: 0.62em 0.9em;
+  background: transparent;
+  font-size: 1.22em;
+  font-weight: 600;
+  text-align: left;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.menu-overlay .menu-button:hover {
+  background: rgb(255 255 255 / 13%);
+}
+
+/* 选中哪一行,哪一行就是白的:鼠标没碰的时候是键盘停着的那一行。 */
+.menu-overlay .menu-button:focus,
+.menu-main:not(:focus-within) .menu-button-primary {
+  background: #fff;
+  color: #0a0d14;
+  outline: none;
+}
+
+/* ── 右:停在什么状态、设置、按键 ── */
+.menu-side {
+  display: grid;
+  gap: 1.7em;
+  width: 25em;
+  max-width: 100%;
+  animation: menu-in 0.4s 0.08s ease-out backwards;
+}
+
+.menu-race {
+  display: grid;
+  grid-template-columns: 8.5em 1fr;
+  align-items: center;
+  gap: 1.8em;
+}
+
+.menu-race > svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.menu-race > :only-child {
+  grid-column: 1 / -1;
+}
+
+.menu-status {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85em 1.4em;
+  margin: 0;
+}
+
+.menu-status dt {
+  color: rgb(255 255 255 / 70%);
+  font-size: 0.9em;
+}
+
+.menu-status dd {
+  margin: 0.05em 0 0;
+  font-size: 1.32em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-settings {
+  display: grid;
+  gap: 0.75em;
+  padding: 1.4em 0;
+  border: solid rgb(255 255 255 / 18%);
+  border-width: 1px 0;
+}
+
+.menu-setting {
+  display: grid;
+  grid-template-columns: 8.5em 1fr;
+  align-items: center;
+  gap: 1.8em;
 }
 
 .menu-label {
-  font-size: 0.7rem;
-  color: rgb(255 255 255 / 68%);
-  letter-spacing: 0.06em;
+  font-weight: 500;
 }
 
-.menu-button-small {
-  padding: 0.4rem 0.7rem;
-  font-size: 0.82rem;
+.menu-choice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: rgb(255 255 255 / 11%);
+}
+
+.menu-overlay .menu-option {
+  padding: 0.5em 0.6em;
+  background: transparent;
+  color: rgb(255 255 255 / 82%);
+  font-weight: 600;
+  transition: background-color 0.15s;
+}
+
+.menu-overlay .menu-option:hover {
+  background: rgb(255 255 255 / 13%);
+}
+
+.menu-overlay .menu-option.is-on {
+  background: #fff;
+  color: #0a0d14;
 }
 
 .menu-volume-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding-top: 0.35rem;
+  grid-template-columns: 8.5em 1fr 2em 4.6em;
+  gap: 0;
 }
 
 .menu-volume-input {
-  flex: 1;
+  --filled: 50%;
+  width: calc(100% - 0.8em);
+  margin: 0 0 0 1.8em;
+  height: 1.6em;
   min-width: 0;
-  accent-color: #ff3b30;
+  -webkit-appearance: none;
+  appearance: none;
+  background: linear-gradient(90deg, #fff var(--filled), rgb(255 255 255 / 26%) var(--filled)) center / 100% 3px no-repeat;
+  cursor: pointer;
 }
 
-.menu-help {
-  margin: 0;
-  font-size: 0.7rem;
-  opacity: 0.65;
-  letter-spacing: 0.02em;
+.menu-volume-row .menu-volume-input {
+  width: calc(100% - 2.6em);
+}
+
+.menu-volume-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 0.5em;
+  height: 1.3em;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+}
+
+.menu-volume-input::-moz-range-thumb {
+  width: 0.5em;
+  height: 1.3em;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+}
+
+.menu-volume-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.menu-overlay .menu-mute {
+  justify-self: end;
+  padding: 0.4em 0;
+  background: none;
+  color: rgb(255 255 255 / 82%);
+  font-weight: 600;
+}
+
+.menu-overlay .menu-mute:hover {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.menu-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7em 1.4em;
+  color: rgb(255 255 255 / 74%);
+  font-size: 0.9em;
+}
+
+.menu-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+
+.menu-key kbd {
+  min-width: 1.05em;
+  padding: 0.12em 0.4em;
+  border: 1px solid rgb(255 255 255 / 38%);
+  border-radius: 0.2em;
+  color: #fff;
+  font: inherit;
+  font-size: 0.92em;
+  text-align: center;
+}
+
+.menu-key span {
+  margin-left: 0.2em;
+}
+
+/* 后面虚化的那一帧里不要再糊着一套仪表。 */
+#app.is-paused #readout {
+  opacity: 0;
+}
+
+/* 触屏上没有键盘。 */
+@media (hover: none) {
+  .menu-keys {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .menu-overlay {
+    background: rgb(4 6 10 / 66%);
+    grid-template-columns: 1fr;
+    align-content: end;
+    gap: 2em;
+    padding: 1.6em;
+  }
+
+  .menu-side,
+  .menu-main {
+    width: 100%;
+  }
+
+  .menu-race > svg {
+    display: none;
+  }
+
+  .menu-status {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-height: 620px) {
+  .menu-overlay {
+    padding: 1.6em 2.4em;
+  }
+
+  .menu-keys {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-overlay,
+  .menu-overlay * {
+    animation: none !important;
+  }
 }
 
 /*

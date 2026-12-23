@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Rng } from '../../src/core/rng';
 import { CURATED_TRACKS } from '../../src/game/curatedTracks';
 import { Stage } from '../../src/game/stage';
+import { PLACES } from '../../src/start/places';
+import { placement } from '../../src/start/flyIn';
 import { trackInfo } from '../../src/start/trackInfo';
 
 describe('启动界面上的赛道信息', () => {
@@ -35,11 +37,27 @@ describe('启动界面上的赛道信息', () => {
     for (const v of info.outline) expect(Math.abs(v)).toBeLessThanOrEqual(1.001);
   });
 
+  it('**算出来的摆法能把画的那条线逐点叠到真赛道上**', () => {
+    // 地球淡成真赛道的时候两边用同一个机位,差一点就看得见重影。
+    for (const { seed } of CURATED_TRACKS) {
+      const layout = new Stage(new Rng(seed)).track;
+      if (layout === null) throw new Error('没有赛道');
+      const { outline } = trackInfo(seed);
+      const { x, z, reach, turned } = placement(layout, outline);
+      layout.samples.forEach((sample, i) => {
+        const [east, north] = [outline[i * 3] ?? 0, outline[i * 3 + 1] ?? 0];
+        const [c, s] = [Math.cos(turned), Math.sin(turned)];
+        expect(Math.hypot(x - (east * c - north * s) * reach - sample.x, z + (east * s + north * c) * reach - sample.z)).toBeLessThan(1);
+      });
+    }
+  });
+
   it('每个赛场都摆在地球上的不同地方,画出来不会叠在一起', () => {
-    for (const a of CURATED_TRACKS) {
+    expect(PLACES.map((p) => p.seed)).toEqual(CURATED_TRACKS.map((t) => t.seed));
+    for (const a of PLACES) {
       expect(Math.abs(a.at[0])).toBeLessThan(80);
       expect(Math.abs(a.at[1])).toBeLessThanOrEqual(180);
-      for (const b of CURATED_TRACKS) {
+      for (const b of PLACES) {
         if (a !== b) expect(Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1])).toBeGreaterThan(5);
       }
     }

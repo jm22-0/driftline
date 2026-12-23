@@ -4,9 +4,10 @@ import { formatLap } from '../game/hud';
 import { element } from '../game/hudDom';
 import { svg } from '../game/hudGlyphs';
 import { loadRecord } from '../game/records';
-import { Globe, type GlobeCommand, type GlobeOptions, type GlobeReport } from './globe';
+import { Globe, type GlobeCommand, type GlobeOptions, type GlobeReport, type Pose } from './globe';
 import type { GlobeWorkerMessage } from './globe.worker';
-import type { TrackInfo } from './trackInfo';
+import { placeOf } from './places';
+import { type TrackInfo, trackInfo } from './trackInfo';
 import './start.css';
 
 export interface StartCallbacks {
@@ -16,12 +17,17 @@ export interface StartCallbacks {
   readonly onBack: () => void;
 }
 
+export interface Landing {
+  readonly pose: Pose;
+  readonly speed: number;
+}
+
 /** 面板占左边多宽时,地球往右让多少(单位是半屏)。 */
 const SHIFT_WIDE = 0.34;
 const SHIFT_TALL = 0.36;
 
 /**
- * 启动界面:转着的地球 → 选赛场 → 镜头落到那个地方、画出赛道、看明细 → 确认 → 冲进云里。
+ * 启动界面:转着的地球 → 选赛场 → 镜头落到那个地方、画出赛道、看明细 → 确认 → 一路推下去。
  *
  * 地球在 `Globe` 里,这个类只管 DOM 和流程。按钮和列表都是真的 HTML,键盘能走完全程,
  * 地球画不出来(没有 WebGL2)时照样能选。
@@ -29,8 +35,6 @@ const SHIFT_TALL = 0.36;
 export class StartScreen {
   /** 玩家确认了哪条赛道。 */
   readonly chosen: Promise<number>;
-  /** 云已经盖满,后面换成什么都看不见。 */
-  readonly covered: Promise<void>;
 
   private readonly root = element('div', 'start');
   private readonly rows: HTMLButtonElement[] = [];
@@ -42,22 +46,22 @@ export class StartScreen {
   private race!: HTMLButtonElement;
   private send: (command: GlobeCommand) => void = () => {};
   private choose!: (seed: number) => void;
-  private cover!: () => void;
+  private landed: ((from: Landing | null) => void) | null = null;
+  private flat = prefersReducedMotion();
   private mode: 'browse' | 'focus' | 'dive' = 'browse';
+  private gone = false;
   private index = 0;
   private pointed = -1;
   private dragX = 0;
   private dragY = 0;
   private dragging = false;
   private waitTimer = 0;
-  private coverTimer = 0;
 
   constructor(
     parent: HTMLElement,
     private readonly callbacks: StartCallbacks,
   ) {
     this.chosen = new Promise((resolve) => (this.choose = resolve));
-    this.covered = new Promise((resolve) => (this.cover = resolve));
 
     const brand = element('header', 'start-brand');
     brand.append(element('h1', '', 'DRIFTLINE'));
@@ -93,9 +97,41 @@ export class StartScreen {
   /** 淡出并拆掉。底下的画面这时必须已经画好。 */
   leave(): void {
     window.clearTimeout(this.waitTimer);
-    window.clearTimeout(this.coverTimer);
     this.root.classList.add('is-out');
-    window.setTimeout(() => this.dispose(), 1500);
+    window.setTimeout(() => this.dispose(), 700);
+  }
+
+  /** 真赛道画好了,问地球镜头现在在哪。没有地球、或者系统要求少动时是 null,直接淡过去就好。 */
+  land(): Promise<Landing | null> {
+    window.clearTimeout(this.waitTimer);
+    this.root.classList.remove('is-waiting');
+    if (this.flat) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      this.landed = resolve;
+      this.send({ type: 'land' });
+      // 后台线程没了回音也不能把人拦在外面。
+      window.setTimeout(() => resolve(null), 4000);
+    });
+  }
+
+  /** 镜头归主线程管之后,每帧摆一次地球。淡完了就停掉,别和比赛抢显卡。 */
+  follow(pose: Pose, opacity: number): void {
+    if (this.gone) return;
+    if (opacity <= 0) {
+      this.gone = true;
+      this.dispose();
+      return;
+    }
+    // 每帧直接给值;留着过渡会一直慢半秒。
+    this.root.style.transition = 'none';
+    this.root.style.opacity = opacity.toFixed(3);
+    this.send({ type: 'pose', pose });
+  }
+
+  /** 选中的那条赛道的轮廓。 */
+  get outline(): Float32Array {
+    const track = CURATED_TRACKS[this.index] as CuratedTrack;
+    return (this.infos[this.index] ?? trackInfo(track.seed)).outline;
   }
 
   private dispose(): void {
@@ -114,7 +150,7 @@ export class StartScreen {
   private startGlobe(): void {
     const options: GlobeOptions = {
       assets: new URL(`${import.meta.env.BASE_URL}earth/`, window.location.href).href,
-      circuits: CURATED_TRACKS.map(({ seed, at }) => ({ seed, at })),
+      circuits: CURATED_TRACKS.map(({ seed }) => placeOf(seed)),
       still: prefersReducedMotion(),
     };
     const place = (): HTMLCanvasElement => {
@@ -172,15 +208,18 @@ export class StartScreen {
           label.style.transform = `translate(${((message.pins[i * 3] ?? 0) * this.root.clientWidth).toFixed(1)}px, ${((message.pins[i * 3 + 1] ?? 0) * this.root.clientHeight).toFixed(1)}px)`;
         }
         break;
-      case 'covered':
-        this.cover();
+      case 'pose': {
+        // 报过来的路上镜头还在往前推,补上这一小段。
+        const late = Math.min(0.2, Math.max(0, (Date.now() - message.at) / 1000));
+        this.landed?.({ pose: { ...message.pose, distance: message.pose.distance * Math.exp(message.speed * late) }, speed: message.speed });
         break;
+      }
       case 'failed':
         console.warn('地球画不出来,只留列表:', message.reason);
         this.root.classList.add('is-flat');
-        this.send = (command) => {
-          if (command.type === 'dive') window.setTimeout(() => this.cover(), 400);
-        };
+        this.flat = true;
+        this.send = () => {};
+        this.landed?.(null);
         break;
     }
   };
@@ -257,10 +296,8 @@ export class StartScreen {
     this.setMode('dive');
     this.unhook();
     this.send({ type: 'dive' });
-    // 赛道通常这时已经造好了。真没好才说一声,云一直在往后退,画面不会停。
-    this.waitTimer = window.setTimeout(() => this.root.classList.add('is-waiting'), 3600);
-    // 地球那边慢到连云都盖不满,也不能把人拦在外面。
-    this.coverTimer = window.setTimeout(() => this.cover(), 8000);
+    // 赛道通常这时已经造好了。真没好才说一声,镜头一直在往前推,画面不会停。
+    this.waitTimer = window.setTimeout(() => this.root.classList.add('is-waiting'), 2200);
     this.choose(track.seed);
   }
 

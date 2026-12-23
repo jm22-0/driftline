@@ -59,6 +59,9 @@ void main() {
   color = vec4(clamp(max(thick, wisp), 0., 1.), 0., 0., 1.);
 }`;
 
+/** 白光那张图盖到赛道半径的几倍。 */
+export const GLOW_SPAN = 1.8;
+
 export const EARTH_FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
@@ -66,8 +69,14 @@ in vec2 ndc;
 out vec4 color;
 uniform vec3 eye, right, up, fwd, sun, spot;
 uniform vec2 lens, shift, resolution;
-uniform float time, cover, focusAmount, rush, dawn;
-uniform sampler2D dayMap, dataMap, cloudMap;
+uniform float time, focusAmount, dawn, patchAmount, clearing;
+uniform vec4 patchBox;
+uniform sampler2D dayMap, dataMap, cloudMap, patchMap, glowMap;
+/* 选中的赛道:中心就是 spot;亮度、多大(弧度)。 */
+uniform float glowAmount, glowSize;
+uniform vec3 glowEast, glowNorth;
+/* 沿着赛道跑圈的亮点。 */
+uniform vec2 runner;
 uniform float cloudReady;
 ${NOISE}
 const float PI = 3.14159265;
@@ -157,18 +166,16 @@ vec4 cloudAt(vec3 p) {
 
 vec3 tone(vec3 x) { return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
 
-/* 往下冲时迎面过来的云:三层由远及近,叠到最后一片白。 */
-vec4 rushing(vec2 q) {
-  float a = 0., light = 0.;
-  for (int i = 0; i < 5; i++) {
-    float life = fract(rush * .42 + float(i) / 5.);
-    vec3 p = vec3(q * mix(3.4, .35, life), float(i) * 9.1 + floor(rush * .42 + float(i) / 5.) * 3.7);
-    float n = fbm(p + vec3(0., 0., rush * .08), 6);
-    float s = smoothstep(.44, .74, n + .10 * life) * smoothstep(0., .25, life) * smoothstep(1., .7, life);
-    light += (1. - a) * s * mix(.66, 1.02, smoothstep(.4, .85, n));
-    a += (1. - a) * s;
-  }
-  return vec4(light, light, light, a);
+/* 高清地表那一块:rgb 是颜色,a 是盖住几成(边上淡掉,接得上整张的)。陆地遮罩在图的下半。 */
+vec4 patchAt(vec2 uv, out float land) {
+  vec2 q = (uv - patchBox.xy) * patchBox.zw;
+  vec2 edge = smoothstep(vec2(0.), vec2(.09), q) * smoothstep(vec2(0.), vec2(.09), 1. - q);
+  float a = edge.x * edge.y * patchAmount;
+  vec2 dx = dFdx(uv) * patchBox.zw * vec2(1., .5), dy = dFdy(uv) * patchBox.zw * vec2(1., .5);
+  // 上下两半挨着,边上收半个像素,免得采到对面去。
+  vec2 at = vec2(clamp(q.x, 0., 1.), clamp(q.y, .004, .996) * .5);
+  land = textureGrad(patchMap, at + vec2(0., .5), dx, dy).r;
+  return vec4(textureGrad(patchMap, at, dx, dy).rgb, a);
 }
 
 void main() {
@@ -189,9 +196,11 @@ void main() {
     vec3 n = ro + rd * ground.x;
     vec2 uv = toUv(n);
     float mu = dot(n, sun);
-    vec3 albedo = pow(wrapped(dayMap, uv).rgb, vec3(2.2));
+    float nearLand;
+    vec4 near = patchAt(uv, nearLand);
+    vec3 albedo = pow(mix(wrapped(dayMap, uv).rgb, near.rgb, near.a), vec3(2.2));
     vec3 data = wrapped(dataMap, uv).rgb;
-    float land = smoothstep(.35, .65, data.r);
+    float land = mix(smoothstep(.35, .65, data.r), smoothstep(.3, .7, nearLand), near.a);
     // 贴图一个像素五公里,凑近了用噪声补地面的颗粒。
     float grain = fbm(n * 420., 5) - .47;
     albedo *= 1. + grain * .8 * land * focusAmount;
@@ -238,9 +247,21 @@ void main() {
       float self = clamp((d - cloudAt(toward).x) * 1.6 + .5, 0., 1.);
       vec3 cl = sunlight(cn * 1.006) * smoothstep(-.06, .5, cm) * mix(.62, 1.75, self) + vec3(.035, .055, .09) * smoothstep(-.15, .3, cm) + vec3(.0025, .0035, .006);
       // 选中的赛场上空散开一个口子。
-      float open = focusAmount * smoothstep(.17, .07, acos(clamp(dot(cn, spot), -1., 1.)));
+      float open = focusAmount * smoothstep(clearing, clearing * .4, acos(clamp(dot(cn, spot), -1., 1.)));
       col = mix(col, cl, d * .93 * (1. - open));
     }
+  }
+
+  if (hit && glowAmount > 0.) {
+    // 一束白光打在赛道那一块:圈里亮,沿着赛道最亮,周围压暗一点衬出来。
+    vec3 n = ro + rd * ground.x;
+    vec2 at = vec2(dot(n, glowEast), dot(n, glowNorth)) / (max(dot(n, spot), .2) * glowSize);
+    vec2 g = texture(glowMap, at / ${GLOW_SPAN.toFixed(1)} * .5 + .5).rg * step(0., dot(n, spot));
+    float r = length(at);
+    col *= mix(1., .58, glowAmount * smoothstep(.9, 3.2, r));
+    col += (col * .55 + vec3(.05, .049, .046)) * g.g * glowAmount;
+    float lead = length(at - runner);
+    col += vec3(1., .985, .95) * (g.r * .5 + exp(-lead * lead * 90.) * .9 + exp(-lead * 9.) * .22) * glowAmount;
   }
 
   if (air.y > 0.) {
@@ -255,17 +276,10 @@ void main() {
   col = pow(col, vec3(1. / 2.2));
   col += (hash13(vec3(gl_FragCoord.xy, fract(time) * 91.)) - .5) / 200.;
 
-  if (cover > 0.) {
-    vec4 fog = rushing(vec2(q.x * lens.x / lens.y, q.y));
-    vec3 tint = mix(vec3(.66, .73, .82), vec3(.93, .95, .97), clamp(fog.r / max(fog.a, .001), 0., 1.));
-    float a = clamp(fog.a * smoothstep(0., .45, cover), 0., 1.);
-    a = max(a, smoothstep(.45, 1., cover) * (.94 + .06 * fog.a));
-    col = mix(col, tint, a);
-  }
   color = vec4(col, 1.);
 }`;
 
-/** 赛道:贴着球面的一条发光带,下面垂一道渐隐的光幕。 */
+/** 赛道:像画在地面上的一条白线。 */
 export const LINE_VERTEX = `#version 300 es
 in vec3 position;
 in vec3 side;
@@ -288,33 +302,17 @@ precision highp float;
 in vec3 v;
 in float across;
 out vec4 color;
-uniform float reveal, alpha, time, curtain, halo;
+uniform float reveal, alpha, shade;
 void main() {
   float along = v.x;
   if (along > reveal) discard;
-  float head = smoothstep(.035, 0., reveal - along) * step(reveal, .999);
-  // 画完之后,一个亮点沿着赛道跑圈。
-  float gap = fract(time * .11 - along);
-  float runner = step(.999, reveal) * exp(-gap * 26.);
-  vec3 blue = vec3(.18, .55, 1.);
-  float a;
-  float solid;
-  vec3 c;
-  if (curtain > .5) {
-    a = pow(v.y, 1.7) * .34 * (1. + 2. * runner + head);
-    solid = .8;
-    c = blue;
-  } else if (halo > .5) {
-    a = exp(-across * across * 5.) * .34 * (1. + 2.4 * runner + 2. * head);
-    c = blue;
-    solid = 1.3;
-  } else {
-    a = smoothstep(1., .55, abs(across));
-    c = mix(vec3(.85, .94, 1.), vec3(1.), runner) * (1.05 + 1.4 * runner + head);
-    solid = 1.;
+  float edge = abs(across);
+  if (shade > .5) {
+    color = vec4(0., 0., 0., exp(-edge * edge * 4.5) * smoothstep(1., .8, edge) * .55 * alpha);
+    return;
   }
-  // 底下先压暗再加光:亮沙漠上光靠加,线会化成一片白。
-  color = vec4(c * a, clamp(a * solid, 0., 1.)) * alpha;
+  float a = smoothstep(1., .5, edge) * alpha;
+  color = vec4(vec3(.95, .955, .95) * a, a);
 }`;
 
 /** 赛场标记:一个亮点,外面一圈圈荡开。 */
@@ -346,6 +344,6 @@ void main() {
   float dot_ = smoothstep(.17, .11, r);
   float rim = smoothstep(.035, 0., abs(r - .27)) * (.55 + .45 * v.y);
   float glow = exp(-r * r * 9.) * .45;
-  vec3 c = vec3(.25, .62, 1.) * (ring + glow) + vec3(1.) * (dot_ + rim);
+  vec3 c = vec3(.92, .94, .96) * (ring + glow) + vec3(1.) * (dot_ + rim);
   color = vec4(c, clamp(dot_ + rim + ring * .5 + glow * .7, 0., 1.)) * v.x * step(r, 1.);
 }`;

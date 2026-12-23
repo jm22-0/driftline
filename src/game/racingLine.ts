@@ -95,7 +95,11 @@ function solve(layout: TrackLayout): RacingLine {
     }
   }
 
-  const offset = Float32Array.from(e);
+  return describe(layout, Float32Array.from(e), x, z);
+}
+
+function describe(layout: TrackLayout, offset: Float32Array, x: Float64Array, z: Float64Array): RacingLine {
+  const { samples, spacing } = layout;
   const curvature = bend(x, z, spacing).map(Math.abs);
   const centre = bend(
     Float64Array.from(samples, (s) => s.x),
@@ -103,6 +107,47 @@ function solve(layout: TrackLayout): RacingLine {
     spacing,
   );
   return { offset, curvature, centre };
+}
+
+function hash(a: number, b: number): number {
+  let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * 第 `driver` 号车手自己习惯的走线:照着最快的那条,但入弯收多少、贴不贴弯心、直道靠哪边
+ * 都不一样,一圈里也一直在变。只由编号决定,不掷随机数。
+ */
+export function habitLine(layout: TrackLayout, driver: number): RacingLine {
+  const { samples, spacing } = layout;
+  const ideal = racingLine(layout);
+  const n = samples.length;
+  const room = layout.halfWidth - RACING_AI.lineMargin;
+  const spans = Math.max(3, Math.round((n * spacing) / RACING_AI.habitSpan));
+  const [least, most] = RACING_AI.habitCorner;
+  /** 每隔 `habitSpan` 一个数,中间平滑接上;首尾相接。 */
+  const vary = (channel: number, row: number): number => {
+    const p = (row / n) * spans;
+    const i = Math.floor(p);
+    const f = p - i;
+    return lerp(hash(driver * 7 + channel, i % spans), hash(driver * 7 + channel, (i + 1) % spans), f * f * (3 - 2 * f));
+  };
+  const offset = new Float32Array(n);
+  const x = new Float64Array(n);
+  const z = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = samples[i];
+    if (s === undefined) continue;
+    const best = ideal.offset[i] ?? 0;
+    const straight = 0.4 + 0.6 * clamp(1 - (ideal.curvature[i] ?? 0) / RACING_AI.passMaxCurvature, 0, 1);
+    const own = best * (1 - lerp(least, most, vary(1, i))) + (vary(2, i) * 2 - 1) * RACING_AI.habitDrift * straight;
+    const e = clamp(own, -room, room);
+    offset[i] = e;
+    x[i] = s.x + s.tangentZ * e;
+    z[i] = s.z - s.tangentX * e;
+  }
+  return describe(layout, offset, x, z);
 }
 
 /** 闭合折线每个点的有符号曲率(1/米),正 = 往 (−tz, tx) 那一侧弯。 */

@@ -1958,6 +1958,16 @@ export const RACING_AI = {
   offLineFree: 1.5,
   offLineReturn: 0.04,
   /**
+   * 每个对手自己的走线和地上画的那条差多少(人类:「不要让人机车完全跟着地上的线走」)。
+   *
+   * `habitCorner`:每个弯里往中间收多少(占走线偏移的几成,下限~上限,逐弯不同)。走线
+   * 已经贴着路边,只能往里收,收了弯就更急,弯速跟着自己那条线算。
+   * `habitDrift`:直道上往旁边偏多少米,弯里只剩四成。`habitSpan`:多少米换一次主意。
+   */
+  habitCorner: [0, 0.35],
+  habitDrift: 2.4,
+  habitSpan: 150,
+  /**
    * 踏板:离目标速度每差 1 m/s 踩多少。慢了给油(从 `pedalHold` 起,那是抵掉阻力的量),
    * 快了超过 `coastBand`(m/s)才开始刹车。
    *

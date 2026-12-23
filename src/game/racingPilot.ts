@@ -2,7 +2,7 @@ import { FIXED_DT } from '../core/loop';
 import { clamp, lerp, normalize01 } from '../core/mathx';
 import type { InputFrame } from '../core/input';
 import { CAR, RACING_AI } from './tuning';
-import { type RacingLine, cornerSpeed, parallelCurvature, racingLine } from './racingLine';
+import { type RacingLine, cornerSpeed, habitLine, parallelCurvature, racingLine } from './racingLine';
 import type { TrackLayout } from './trackLayout';
 import type { Vehicle } from './vehicle';
 
@@ -52,9 +52,10 @@ export class RacingPilot {
    */
   private readonly aggression: number;
 
-  constructor(layout: TrackLayout, aggression: number = RACING_AI.defaultAggression) {
+  /** `driver` 是第几号车手,各有各的走线;不给就照着最快的那条跑。 */
+  constructor(layout: TrackLayout, aggression: number = RACING_AI.defaultAggression, driver: number | null = null) {
     this.layout = layout;
-    this.line = racingLine(layout);
+    this.line = driver === null ? racingLine(layout) : habitLine(layout, driver);
     this.aggression = clamp(aggression, 0.3, 2);
   }
 
