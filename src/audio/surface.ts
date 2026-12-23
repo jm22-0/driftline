@@ -34,9 +34,9 @@ export class SurfaceNoise {
     this.source.start();
   }
 
-  /** `offTrack` = 是否在赛道外,`speed01` 是 0..1 归一化车速。 */
-  update(offTrack: boolean, speed01: number, context: AudioContext): void {
-    const target = offTrack ? AUDIO.surfaceMaxGain * Math.min(1, speed01) : 0;
+  /** `loose` = 轮子有几成压在松土上(0..1),`speed01` 是 0..1 归一化车速。 */
+  update(loose: number, speed01: number, context: AudioContext): void {
+    const target = AUDIO.surfaceMaxGain * Math.min(1, speed01) * loose;
     this.gain.gain.setTargetAtTime(target, context.currentTime, AUDIO.surfaceSmoothing);
   }
 

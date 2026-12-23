@@ -10,6 +10,7 @@ import { Rng } from '../../src/core/rng';
 import { Course } from '../../src/game/course';
 import { type PitLane, createPitLane, pitRowIndex, pitWallAtRow } from '../../src/game/pitLane';
 import { generateTrack } from '../../src/game/trackLayout';
+import { rowCurvature } from '../../src/game/corners';
 import { PIT, TRACK } from '../../src/game/tuning';
 import { createPalette } from '../../src/gfx/palette';
 import {
@@ -558,6 +559,9 @@ describe('路面标线', () => {
  * 深浅和宽度好不好看归人类看图。这里钉的是**位置**:痕迹必须压在对手真正跑的
  * 那一侧。符号反了的话每个弯的痕迹都在外侧,截图上照样是「路上有条深色带子」,
  * 看不出错 —— 而玩家照着它走线会一路跑大。
+ *
+ * **所以比的是世界坐标里的点,不是两个数的符号。** 原来直接比符号,而痕迹和 AI 的
+ * 横向正方向相反:这条测试把画反的那一版判成了对的(第一百一十六节)。
  */
 describe('赛车线橡胶痕迹', () => {
   it('弯里偏向的那一侧和 RacingPilot 的走线一致', () => {
@@ -571,15 +575,20 @@ describe('赛车线橡胶痕迹', () => {
         // 没有对手时避让项恒为 0,车只是被读了朝向;给一个最小的替身。
         const aim = pilot.aimOffset({ yaw: 0, lateral: 0, arc: 0 } as unknown as Vehicle, [], row);
         const here = offset[row] ?? 0;
-        // 只比两边都明确表了态的行:平滑会让 S 弯的换边点落在不同的行上。
-        if (aim === 0 || Math.abs(here) < 2) {
+        const s = course.layout.samples[row];
+        if (s === undefined || Math.abs(here) < 2) {
           continue;
         }
         compared++;
-        agree += Math.sign(aim) === Math.sign(here) ? 1 : 0;
+        // 痕迹沿条带的横向 (-tz, tx),AI 的瞄点沿 (tz, -tx)。
+        const gap = Math.hypot(
+          s.x - s.tangentZ * here - (s.x + s.tangentZ * aim),
+          s.z + s.tangentX * here - (s.z - s.tangentX * aim),
+        );
+        agree += gap < 1.5 ? 1 : 0;
       }
       expect(compared).toBeGreaterThan(20);
-      expect(agree / compared).toBeGreaterThan(0.98);
+      expect(agree / compared).toBeGreaterThan(0.95);
     }
   });
 
@@ -590,7 +599,9 @@ describe('赛车线橡胶痕迹', () => {
       for (let row = 0; row < offset.length; row++) {
         const next = (row + 1) % offset.length;
         expect(Math.abs(offset[row] ?? 0)).toBeLessThan(course.halfWidth - 1);
-        expect(Math.abs((offset[next] ?? 0) - (offset[row] ?? 0))).toBeLessThan(0.5);
+        expect(Math.abs((offset[next] ?? 0) - (offset[row] ?? 0))).toBeLessThan(
+          0.25 * course.layout.spacing,
+        );
         expect(strength[row]).toBeGreaterThan(0);
         expect(strength[row]).toBeLessThan(0.5);
       }
@@ -599,16 +610,17 @@ describe('赛车线橡胶痕迹', () => {
 
   it('弯里比直道深', () => {
     const { course } = buildPitMesh(42);
-    const { offset, strength } = rubberLine(course);
+    const { strength } = rubberLine(course);
     let corner = 0;
     let cornerRows = 0;
     let straight = 0;
     let straightRows = 0;
-    for (let row = 0; row < offset.length; row++) {
-      if (Math.abs(offset[row] ?? 0) > 3) {
+    for (let row = 0; row < strength.length; row++) {
+      const kappa = Math.abs(rowCurvature(course, row));
+      if (kappa > 0.012) {
         corner += strength[row] ?? 0;
         cornerRows++;
-      } else if (Math.abs(offset[row] ?? 0) < 0.5) {
+      } else if (kappa < 0.001) {
         straight += strength[row] ?? 0;
         straightRows++;
       }

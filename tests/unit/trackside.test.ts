@@ -8,7 +8,7 @@ import { TRACK } from '../../src/game/tuning';
 import { placeBrakeBoards } from '../../src/gfx/brakeBoards';
 import { cornerOutsideSide, cornerRowMask, rowCurvature } from '../../src/gfx/corners';
 import { createPalette } from '../../src/gfx/palette';
-import { STAND_ROWS_AFTER, STAND_ROWS_BEFORE } from '../../src/gfx/startFacilities';
+import { STAND_AFTER, STAND_BEFORE } from '../../src/gfx/startFacilities';
 import { createTrackMesh } from '../../src/gfx/trackMesh';
 import {
   HOARDING_PANELS,
@@ -139,12 +139,12 @@ describe('沿途设施摆在哪', () => {
       const plan = planTrackside(course, lane);
       const left = plan.lamps.filter((lamp) => lamp.side === -1);
       const right = plan.lamps.filter((lamp) => lamp.side === 1);
-      expect(left.length, `seed ${seed}`).toBeGreaterThan(count / 16);
+      expect(left.length, `seed ${seed}`).toBeGreaterThan(course.layout.totalLength / 96);
       // 右侧那排是第八十三节补的:维修道那一侧放不下,但总得有一大半立得起来。
-      expect(right.length, `seed ${seed}`).toBeGreaterThan(count / 24);
+      expect(right.length, `seed ${seed}`).toBeGreaterThan(course.layout.totalLength / 144);
       for (const { row, side } of plan.lamps) {
         if (side === -1) {
-          expect(row > STAND_ROWS_AFTER && count - row > STAND_ROWS_BEFORE).toBe(true);
+          expect(row * course.layout.spacing > STAND_AFTER && (count - row) * course.layout.spacing > STAND_BEFORE).toBe(true);
         }
         for (const stand of plan.stands) {
           if (stand.side === side) {

@@ -370,7 +370,10 @@ describe('走廊边界:隔离墙的缺口', () => {
   });
 
   it('没有维修道的路段照旧对称', () => {
-    const far = (lane.entryRow - 40 + samples.length) % samples.length;
+    // 轮胎墙会把一侧的界往里挪,挑一行两侧都是混凝土墙的。
+    const far = course.tireWalls.findIndex(
+      (side, row) => row > 0 && side === 0 && course.tireWalls[row + 1] === 0 && pitRowIndex(lane, row) < 0,
+    );
     sampleAt(far, 0);
     expect(hit.wallLeft).toBeCloseTo(-course.outerHalfWidth, 9);
     expect(hit.wallRight).toBeCloseTo(course.outerHalfWidth, 9);
@@ -687,13 +690,13 @@ describe('**开得进去、停得下、开得出来**', () => {
       let target = 0;
       if (stoppedAt < 0 && (onApproach || inLane)) {
         const nearBox =
-          inBox || (lane.boxStartRow - row + lane.rowCount) % lane.rowCount < 12;
+          inBox || (lane.boxStartRow - row + lane.rowCount) % lane.rowCount < 72 / layout.spacing;
         target = nearBox
           ? (lane.boxLateralMin + lane.lateralMax) / 2
           : (lane.lateralMin + lane.lateralMax) / 2;
       } else if (stoppedAt >= 0 && inLane) {
-        // 出站沿快车道走。
-        target = lane.lateralMin + 3;
+        // 出站沿快车道走,过了隔离墙就并回赛道(出口的楔形外墙是往里收的)。
+        target = onApproach && row < lane.rowCount / 2 ? 0 : lane.lateralMin + 3;
       }
       const rate = (vehicle.lateral - previousLateral) / FIXED_DT;
       previousLateral = vehicle.lateral;

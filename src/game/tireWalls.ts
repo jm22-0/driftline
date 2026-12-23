@@ -37,7 +37,13 @@ export function tireWallShare(plan: Int8Array, row: number, t: number, side: -1 
   if (count === 0) {
     return 0;
   }
-  const here = plan[((row % count) + count) % count] === side ? 1 : 0;
-  const next = plan[(((row + 1) % count) + count) % count] === side ? 1 : 0;
-  return here + (next - here) * t;
+  const here = rowShare(plan, row, side);
+  return here + (rowShare(plan, row + 1, side) - here) * t;
+}
+
+/** 头尾那一行只有半厚:楔形跨两行(6 米),只跨一行的话 1.2 米厚的墙就是一个陡坡。 */
+function rowShare(plan: Int8Array, row: number, side: -1 | 1): number {
+  const count = plan.length;
+  const at = (r: number): boolean => plan[((r % count) + count) % count] === side;
+  return at(row) ? (at(row - 1) && at(row + 1) ? 1 : 0.5) : 0;
 }

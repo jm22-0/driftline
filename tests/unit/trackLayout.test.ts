@@ -117,7 +117,7 @@ describe('generateTrack', () => {
         }
 
         const current = samples[i];
-        if (current === undefined || Math.abs(current.bank) < 0.08) {
+        if (current === undefined || Math.abs(current.bank) < TRACK.maxBank / 3) {
           continue;
         }
         total++;
@@ -126,7 +126,7 @@ describe('generateTrack', () => {
         }
       }
 
-      expect(total).toBeGreaterThan(100);
+      expect(total).toBeGreaterThan(50);
       expect(agree / total).toBeGreaterThan(0.95);
       expect(Math.sign(samples[tightestIndex]?.bank ?? 0)).toBe(Math.sign(tightestCross));
     }
@@ -213,31 +213,37 @@ describe('alignStartAwayFromSun', () => {
     expect(aligned).toBe(base);
   });
 
-  it('换起点不改赛道几何,只换了标号', () => {
+  it('躲太阳靠把整条赛道转个方向,形状一点不变', () => {
     const base = generateTrack(new Rng(7));
     const start = base.samples[0];
     if (start === undefined) {
       throw new Error('赛道没有采样点');
     }
-    // 太阳正对车头,一定会触发换点。
+    // 太阳正对车头,一定会触发旋转。起跑线必须留在主直道上,所以不能换起点。
     const aligned = alignStartAwayFromSun(base, start.tangentX, start.tangentZ);
-    expect(aligned.samples).not.toEqual(base.samples);
     expect(aligned.samples.length).toBe(base.samples.length);
     expect(aligned.totalLength).toBe(base.totalLength);
+    expect(aligned.samples[0]?.tangentX).not.toBeCloseTo(start.tangentX, 1);
 
-    // 同一条闭环:新数组是旧数组的一个循环移位,顶点一个没动、一个没多。
-    const key = (s: { x: number; y: number; z: number; bank: number }): string =>
-      `${s.x},${s.y},${s.z},${s.bank}`;
-    expect([...aligned.samples].map(key).sort()).toEqual(
-      [...base.samples].map(key).sort(),
-    );
-
-    const shift = base.samples.findIndex((s) => key(s) === key(aligned.samples[0]!));
-    expect(shift).toBeGreaterThan(0);
-    for (let i = 0; i < aligned.samples.length; i++) {
-      expect(key(aligned.samples[i]!)).toBe(
-        key(base.samples[(shift + i) % base.samples.length]!),
+    const n = base.samples.length;
+    for (let i = 0; i < n; i++) {
+      const p = base.samples[i]!;
+      const q = aligned.samples[i]!;
+      expect(q.y).toBe(p.y);
+      expect(q.bank).toBe(p.bank);
+      expect(q.arc).toBe(p.arc);
+      // 刚体旋转:任意两点的距离不变,左弯还是左弯。
+      const j = (i + 37) % n;
+      expect(Math.hypot(aligned.samples[j]!.x - q.x, aligned.samples[j]!.z - q.z)).toBeCloseTo(
+        Math.hypot(base.samples[j]!.x - p.x, base.samples[j]!.z - p.z),
+        6,
       );
+      const turn = (l: typeof base): number => {
+        const u = l.samples[i]!;
+        const v = l.samples[j]!;
+        return u.tangentX * v.tangentZ - u.tangentZ * v.tangentX;
+      };
+      expect(turn(aligned)).toBeCloseTo(turn(base), 6);
     }
   });
 

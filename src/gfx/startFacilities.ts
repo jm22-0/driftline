@@ -37,8 +37,8 @@ import { SignCanvas, textWidth } from './signText';
  * 人群近看是贴图,不是一个个人 —— CLAUDE.md 说的那条天花板。
  */
 
-/** 龙门架立在起跑线前方第几行。24 米:追尾机位起步时灯在画面上方,不出框。 */
-export const GANTRY_ROW = 4;
+/** 龙门架立在起跑线前方多远(米)。24 米:追尾机位起步时灯在画面上方,不出框。 */
+const GANTRY_DISTANCE = 24;
 /** 横梁下沿离路面多高(米)。 */
 const GANTRY_CLEARANCE = 6.2;
 const GANTRY_BEAM = 0.5;
@@ -51,15 +51,15 @@ const LAMP_RADIUS = 0.24;
 const LAMP_SPACING = 0.75;
 
 /**
- * 主看台:起跑线后 / 前各几行(一行 6 米)。
+ * 主看台:起跑线后 / 前各多远(米)。
  *
- * 原来是后 7 前 6,大致居中。但 `alignStartAwayFromSun()` 让太阳在起跑方向
+ * 原来大致居中。但 `alignStartAwayFromSun()` 让太阳在起跑方向
  * 背后,影子朝前落 —— 看台后半截的影子正好盖在发车格上,seed 42 起步画面
- * 偏暗(第八十三节)。整体往前挪:发车格在起跑线**后面**,看台只留两行在
+ * 偏暗(第八十三节)。整体往前挪:发车格在起跑线**后面**,看台只留 12 米在
  * 后面,影子就落到发车格前方去了。
  */
-export const STAND_ROWS_BEFORE = 2;
-export const STAND_ROWS_AFTER = 11;
+export const STAND_BEFORE = 12;
+export const STAND_AFTER = 66;
 /** 看台前沿离条带外缘多远(米)。护墙厚 0.55,再留一条走道。 */
 export const STAND_SETBACK = 3;
 const STAND_TIERS = 10;
@@ -404,7 +404,10 @@ function roofFrames(course: Course, rows: readonly number[], depth: number, roof
 function createGrandstand(course: Course, palette: Palette): Group {
   const group = new Group();
   group.name = 'grandstand';
-  const rows = rowRange(-STAND_ROWS_BEFORE, STAND_ROWS_AFTER);
+  const rows = rowRange(
+    -Math.round(STAND_BEFORE / course.layout.spacing),
+    Math.round(STAND_AFTER / course.layout.spacing),
+  );
   const baseOut = (): number => course.outerHalfWidth + STAND_SETBACK;
 
   // 座位区:一级一级的台阶,每级的踏面 + 踢面占人群贴图里的一排。
@@ -516,7 +519,7 @@ const LAMP_ON = new Color(0xff1a10);
 function createGantry(course: Course): Group {
   const group = new Group();
   group.name = 'start-gantry';
-  const sample = course.layout.samples[GANTRY_ROW % course.layout.samples.length];
+  const sample = course.layout.samples[Math.round(GANTRY_DISTANCE / course.layout.spacing)];
   if (sample === undefined) {
     return group;
   }

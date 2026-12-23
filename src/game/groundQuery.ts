@@ -17,6 +17,11 @@ export interface GroundHit {
   segment: number;
   /** 是否踩在可跑的路面上。平地场景恒为 true。 */
   onTrack: boolean;
+  /**
+   * 脚下有多松:0 = 沥青 / 路肩红白条,1 = 碎石、土、草。和 `onTrack` 是两回事 ——
+   * 白线到护墙之间的土路肩算 `onTrack`(没冲出赛道),但它是松的。
+   */
+  loose: number;
   /** 踩的是不是维修道的路面(维修道也算 `onTrack`)。 */
   inPit: boolean;
   /** 赛道前进方向的水平切线(单位向量)。撞墙时要靠它算墙面朝向。 */
@@ -51,6 +56,7 @@ export function createGroundHit(): GroundHit {
     arc: 0,
     segment: 0,
     onTrack: true,
+    loose: 0,
     inPit: false,
     tangentX: 0,
     tangentZ: 1,

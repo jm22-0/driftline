@@ -127,7 +127,7 @@ describe('Course 侧倾', () => {
 
     let checked = 0;
     for (const sample of course.layout.samples) {
-      if (Math.abs(sample.bank) < 0.12) {
+      if (Math.abs(sample.bank) < TRACK.maxBank / 2) {
         continue;
       }
       const d = course.halfWidth * 0.9;
@@ -159,8 +159,8 @@ describe('Course 侧倾', () => {
       course.sample(sample.x, sample.z, hit);
       maxTilt = Math.max(maxTilt, Math.acos(Math.min(1, hit.normalY)));
     }
-    // 最大侧倾 25° 上下,法线倾角应该同量级。
-    expect(maxTilt).toBeGreaterThan(0.15);
+    // 法线倾角应该和最大侧倾同量级。
+    expect(maxTilt).toBeGreaterThan(TRACK.maxBank * 0.7);
   });
 });
 
@@ -383,7 +383,7 @@ describe('赛道外的压平走廊不是楼梯', () => {
       const lateral = course.outerHalfWidth + 1;
       let checked = 0;
 
-      for (let row = 0; row < samples.length; row += 17) {
+      for (let row = 0; row < samples.length; row += 7) {
         const a = samples[row];
         const b = samples[(row + 1) % samples.length];
         if (a === undefined || b === undefined) {
@@ -391,8 +391,12 @@ describe('赛道外的压平走廊不是楼梯', () => {
         }
         const segLen = Math.hypot(b.x - a.x, b.z - a.z);
         const grade = (b.y - a.y) / segLen;
-        // 太平的段上比值没有意义,跳过。
-        if (Math.abs(grade) < 0.02) {
+        /*
+         * 太平的段上比值没有意义,跳过。急弯内侧也跳过:偏移 20 米时半径 30 米的弯
+         * 只剩三分之一的弧长,这条线本来就不和中心线等长。
+         */
+        const bend = Math.abs(a.tangentX * b.tangentZ - a.tangentZ * b.tangentX) / segLen;
+        if (Math.abs(grade) < 0.02 || bend * Math.abs(lateral) > 0.15) {
           continue;
         }
         const p0 = offsetPoint(course, row, 0.25, lateral);

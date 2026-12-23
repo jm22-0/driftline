@@ -85,7 +85,7 @@ describe('发车格', () => {
 });
 
 describe('路肩红白条', () => {
-  it('只铺在弯里:曲率过门槛的行都有,前后两行内都是直道的行没有', () => {
+  it('只铺在弯里:曲率过门槛的行都有,前后 6 米内都是直道的行没有', () => {
     for (const seed of SEEDS) {
       const { course } = build(seed);
       const mask = cornerRowMask(course);
@@ -93,12 +93,15 @@ describe('路肩红白条', () => {
       let on = 0;
       for (let row = 0; row < count; row++) {
         const here = Math.abs(rowCurvature(course, row));
-        const before = Math.abs(rowCurvature(course, (row - 1 + count) % count));
-        const after = Math.abs(rowCurvature(course, (row + 1) % count));
+        const reach = Math.round(6 / course.layout.spacing);
+        let near = 0;
+        for (let k = -reach; k <= reach; k++) {
+          near = Math.max(near, Math.abs(rowCurvature(course, (row + k + count) % count)));
+        }
         if (here >= 0.005) {
           expect(mask[row]).toBe(1);
         }
-        if (Math.max(here, before, after) < 0.005) {
+        if (near < 0.005) {
           expect(mask[row]).toBe(0);
         }
         on += mask[row] ?? 0;

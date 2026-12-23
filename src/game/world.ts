@@ -40,7 +40,7 @@ import { Race } from './race';
 import { encodeGhostInput, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, REFERENCE_TOP_SPEED } from './tuning';
+import { CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -466,9 +466,20 @@ export class World {
     const servicing = this.updatePit(dt);
     const locked = this.session?.inputLocked === true || servicing;
     this.input.throttle = locked ? 0 : input.throttle;
-    this.input.reverse = locked ? 0 : input.reverse;
+    /*
+     * 往前走的时候 S 是刹车,停下来才是倒车 —— 和真车、和别的赛车游戏一样。原来 S
+     * 一直是倒挡力矩,高速时只相当于轻轻拖一下,而真正的刹车藏在空格上。
+     *
+     * 在录制之前换算,幽灵重放的就是换算后的那份。对手直接写 `airBrake`,不走这里。
+     */
+    const braking = input.reverse > 0 && this.forwardSpeed() > VEHICLE.reverseBelow;
+    this.input.reverse = locked || braking ? 0 : input.reverse;
     this.input.steer = locked ? 0 : input.steer;
-    this.input.airBrake = servicing ? 1 : locked ? 0 : input.airBrake;
+    this.input.airBrake = servicing
+      ? 1
+      : locked
+        ? 0
+        : Math.max(input.airBrake, braking ? input.reverse : 0);
 
     if (this.race !== null && !countingDown) {
       // 就地把 this.input 量化成回放精度 —— 物理这一帧吃到的和录下来的必须是
@@ -542,6 +553,17 @@ export class World {
     }
     this.chase.update(this.vehicle, dt);
     this.updateSmoke(dt);
+  }
+
+  /** 玩家沿车头方向的车速(m/s),倒着走是负的。 */
+  private forwardSpeed(): number {
+    const v = this.vehicle.velocity;
+    return v.x * Math.sin(this.vehicle.yaw) + v.z * Math.cos(this.vehicle.yaw);
+  }
+
+  /** 真正送进物理的那份输入(S 已经换算成刹车或倒车)。仪表画的是它。 */
+  get drivenInput(): Readonly<InputFrame> {
+    return this.input;
   }
 
   private updateSmoke(dt: number): void {

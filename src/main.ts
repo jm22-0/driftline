@@ -308,8 +308,8 @@ async function boot(container: HTMLDivElement): Promise<void> {
         hudCar.rpm = car.gearbox.rpm;
         hudCar.gear = car.gearbox.gear;
         hudCar.throttle = frame.throttle;
-        hudCar.airBrake = frame.airBrake;
-        hudCar.reverse = frame.reverse;
+        hudCar.airBrake = world.drivenInput.airBrake;
+        hudCar.reverse = world.drivenInput.reverse;
         hudCar.fuel = car.fuel.fraction;
         hudCar.tireWear = car.condition.tireWear;
         hudFrame.pit = world.pitStatus;

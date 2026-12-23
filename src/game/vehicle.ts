@@ -14,9 +14,11 @@ import {
   wheelSlot,
 } from './diagnostics';
 import {
+  ABS,
   CAR,
   CONDITION,
   LIMITED_TOP_SPEED,
+  LOOSE_GROUND,
   TIRE,
   TIRE_WALL,
   TRACTION,
@@ -122,6 +124,8 @@ interface WheelContext {
   reference: number;
   slipAngle: number;
   friction: number;
+  /** 这个轮子脚下有多松,见 `GroundHit.loose`。 */
+  loose: number;
   contactX: number;
   contactY: number;
   contactZ: number;
@@ -147,6 +151,7 @@ function createWheelContext(): WheelContext {
     reference: SLIP_SPEED_FLOOR,
     slipAngle: 0,
     friction: 1,
+    loose: 0,
     contactX: 0,
     contactY: 0,
     contactZ: 0,
@@ -204,6 +209,10 @@ export class Vehicle {
   /** 车身原点到地面的高度。 */
   clearance = 0;
   onTrack = true;
+  /** 四个轮子里踩在松土上的比例(0..1)。音效、画面、仪表用。 */
+  looseShare = 0;
+  /** 这一步 ABS 有没有出手。 */
+  absActive = false;
   /**
    * 车现在踩的是不是维修道的路面。
    *
@@ -454,6 +463,8 @@ export class Vehicle {
     this.lateralSpeed = 0;
     this.gripSaturation = 0;
     this.lateralGripAccel = 0;
+    this.looseShare = 0;
+    this.absActive = false;
     this.wallImpact = 0;
     this.wallNormalSpeed = 0;
     this.wallTangentSpeed = 0;
@@ -511,6 +522,7 @@ export class Vehicle {
     // 车况要用到刹车输入,而 readState() 拿不到 input,先存一份。
     this.lastBrakeInput = input.airBrake;
     this.lastThrottleInput = input.throttle;
+    this.absActive = false;
     // 先清掉上一步的力:Rapier 的 addForce 是持续力,不清会逐帧累加成指数爆炸。
     this.physics.resetForces(this.body);
     // 清空上一帧的遥测缓冲,免得「上一帧接地、这一帧离地」的轮子残留旧数据。
@@ -560,6 +572,7 @@ export class Vehicle {
         ctx.reference = SLIP_SPEED_FLOOR;
         ctx.slipAngle = 0;
         ctx.friction = 1;
+        ctx.loose = 0;
         ctx.normalX = normal.x;
         ctx.normalY = normal.y;
         ctx.normalZ = normal.z;
@@ -633,7 +646,9 @@ export class Vehicle {
       const vLeft = pointVelocity.dot(wheelLeft);
       const reference = Math.max(Math.abs(vLong), SLIP_SPEED_FLOOR);
       const slipAngle = Math.atan2(vLeft, reference);
-      const friction = this.hit.onTrack ? 1 : 0.55;
+      const loose = this.hit.loose;
+      const friction = lerp(1, LOOSE_GROUND.grip, loose);
+      ctx.loose = loose;
 
       ctx.grounded = true;
       ctx.load = load;
@@ -775,6 +790,8 @@ export class Vehicle {
         w2_final > 0 ? Math.max(0, w2_final - deltaBrake) : Math.min(0, w2_final + deltaBrake);
       w3_final =
         w3_final > 0 ? Math.max(0, w3_final - deltaBrake) : Math.min(0, w3_final + deltaBrake);
+      w2_final = this.antiLock(w2_final, ctx2);
+      w3_final = this.antiLock(w3_final, ctx3);
     }
 
     const maxSpin = LIMITED_TOP_SPEED / CAR.wheelRadius;
@@ -818,6 +835,7 @@ export class Vehicle {
       if (brakeFront > 0) {
         const deltaBrake = (brakeFront / I) * dt;
         w = w > 0 ? Math.max(0, w - deltaBrake) : Math.min(0, w + deltaBrake);
+        w = this.antiLock(w, ctx);
       }
       if (!ctx.grounded) {
         w = Math.min(w, airborneSpinLimit);
@@ -881,8 +899,15 @@ export class Vehicle {
       // 缺了它,车在任意非零坡度上都会无休止加速 —— 真车在 1.5% 以下的缓坡
       // 空挡也停得住,因为下滑分量吃不动这份阻力。tanh 让它在零速附近平滑
       // 收敛到 0,不会在静止时抖着换向。
+      const sink = lerp(
+        LOOSE_GROUND.dragCrawl,
+        LOOSE_GROUND.drag,
+        Math.min(1, Math.abs(ctx.vLong) / LOOSE_GROUND.dragSpeed),
+      );
       const rolling =
-        -TIRE.rollingResistance * ctx.load * Math.tanh(ctx.vLong / TIRE.rollingResistanceSpeed);
+        -lerp(TIRE.rollingResistance, sink, ctx.loose) *
+        ctx.load *
+        Math.tanh(ctx.vLong / TIRE.rollingResistanceSpeed);
       const fy = tireOut.lateral;
 
       // 后轮按差速器约束归一,见上面 rearLoadAvg 处的注释。归一会把力从重载轮
@@ -978,6 +1003,7 @@ export class Vehicle {
     }
 
     this.grounded = groundedCount > 0;
+    this.looseShare = (contexts[0].loose + contexts[1].loose + contexts[2].loose + contexts[3].loose) / 4;
     this.gripSaturation = saturation;
     this.lateralGripAccel = Math.abs(totalLateralForce) / CAR.mass;
 
@@ -1133,6 +1159,18 @@ export class Vehicle {
   }
 
   /** 空气阻力与下压力。 */
+  private antiLock(spin: number, ctx: WheelContext): number {
+    if (!ctx.grounded || ctx.vLong < ABS.minSpeed) {
+      return spin;
+    }
+    const floor = (ctx.vLong * (1 - ABS.slip)) / CAR.wheelRadius;
+    if (spin >= floor) {
+      return spin;
+    }
+    this.absActive = true;
+    return floor;
+  }
+
   private applyAero(): void {
     const s = this.state;
     const speedSq = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
@@ -1146,7 +1184,9 @@ export class Vehicle {
     scratch.set(-s.vx / speed, -s.vy / speed, -s.vz / speed).multiplyScalar(drag);
 
     // 下压力沿车身向下:速度越高抓地越强,高速弯反而比低速弯稳。
-    const down = CAR.downforce * speedSq * this.condition.downforceScale;
+    const knee = CAR.downforceKnee * CAR.downforceKnee;
+    const effective = speedSq <= knee ? speedSq : knee + (speedSq - knee) * CAR.downforceTail;
+    const down = CAR.downforce * effective * this.condition.downforceScale;
     scratch.addScaledVector(chassisUp, -down);
 
     this.physics.addForceAtPoint(

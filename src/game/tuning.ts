@@ -8,6 +8,8 @@
  */
 
 export const VEHICLE = {
+  /** 往前的车速低于它(m/s)时,S 键从刹车变成倒车。 */
+  reverseBelow: 1.2,
   /**
    * 车身质量变化到这个台阶才写回刚体(千克)。见 `Vehicle.syncMass()`。
    *
@@ -302,46 +304,97 @@ export const TRACK = {
    * 后续里程碑,不在这次改动范围内** —— 见 docs/PLAN.md 与 HANDOFF 第二十五节。
    */
   halfWidth: 6,
-  /** 中心线重采样间距。越小条带越平滑,但顶点数和校验开销线性增长。 */
-  spacing: 6,
-
-  /** 控制点数量范围。太少赛道单调,太多会挤出一堆过不去的急弯。 */
-  minControlPoints: 9,
-  maxControlPoints: 14,
-  /** 控制点到原点的距离范围(米)。 */
-  minRadius: 300,
-  maxRadius: 620,
-  /** 控制点角度相对均分位置的最大抖动(占一格的比例)。 */
-  angleJitter: 0.3,
-  /** 高度起伏幅度(米)。 */
-  heightAmplitude: 26,
-
-  /** 校验门槛。过不了就换一组控制点重来。 */
-  minCurvatureRadius: 62,
-  maxGrade: 0.17,
+  /**
+   * 中心线重采样间距(米)。越小条带越平滑,但顶点数和校验开销线性增长。
+   *
+   * 原来是 6:弯道半径两百米时看不出来,半径 30 米的发卡弯每 6 米折 12 度,路缘和护墙
+   * 就是一段一段的直线。所以凡是「隔多远」都按米写,不按行数写。
+   */
+  spacing: 3,
 
   /**
-   * 最多试多少组。每失败一次抖动幅度收一点,极限情况会收敛成一个近似正圆 ——
-   * 正圆一定合格,所以这个循环保证有解,不会把「生成不出赛道」甩给调用方。
+   * 主直道(米):起跑线、维修道、看台都在上面。下限由维修道定 —— 它要起跑线前
+   * 220 米、后 170 米,两头还得留给倒圆角。
    */
-  maxAttempts: 48,
+  mainStraightMin: 540,
+  mainStraightMax: 760,
+  /** 主直道离原点多远(米)。 */
+  mainStraightDepthMin: 260,
+  mainStraightDepthMax: 400,
+  /** 起跑线在主直道的几成处。 */
+  startAlongStraight: 0.57,
 
-  /** 最大侧倾角(弧度)。0.5 ≈ 29°,再大车会贴着墙跑,像轨道玩具。 */
-  maxBank: 0.5,
+  /** 主直道以外的顶点数。 */
+  minControlPoints: 7,
+  maxControlPoints: 9,
+  /** 顶点到原点的距离范围(米)。 */
+  minRadius: 190,
+  maxRadius: 610,
+  /** 顶点角度相对均分位置的最大抖动(占一格的比例)。 */
+  angleJitter: 0.22,
+  /** 远近摆动至少用掉几成幅度。小了弯都变缓。 */
+  radiusSwingMin: 0.3,
+  /** 下一个顶点换到另一侧(远 ↔ 近)的概率。 */
+  radiusAlternate: 0.78,
+
   /**
-   * 推侧倾用的参考速度(m/s)。
-   *
-   * **这不是物理保证,是造型参数。** 侧倾角按 `atan(v² / (r·g))` 算,
-   * 取真实极速会让半径 65~130 米的弯全部超过上限、处处顶格 28.6°,
-   * 「侧倾由曲率推导」就名存实亡了。取现在这个值时:65 米的急弯接近上限,
-   * 300 米的缓弯只有 7° 左右,曲率差异才看得出来。
-   *
-   * **这个数和 `VEHICLE.gravity` 绑死。** 决定侧倾形状的是比值 `v²/g`,
-   * 不是速度本身。重力从 26 改成真实的 9.81 时,这里从 32 同步降到 19.7,
-   * 就是为了让 `v²/g` 保持在 39.4 —— 赛道外形因此一个顶点都没变。
-   * 改任何一边都要回头核另一边。
+   * 弯心半径 = scale / 转角^power,夹在上下限之间。90 度弯基准约 35 米(平地上
+   * 80 km/h 左右),160 度的发卡弯顶到下限,20 度的折角是 200 米以上的快弯。
    */
-  bankReferenceSpeed: 19.7,
+  cornerRadiusScale: 60,
+  cornerRadiusPower: 1.2,
+  /** 每个弯自己的半径放大倍数,1 到它之间,偏向小的一头。 */
+  cornerRadiusVariety: 2.8,
+  cornerRadiusMin: 30,
+  cornerRadiusMax: 240,
+  /** 一个弯的切线段最多占边长的几成。0.5 就没有直道了。 */
+  cornerEdgeShare: 0.4,
+
+  /** 减速弯:只插在比这更长的直道上(米),横错多少、前后多长。 */
+  chicaneMinStraight: 320,
+  chicaneChance: 0.65,
+  chicaneLength: 52,
+  chicaneShift: 30,
+
+  /** 画轮廓时的取点间距(米)与缓和曲线的模糊次数。 */
+  outlineStep: 4,
+  transitionPasses: 6,
+
+  /** 起伏的各次谐波幅度(米)。 */
+  reliefAmplitudes: [6, 5, 3.5, 2],
+  /** 离主直道多近完全平、多远起伏完整(米)。 */
+  reliefFlatNear: 50,
+  reliefFlatFar: 330,
+
+  /** 一圈长度范围(米)。 */
+  minLength: 2800,
+  maxLength: 4600,
+  /** 弧长隔开这么远(米)的两段赛道,中心线至少离这么远(米)。两边护墙加场边设施要 40 米上下。 */
+  separationArc: 170,
+  minSeparation: 72,
+
+  /** 校验门槛。过不了就换一组形状重来。 */
+  minCurvatureRadius: 26,
+  maxGrade: 0.12,
+
+  /**
+   * 最多试多少组。每失败一次形状往规整处收一档,极限是半圆加一条直道,一定合格,
+   * 所以这个循环保证有解。
+   */
+  maxAttempts: 120,
+
+  /**
+   * 最大侧倾角(弧度)。0.1 ≈ 5.7°。
+   *
+   * 原来是 0.5(29°)。真实公路赛道的弯一般只有 2~6°,29° 是椭圆赛车场的量级:
+   * 车被路面托着过弯,不用刹车(2026-12 人类:「从头到尾一直按着 W 就行」)。
+   */
+  maxBank: 0.1,
+  /**
+   * 推侧倾用的参考速度(m/s),按 `atan(v² / (r·g))`。**造型参数,不是物理保证。**
+   * 现在 30 米的弯约 5.7°,60 米约 2.9°,150 米约 1.1°。
+   */
+  bankReferenceSpeed: 5.4,
   /** 侧倾平滑次数。弯道进出口的侧倾必须渐变,突变会把车弹起来。 */
   bankSmoothingPasses: 24,
   /**
@@ -360,6 +413,13 @@ export const TRACK = {
   textureScale: 5,
   /** 路肩宽度(米)。路面边缘到地形之间的过渡带,压上去还能开,但会掉速。 */
   shoulderWidth: 7,
+  /**
+   * 白线外还有多宽是硬的(米):平时只有沥青碎边,弯里多一条红白条和它的基座。
+   * 再往外就是碎石和土。**画面和物理读的是同一组数**:看着是土,压上去就得是土。
+   */
+  pavedMargin: 0.45,
+  kerbWidth: 1,
+  kerbMargin: 0.35,
   /** 赛道外地形的噪声特征尺度与幅度(米)。 */
   terrainScale: 190,
   terrainAmplitude: 44,
@@ -971,6 +1031,16 @@ export const CAR = {
   /** 空气阻力系数:F = dragArea × v²。0.7 让极速落在 300 km/h 出头。 */
   dragArea: 0.7,
   /**
+   * 下压力涨到多快(m/s)之后放缓,以及放缓后剩几成斜率。
+   *
+   * 不放缓的话 200 km/h 时下压力 17 kN,比车重(11.8 kN)还大,过弯和刹车都到 2.3 g ——
+   * 那是方程式赛车,高速弯不用收油,刹车一眨眼就完(2026-12 人类:「完全没难度」)。
+   * 现在 200 km/h 约 1.7 g,GT 赛车的量级。**100 km/h 以下一点没变**:那一段的抓地和
+   * 甩尾是验收过的手感。
+   */
+  downforceKnee: 28,
+  downforceTail: 0.35,
+  /**
    * 下压力系数:F = downforce × v²,方向沿车身向下。
    *
    * 这是赛车和民用车手感差别最大的一处:速度越高抓地越强,所以高速弯反而
@@ -1025,6 +1095,38 @@ export const TRACTION = {
   /** 低于前者(米/秒)永远不放开,到后者才能全放开。 */
   speedMin: 6,
   speedFull: 10,
+} as const;
+
+/**
+ * 防抱死(ABS)。键盘的刹车只有踩死和不踩,没有它前轮会被抱到只剩四成转速,抱死的
+ * 轮胎不给侧向力,刹着车就转不了向 —— 赛道有了真正的刹车区之后,这是每个弯都要做的事。
+ */
+export const ABS = {
+  /** 刹车时允许的滑移率,略过轮胎峰值(`TIRE.peakSlipRatio`)。 */
+  slip: 0.13,
+  /** 低于这个车速(m/s)放手,让车真的停得住。 */
+  minSpeed: 2.5,
+} as const;
+
+/**
+ * 路外的松软地面(碎石、土、草皮)。
+ *
+ * 2026-12 人类:「跑出场地了那地面摩擦力肯定比正常场地大,速度不可能一样快」。原来白线外
+ * 到护墙那 7 米和柏油是同一种路面。两件事一起变:抓地变小,滚动阻力变大(轮子陷进去,
+ * 得一直推着土走)。
+ */
+export const LOOSE_GROUND = {
+  /** 抓地是柏油的几成。 */
+  grip: 0.5,
+  /** 滚动阻力系数。柏油是 0.015。冲进去松开油门,3 秒从 150 掉到 109。
+   *  0.32 太狠:踩满只有 50 km/h,冲出去一次就追不回来了。 */
+  drag: 0.26,
+  /** 低速时只有这么大:陷得浅,车才爬得出来。 */
+  dragCrawl: 0.06,
+  /** 从 dragCrawl 涨到 drag 的车速(m/s)。 */
+  dragSpeed: 12,
+  /** 硬路面到松土的过渡宽度(米)。 */
+  edgeBlend: 0.4,
 } as const;
 
 export const TIRE = {
@@ -1648,16 +1750,21 @@ export const LIMITED_TOP_SPEED = REFERENCE_TOP_SPEED * 1.15;
  */
 export const RACING_AI = {
   /**
-   * AI **能力上限**的侧向加速度(m/s²)与纵向减速度。弯速上限由前者反解:
-   * v = √(a · R);刹车点由后者反解。实际用多少要乘 `defaultAggression`。
+   * AI **能力上限**的侧向加速度(m/s²)与纵向减速度。弯速上限由前两个反解
+   * (`cornerSpeed()`):抓地 = lateralAccel + lateralAero · v²,后一项是下压力。
+   * 刹车点由 brakeAccel 反解。实际用多少要乘 `defaultAggression`。
    *
-   * 11 ≈ 1.12 g,车的本征峰值侧向抓地是 1.3~1.6 g(`gripFlat.test.ts` 的验收
-   * 线),留了余量:贴着极限走一遇到路面起伏或侧倾变化就会滑出去。
+   * 平地上实测车能稳住的侧向加速度:60 km/h 10.5、100 km/h 13、200 km/h 16~17。
+   * 留了余量:贴着极限走,一遇到路面起伏就会滑出去。
    */
-  lateralAccel: 11,
+  lateralAccel: 7.6,
+  lateralAero: 0.0014,
   brakeAccel: 9.5,
   /**
    * 默认难度系数,同时缩放上面两个量。**1.4 是量出来的,不是拍的。**
+   *
+   * **下表是赛道生成器重做之前扫的**(第一百一十六节)。新赛道上 0.9 ~ 1.4 都是 12 条
+   * 赛道零撞墙,每加 0.2 快 5~7%。
    *
    * 五条精选赛道扫了两轮(数字 = 单圈相对 `targetLapTime` 的百分比,负=更快;
    * 全程 0 撞墙):
@@ -1682,9 +1789,10 @@ export const RACING_AI = {
    * 对手之间的难度递减步长:第 i 号对手用 `defaultAggression - i × 这个值`。
    *
    * 全场同速会变成一列火车,谁也超不了谁。拉开档次之后才会有名次变化,
-   * 也更像真实的排位差距。
+   * 也更像真实的排位差距。赛道有了刹车区之后弯速拉开了,最快和最慢的对手一圈差十来秒:
+   * 不会刹车的人垫底,会一点的能和后面的争,开顺了才碰得到第一。
    */
-  aggressionSpread: 0.12,
+  aggressionSpread: 0.22,
   /**
    * 目标速度的**下限**(m/s)。没有它 AI 会把自己刹死在原地。
    *
@@ -1712,22 +1820,36 @@ export const RACING_AI = {
   /** 曲率估计的基线长度(米)。太短会被采样噪声主导,太长会把连续弯抹平。 */
   curvatureBase: 22,
   /** 纯追踪前视距离:基础值 + 速度系数(秒)。 */
-  lookAheadBase: 14,
-  lookAheadTime: 0.5,
+  lookAheadBase: 8,
+  lookAheadTime: 0.42,
   /** 方位角误差到转向输入的增益(1/弧度)。 */
   steerGain: 8,
   /**
-   * 走线:目标点朝弯内偏移多少(占半宽的比例)。
-   *
-   * 沿中心线跑等于把弯道半径用满了却一米不占便宜。往弯内切能把有效半径撑大,
-   * 弯速上限跟着涨。不给到 1:贴着内侧路肩走,一点点偏差就出界。
+   * 走线(`racingLine.ts`)离路面边缘至少留多少(米,半个车宽加一点余量)、
+   * 由粗到细几档点距(米)、每档松弛多少遍、每遍挪几成。超过 1 是超松弛,收敛快得多;
+   * 到 2 就发散。最后一档不能比 `TRACK.spacing` 粗。
    */
-  lineOffset: 0.62,
-  /** 曲率多大算「该切线了」(1/m)。低于这个值当直道处理,走中间。 */
-  lineCurvature: 0.004,
-  /** 速度低于目标弯速这个比例就给油,高于它就刹车。中间是滑行带,免得油门刹车来回抖。 */
-  throttleBand: 0.98,
-  brakeBand: 1.04,
+  lineMargin: 1.3,
+  lineSteps: [24, 12, 6, 3],
+  linePasses: 120,
+  lineRelax: 1.5,
+  /**
+   * 离走线 `offLineFull` 米以上,弯速就完全按平行于中心线的那条弧算;`offLineFree` 米以内
+   * 是正常的跟踪误差,不算。被挤开的车每往前一米能并回来 `offLineReturn` 米。
+   */
+  offLineFull: 3,
+  offLineFree: 1.5,
+  offLineReturn: 0.04,
+  /**
+   * 踏板:离目标速度每差 1 m/s 踩多少。慢了给油(从 `pedalHold` 起,那是抵掉阻力的量),
+   * 快了超过 `coastBand`(m/s)才开始刹车。
+   *
+   * 原来是全开 / 全关两档,弯里每秒来回切好几次,刹车灯跟着乱闪。
+   */
+  throttlePerSpeed: 0.5,
+  brakePerSpeed: 0.55,
+  pedalHold: 0.2,
+  coastBand: 0.4,
   /** 转向越多、油门给得越少(牵引力控制)。比 Autopilot 的 0.5 温和,那个太保守。 */
   tractionCut: 0.3,
   /*
@@ -1779,8 +1901,27 @@ export const RACING_AI = {
    * 路边,磨光胎下撞墙帧暴涨到 2898;3.2 和 3.6 差不多,3.6 撞墙和接触都略少。
    */
   rivalPassGap: 3.6,
-  /** 跟车时收多少油门。 */
-  rivalLift: 0.55,
+  /**
+   * 前面 `passClearBase + 车速 × passClearTime` 米里走线曲率(1/米)都不超过
+   * `passMaxCurvature` 才离开走线去超车。对方车速低于自己的 `passSlowRatio` 时不受限
+   * (自己也很慢时按 `passSlowFloor` 算)。见 `RacingPilot.canPass()`。
+   */
+  passMaxCurvature: 0.006,
+  /** 离前车多近才开始挪出去(米),另加追近速度 × `passStartTime`(秒)。 */
+  passStart: 14,
+  passStartTime: 1.5,
+  /** 选边时给下一个弯内侧加多少米的好处。 */
+  passInsideBias: 5,
+  passClearBase: 20,
+  passClearTime: 1.5,
+  passSlowRatio: 0.5,
+  passSlowFloor: 10,
+  /** 对方车速低于自己「本来能开的速度」的这个比例就超;那个速度最多按现速 + `passReach`(米/秒)算。 */
+  passPaceRatio: 0.85,
+  passReach: 12,
+  /** 正在超的车横向离开多远(米)才算超出去了;选定一侧后最多允许挤多少(米)还不换边。 */
+  rivalPassHold: 6,
+  passSqueeze: 1,
   /**
    * 「追不上前车」限速里留的跟车距离(米,车头到车头)。车长 4.2 米,
    * 留 8 米是贴着但不碰,见 `RacingPilot.blockerSpeedCap()`。

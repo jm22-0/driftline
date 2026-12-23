@@ -5,6 +5,7 @@ import { Autopilot } from '../../src/game/autopilot';
 import { Course } from '../../src/game/course';
 import { CURATED_TRACKS } from '../../src/game/curatedTracks';
 import { Physics, initPhysics } from '../../src/game/physics';
+import { racingLine } from '../../src/game/racingLine';
 import { RacingPilot } from '../../src/game/racingPilot';
 import { type TrackLayout, generateTrack } from '../../src/game/trackLayout';
 import { RACING_AI } from '../../src/game/tuning';
@@ -25,6 +26,8 @@ interface LapResult {
 
 function runLap(seed: number, pilot: 'auto' | 'race', aggression?: number): LapResult | null {
   const rng = new Rng(seed);
+  // `World` 先拿一段随机数去抽环境主题。少了这一步,跑的就不是玩家选到的那条赛道。
+  rng.fork();
   const layout = generateTrack(rng.fork());
   const course = new Course(layout, rng.fork());
   const vehicle = new Vehicle(course, new Physics());
@@ -104,8 +107,8 @@ describe('RacingPilot vs Autopilot', () => {
       if (race === null || auto === null) {
         continue;
       }
-      // Autopilot 实测慢 56~74%,这里只要求"至少快 25%",留足余量不做脆断言。
-      expect(race.time, `seed ${track.seed}`).toBeLessThan(auto.time * 0.75);
+      // 赛道有了急弯之后,只会滑行的 Autopilot 也得和大家一样慢下来,差距比以前小。
+      expect(race.time, `seed ${track.seed}`).toBeLessThan(auto.time * 0.85);
     }
   });
 
@@ -117,10 +120,10 @@ describe('RacingPilot vs Autopilot', () => {
         continue;
       }
       const ratio = race.time / track.targetLapTime;
-      // 实测区间 0.69~0.80(即比目标快 20~31%)。下界留到 0.55:再快只可能
-      // 是弯速上限算错了(比如曲率估成 0),那是 bug 不是变强。
-      expect(ratio, `seed ${track.seed} 用时比 ${ratio.toFixed(2)}`).toBeGreaterThan(0.55);
-      expect(ratio, `seed ${track.seed} 用时比 ${ratio.toFixed(2)}`).toBeLessThan(0.95);
+      // 实测 0.86~0.95(含起步)。下界留到 0.7:再快只可能是弯速上限算错了
+      // (比如曲率估成 0),那是 bug 不是变强。
+      expect(ratio, `seed ${track.seed} 用时比 ${ratio.toFixed(2)}`).toBeGreaterThan(0.7);
+      expect(ratio, `seed ${track.seed} 用时比 ${ratio.toFixed(2)}`).toBeLessThan(0.97);
     }
   });
 
@@ -235,14 +238,17 @@ describe('RacingPilot 的避让', () => {
     car.velocity.set(Math.sin(car.yaw) * speed, 0, Math.cos(car.yaw) * speed);
   }
 
-  it('正前方紧贴着一辆车时会收油,不会直接怼上去', () => {
+  it('正前方紧贴着一辆停着的车时会刹车,不会直接怼上去', () => {
     const { pilot, layout, vehicle, other, row } = setup();
+    moving(vehicle, 20);
     const alone = createInputFrame();
     pilot.drive(vehicle, alone, []);
     placeAt(other, layout, row + 3, 0);
     const blocked = createInputFrame();
     pilot.drive(vehicle, blocked, [other]);
-    expect(blocked.throttle).toBeLessThan(alone.throttle);
+    expect(alone.throttle).toBeGreaterThan(0);
+    expect(blocked.throttle).toBe(0);
+    expect(blocked.airBrake).toBeGreaterThan(0.5);
   });
 
   it('并排(横向拉开)的车不算挡路,不该无缘无故收油', () => {
@@ -286,7 +292,9 @@ describe('RacingPilot 的避让', () => {
      * 车头右边,瞄点就必须在车头左边,反之亦然。
      */
     const { pilot, layout, vehicle, other, row } = setup();
-    for (const theirs of [-1.5, -0.5, 0.5, 1.5]) {
+    // 对方偏得够多才由「哪边宽」定;差不多居中时走下一个弯的内侧(见下一条)。
+    const clear = RACING_AI.passInsideBias / 2 + 0.2;
+    for (const theirs of [-clear - 0.3, -clear, clear, clear + 0.3]) {
       placeAt(other, layout, row + 3, theirs);
       const aim = pilot.aimOffset(vehicle, [other], pilot.aheadIndex(vehicle));
       // 换到 Course 的口径再比:同号 = 同一侧。
@@ -294,6 +302,29 @@ describe('RacingPilot 的避让', () => {
       expect(Math.sign(aimLateral)).toBe(-Math.sign(theirs));
       expect(Math.abs(aimLateral - other.lateral)).toBeCloseTo(RACING_AI.rivalPassGap, 6);
     }
+  });
+
+  it('对方差不多居中时,从下一个弯的内侧超', () => {
+    const { pilot, layout, vehicle, other } = setup();
+    const { centre } = racingLine(layout);
+    const n = centre.length;
+    let checked = 0;
+    for (let row = 0; row < n; row += 7) {
+      let sign = 0;
+      for (let i = 0; i * layout.spacing < RACING_AI.scanDistance && sign === 0; i++) {
+        const kappa = centre[(row + i) % n] ?? 0;
+        sign = Math.abs(kappa) > RACING_AI.passMaxCurvature ? Math.sign(kappa) : 0;
+      }
+      if (sign === 0) {
+        continue;
+      }
+      placeAt(vehicle, layout, row, 0);
+      placeAt(other, layout, (row + 3) % n, 0);
+      // 中心线曲率为正 = 弯心在 `Course` 的 lateral 为正那一侧。
+      expect(Math.sign(-pilot.aimOffset(vehicle, [other], pilot.aheadIndex(vehicle)))).toBe(sign);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(10);
   });
 
   it('并排、车头错开一点角度的两辆车不会互相判成挡路(旧代码会互锁)', () => {
@@ -454,18 +485,18 @@ describe('瞄点不许跑到路面外', () => {
 
   it('单车时这条 clamp 一次都不生效 —— 已验收的单车行为逐位不变', () => {
     /*
-     * 单车没有避让偏移,总量就是走线那 4.65 米,小于 6.5 —— clamp 碰不到。
+     * 单车没有避让偏移,总量就是走线,走线离路边至少 `lineMargin` —— clamp 碰不到。
      * 这一条是「改动不会碰到既有基线」的直接证据,不用靠跑圈去推断。
      */
     const { layout, course, pilot } = rig();
     const car = new Vehicle(course, new Physics());
-    const limit = layout.halfWidth * RACING_AI.lineOffset;
+    const limit = layout.halfWidth - RACING_AI.lineMargin;
     for (let row = 0; row < layout.samples.length; row += 2) {
       place(car, layout, row, 0);
       expect(Math.abs(pilot.aimOffset(car, [car], pilot.aheadIndex(car)))).toBeLessThanOrEqual(
-        limit + 1e-9,
+        limit + 1e-6,
       );
     }
-    expect(limit).toBeLessThan(pilot.lineRoom);
+    expect(limit).toBeLessThanOrEqual(pilot.lineRoom);
   });
 });

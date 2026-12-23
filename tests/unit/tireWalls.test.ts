@@ -63,7 +63,7 @@ describe('轮胎墙的位置', () => {
       const n = plan.length;
       for (let row = 0; row < n; row++) {
         // 只看前后都一样的行,楔形头尾单独测。
-        if (plan[row] !== plan[(row + 1) % n]) {
+        if (plan[row] !== plan[(row + 1) % n] || plan[row] !== plan[(row + 2) % n] || plan[row] !== plan[(row - 1 + n) % n]) {
           continue;
         }
         const { x, z } = at(course, row, 0);

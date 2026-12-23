@@ -41,8 +41,10 @@ Ultime 报道中引用的基础款对比数据(纽北圈速,信心中等偏高)�
 
 - `tuning.ts` 的 `REFERENCE_TOP_SPEED`(→ 极速 ≈248 km/h,直接对应
   `Vehicle` 里的轮速上限,实测和 A110 的 250 km/h 基本对上)。
-- `src/game/curatedTracks.ts` 的 `targetLapTime`:不再是「自动驾驶基线 ×
-  拍脑袋系数」,改成「A110 纽北真实配速 × 赛道长度」,来源可查。
+- `src/game/curatedTracks.ts` 的 `targetLapTime`:「A110(252 PS)**霍根海姆 GP** 实测
+  2:01.9 / 4.574 km(sport auto 4/2019)的配速 × 赛道长度」。2026-12 赛道重做成「直道 +
+  发卡弯 + 减速弯」之后从纽北配速换过来:形状接近专用赛车场,纽北配速有几条直接跑不出来
+  (HANDOFF 第一百一十六节)。
 
 **明确没改、为什么**:
 

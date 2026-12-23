@@ -8,24 +8,17 @@
  * 收紧过)、总长落在验收过的量级、三套环境主题(`gfx/palette.ts`)都至少
  * 覆盖到一条。
  *
- * **`targetLapTime` 的数据来源(2026-08 改,现实参照校准)**:
- * Alpine A110(2017 基础版,252hp/1103kg,和这台车的比例/质量最接近的那一档)
- * 在纽博格林北环(Nürburgring Nordschleife,20.832km)的官方圈速 8:03
- * (483s),换算配速 483/20.832 ≈ 23.19 秒/公里,乘赛道实际长度得到目标时间。
- * 来源与信心等级见 `docs/CLAUDE.md`「现实参照」一节。
+ * **`targetLapTime` 的数据来源(2026-12 第二次改)**:252 马力的 Alpine A110 在霍根海姆
+ * GP 赛道(4.574 km)的圈速 2:01.9(sport auto 2019 年 4 月的对比测试,经 fastestlaps.com
+ * 转录),即 26.65 秒/公里,乘赛道实际长度。
  *
- * **这不是精确预测,原因写明白,免得被当成钉死的规格**:
- * 1. 这台车的极速已经按 A110 真实数据校准(`tuning.ts` 的
- *    `REFERENCE_TOP_SPEED`),但**加速度没有**——0-100 仍是约 3.6s,比真实
- *    A110 的 4.5s 快不少。原因见 `CAR.driveTorque` 的注释:调低扭矩去匹配
- *    真实加速度,会把已验收的甩尾手感几乎完全压平(实测扭矩从 4000 降到
- *    3200,稳态侧滑角就从 9.70° 掉到 2.66°),两者没法同时满足,这一轮保了
- *    甩尾手感,加速度维持原样。也就是说这台车"直线比真车快,但没有真车那么
- *    容易靠油门甩起来"——用它的圈速换算出的目标时间理论上应该比真实 A110
- *    在同等技术弯道量级的赛道上更容易达到。
- * 2. 赛道是程序化生成的,不是纽北的复刻,曲率分布不会完全一致。
- * 3. **没有人实际开过这些赛道去验证目标是否合理**,需要人类试玩后调整,
- *    旋钮就是这个文件里的 `targetLapTime`。
+ * 原来用的是同一台车在纽北的 23.19 秒/公里。纽北是二十公里的高速弯,而赛道生成器重做之后
+ * 有了发卡弯和减速弯(第一百一十六节),形状接近霍根海姆这种专用赛车场,纽北配速有几条
+ * 根本跑不出来。
+ *
+ * **这不是精确预测**:这台车的加速和尾速都比真 A110 强(原因见 `CAR.driveTorque`),赛道
+ * 也不是霍根海姆的复刻。量过的落点:最快的对手比目标快一成左右,一个反应慢 0.1 秒、
+ * 只会全开全关的模拟键盘手在目标的 −9% ~ +8% 之间。是否合理仍要人类试玩后定。
  */
 
 export interface CuratedTrack {
@@ -39,11 +32,11 @@ export interface CuratedTrack {
 }
 
 export const CURATED_TRACKS: readonly CuratedTrack[] = [
-  { seed: 135, name: 'Desert #135', theme: '荒漠', targetLapTime: 72.04 },
-  { seed: 325, name: 'Desert #325', theme: '荒漠', targetLapTime: 72.57 },
-  { seed: 107, name: 'Highland #107', theme: '高原岩地', targetLapTime: 72.41 },
-  { seed: 110, name: 'Highland #110', theme: '高原岩地', targetLapTime: 70.53 },
-  { seed: 154, name: 'Volcano #154', theme: '火山', targetLapTime: 74.49 },
+  { seed: 135, name: 'Desert #135', theme: '荒漠', targetLapTime: 84.16 },
+  { seed: 325, name: 'Desert #325', theme: '荒漠', targetLapTime: 86.23 },
+  { seed: 107, name: 'Highland #107', theme: '高原岩地', targetLapTime: 85.97 },
+  { seed: 110, name: 'Highland #110', theme: '高原岩地', targetLapTime: 86.36 },
+  { seed: 154, name: 'Volcano #154', theme: '火山', targetLapTime: 90.02 },
 ];
 
 export function getCuratedTrack(seed: number): CuratedTrack | null {

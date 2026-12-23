@@ -85,7 +85,7 @@ export class AudioDirector {
     // 甩尾:抓地饱和 + 真的滑出速度,两个条件都在 TireSqueal 里判。
     this.squeal.update(vehicle.gripSaturation, vehicle.lateralSpeed, this.bus.context);
     // 出界:压在土石上的滚动噪声,和气流音色刻意分开。
-    this.surface.update(!vehicle.onTrack, speed01, this.bus.context);
+    this.surface.update(vehicle.onTrack ? vehicle.looseShare : 1, speed01, this.bus.context);
 
     // 落地:只在「上一帧腾空、这一帧接地」的那一瞬间放一次。用垂直速度定
     // 强度 —— 轻轻压过路肩和从跳台砸下来不该是同一声。

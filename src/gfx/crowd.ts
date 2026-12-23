@@ -26,6 +26,7 @@ import type { Course } from '../game/course';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
 import { SignCanvas, textWidth } from './signText';
 import type { SurroundingsPlan } from './surroundings';
+import { type SideRun, planTrackside } from './trackside';
 
 /*
  * 赛道边的人气:弯道外侧的观众、围栏上的广告围挡、观众区的帐篷和旗杆。
@@ -91,13 +92,14 @@ function curvatures(course: Course): Float32Array {
   const s = course.layout.samples;
   const n = s.length;
   const out = new Float32Array(n);
+  const reach = Math.max(1, Math.round(12 / course.layout.spacing));
   for (let i = 0; i < n; i++) {
-    const a = s[(i - 2 + n) % n];
-    const b = s[(i + 2) % n];
+    const a = s[(i - reach + n) % n];
+    const b = s[(i + reach) % n];
     if (a === undefined || b === undefined) continue;
     const cross = a.tangentX * b.tangentZ - a.tangentZ * b.tangentX;
     const dot = a.tangentX * b.tangentX + a.tangentZ * b.tangentZ;
-    out[i] = Math.atan2(cross, dot) / (4 * course.layout.spacing);
+    out[i] = Math.atan2(cross, dot) / (2 * reach * course.layout.spacing);
   }
   return out;
 }
@@ -114,6 +116,12 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
   };
   const spacing = course.layout.spacing;
   const edge = course.outerHalfWidth;
+  const every = (metres: number): number => Math.max(1, Math.round(metres / spacing));
+  // 弯道外侧的大广告牌和看台归 `trackside.ts`。两套都摆的话牌子叠牌子,字被切断。
+  const fixed = planTrackside(course, pit);
+  const taken = (runs: readonly SideRun[], row: number, side: number): boolean =>
+    runs.some((run) => run.side === side && (((row - run.from) % n) + n) % n <= run.to - run.from);
+  const seats: { row: number; count: number; nx: number; nz: number; yaw: number }[] = [];
 
   for (let row = 0; row < n; row++) {
     const s = samples[row];
@@ -126,7 +134,7 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
      * 直道上也按 150 米一段随机开放观众区:这里的程序化赛道弯都很缓,只认
      * 急弯的话整圈只有两三处有人,开起来依然空荡。
      */
-    const segment = Math.floor(row / 25);
+    const segment = Math.floor((row * spacing) / 150);
     const segmentOpen = hash01(segment, 0, 11) < 0.45;
     if (!corner && !nearStart && !segmentOpen) continue;
     // 弯道外侧:曲率左转为正,外侧就是右侧(lateral 负)。lateral 正方向 = (−tz, tx)。
@@ -140,7 +148,7 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
 
       // 围挡:每块板长 5.6 米,大约每块一个采样间距的整数倍。
       const boardEvery = Math.max(1, Math.round(BOARD_LENGTH / spacing));
-      if (row % boardEvery === 0) {
+      if (row % boardEvery === 0 && !taken(fixed.hoardings, row, side)) {
         const bx = s.x + nx * (edge + BOARD_OUT);
         const bz = s.z + nz * (edge + BOARD_OUT);
         const by = course.groundHeightAt(s.x + nx * edge, s.z + nz * edge) + WALL_TOP + 0.05 + BOARD_HEIGHT / 2;
@@ -151,31 +159,15 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
       const zoneMid = edge + CROWD_NEAR + CROWD_DEPTH / 2;
       const zx = s.x + nx * zoneMid;
       const zz = s.z + nz * zoneMid;
-      if (blocked(zx, zz)) continue;
-      if (row % 2 === 0) plan.zones.push({ x: zx, z: zz, r: CROWD_DEPTH });
+      if (blocked(zx, zz) || taken(fixed.stands, row, side)) continue;
+      if (row % every(12) === 0) plan.zones.push({ x: zx, z: zz, r: CROWD_DEPTH });
       plan.stands.push({ x: zx, z: zz, yaw: yawToTrack, length: spacing + 0.4 });
       const count = Math.round(
         spacing * CROWD_DEPTH * CROWD_DENSITY * (corner ? Math.min(1.6, Math.abs(k) / CORNER_KAPPA) : 0.7),
       );
-      for (let i = 0; i < count && plan.people.length < MAX_PEOPLE; i++) {
-        const along = (hash01(row, i, 1) - 0.5) * spacing;
-        // 越靠围栏越密:前排挤、后排稀。
-        // 落在某一级台阶的中间,站立面高度跟着那一级走。
-        const step = Math.min(STAND_STEPS - 1, Math.floor(Math.pow(hash01(row, i, 2), 1.3) * STAND_STEPS));
-        const depth = CROWD_NEAR + (step + 0.3 + 0.4 * hash01(row, i, 6)) * (CROWD_DEPTH / STAND_STEPS);
-        const x = s.x + s.tangentX * along + nx * (edge + depth);
-        const z = s.z + s.tangentZ * along + nz * (edge + depth);
-        plan.people.push({
-          x,
-          z,
-          lift: standStepTop(step),
-          yaw: yawToTrack + (hash01(row, i, 3) - 0.5) * 1.2,
-          tint: hash01(row, i, 4),
-          height: 0.92 + 0.16 * hash01(row, i, 5),
-        });
-      }
+      seats.push({ row, count, nx, nz, yaw: yawToTrack });
       // 观众区后面的帐篷与旗杆。
-      if (row % 9 === 0) {
+      if (row % every(54) === 0) {
         const d = edge + CROWD_NEAR + CROWD_DEPTH + 4;
         const tx = s.x + nx * d;
         const tz = s.z + nz * d;
@@ -184,10 +176,35 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
           plan.zones.push({ x: tx, z: tz, r: 5 });
         }
       }
-      if (row % 5 === 2) {
+      if (row % every(30) === every(12)) {
         const d = edge + CROWD_NEAR + CROWD_DEPTH * hash01(row, 3, 9);
         plan.flags.push({ x: s.x + nx * d, z: s.z + nz * d, tint: hash01(row, side, 10) });
       }
+    }
+  }
+
+  // 人数有上限(实例多了画不动)。按比例摊到全场:先到先得的话后半圈的看台全是空的。
+  const wanted = seats.reduce((sum, seat) => sum + seat.count, 0);
+  const share = Math.min(1, MAX_PEOPLE / Math.max(1, wanted));
+  let owed = 0;
+  for (const { row, count, nx, nz, yaw } of seats) {
+    const s = samples[row];
+    if (s === undefined) continue;
+    owed += count * share;
+    for (let i = 0; owed >= 1; i++, owed--) {
+      const along = (hash01(row, i, 1) - 0.5) * spacing;
+      // 越靠围栏越密:前排挤、后排稀。
+      // 落在某一级台阶的中间,站立面高度跟着那一级走。
+      const step = Math.min(STAND_STEPS - 1, Math.floor(Math.pow(hash01(row, i, 2), 1.3) * STAND_STEPS));
+      const depth = CROWD_NEAR + (step + 0.3 + 0.4 * hash01(row, i, 6)) * (CROWD_DEPTH / STAND_STEPS);
+      plan.people.push({
+        x: s.x + s.tangentX * along + nx * (edge + depth),
+        z: s.z + s.tangentZ * along + nz * (edge + depth),
+        lift: standStepTop(step),
+        yaw: yaw + (hash01(row, i, 3) - 0.5) * 1.2,
+        tint: hash01(row, i, 4),
+        height: 0.92 + 0.16 * hash01(row, i, 5),
+      });
     }
   }
   return plan;

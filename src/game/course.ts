@@ -1,10 +1,12 @@
+import { clamp, lerp, smoothstep } from '../core/mathx';
 import type { Rng } from '../core/rng';
+import { cornerRowMask } from './corners';
 import type { GroundHit, GroundQuery } from './groundQuery';
 import { type PitLane, pitLaneWidthAt, pitRowIndex, pitWallAtRow } from './pitLane';
 import { TerrainNoise } from './terrainNoise';
 import type { TrackLayout } from './trackLayout';
 import { planTireWalls, tireWallShare } from './tireWalls';
-import { TIRE_WALL, TRACK } from './tuning';
+import { LOOSE_GROUND, TIRE_WALL, TRACK } from './tuning';
 
 const normalScratch = new Float32Array(3);
 
@@ -67,6 +69,9 @@ export class Course implements GroundQuery {
   /** 每一行哪一侧有轮胎墙,见 `planTireWalls()`。画面读的也是这张表。 */
   readonly tireWalls: Int8Array;
 
+  /** 每一行有没有路肩红白条(0 / 1)。画面读的也是这张表。 */
+  readonly kerbs: Float32Array;
+
   private readonly terrain: TerrainNoise;
   private readonly rows: number;
   private readonly columns = LATERAL_DIVISIONS + 1;
@@ -117,6 +122,7 @@ export class Course implements GroundQuery {
     this.rows = layout.samples.length;
     this.pit = pit;
     this.tireWalls = planTireWalls(layout, pit);
+    this.kerbs = cornerRowMask(this);
 
     this.terrain = new TerrainNoise(rng.fork(), {
       scale: TRACK.terrainScale,
@@ -319,6 +325,7 @@ export class Course implements GroundQuery {
       if (pit !== null && pitRow >= 0 && lateral >= pit.lateralMin && lateral <= pitOuter) {
         out.onTrack = true;
         out.inPit = true;
+        out.loose = 0;
         // 维修道里,内侧是隔离墙(缺口处则一路通回赛道),外侧是自己的外墙。
         out.wallLeft = openToPit ? -this.outerHalfWidth : pit.lateralMin;
         out.wallRight = pitOuter;
@@ -334,7 +341,16 @@ export class Course implements GroundQuery {
 
     out.onTrack = true;
     out.inPit = false;
+    out.loose = openToPit && lateral > 0 ? 0 : this.looseAt(bestRow, bestT, lateral);
     this.fillFromRibbon(x, z, bestRow, bestT, lateral, out);
+  }
+
+  /** 条带上 `lateral` 处的松软程度。硬路面的边界和路面着色器里的 `pavedTo` 是同一条。 */
+  private looseAt(row: number, t: number, lateral: number): number {
+    const kerb = lerp(this.kerbs[row] ?? 0, this.kerbs[(row + 1) % this.rows] ?? 0, t);
+    const paved =
+      this.halfWidth + lerp(TRACK.pavedMargin, TRACK.kerbWidth + TRACK.kerbMargin, smoothstep(0.45, 0.55, kerb));
+    return clamp((Math.abs(lateral) - paved) / LOOSE_GROUND.edgeBlend, 0, 1);
   }
 
   /** 维修道外缘在段内 `t` 处的横向位置。没有维修道时返回 0,不在维修道那几行时就是条带外缘。 */
@@ -896,6 +912,7 @@ export class Course implements GroundQuery {
     out.normalZ = -dz * inv;
     out.onTrack = false;
     out.inPit = false;
+    out.loose = 1;
     out.lateral = Number.POSITIVE_INFINITY;
     out.arc = 0;
     out.segment = 0;
@@ -1031,9 +1048,4 @@ export class Course implements GroundQuery {
 
 function clamp01(value: number): number {
   return value < 0 ? 0 : value > 1 ? 1 : value;
-}
-
-function smoothstep(edge0: number, edge1: number, value: number): number {
-  const t = clamp01((value - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
 }

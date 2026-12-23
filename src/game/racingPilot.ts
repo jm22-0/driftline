@@ -1,6 +1,7 @@
-import { clamp, normalize01 } from '../core/mathx';
+import { clamp, lerp, normalize01 } from '../core/mathx';
 import type { InputFrame } from '../core/input';
 import { CAR, RACING_AI } from './tuning';
+import { type RacingLine, cornerSpeed, parallelCurvature, racingLine } from './racingLine';
 import type { TrackLayout } from './trackLayout';
 import type { Vehicle } from './vehicle';
 
@@ -25,16 +26,14 @@ import type { Vehicle } from './vehicle';
  *
  * 三步,都是实车赛道工程里的标准做法:
  *
- * 1. **弯速上限**:由曲率反解,`v = √(a_lat · R)`,`R = 1/κ`。
+ * 1. **弯速上限**:由走线的曲率反解,算上下压力(`cornerSpeed()`)。
  * 2. **刹车点**:朝前扫 `scanDistance` 米,对每个采样点 j 算「要在 j 点降到
  *    `v_j`,现在最多能有多快」——`√(v_j² + 2·a_brake·d)`,取所有 j 的最小值。
  *    这一步是「提前减速」的全部内容:不需要判断"是不是弯",直接得到当前
  *    允许的最高速度。
- * 3. **油门/刹车**:低于目标给油,高于目标刹车,中间留一条滑行带,免得油门
- *    和刹车在目标值附近来回抖。
+ * 3. **油门/刹车**:离目标差多少就踩多深,中间留一条滑行带。
  *
- * 另外走线朝弯内偏(`lineOffset`):沿中心线跑等于把弯道半径用满了却一米不
- * 占便宜,往内切能撑大有效半径,弯速上限跟着涨。
+ * 走线是整圈曲率最小的那条(外 → 内 → 外),见 `racingLine.ts`。
  *
  * ## 旁边有车
  *
@@ -44,6 +43,7 @@ import type { Vehicle } from './vehicle';
  */
 export class RacingPilot {
   private readonly layout: TrackLayout;
+  private readonly line: RacingLine;
   /**
    * 难度系数,同时缩放弯速上限与刹车能力。默认值的标定数据见
    * `RACING_AI.defaultAggression` 的注释——1.0 跑得完而且比目标时间快两成,
@@ -53,8 +53,13 @@ export class RacingPilot {
 
   constructor(layout: TrackLayout, aggression: number = RACING_AI.defaultAggression) {
     this.layout = layout;
+    this.line = racingLine(layout);
     this.aggression = clamp(aggression, 0.3, 2);
   }
+
+  /** 正在超哪辆、从它哪一侧(瞄点偏移的正负,0 = 没在超)。 */
+  private passing: Vehicle | null = null;
+  private passSide = 0;
 
   drive(vehicle: Vehicle, out: InputFrame, rivals: readonly Vehicle[] = []): void {
     const { samples, spacing } = this.layout;
@@ -67,7 +72,6 @@ export class RacingPilot {
     const here = ((Math.floor(vehicle.arc / spacing) % count) + count) % count;
     const speed = vehicle.groundSpeed;
 
-    // ── 1. 目标速度:朝前扫,取所有前方弯所允许的最小当前速度 ──
     /*
      * 弯速/刹车预算要跟着**当前**轮胎与刹车状况缩放,不能按新车算。
      *
@@ -78,45 +82,17 @@ export class RacingPilot {
     // 用整车的总抓地缩放,不是只看磨损 —— 它还含路面温度与湿度(见
     // `Vehicle.gripScale` 的注释)。
     const grip = vehicle.gripScale;
-    const latAccel = RACING_AI.lateralAccel * this.aggression * grip;
     const brakeAccel = RACING_AI.brakeAccel * this.aggression * grip * vehicle.condition.brakeScale;
-    const steps = Math.max(1, Math.round(RACING_AI.scanDistance / spacing));
-    let targetSpeed = Number.POSITIVE_INFINITY;
-    for (let i = 0; i <= steps; i++) {
-      const idx = (here + i) % count;
-      const kappa = this.curvatureAt(idx);
-      // 直道曲率趋近 0,弯速上限趋近无穷,自然不会成为约束。
-      const cornerSpeed = kappa > 1e-6 ? Math.sqrt(latAccel / kappa) : Number.POSITIVE_INFINITY;
-      if (cornerSpeed === Number.POSITIVE_INFINITY) {
-        continue;
-      }
-      // 还要走 d 米才到那个弯,所以现在可以比弯速快 √(2·a·d)。
-      const d = i * spacing;
-      const allowedNow = Math.sqrt(cornerSpeed * cornerSpeed + 2 * brakeAccel * d);
-      if (allowedNow < targetSpeed) {
-        targetSpeed = allowedNow;
-      }
-    }
-
-    // 地板:算出来的弯速可以低到把 AI 刹死在原地,而停下之后目标速度还是
-    // 那个值,永远不再给油。见 `RACING_AI.minTargetSpeed` 的注释。
-    targetSpeed = Math.max(targetSpeed, RACING_AI.minTargetSpeed);
-
-    // 前车限速放在地板**之后**:地板是「弯里别把自己刹死」,不能拿它去顶撞
-    // 一辆停在路上的车。见 `blockerSpeedCap()`。
     const range = RACING_AI.rivalAheadDistance + (speed * speed) / (2 * brakeAccel);
     const blocker = this.findBlocker(vehicle, rivals, range);
     const blockerAhead =
       blocker === null ? 0 : this.arcAhead(vehicle, blocker, this.layout.totalLength);
-    if (blocker !== null && blockerAhead > 0) {
-      targetSpeed = Math.min(targetSpeed, this.blockerSpeedCap(vehicle, blocker, brakeAccel));
-    }
 
-    // ── 2. 转向:纯追踪,目标点朝弯内偏 ──
+    // ── 1. 瞄哪儿:沿走线,前面有车就瞄它旁边 ──
     // 前视点走 `aheadIndex()`,不在这儿再算一遍 —— 测试断言 `aimOffset()` 时
     // 用的是同一个口径,两边各算一份迟早会漂开。
     let aheadIdx = this.aheadIndex(vehicle);
-    if (blocker !== null && blockerAhead > 0) {
+    if (blocker !== null && blockerAhead > 0 && this.canPass(vehicle, blocker, blockerAhead)) {
       /*
        * 挡路车比前视点还近时,瞄点改到**挡路车旁边**。纯追踪的前视距离在
        * 低速下也有 14 米:离前车只剩 8 米时照着 16 米外的点打方向,横向挪得
@@ -137,6 +113,29 @@ export class RacingPilot {
     }
 
     const offset = this.aimOffset(vehicle, rivals, aheadIdx, blocker);
+    const committed = blocker !== null && this.canPass(vehicle, blocker, blockerAhead);
+    this.passSide = committed ? Math.sign(offset + blocker.lateral) : 0;
+    this.passing = committed ? blocker : null;
+
+    // ── 2. 目标速度:朝前扫,取所有前方弯所允许的最小当前速度 ──
+    // 离开走线之后跑的弧更急。超车是要一路并排过去的;只是被挤开的话,往前开一段就并回来了。
+    let targetSpeed = committed
+      ? this.pace(vehicle, brakeAccel, grip, offset, 0, 0)
+      : this.pace(vehicle, brakeAccel, grip, -vehicle.lateral, RACING_AI.offLineFree, RACING_AI.offLineReturn);
+
+    // 地板:算出来的弯速可以低到把 AI 刹死在原地,而停下之后目标速度还是
+    // 那个值,永远不再给油。见 `RACING_AI.minTargetSpeed` 的注释。
+    targetSpeed = Math.max(targetSpeed, RACING_AI.minTargetSpeed);
+
+    // 前车限速放在地板**之后**:地板是「弯里别把自己刹死」,不能拿它去顶撞
+    // 一辆停在路上的车。见 `blockerSpeedCap()`。
+    if (
+      blocker !== null &&
+      blockerAhead > 0 &&
+      Math.abs(blocker.lateral - vehicle.lateral) <= RACING_AI.rivalLateralGap
+    ) {
+      targetSpeed = Math.min(targetSpeed, this.blockerSpeedCap(vehicle, blocker, brakeAccel));
+    }
 
     // 赛道右手边的单位法向 = 切线绕 Y 轴转 -90°:(tz, -tx) → 这里用 (tangentZ, -tangentX)。
     const aimX = target.x + target.tangentZ * offset;
@@ -163,28 +162,24 @@ export class RacingPilot {
     }
 
     // ── 3. 油门/刹车 ──
-    const lift = blocker !== null && blockerAhead > 0 ? RACING_AI.rivalLift : 1;
     out.reverse = 0;
-    if (speed < targetSpeed * RACING_AI.throttleBand) {
+    const margin = targetSpeed - speed;
+    if (margin > 0) {
       // 转向越多留给纵向的摩擦圆越少,给油要收着点,否则后轴空转反而更慢。
       const geometric = 1 - RACING_AI.tractionCut * Math.abs(out.steer);
+      const wanted = Math.min(1, RACING_AI.pedalHold + margin * RACING_AI.throttlePerSpeed);
       out.throttle = clamp(
-        geometric * lift * this.tractionLimit(vehicle) * this.slideLimit(vehicle),
+        wanted * geometric * this.tractionLimit(vehicle) * this.slideLimit(vehicle),
         0,
         1,
       );
       out.airBrake = 0;
-    } else if (speed > targetSpeed * RACING_AI.brakeBand) {
-      out.throttle = 0;
-      out.airBrake = 1;
     } else {
-      // 滑行带:既不给油也不刹车,免得在目标速度附近来回抖。
       out.throttle = 0;
-      out.airBrake = 0;
+      out.airBrake = clamp((-margin - RACING_AI.coastBand) * RACING_AI.brakePerSpeed, 0, 1);
     }
   }
 
-  /** 无符号曲率(1/m)。用一段基线上的切线转角除以弧长,比逐点差分抗噪。 */
   /**
    * 牵引力控制:后轴真的在空转就收油。返回 0..1 的油门上限。
    *
@@ -257,28 +252,6 @@ export class RacingPilot {
     return 1 - normalize01(sideways, RACING_AI.slideStart, RACING_AI.slideFull);
   }
 
-  private curvatureAt(index: number): number {
-    return Math.abs(this.signedCurvatureAt(index));
-  }
-
-  /** 带符号曲率:正 = 向右弯。 */
-  private signedCurvatureAt(index: number): number {
-    const { samples, spacing } = this.layout;
-    const count = samples.length;
-    const half = Math.max(1, Math.round(RACING_AI.curvatureBase / spacing / 2));
-    const a = samples[((index - half) % count + count) % count];
-    const b = samples[(index + half) % count];
-    if (a === undefined || b === undefined) {
-      return 0;
-    }
-    // 两条切线的夹角(带符号),除以两点间弧长 = 曲率。
-    const cross = a.tangentZ * b.tangentX - a.tangentX * b.tangentZ;
-    const dot = a.tangentX * b.tangentX + a.tangentZ * b.tangentZ;
-    const angle = Math.atan2(cross, dot);
-    const arcLen = half * 2 * spacing;
-    return arcLen > 0 ? angle / arcLen : 0;
-  }
-
   /**
    * 瞄点允许偏离中心线多远(米)。留 1 米余量,免得贴着路缘跑。
    *
@@ -310,15 +283,13 @@ export class RacingPilot {
     aheadIdx: number,
     blocker: Vehicle | null = this.findBlocker(vehicle, rivals),
   ): number {
-    if (blocker !== null) {
-      return this.passingLine(blocker);
+    if (
+      blocker !== null &&
+      this.canPass(vehicle, blocker, this.arcAhead(vehicle, blocker, this.layout.totalLength))
+    ) {
+      return this.passingLine(blocker, this.insideAhead(vehicle));
     }
-    const signedKappa = this.signedCurvatureAt(aheadIdx);
-    let offset = 0;
-    if (Math.abs(signedKappa) > RACING_AI.lineCurvature) {
-      // 朝弯内偏。signedKappa > 0 表示向右弯,内侧在右。
-      offset = Math.sign(signedKappa) * this.layout.halfWidth * RACING_AI.lineOffset;
-    }
+    const offset = this.line.offset[aheadIdx] ?? 0;
     return clamp(offset, -this.lineRoom, this.lineRoom);
   }
 
@@ -340,7 +311,7 @@ export class RacingPilot {
    * 试过「自己已经在哪一侧就留在哪一侧」,探针五个 seed 的车间接触全面变多,
    * 新胎正常跑也从 0 变成几十帧,退回来了(第八十二节)。
    */
-  private passingLine(blocker: Vehicle): number {
+  private passingLine(blocker: Vehicle, inside: number): number {
     const room = this.lineRoom;
     // `Vehicle.lateral`(来自 `Course`)和瞄点偏移的正方向**相反**:前者沿
     // (-tz, tx),后者沿 (tz, -tx)。原来的 `avoidOffset()` 没换算,算出来的
@@ -349,7 +320,16 @@ export class RacingPilot {
     const theirs = -blocker.lateral;
     const below = theirs + room;
     const above = room - theirs;
-    const side = above >= below ? 1 : -1;
+    // 两边差不多宽就走下一个弯的内侧:从外侧超,到弯里正好被挤出去。
+    let side = above - below + inside * RACING_AI.passInsideBias >= 0 ? 1 : -1;
+    // 认定一侧就走到底:对方在路中间来回挪的时候,「哪边宽」每秒能翻几次。只有这边
+    // 确实塞不下了才换。
+    if (blocker === this.passing && this.passSide !== 0) {
+      const kept = this.passSide > 0 ? above : below;
+      if (kept > RACING_AI.rivalPassGap - RACING_AI.passSqueeze) {
+        side = this.passSide;
+      }
+    }
     return clamp(theirs + side * RACING_AI.rivalPassGap, -room, room);
   }
 
@@ -383,6 +363,111 @@ export class RacingPilot {
     const here = ((Math.floor(vehicle.arc / spacing) % count) + count) % count;
     const lookAhead = RACING_AI.lookAheadBase + vehicle.groundSpeed * RACING_AI.lookAheadTime;
     return (here + Math.round(lookAhead / spacing)) % count;
+  }
+
+  private freePace(vehicle: Vehicle): number {
+    const grip = vehicle.gripScale;
+    return this.pace(vehicle, RACING_AI.brakeAccel * this.aggression * grip * vehicle.condition.brakeScale, grip);
+  }
+
+  /**
+   * 不管前车的话,现在最快能开多少(米/秒):前方每个弯的弯速加上刹到那儿的余量,取最小。
+   *
+   * `lane` = 实际会占着的那条平行线(null = 就在走线上)。离走线多远要**逐行**比:人在外侧
+   * 不动,前面的走线会切到内侧去,只看脚下会以为自己没偏。`free` 米以内不算偏,每往前一米
+   * 并回来 `returning` 米。
+   */
+  private pace(
+    vehicle: Vehicle,
+    brakeAccel: number,
+    grip: number,
+    lane: number | null = null,
+    free = 0,
+    returning = 0,
+  ): number {
+    const { samples, spacing } = this.layout;
+    const count = samples.length;
+    const here = ((Math.floor(vehicle.arc / spacing) % count) + count) % count;
+    const steps = Math.max(1, Math.round(RACING_AI.scanDistance / spacing));
+    // 车在这一格里走了多远。不扣掉的话目标速度每过一行跳一下,刹车跟着一格一点。
+    const into = clamp(vehicle.arc - here * spacing, 0, spacing);
+    let targetSpeed = Number.POSITIVE_INFINITY;
+    for (let i = 0; i <= steps; i++) {
+      const idx = (here + i) % count;
+      const d = Math.max(0, i * spacing - into);
+      const off =
+        lane === null
+          ? 0
+          : clamp(
+              (Math.abs(lane - (this.line.offset[idx] ?? 0)) - free - d * returning) / RACING_AI.offLineFull,
+              0,
+              1,
+            );
+      const ideal = this.line.curvature[idx] ?? 0;
+      const kappa = lane !== null && off > 0 ? lerp(ideal, Math.max(ideal, parallelCurvature(this.line, idx, lane)), off) : ideal;
+      // 直道曲率趋近 0,弯速上限趋近无穷,自然不会成为约束。
+      const limit = cornerSpeed(kappa, this.aggression * grip);
+      if (limit === Number.POSITIVE_INFINITY) {
+        continue;
+      }
+      // 还要走 d 米才到那个弯,所以现在可以比弯速快 √(2·a·d)。
+      const allowedNow = Math.sqrt(limit * limit + 2 * brakeAccel * d);
+      if (allowedNow < targetSpeed) {
+        targetSpeed = allowedNow;
+      }
+    }
+    return targetSpeed;
+  }
+
+  /** 前面第一个像样的弯,弯心在瞄点偏移的哪一侧(+1 / -1);前面是直道就是 0。 */
+  private insideAhead(vehicle: Vehicle): number {
+    const { samples, spacing } = this.layout;
+    const count = samples.length;
+    const here = ((Math.floor(vehicle.arc / spacing) % count) + count) % count;
+    for (let i = 0; i * spacing < RACING_AI.scanDistance; i++) {
+      const kappa = this.line.centre[(here + i) % count] ?? 0;
+      if (Math.abs(kappa) > RACING_AI.passMaxCurvature) {
+        return -Math.sign(kappa);
+      }
+    }
+    return 0;
+  }
+
+  /**
+   * 现在能不能离开走线去超前车。
+   *
+   * 弯里只有一条快的路,从旁边硬挤的下场就是冲出去 —— 第一版 8 场比赛最快的对手撞墙
+   * 57 次,大半是这么来的。所以前面是弯就老实跟着,上了直道再抽头。两种例外照样让:
+   * 对方慢得多(停着、打转、掉头),或者已经并排(不让就蹭上了)。「慢得多」还要和自己
+   * **本来能开多快**比:跟在后面时两车车速必然相等,只比车速会一直跟到终点。
+   */
+  private canPass(vehicle: Vehicle, blocker: Vehicle, ahead: number): boolean {
+    if (
+      Math.abs(ahead) <= RACING_AI.rivalAlongside ||
+      blocker.groundSpeed < Math.max(vehicle.groundSpeed, RACING_AI.passSlowFloor) * RACING_AI.passSlowRatio
+    ) {
+      return true;
+    }
+    // 隔着几十米就挪出去没有意义,只是白白开在走线外面。
+    if (ahead > RACING_AI.passStart + Math.max(0, vehicle.groundSpeed - blocker.groundSpeed) * RACING_AI.passStartTime) {
+      return false;
+    }
+    if (
+      blocker.groundSpeed <
+      Math.min(this.freePace(vehicle), vehicle.groundSpeed + RACING_AI.passReach) * RACING_AI.passPaceRatio
+    ) {
+      return true;
+    }
+    const { samples, spacing } = this.layout;
+    const count = samples.length;
+    const here = ((Math.floor(vehicle.arc / spacing) % count) + count) % count;
+    const reach = (RACING_AI.passClearBase + vehicle.groundSpeed * RACING_AI.passClearTime) / spacing;
+    for (let i = 0; i < reach; i++) {
+      if ((this.line.curvature[(here + i) % count] ?? 0) > RACING_AI.passMaxCurvature) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -419,7 +504,10 @@ export class RacingPilot {
       if (ahead <= -RACING_AI.rivalAlongside || ahead > range) {
         continue;
       }
-      if (Math.abs(other.lateral - vehicle.lateral) > RACING_AI.rivalLateralGap) {
+      // 正在超的那辆要一直盯到超完:刚横移出去就当它不存在,走线会把车又拉回它后面,
+      // 来回摆着永远超不过去。
+      const width = other === this.passing ? RACING_AI.rivalPassHold : RACING_AI.rivalLateralGap;
+      if (Math.abs(other.lateral - vehicle.lateral) > width) {
         continue;
       }
       // 取**最近**的一辆。原来返回列表里第一辆符合的,前面隔着两辆车时
