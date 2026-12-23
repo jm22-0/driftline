@@ -113,8 +113,10 @@ export interface Region {
   readonly on?: readonly Part[];
   /** 轮廓附近的三角形先细分到这个边长,小图形(灯珠)才切得圆。 */
   readonly detail?: number;
-  /** 沿 z 往里凹多少米,四周补一圈侧壁。 */
+  /** 往里凹多少米,四周补一圈侧壁。默认沿 z(车头车尾)。 */
   readonly recess?: number | undefined;
+  /** 侧面的开口沿 x(0)往里凹。 */
+  readonly recessAxis?: 0 | 2;
 }
 
 const STRIDE = 7;
@@ -321,17 +323,20 @@ function carve(shell: Shell, region: Region): void {
     shell.parts[t] = region.part;
     inside.push(t);
   }
-  if (region.recess !== undefined) sink(shell, inside, region.recess);
+  if (region.recess !== undefined) sink(shell, inside, region.recess, region.recessAxis ?? 2);
 }
 
+/** 侧壁的材质编号另加这个数:输出时用平面法线。沿用车壳的平滑法线,凹口看起来还是平的。 */
+const WALL = 100;
+
 /** 把一片三角形往车里推 `depth`,边界上补侧壁。格栅因此真的有深度。 */
-function sink(shell: Shell, inside: readonly number[], depth: number): void {
+function sink(shell: Shell, inside: readonly number[], depth: number, axis: 0 | 2): void {
   const moved = new Map<number, number>();
   const push = (i: number): number => {
     let m = moved.get(i);
     if (m === undefined) {
       const p = shell.v.slice(i * STRIDE, i * STRIDE + STRIDE);
-      p[2] = (p[2] as number) - Math.sign(p[2] as number) * depth;
+      p[axis] = (p[axis] as number) - Math.sign(p[axis] as number) * depth;
       m = shell.add(...p);
       moved.set(i, m);
     }
@@ -349,7 +354,7 @@ function sink(shell: Shell, inside: readonly number[], depth: number): void {
   }
   for (const [a, b] of edges.values()) {
     shell.tris.push(a, b, push(b), a, push(b), push(a));
-    shell.parts.push(Part.Trim, Part.Trim);
+    shell.parts.push(Part.Trim + WALL, Part.Trim + WALL);
   }
   for (const t of inside) {
     for (let k = 0; k < 3; k++) shell.tris[t * 3 + k] = push(shell.tris[t * 3 + k] as number);
@@ -427,7 +432,24 @@ function emit(shell: Shell): BufferGeometry {
     const start = index.length;
     const used = new Map<number, number>();
     for (let t = 0; t < shell.parts.length; t++) {
-      if (shell.parts[t] !== part) continue;
+      const code = shell.parts[t] as number;
+      if (code === part + WALL) {
+        const c = [0, 1, 2].map((k) => shell.v.slice((shell.tris[t * 3 + k] as number) * STRIDE, (shell.tris[t * 3 + k] as number) * STRIDE + 3));
+        const [a, b, d] = c as [number[], number[], number[]];
+        const u = [0, 1, 2].map((i) => (b[i] as number) - (a[i] as number)) as [number, number, number];
+        const w = [0, 1, 2].map((i) => (d[i] as number) - (a[i] as number)) as [number, number, number];
+        const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]] as const;
+        const l = Math.hypot(...n) || 1;
+        for (const q of c) {
+          const [x, y, z] = q as [number, number, number];
+          index.push(positions.length / 3);
+          positions.push(x, y, z);
+          normals.push(n[0] / l, n[1] / l, n[2] / l);
+          uvs.push(z, y + Math.abs(x));
+        }
+        continue;
+      }
+      if (code !== part) continue;
       for (let k = 0; k < 3; k++) {
         const i = shell.tris[t * 3 + k] as number;
         let m = used.get(i);

@@ -1,0 +1,672 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  CatmullRomCurve3,
+  Color,
+  DataTexture,
+  type Group,
+  LinearFilter,
+  type Material,
+  Mesh,
+  MeshStandardMaterial,
+  TubeGeometry,
+  Vector3,
+} from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { type BodyShape, GROUND_Y, VISUAL_WHEEL_R } from './carBody';
+import type { Line } from './carShell';
+import { ALL_STYLES, type CarStyle, FRONT, HALF_BASE, REAR } from './carStyles';
+
+/*
+ * 车身上的小件:缝线、门把手、后视镜、雨刮、通风盖板、侧裙。
+ *
+ * 缝线不切进几何:几毫米宽的细带在比赛机位下不到一个像素,走一步断一段。
+ * 这里把到缝线的距离烤成一张图,着色器按像素覆盖率画,远了只会变淡、不会断。
+ */
+
+type Point = readonly [number, number];
+
+interface Kind {
+  readonly mirror: 'stalk' | 'shell' | 'box';
+  /** 外凸拉手(老车和家用车),否则是和车门齐平的。 */
+  readonly pull: boolean;
+}
+
+const KINDS = new Map<CarStyle | undefined, Kind>([
+  [ALL_STYLES['MID'], { mirror: 'stalk', pull: false }],
+  [ALL_STYLES['MID_TRACK'], { mirror: 'stalk', pull: false }],
+  [ALL_STYLES['WEDGE'], { mirror: 'stalk', pull: false }],
+  [ALL_STYLES['GT'], { mirror: 'shell', pull: false }],
+  [ALL_STYLES['CLASSIC'], { mirror: 'shell', pull: false }],
+  [ALL_STYLES['HATCH'], { mirror: 'shell', pull: true }],
+  [ALL_STYLES['SALOON'], { mirror: 'box', pull: true }],
+]);
+
+const kindOf = (style: CarStyle): Kind => KINDS.get(style) ?? { mirror: 'shell', pull: false };
+
+const beltAt = (shape: BodyShape, z: number): number => shape.shoulder(z) - GROUND_Y;
+
+/** 门把手中心 [z, 离地高度]:每扇门靠后沿、腰线下面一点。 */
+function handleSpots(shape: BodyShape): Point[] {
+  return shape.style.doors.map((door) => {
+    const z = Math.min(...door.map((p) => p[0])) + 0.17;
+    return [z, beltAt(shape, z) - 0.11];
+  });
+}
+
+// ── 缝线 ────────────────────────────────────────────────────────────────
+
+/** 折线的每个拐角换成圆角:真车的门缝没有尖角。 */
+function fillet(points: Line, radius: number, closed: boolean): Point[] {
+  const out: Point[] = [];
+  const n = points.length;
+  for (let i = 0; i < n; i++) {
+    const p = points[i] as Point;
+    if (!closed && (i === 0 || i === n - 1)) {
+      out.push(p);
+      continue;
+    }
+    const toward = (q: Point): Point => {
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      const t = Math.min(radius, l * 0.48) / l;
+      return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    };
+    const a = toward(points[(i + n - 1) % n] as Point);
+    const b = toward(points[(i + 1) % n] as Point);
+    for (let s = 0; s <= 8; s++) {
+      const t = s / 8;
+      const u = 1 - t;
+      out.push([u * u * a[0] + 2 * u * t * p[0] + t * t * b[0], u * u * a[1] + 2 * u * t * p[1] + t * t * b[1]]);
+    }
+  }
+  if (closed) out.push(out[0] as Point);
+  return out;
+}
+
+const oval = (z: number, v: number, rz: number, rv: number, power: number): Point[] =>
+  Array.from({ length: 33 }, (_, i) => {
+    const a = (i / 32) * Math.PI * 2;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return [z + rz * Math.sign(c) * Math.abs(c) ** (2 / power), v + rv * Math.sign(s) * Math.abs(s) ** (2 / power)];
+  });
+
+/** 通道:0 两侧车身(z, 高度)、1 只有车左(油箱盖)、2 俯视的机盖和尾盖(z, |x|)。 */
+type Seam = readonly [channel: 0 | 1 | 2, line: Point[]];
+
+/** 风挡根部在横向 x 处的 z。风挡中间往前鼓,所以根部是一道弧。 */
+function screenBase(shape: BodyShape, x: number): number {
+  const across = Math.max(0, 1 - (x / shape.cabinWidth(shape.cabinFront)) ** 2);
+  return shape.cabinFront + shape.style.bow[0] * across;
+}
+
+function seamLines(shape: BodyShape): Seam[] {
+  const { style } = shape;
+  const seams: Seam[] = style.doors.map((door) => [0, fillet(door, 0.11, true)]);
+  const cowlZ = shape.cabinFront;
+  const hood: Line = [[FRONT - 0.36, 0], [FRONT - 0.39, 0.4], [FRONT - 0.52, 0.56], [HALF_BASE, 0.66], [cowlZ + 0.04, 0.69]];
+  seams.push([2, fillet(hood, 0.1, false)]);
+  const deck = shape.cabinRear;
+  if (deck > REAR + 0.45) {
+    seams.push([2, fillet([[deck - 0.02, 0], [deck - 0.02, 0.62], [REAR + 0.2, 0.66], [REAR + 0.2, 0]], 0.09, false)]);
+  }
+  // 前后保险杠和翼子板的分界:从轮拱上沿走到车灯下面。
+  for (const end of [1, -1] as const) {
+    const h = beltAt(shape, end * (FRONT - 0.12)) - 0.09;
+    seams.push([0, fillet([[end * (HALF_BASE + 0.3), 0.54], [end * (HALF_BASE + 0.46), h - 0.02], [end * FRONT, h]], 0.12, false)]);
+  }
+  const fuel = -HALF_BASE - 0.12;
+  seams.push([1, oval(fuel, beltAt(shape, fuel) - 0.13, 0.07, 0.065, kindOf(style).pull ? 2 : 3)]);
+  if (!kindOf(style).pull) {
+    for (const [z, h] of handleSpots(shape)) seams.push([0, oval(z, h, 0.085, 0.024, 3)]);
+  }
+  return seams;
+}
+
+const TEX_W = 2048;
+const TEX_H = 512;
+const Z_SPAN = 4.4;
+const V_SPAN = 1.45;
+/** 距离图的量程(米)。 */
+const REACH = 0.03;
+
+function seamPixels(shape: BodyShape): Uint8Array {
+  const data = new Uint8Array(TEX_W * TEX_H * 4).fill(255);
+  const du = Z_SPAN / TEX_W;
+  const dv = V_SPAN / TEX_H;
+  // 侧面的缝到腰线为止,再往上是车窗框和后视镜。
+  const limit = Array.from({ length: TEX_W }, (_, i) => beltAt(shape, (i + 0.5) * du - Z_SPAN / 2) + 0.004);
+  for (const [channel, line] of seamLines(shape)) {
+    for (let s = 0; s + 1 < line.length; s++) {
+      const [az, av] = line[s] as Point;
+      const [bz, bv] = line[s + 1] as Point;
+      const ez = bz - az;
+      const ev = bv - av;
+      const len = ez * ez + ev * ev || 1;
+      const i0 = Math.max(0, Math.floor((Math.min(az, bz) - REACH + Z_SPAN / 2) / du));
+      const i1 = Math.min(TEX_W - 1, Math.ceil((Math.max(az, bz) + REACH + Z_SPAN / 2) / du));
+      const j0 = Math.max(0, Math.floor((Math.min(av, bv) - REACH) / dv));
+      const j1 = Math.min(TEX_H - 1, Math.ceil((Math.max(av, bv) + REACH) / dv));
+      for (let j = j0; j <= j1; j++) {
+        const v = (j + 0.5) * dv;
+        for (let i = i0; i <= i1; i++) {
+          if (channel !== 2 && v > (limit[i] as number)) continue;
+          const z = (i + 0.5) * du - Z_SPAN / 2;
+          const t = Math.min(1, Math.max(0, ((z - az) * ez + (v - av) * ev) / len));
+          const d = Math.hypot(z - az - ez * t, v - av - ev * t);
+          const o = (j * TEX_W + i) * 4 + channel;
+          const value = Math.round(Math.min(1, d / REACH) * 255);
+          if (value < (data[o] as number)) data[o] = value;
+        }
+      }
+    }
+  }
+  return data;
+}
+
+/** 同款车共用一张距离图,最后一台释放时才丢掉。 */
+const seamCache = new Map<CarStyle, { texture: DataTexture; users: number }>();
+
+function seamTexture(shape: BodyShape, owner: Material): DataTexture {
+  const { style } = shape;
+  let entry = seamCache.get(style);
+  if (entry === undefined) {
+    const texture = new DataTexture(seamPixels(shape), TEX_W, TEX_H);
+    texture.magFilter = LinearFilter;
+    texture.minFilter = LinearFilter;
+    texture.needsUpdate = true;
+    entry = { texture, users: 0 };
+    seamCache.set(style, entry);
+  }
+  const held = entry;
+  held.users++;
+  const release = (): void => {
+    owner.removeEventListener('dispose', release);
+    if (--held.users > 0) return;
+    held.texture.dispose();
+    seamCache.delete(style);
+  };
+  owner.addEventListener('dispose', release);
+  return held.texture;
+}
+
+const SEAM_GLSL = /* glsl */ `
+uniform sampler2D seamMap;
+varying vec3 vRestNormal;
+float seamDistance(vec2 uvSide, vec2 uvTop, vec3 n, float left) {
+  vec4 a = texture2D(seamMap, uvSide);
+  float side = mix(a.r, min(a.r, a.g), left);
+  float top = texture2D(seamMap, uvTop).b;
+  side = mix(1.0, side, smoothstep(0.3, 0.5, abs(n.x)));
+  top = mix(1.0, top, smoothstep(0.25, 0.45, n.y));
+  return min(side, top) * ${REACH.toFixed(4)};
+}
+`;
+
+/** 在车漆上画缝线。要接在 `addScuffs` 后面:用它传下来的车身坐标 `vRest`。 */
+export function addSeams(paint: MeshStandardMaterial, shape: BodyShape): void {
+  const map = seamTexture(shape, paint);
+  const base = paint.onBeforeCompile.bind(paint);
+  paint.onBeforeCompile = (shader, renderer) => {
+    base(shader, renderer);
+    shader.uniforms['seamMap'] = { value: map };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRestNormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRestNormal = normal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `${SEAM_GLSL}\nvoid main() {`)
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+        vec3 rn = normalize(vRestNormal);
+        float seamH = vRest.y + ${(-GROUND_Y).toFixed(3)};
+        vec2 uvSide = vec2(vRest.z / ${Z_SPAN.toFixed(2)} + 0.5, seamH / ${V_SPAN.toFixed(2)});
+        vec2 uvTop = vec2(uvSide.x, abs(vRest.x) / ${V_SPAN.toFixed(2)});
+        float seamLeft = step(0.0, vRest.x);
+        float seamD = seamDistance(uvSide, uvTop, rn, seamLeft);
+        // 一个像素在车身上盖多宽:缝比它细就按覆盖率变淡,不会一段有一段没有。
+        float px = max(0.7 * length(fwidth(vRest)), 1e-5);
+        float halfGap = max(0.0028, px * 0.3);
+        float groove = clamp((min(seamD + 0.5 * px, halfGap) - max(seamD - 0.5 * px, -halfGap)) / px, 0.0, 1.0);
+        groove *= 1.0 - smoothstep(0.02, 0.06, px);
+        // 缝的下沿翻边接天光、上沿背光,读得出这是两块板而不是画上去的线。
+        float above = seamDistance(uvSide + vec2(0.0, 0.004 / ${V_SPAN.toFixed(2)}), uvTop + vec2(0.001, 0.0), rn, seamLeft);
+        float lip = clamp((seamD - above) / 0.004, -1.0, 1.0)
+          * (1.0 - smoothstep(0.006, 0.011, seamD)) * (1.0 - smoothstep(0.003, 0.009, px));
+        diffuseColor.rgb *= (1.0 + 0.45 * lip) * (1.0 - 0.9 * groove);`,
+      )
+      // 缝两侧的板边是倒过角的:按距离场压一道浅沟,高光在两条边上一明一暗。
+      .replace(
+        '#include <clearcoat_normal_fragment_maps>',
+        /* glsl */ `#include <clearcoat_normal_fragment_maps>
+        float bevelFade = 1.0 - smoothstep(0.003, 0.012, px);
+        float bevelH = -0.0028 * (1.0 - smoothstep(0.001, 0.009, seamD)) * bevelFade;
+        vec3 sx = dFdx(-vViewPosition);
+        vec3 sy = dFdy(-vViewPosition);
+        vec3 r1 = cross(sy, normal);
+        vec3 r2 = cross(normal, sx);
+        float det = dot(sx, r1);
+        vec3 bend = sign(det) * (dFdx(bevelH) * r1 + dFdy(bevelH) * r2);
+        normal = normalize(abs(det) * normal - bend);
+        #ifdef USE_CLEARCOAT
+        clearcoatNormal = normalize(abs(det) * clearcoatNormal - bend);
+        #endif`,
+      )
+      .replace(
+        '#include <lights_physical_fragment>',
+        '#include <lights_physical_fragment>\nmaterial.specularColor *= 1.0 - 0.9 * groove;\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - groove;\n#endif',
+      );
+  };
+  paint.customProgramCacheKey = () => 'car-scuffs-seams';
+}
+
+// ── 立体小件 ────────────────────────────────────────────────────────────
+
+/** 查车壳表面:把三角形按 (u, v) 分桶,取该处最靠外的 w。 */
+class Surface {
+  private static readonly CELL = 0.06;
+  private readonly cells = new Map<number, number[]>();
+  private readonly tris: number[] = [];
+
+  constructor(geometries: readonly BufferGeometry[], u: number, v: number, w: number) {
+    for (const g of geometries) {
+      const position = g.getAttribute('position').array;
+      const index = g.getIndex()?.array ?? [];
+      for (let t = 0; t < index.length; t += 3) {
+        const at = this.tris.length;
+        for (let k = 0; k < 3; k++) {
+          const o = (index[t + k] as number) * 3;
+          this.tris.push(position[o + u] as number, position[o + v] as number, position[o + w] as number);
+        }
+        const c = this.tris.slice(at);
+        const span = (a: number): [number, number] => {
+          const all = [c[a] as number, c[a + 3] as number, c[a + 6] as number];
+          return [Math.floor(Math.min(...all) / Surface.CELL), Math.floor(Math.max(...all) / Surface.CELL)];
+        };
+        const [u0, u1] = span(0);
+        const [v0, v1] = span(1);
+        for (let i = u0; i <= u1; i++) {
+          for (let j = v0; j <= v1; j++) {
+            const key = i * 1000 + j;
+            const list = this.cells.get(key);
+            if (list === undefined) this.cells.set(key, [at]);
+            else list.push(at);
+          }
+        }
+      }
+    }
+  }
+
+  at(u: number, v: number, fallback: number): number {
+    const T = this.tris;
+    let best = -Infinity;
+    const key = Math.floor(u / Surface.CELL) * 1000 + Math.floor(v / Surface.CELL);
+    for (const o of this.cells.get(key) ?? []) {
+      const ax = T[o] as number;
+      const ay = T[o + 1] as number;
+      const bx = (T[o + 3] as number) - ax;
+      const by = (T[o + 4] as number) - ay;
+      const cx = (T[o + 6] as number) - ax;
+      const cy = (T[o + 7] as number) - ay;
+      const det = bx * cy - cx * by;
+      if (Math.abs(det) < 1e-10) continue;
+      const s = ((u - ax) * cy - cx * (v - ay)) / det;
+      const t = (bx * (v - ay) - (u - ax) * by) / det;
+      if (s < -1e-4 || t < -1e-4 || s + t > 1.0001) continue;
+      const w = (T[o + 2] as number) * (1 - s - t) + (T[o + 5] as number) * s + (T[o + 8] as number) * t;
+      if (w > best) best = w;
+    }
+    return best === -Infinity ? fallback : best;
+  }
+}
+
+/** 一排排顶点缝成面。`closed` 时每排首尾相接;朝向按 `out`(没给就按离中心向外)定。 */
+function loft(rows: readonly (readonly Vector3[])[], closed: boolean, out?: Vector3): BufferGeometry {
+  const n = (rows[0] as readonly Vector3[]).length;
+  const position = new Float32Array(rows.length * n * 3);
+  const centre = new Vector3();
+  rows.forEach((row, i) => row.forEach((p, k) => {
+    p.toArray(position, (i * n + k) * 3);
+    centre.addScaledVector(p, 1 / (rows.length * n));
+  }));
+  const index: number[] = [];
+  for (let i = 0; i + 1 < rows.length; i++) {
+    for (let k = 0; k < (closed ? n : n - 1); k++) {
+      const a = i * n + k;
+      const b = i * n + ((k + 1) % n);
+      index.push(a, b, a + n, b, b + n, a + n);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(position, 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(rows.length * n * 2), 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const normal = g.getAttribute('normal');
+  let score = 0;
+  const p = new Vector3();
+  const m = new Vector3();
+  for (let i = 0; i < normal.count; i++) {
+    m.fromBufferAttribute(normal, i);
+    score += m.dot(out ?? p.fromArray(position, i * 3).sub(centre));
+  }
+  if (score < 0) {
+    flip(g);
+    g.computeVertexNormals();
+  }
+  return g;
+}
+
+function flip(g: BufferGeometry): void {
+  const index = g.getIndex();
+  if (index === null) return;
+  for (let t = 0; t < index.count; t += 3) {
+    const b = index.getX(t + 1);
+    index.setX(t + 1, index.getX(t + 2));
+    index.setX(t + 2, b);
+  }
+}
+
+/** 车左的零件镜像一份到车右。 */
+function mirrored(g: BufferGeometry): BufferGeometry {
+  const copy = g.clone().scale(-1, 1, 1);
+  flip(copy);
+  return copy;
+}
+
+function tube(points: Vector3[], radius: number, segments = points.length * 4): BufferGeometry {
+  return new TubeGeometry(new CatmullRomCurve3(points), segments, radius, 6);
+}
+
+interface Bits {
+  readonly paint: BufferGeometry[];
+  readonly trim: BufferGeometry[];
+  readonly glass: BufferGeometry[];
+  readonly amber: BufferGeometry[];
+}
+
+interface Probes {
+  /** (z, y) → x。 */
+  readonly side: Surface;
+  /** (x, z) → y。 */
+  readonly top: Surface;
+}
+
+const UP = new Vector3(0, 1, 0);
+const OUT = new Vector3(1, 0, 0);
+
+function onSide(shape: BodyShape, probes: Probes, z: number, h: number, lift: number): Vector3 {
+  const y = h + GROUND_Y;
+  return new Vector3(probes.side.at(z, y, shape.width(z) - 0.05) + lift, y, z);
+}
+
+function onTop(shape: BodyShape, probes: Probes, x: number, z: number, lift: number): Vector3 {
+  return new Vector3(x, probes.top.at(x, z, shape.crown(z)) + lift, z);
+}
+
+/** 贴着车门的一片圆角件。 */
+function sidePatch(shape: BodyShape, probes: Probes, z: number, h: number, rz: number, rh: number, lift: number): BufferGeometry {
+  const rows = [1, 0.7, 0.35, 0.02].map((s) =>
+    Array.from({ length: 20 }, (_, i) => {
+      const a = (i / 20) * Math.PI * 2;
+      const c = Math.cos(a);
+      const q = Math.sin(a);
+      return onSide(shape, probes, z + s * rz * Math.sign(c) * Math.abs(c) ** 0.7, h + s * rh * Math.sign(q) * Math.abs(q) ** 0.7, lift);
+    }),
+  );
+  return loft(rows, true, OUT);
+}
+
+function handles(shape: BodyShape, probes: Probes, bits: Bits): void {
+  const { pull } = kindOf(shape.style);
+  for (const [z, h] of handleSpots(shape)) {
+    if (pull) {
+      // 拉手后面的手窝是黑的,横杆两头接在门上、中间悬空。
+      bits.trim.push(sidePatch(shape, probes, z, h - 0.004, 0.085, 0.03, 0.002));
+      const at = (dz: number, lift: number): Vector3 => onSide(shape, probes, z + dz, h + 0.006, lift);
+      const bar = tube([at(-0.082, 0.002), at(-0.062, 0.022), at(0, 0.027), at(0.062, 0.022), at(0.082, 0.002)], 0.01);
+      (shape.style === ALL_STYLES['SALOON'] ? bits.trim : bits.paint).push(bar);
+    } else {
+      // 齐平式:外框是缝线,上半是和门一样的漆面,下缘一道手指伸进去的阴影。
+      bits.trim.push(sidePatch(shape, probes, z + 0.012, h - 0.009, 0.056, 0.009, 0.0025));
+      const rows = [-0.003, 0.006, 0.015].map((dh, i) =>
+        Array.from({ length: 9 }, (_, k) => {
+          const t = k / 8 - 0.5;
+          return onSide(shape, probes, z + t * 0.14, h + dh, i === 1 ? 0.011 : 0.0015);
+        }),
+      );
+      bits.paint.push(loft(rows, false, OUT));
+    }
+  }
+}
+
+function sill(shape: BodyShape, probes: Probes, bits: Bits): void {
+  const half = HALF_BASE - VISUAL_WHEEL_R - 0.05;
+  const rows: Vector3[][] = [];
+  const n = 28;
+  for (let i = -1; i <= n + 1; i++) {
+    const z = -half + (2 * half * Math.min(n, Math.max(0, i))) / n;
+    const x = onSide(shape, probes, z, 0.175, 0).x;
+    // 多出来的首尾两排缩回车里,把端头封上。
+    const out = i < 0 || i > n ? 0 : 1;
+    const at = (dx: number, h: number): Vector3 => new Vector3(x + (dx > 0 ? dx * out : dx), h + GROUND_Y, z);
+    rows.push([at(-0.05, 0.11), at(0.03, 0.112), at(0.042, 0.126), at(0.038, 0.14), at(0.014, 0.146), at(0.012, 0.19), at(-0.015, 0.208)]);
+  }
+  const g = loft(rows, false, new Vector3(1, 0.3, 0));
+  bits.trim.push(g, mirrored(g));
+}
+
+/** 侧面进气口的轮廓在高度 h 处的前后两端。 */
+function span(line: Line, h: number): [number, number] | null {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < line.length; i++) {
+    const [az, ah] = line[i] as Point;
+    const [bz, bh] = line[(i + 1) % line.length] as Point;
+    if ((ah - h) * (bh - h) > 0 || ah === bh) continue;
+    const z = az + ((bz - az) * (h - ah)) / (bh - ah);
+    lo = Math.min(lo, z);
+    hi = Math.max(hi, z);
+  }
+  return lo < hi ? [lo, hi] : null;
+}
+
+/** 进气口的立体部分:一圈唇边、车色的导流片、口里两根横筋。 */
+function intakes(shape: BodyShape, probes: Probes, bits: Bits): void {
+  for (const vent of shape.style.vents) {
+    const outline = fillet(vent.shape, 0.04, true);
+    const rim = outline.map(([z, h]) => onSide(shape, probes, z, h, 0.001));
+    bits.trim.push(tube(rim, 0.007, rim.length * 2));
+    const hs = vent.shape.map((p) => p[1]);
+    const low = Math.min(...hs);
+    const height = Math.max(...hs) - low;
+    const end = Math.sign(vent.shape.reduce((sum, p) => sum + p[0], 0));
+    // 导流片贴着离车身中部远的那条边,朝开口上方探出去。
+    const blade: Vector3[][] = [[], [], [], []];
+    for (let i = 0; i <= 10; i++) {
+      const k = i / 10;
+      const h = low + height * (0.04 + 0.92 * k);
+      const s = span(vent.shape, h);
+      if (s === null) continue;
+      const edge = end > 0 ? s[1] : s[0];
+      const stand = 0.03 * Math.sin(Math.PI * (0.12 + 0.76 * k));
+      const root = onSide(shape, probes, edge + end * 0.014, h, -0.002);
+      const tip = root.clone().add(new Vector3(stand, 0, -end * 0.045));
+      (blade[0] as Vector3[]).push(root);
+      (blade[1] as Vector3[]).push(tip);
+      (blade[2] as Vector3[]).push(tip.clone().add(new Vector3(-0.008, 0, -end * 0.004)));
+      (blade[3] as Vector3[]).push(root.clone().add(new Vector3(-0.012, 0, -end * 0.022)));
+    }
+    bits.paint.push(loft(blade.slice(0, 2), false, OUT));
+    bits.trim.push(loft(blade.slice(1), false, new Vector3(0, 0, -end)));
+    for (const k of [0.36, 0.66]) {
+      const h = low + height * k;
+      const s = span(vent.shape, h);
+      if (s === null) continue;
+      const slat = Array.from({ length: 5 }, (_, i) => {
+        const z = s[0] + 0.025 + ((s[1] - s[0] - 0.05) * i) / 4;
+        return onSide(shape, probes, z, h, vent.recess * 0.55);
+      });
+      bits.trim.push(tube(slat, 0.006));
+    }
+  }
+}
+
+/** 风挡根部的通风盖板:几道棱,雨刮停在它上沿。 */
+function cowl(shape: BodyShape, probes: Probes, bits: Bits): void {
+  const half = shape.cabinWidth(shape.cabinFront) - 0.06;
+  const profile: readonly (readonly [number, number])[] = [
+    [0.085, 0.001], [0.074, 0.009], [0.058, 0.004], [0.046, 0.011], [0.03, 0.004], [0.018, 0.011], [-0.02, 0.006],
+  ];
+  const rows = profile.map(([dz, lift]) =>
+    Array.from({ length: 29 }, (_, i) => {
+      const x = -half + (2 * half * i) / 28;
+      const taper = 1 - (x / half) ** 6 * 0.7;
+      return onTop(shape, probes, x, screenBase(shape, x) + dz * taper, lift);
+    }),
+  );
+  bits.trim.push(loft(rows, false, UP));
+}
+
+function wipers(shape: BodyShape, probes: Probes, bits: Bits): void {
+  // 左舵:两根都朝副驾那边收。[转轴 x, 胶条起点 x, 胶条终点 x]
+  for (const [pivot, from, to] of [[0.44, 0.34, -0.14], [0.0, -0.1, -0.52]] as const) {
+    const glass = (x: number, back: number, lift: number): Vector3 => onTop(shape, probes, x, screenBase(shape, x) - back, lift);
+    const blade = Array.from({ length: 6 }, (_, i) => {
+      const x = from + ((to - from) * i) / 5;
+      return glass(x, 0.055 + 0.035 * (i / 5), 0.012);
+    });
+    bits.trim.push(tube(blade, 0.008));
+    const mid = (from + to) / 2;
+    bits.trim.push(tube([glass(pivot, -0.03, 0.012), glass((pivot + mid) / 2, 0.03, 0.028), glass(mid, 0.072, 0.02)], 0.007));
+  }
+}
+
+interface MirrorSpec {
+  readonly half: readonly [number, number, number];
+  /** 截面超椭圆指数:2 是椭圆,越大越方。 */
+  readonly power: number;
+  readonly arm: number;
+}
+
+const MIRRORS: Record<Kind['mirror'], MirrorSpec> = {
+  stalk: { half: [0.092, 0.047, 0.055], power: 2.5, arm: 0.011 },
+  shell: { half: [0.098, 0.058, 0.062], power: 3, arm: 0.022 },
+  box: { half: [0.085, 0.056, 0.05], power: 5.5, arm: 0.019 },
+};
+
+function mirrorAssembly(shape: BodyShape, probes: Probes, bits: Bits): void {
+  const { style } = shape;
+  const spec = MIRRORS[kindOf(style).mirror];
+  const [a, b, d] = spec.half;
+  // 三角窗的前角:车窗上沿和腰线在这里并拢。
+  let corner = style.glass.side.front[0];
+  while (corner > 0 && shape.roof(corner) - style.glass.top < shape.shoulder(corner) + 0.04) corner -= 0.01;
+  const z = corner - 0.05;
+  const centre = new Vector3(0.885, shape.shoulder(z) + b + 0.045, z);
+
+  const signed = (v: number, e: number): number => Math.sign(v) * Math.abs(v) ** e;
+  /** 壳上一点:t 从后端面(0)到鼻尖(1),angle 绕纵轴。 */
+  const point = (t: number, angle: number, grow = 1, dz = 0): Vector3 => {
+    const u = Math.max(0, (t - 0.3) / 0.7);
+    const s = (t < 0.3 ? 0.95 + (0.05 * t) / 0.3 : Math.max(0.03, Math.sqrt(1 - u ** 2.2))) * grow;
+    return new Vector3(
+      centre.x + a * s * signed(Math.cos(angle), 2 / spec.power) - 0.012 * u,
+      centre.y + b * s * signed(Math.sin(angle), 2 / spec.power) + 0.01 * u,
+      centre.z + d * (2 * t - 1) + dz,
+    );
+  };
+  const ring = (f: (angle: number) => Vector3): Vector3[] => Array.from({ length: 28 }, (_, i) => f((i / 28) * Math.PI * 2));
+  const shellGeo = loft([0, 0.15, 0.3, 0.45, 0.6, 0.72, 0.83, 0.92, 0.97, 1].map((t) => ring((q) => point(t, q))), true);
+  const back = new Vector3(0, 0, -1);
+  // 镜框和缩进去的镜面:镜片嵌在壳里,不是贴在后头的一块片。
+  const bezel = loft([ring((q) => point(0, q)), ring((q) => point(0, q, 0.86)), ring((q) => point(0, q, 0.84, 0.014))], true, back);
+  const glass = loft([ring((q) => point(0, q, 0.85, 0.01)), ring((q) => point(0, q, 0.02, 0.008))], true, back);
+  const lens = loft(
+    [0.5, 0.62, 0.74, 0.84, 0.92].map((t) => [-0.16, 0, 0.16].map((q) => point(t, q, 1.035))),
+    false,
+    OUT,
+  );
+
+  // 支臂:从车门上沿斜着撑到壳的内下角。
+  const footH = beltAt(shape, z + 0.02) - 0.025;
+  const foot = onSide(shape, probes, z + 0.02, footH, -0.008);
+  const head = new Vector3(centre.x - a * 0.55, centre.y - b * 0.55, centre.z + 0.01);
+  const arm = loft(
+    [0, 0.35, 0.7, 1].map((t) => {
+      const p = foot.clone().lerp(head, t);
+      p.y += Math.sin(t * Math.PI) * 0.008;
+      const thick = spec.arm * (1.3 - 0.45 * Math.sin(t * Math.PI));
+      return Array.from({ length: 10 }, (_, i) => {
+        const q = (i / 10) * Math.PI * 2;
+        return new Vector3(p.x, p.y + thick * 0.7 * Math.sin(q), p.z + thick * 1.6 * Math.cos(q));
+      });
+    }),
+    true,
+  );
+  const base = sidePatch(shape, probes, z + 0.02, footH, 0.06, 0.016, 0.004);
+
+  bits.paint.push(shellGeo, mirrored(shellGeo));
+  for (const g of [bezel, arm, base]) bits.trim.push(g, mirrored(g));
+  bits.glass.push(glass, mirrored(glass));
+  bits.amber.push(lens, mirrored(lens));
+}
+
+interface Trim {
+  readonly paint: BufferGeometry;
+  readonly trim: BufferGeometry;
+  readonly glass: BufferGeometry;
+  readonly amber: BufferGeometry;
+}
+
+const masters = new WeakMap<CarStyle, Trim>();
+
+function build(shape: BodyShape, shells: readonly BufferGeometry[]): Trim {
+  const probes: Probes = { side: new Surface(shells, 2, 1, 0), top: new Surface(shells, 0, 2, 1) };
+  const bits: Bits = { paint: [], trim: [], glass: [], amber: [] };
+  mirrorAssembly(shape, probes, bits);
+  // 把手只在车左算,车右镜像。
+  const left: Bits = { paint: [], trim: [], glass: [], amber: [] };
+  handles(shape, probes, left);
+  intakes(shape, probes, left);
+  for (const g of left.paint) bits.paint.push(g, mirrored(g));
+  for (const g of left.trim) bits.trim.push(g, mirrored(g));
+  sill(shape, probes, bits);
+  cowl(shape, probes, bits);
+  wipers(shape, probes, bits);
+  const merge = (list: BufferGeometry[]): BufferGeometry => {
+    const merged = mergeGeometries(list);
+    for (const g of list) g.dispose();
+    return merged;
+  };
+  return { paint: merge(bits.paint), trim: merge(bits.trim), glass: merge(bits.glass), amber: merge(bits.amber) };
+}
+
+/** 装上全部小件。`shells` 是还没变形的车壳网格,用来查表面在哪。 */
+export function addTrim(
+  parent: Group,
+  shape: BodyShape,
+  shells: readonly BufferGeometry[],
+  paint: Material,
+  trim: Material,
+): void {
+  let master = masters.get(shape.style);
+  if (master === undefined) {
+    master = build(shape, shells);
+    masters.set(shape.style, master);
+  }
+  // 镜面压暗:全金属全白的镜子朝着天空会烧成一块白斑。
+  const mirror = new MeshStandardMaterial({ color: new Color(0.11, 0.13, 0.16), roughness: 0.05, metalness: 1 });
+  const amber = new MeshStandardMaterial({ color: new Color(0.75, 0.3, 0.02), roughness: 0.2, metalness: 0.1 });
+  const add = (geometry: BufferGeometry, material: Material, shadow: boolean): void => {
+    const mesh = new Mesh(geometry.clone(), material);
+    mesh.castShadow = shadow;
+    mesh.receiveShadow = shadow;
+    mesh.userData['damage'] = 'decal';
+    parent.add(mesh);
+  };
+  add(master.paint, paint, true);
+  add(master.trim, trim, false);
+  add(master.glass, mirror, false);
+  add(master.amber, amber, false);
+}
