@@ -17,8 +17,14 @@ export interface HasLayout {
  * 对得上。
  */
 const CORNER_CURVATURE = 0.005;
-/** 估曲率用前后各几行。两行 = 24 米基线,和 `RACING_AI.curvatureBase` 同一量级。 */
-const CURVATURE_ROWS = 2;
+/** 估曲率用前后各多远(米)。24 米基线,和 `RACING_AI.curvatureBase` 同一量级。 */
+const CURVATURE_REACH = 12;
+/** 弯的两头各多算多远(米):入弯前、出弯后那几米车也会压到路肩。 */
+const CORNER_EXTEND = 6;
+
+function rowsFor(course: HasLayout, metres: number): number {
+  return Math.max(1, Math.round(metres / course.layout.spacing));
+}
 
 /**
  * 中心线在第 `row` 行的有符号曲率(1/米)。
@@ -29,18 +35,19 @@ const CURVATURE_ROWS = 2;
 export function rowCurvature(course: HasLayout, row: number): number {
   const samples = course.layout.samples;
   const count = samples.length;
-  const a = samples[(((row - CURVATURE_ROWS) % count) + count) % count];
-  const b = samples[(row + CURVATURE_ROWS) % count];
+  const reach = rowsFor(course, CURVATURE_REACH);
+  const a = samples[(((row - reach) % count) + count) % count];
+  const b = samples[(row + reach) % count];
   if (a === undefined || b === undefined) {
     return 0;
   }
   const cross = a.tangentX * b.tangentZ - a.tangentZ * b.tangentX;
   const dot = a.tangentX * b.tangentX + a.tangentZ * b.tangentZ;
-  return Math.atan2(cross, dot) / (2 * CURVATURE_ROWS * course.layout.spacing);
+  return Math.atan2(cross, dot) / (2 * reach * course.layout.spacing);
 }
 
 /**
- * 每一行在不在弯里(1 / 0)。曲率过门槛的行,向前后各扩一行 —— 入弯前、
+ * 每一行在不在弯里(1 / 0)。曲率过门槛的行,向前后各扩 `CORNER_EXTEND` —— 入弯前、
  * 出弯后那几米车也会用到路肩。
  */
 export function cornerRowMask(course: HasLayout): Float32Array {
@@ -50,10 +57,14 @@ export function cornerRowMask(course: HasLayout): Float32Array {
     sharp[row] = Math.abs(rowCurvature(course, row)) >= CORNER_CURVATURE ? 1 : 0;
   }
   const mask = new Float32Array(count);
+  const extend = rowsFor(course, CORNER_EXTEND);
   for (let row = 0; row < count; row++) {
-    const near =
-      (sharp[(row - 1 + count) % count] ?? 0) + (sharp[row] ?? 0) + (sharp[(row + 1) % count] ?? 0);
-    mask[row] = near > 0 ? 1 : 0;
+    for (let k = -extend; k <= extend; k++) {
+      if ((sharp[(((row + k) % count) + count) % count] ?? 0) !== 0) {
+        mask[row] = 1;
+        break;
+      }
+    }
   }
   return mask;
 }
@@ -62,8 +73,8 @@ export function cornerRowMask(course: HasLayout): Float32Array {
  * 每一行的「弯道外侧」是哪一边:`Course` 的横向符号,不在弯里是 0。
  *
  * 外侧 = 车冲出去会去的那一边,真实赛道的看台和广告牌都摆在那儿。
- * `cornerRowMask()` 向前后各扩出来的那一行自己的曲率还没起来,符号是噪声,
- * 所以跟着紧挨着的那一行过门槛的走。
+ * `cornerRowMask()` 向前后扩出来的那几行自己的曲率还没起来,符号是噪声,
+ * 所以跟着最近的过门槛的那一行走。
  */
 export function cornerOutsideSide(course: HasLayout): Int8Array {
   const count = course.layout.samples.length;
@@ -76,14 +87,16 @@ export function cornerOutsideSide(course: HasLayout): Int8Array {
     }
   }
   const out = new Int8Array(count);
+  const extend = rowsFor(course, CORNER_EXTEND);
   for (let row = 0; row < count; row++) {
     if ((mask[row] ?? 0) === 0) {
       continue;
     }
-    const own = side[row] ?? 0;
-    const next = side[(row + 1) % count] ?? 0;
-    const previous = side[(row - 1 + count) % count] ?? 0;
-    out[row] = own !== 0 ? own : next !== 0 ? next : previous;
+    for (let k = 0; k <= extend && out[row] === 0; k++) {
+      const next = side[(row + k) % count] ?? 0;
+      const previous = side[(row - k + count) % count] ?? 0;
+      out[row] = next !== 0 ? next : previous;
+    }
   }
   return out;
 }

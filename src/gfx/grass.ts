@@ -37,7 +37,7 @@ const BAND_WIDTH = 70;
 /** 碎石带里还留下多少草:真实的墙根总有零星杂草,一棵不剩反而像地毯接缝。 */
 const WEED_KEEP = 0.12;
 /** 每个赛道采样行、每一侧最多几丛。 */
-const PER_ROW = 40;
+const PER_SIX_METRES = 40;
 
 interface GrassStyle {
   density: number;
@@ -130,10 +130,11 @@ export function planGrass(
   const style = styleFor(theme);
   const samples = course.layout.samples;
   const spots: GrassSpot[] = [];
+  const perRow = Math.round((PER_SIX_METRES * course.layout.spacing) / 6);
   samples.forEach((s, row) => {
     for (const side of [-1, 1] as const) {
       if (side === 1 && pit !== null && pitRowIndex(pit, row) >= 0) continue;
-      for (let k = 0; k < PER_ROW; k++) {
+      for (let k = 0; k < perRow; k++) {
         const seed = row * 64 + (side + 1) * 16 + k;
         // 平方让草往护墙根下集中,远处渐稀 —— 那里本来就被地形和树挡住。
         const t = hash01(seed, 1, 41);
@@ -144,6 +145,8 @@ export function planGrass(
         const along = (hash01(seed, 3, 41) - 0.5) * course.layout.spacing;
         const x = s.x - s.tangentZ * d + s.tangentX * along;
         const z = s.z + s.tangentX * d + s.tangentZ * along;
+        // 发卡弯内侧很窄,撒出去的草会落到对面那段路上。
+        if (course.surfaceEdgeDistance(x, z) < BAND_START) continue;
         if (zones.some((zone) => (zone.x - x) ** 2 + (zone.z - z) ** 2 < zone.r * zone.r)) continue;
         spots.push({ x, z, scale: style.height * (0.6 + 0.8 * hash01(seed, 4, 41)), seed });
       }
@@ -154,7 +157,7 @@ export function planGrass(
 
 /** 护墙**内侧**墙根那一条杂草的宽度(米)。 */
 const VERGE_BAND = 1.1;
-const VERGE_PER_ROW = 9;
+const VERGE_PER_SIX_METRES = 9;
 
 /**
  * 护墙内侧墙根的矮草。追尾视角里护墙外的地面基本被墙挡住,墙内这一条才是
@@ -166,13 +169,14 @@ export function planVerge(course: Course, theme: string, pit: PitLane | null): G
   const style = styleFor(theme);
   const spots: GrassSpot[] = [];
   const hit = createGroundHit();
+  const perRow = Math.round((VERGE_PER_SIX_METRES * course.layout.spacing) / 6);
   course.layout.samples.forEach((s, row) => {
     for (const side of [-1, 1] as const) {
       if (side === 1 && pit !== null && pitRowIndex(pit, row) >= 0) continue;
-      for (let k = 0; k < VERGE_PER_ROW; k++) {
+      for (let k = 0; k < perRow; k++) {
         const seed = row * 32 + (side + 1) * 8 + k;
         // 成片地长、成片地秃,而不是均匀一排:密度按二十来米一段变化。
-        const patch = hash01(row >> 2, side, 57);
+        const patch = hash01(Math.floor((row * course.layout.spacing) / 24), side, 57);
         if (hash01(seed, 1, 57) > style.density * (0.25 + 0.75 * patch)) continue;
         const t = hash01(seed, 2, 57);
         const d = side * (course.outerHalfWidth - 0.15 - t * t * VERGE_BAND);

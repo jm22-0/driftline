@@ -172,6 +172,8 @@ export function planTrees(
       if (hash01(gx, gz, 4) > keep) continue;
       const d = grid.distance(x, z, near + 2);
       if (d < near) continue;
+      // 维修道比中心线远得多,单看离中心线的距离,树冠会伸到维修道上面。
+      if (course.surfaceEdgeDistance(x, z) < 6) continue;
       let blocked = false;
       for (const b of blockers) {
         if (Math.hypot(b.x - x, b.z - z) < Math.hypot(b.w, b.d) / 2 + 5) {

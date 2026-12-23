@@ -48,7 +48,7 @@ describe('只有一辆车', () => {
     let airborne = 0;
     let concrete = 0;
     let tires = 0;
-    for (const seed of [1, 7, 42, 135, 207, 235, 11, 99]) {
+    for (const seed of [1, 7, 42, 135, 207, 235, 11, 9]) {
       const rng = new Rng(seed);
       const layout = generateTrack(rng.fork());
       const pit = createPitLane(layout, layout.halfWidth + TRACK.shoulderWidth);

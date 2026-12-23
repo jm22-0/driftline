@@ -14,9 +14,9 @@ import type { Palette } from './palette';
 import { type PitLane, pitRowIndex, pitWallAtRow, rowWithin } from '../game/pitLane';
 import { createSurfaceTextures } from './textures';
 import { clamp, lerp } from '../core/mathx';
-import { RACE_FORMAT, RACING_AI, TRACK, WEATHER } from '../game/tuning';
+import { RACE_FORMAT, TRACK, WEATHER } from '../game/tuning';
+import { racingLine } from '../game/racingLine';
 import { gridPlacement } from '../game/startGrid';
-import { cornerRowMask } from './corners';
 import { createBrakeBoards } from './brakeBoards';
 import { createStartFacilities } from './startFacilities';
 import { createLandscape } from './landscape';
@@ -40,19 +40,14 @@ const EDGE_LINE_WIDTH = 0.25;
 const START_LINE_DEPTH = 0.6;
 
 /**
- * 弯道路肩(kerb)的红白条。画在边线外侧那一米上。
+ * 弯道路肩(kerb)红白条每段多长。FIA 标准路肩红白每段 1.5~2 米。
  *
- * 真实赛道的路肩只铺在弯里:入弯、弯心、出弯这几处车会压上去的地方,直道没有。
- * 所以按曲率开关 —— 曲率过了门槛的那几行,连同前后各一行(入弯前、出弯后车也
- * 会用到路肩)。两侧都铺:弯心在内侧、出弯在外侧,连续弯里两边都用得上。
+ * 真实赛道的路肩只铺在弯里:入弯、弯心、出弯这几处车会压上去的地方,直道没有。哪几行
+ * 算「弯里」见 `corners.ts`,多宽见 `TRACK.kerbWidth`(物理也读它)。两侧都铺:弯心在
+ * 内侧、出弯在外侧,连续弯里两边都用得上。
  *
- * 数值参照 FIA 标准路肩:宽 1 米上下,红白每段 1.5~2 米。哪几行算「弯里」
- * 见 `corners.ts`。
- *
- * **只是漆,没有高度**:真路肩是凸起的,压上去车会颠。那要动 `Course` 的几何和
- * 物理,是另一件事。
+ * **只是漆,没有高度**:真路肩是凸起的,压上去车会颠,那要动 `Course` 的几何。
  */
-const KERB_WIDTH = 1.0;
 const KERB_STRIPE_LENGTH = 1.8;
 
 /**
@@ -87,7 +82,7 @@ const RUBBER_CORNER = 0.38;
 /** 曲率到多大算「重弯」(1/m)。半径 50 米。 */
 const RUBBER_FULL_CURVATURE = 0.02;
 /** 走线沿赛道方向平滑多长(米)。真车切弯是渐进的,不是 AI 瞄点那样一步跳过去。 */
-const RUBBER_SMOOTH_METRES = 70;
+const RUBBER_SMOOTH_METRES = 24;
 
 /** 顶点色当贴图乘数用时的中性值。 */
 const WHITE = new Color().setRGB(1, 1, 1);
@@ -240,7 +235,7 @@ function createRibbon(course: Course, rng: Rng, palette: Palette, pit: PitLane |
 
   // 路肩红白条:每个顶点带它**自己那一行**开不开(不是三角形所在的行 ——
   // 那样一格的前后两排顶点同值,条带会在行边界上硬切)。行号从 UV 的 v 反推。
-  const kerbRows = cornerRowMask(course);
+  const kerbRows = course.kerbs;
   const kerb = new Float32Array(triangles * 3);
   for (let i = 0; i < kerb.length; i++) {
     const row = Math.round(((uvs[i * 2 + 1] ?? 0) * TRACK.textureScale) / course.layout.spacing);
@@ -267,34 +262,19 @@ function createRibbon(course: Course, rng: Rng, palette: Palette, pit: PitLane |
 }
 
 /**
- * 每一行的走线位置(米,正 = 赛道右侧)和橡胶深浅(0..1 的压暗比例)。
+ * 每一行的走线位置(米,**条带 UV 的横向口径**)和橡胶深浅(0..1 的压暗比例)。
  *
- * 走线和 `RacingPilot` 是同一套口径 —— 同一个曲率窗口、朝弯内偏同一个比例 ——
- * 所以痕迹就压在对手真正跑的地方。区别只有一处:AI 的瞄点是「过了曲率门槛就
- * 整段偏过去」的阶跃,而车开出来的轨迹是连续的,所以这里按曲率连续地偏、
- * 再沿赛道方向平滑。不消耗随机数。
+ * 位置直接读 `racingLine()`,痕迹就压在对手真正跑的地方。符号要翻一次:走线的偏移
+ * 沿 (tz, -tx),条带沿 (-tz, tx) —— 原来没翻,痕迹一直画在弯的外侧。
  */
 export function rubberLine(course: Course): { offset: Float32Array; strength: Float32Array } {
   const { samples, spacing } = course.layout;
   const count = samples.length;
-  const half = Math.max(1, Math.round(RACING_AI.curvatureBase / spacing / 2));
-  const maxOffset = course.halfWidth * RACING_AI.lineOffset;
-  const rawOffset = new Float32Array(count);
-  const rawStrength = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    const a = samples[(i - half + count) % count];
-    const b = samples[(i + half) % count];
-    if (a === undefined || b === undefined) {
-      continue;
-    }
-    const cross = a.tangentZ * b.tangentX - a.tangentX * b.tangentZ;
-    const dot = a.tangentX * b.tangentX + a.tangentZ * b.tangentZ;
-    const kappa = Math.atan2(cross, dot) / (half * 2 * spacing);
-    // 曲率到 AI 的切线门槛时偏一半,再大就贴近上限:连续,不跳。
-    rawOffset[i] = maxOffset * Math.tanh(kappa / (RACING_AI.lineCurvature * 2));
-    const corner = clamp(Math.abs(kappa) / RUBBER_FULL_CURVATURE, 0, 1);
-    rawStrength[i] = lerp(RUBBER_STRAIGHT, RUBBER_CORNER, corner);
-  }
+  const line = racingLine(course.layout);
+  const rawOffset = line.offset.map((v) => -v);
+  const rawStrength = line.curvature.map((kappa) =>
+    lerp(RUBBER_STRAIGHT, RUBBER_CORNER, clamp(kappa / RUBBER_FULL_CURVATURE, 0, 1)),
+  );
 
   const window = Math.max(1, Math.round(RUBBER_SMOOTH_METRES / spacing / 2));
   const offset = new Float32Array(count);
@@ -378,7 +358,7 @@ export function roadMarkingUniforms(course: Course, palette: Palette): RoadMarki
       (ground[2] ?? 0) * meadow[2] * 0.75,
     ],
     asphaltAlbedo: [base[0] ?? 0.055, base[1] ?? 0.055, base[2] ?? 0.055],
-    kerbWidth: KERB_WIDTH,
+    kerbWidth: TRACK.kerbWidth,
     kerbStripeLength: KERB_STRIPE_LENGTH,
     kerbRedAlbedo: [palette.kerbRed.r, palette.kerbRed.g, palette.kerbRed.b],
     trackLength,
@@ -596,7 +576,7 @@ float looseGround = 0.0;
     float sideId = lateral > 0.0 ? 11.0 : 29.0;
     float ragged = (wearNoise(gp * vec2(0.9, 0.45)) - 0.5) * 0.8 + (wearNoise(gp * 4.3) - 0.5) * 0.35;
     // 有红白条的地方,沥青基座一直铺到红白条外沿。
-    float pavedTo = mix(0.45, uMarkKerbWidth + 0.35, kerbOn);
+    float pavedTo = mix(${TRACK.pavedMargin.toFixed(3)}, uMarkKerbWidth + ${TRACK.kerbMargin.toFixed(3)}, kerbOn);
     looseGround = smoothstep(-0.08, 0.14, beyond - pavedTo + ragged);
 
     float broadTone = wearNoise(gp * vec2(0.5, 0.17));

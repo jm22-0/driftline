@@ -21,8 +21,8 @@ import type { Palette } from './palette';
 import {
   type ProfilePoint,
   SKIRT,
-  STAND_ROWS_AFTER,
-  STAND_ROWS_BEFORE,
+  STAND_AFTER,
+  STAND_BEFORE,
   CROWD_TEX_HEIGHT,
   CROWD_TEX_WIDTH,
   CROWD_U_PER_METRE,
@@ -47,8 +47,8 @@ export const HOARDING_OFFSET = 1;
 const HOARDING_BOTTOM = 1;
 const HOARDING_TOP = 2.3;
 const HOARDING_THICKNESS = 0.1;
-/** 一块牌面占几行(一行约 6 米)。 */
-const HOARDING_PANEL_ROWS = 2;
+/** 一块牌面多长(米)。 */
+const HOARDING_PANEL_LENGTH = 12;
 
 /** 弯道看台前沿离条带外缘多远(米):在广告牌和灯柱后面。 */
 export const CORNER_STAND_SETBACK = 4.5;
@@ -58,13 +58,13 @@ const TIER_RISE = 0.5;
 /** 第一排离地(米)。要高过广告牌上沿,不然第一排看的是牌子的背面。 */
 const CORNER_STAND_FRONT_HEIGHT = 2.5;
 const CORNER_STAND_RAIL = 1;
-/** 弯至少这么多行才配一座看台;看台最长这么多行。 */
-const CORNER_STAND_MIN_RINGS = 5;
-const CORNER_STAND_MAX_RINGS = 9;
+/** 弯至少这么长才配一座看台;看台最长这么长(米)。 */
+const CORNER_STAND_MIN_LENGTH = 24;
+const CORNER_STAND_MAX_LENGTH = 48;
 const CORNER_STAND_DEPTH = CORNER_STAND_TIERS * TIER_RUN;
 
-/** 灯柱每隔几行一根(约 48 米),立在赛道左侧(维修道对面)。 */
-const LAMP_EVERY_ROWS = 8;
+/** 灯柱每隔多远一根(米)。 */
+const LAMP_EVERY = 48;
 /** 灯柱离条带外缘多远(米):在刹车牌(1.3)和岗亭后面,不和它们穿插。 */
 export const LAMP_OFFSET = 3.2;
 const LAMP_HEIGHT = 9;
@@ -76,8 +76,8 @@ const MARSHAL_SIZE = 1.6;
 /** 岗亭地板离地(米):裁判要能越过护墙看到路面。 */
 const MARSHAL_FLOOR = 1.2;
 
-/** 隔了这么多行以上的另一段赛道算「别的路段」,离它的条带外缘至少要这么远(米)。 */
-const FAR_ROWS = 20;
+/** 沿赛道隔了这么远(米)以上算「别的路段」,离它的条带外缘至少要 `FAR_CLEARANCE`。 */
+const FAR_ARC = 120;
 /** 24 米:盖得住那一段可能有的维修道(12)加车库(1.6 + 8),或者主看台(3 + 8.9)。 */
 const FAR_CLEARANCE = 24;
 
@@ -116,15 +116,17 @@ function siteClear(
 ): boolean {
   const samples = course.layout.samples;
   const count = samples.length;
+  const spacing = course.layout.spacing;
   const r = wrap(row, count);
   if (side === 1 && pit !== null) {
-    for (let o = -2; o <= 2; o++) {
+    const near = Math.round(12 / spacing);
+    for (let o = -near; o <= near; o++) {
       if (pitRowIndex(pit, wrap(r + o, count)) >= 0) {
         return false;
       }
     }
   }
-  if (side === -1 && (r <= STAND_ROWS_AFTER + 2 || count - r <= STAND_ROWS_BEFORE + 2)) {
+  if (side === -1 && (r * spacing <= STAND_AFTER + 12 || (count - r) * spacing <= STAND_BEFORE + 12)) {
     return false;
   }
   const own = samples[r];
@@ -145,7 +147,7 @@ function siteClear(
       return false;
     }
     const apart = Math.min(Math.abs(j - r), count - Math.abs(j - r));
-    if (apart > FAR_ROWS && distance < course.outerHalfWidth + FAR_CLEARANCE) {
+    if (apart * spacing > FAR_ARC && distance < course.outerHalfWidth + FAR_CLEARANCE) {
       return false;
     }
   }
@@ -183,6 +185,8 @@ function extractRuns(sides: Int8Array): SideRun[] {
 /** 东西摆在哪。纯计算,导出给单测。 */
 export function planTrackside(course: Course, pit: PitLane | null): TracksidePlan {
   const count = course.layout.samples.length;
+  const spacing = course.layout.spacing;
+  const lampEvery = 2 * Math.max(1, Math.round(LAMP_EVERY / spacing / 2));
   const outside = cornerOutsideSide(course);
 
   const hoardingSides = new Int8Array(count);
@@ -197,10 +201,10 @@ export function planTrackside(course: Course, pit: PitLane | null): TracksidePla
   const stands: SideRun[] = [];
   for (const run of hoardings) {
     const rings = run.to - run.from + 1;
-    if (rings < CORNER_STAND_MIN_RINGS) {
+    if ((rings - 1) * spacing < CORNER_STAND_MIN_LENGTH) {
       continue;
     }
-    const length = Math.min(rings, CORNER_STAND_MAX_RINGS);
+    const length = Math.min(rings, Math.round(CORNER_STAND_MAX_LENGTH / spacing) + 1);
     const from = run.from + Math.floor((rings - length) / 2);
     let clear = true;
     for (let row = from; row < from + length; row++) {
@@ -220,8 +224,8 @@ export function planTrackside(course: Course, pit: PitLane | null): TracksidePla
    * 画面里排成一道道「门」。右侧第八十节没立,第八十三节补上。
    */
   for (const side of [-1, 1] as const) {
-    const start = side === -1 ? 0 : LAMP_EVERY_ROWS / 2;
-    for (let row = start; row + LAMP_EVERY_ROWS / 2 < count; row += LAMP_EVERY_ROWS) {
+    const start = side === -1 ? 0 : lampEvery / 2;
+    for (let row = start; row + lampEvery / 2 < count; row += lampEvery) {
       // 看台前面不立灯柱:挡视线,而且柱子会从座位中间穿出来。
       const inFrontOfStand = stands.some(
         (stand) => stand.side === side && wrap(row - stand.from, count) <= stand.to - stand.from,
@@ -327,7 +331,7 @@ function createHoardings(course: Course, runs: readonly SideRun[]): Group {
     { out: HOARDING_THICKNESS, up: HOARDING_TOP, v: HOARDING_BORDER_V },
     { out: 0, up: HOARDING_TOP, v: HOARDING_BORDER_V },
   ];
-  const perMetre = 1 / (HOARDING_PANELS.length * HOARDING_PANEL_ROWS * course.layout.spacing);
+  const perMetre = 1 / (HOARDING_PANELS.length * HOARDING_PANEL_LENGTH);
   for (const run of runs) {
     const rows = rowRange(run);
     const baseOut = (): number => course.outerHalfWidth + HOARDING_OFFSET;

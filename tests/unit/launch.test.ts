@@ -107,15 +107,15 @@ describe('对手甩出去之后', () => {
     let tried = 0;
     let entered = 0;
     let moving = 0;
-    for (let row = 0; row < count; row += 3) {
+    for (let row = 0; row < count; row += 6) {
       const at = layout.samples[row];
       if (at === undefined) {
         continue;
       }
       const forward = Math.atan2(at.tangentX, at.tangentZ);
-      // 维修道在哪一侧,用探针车试出来:放到路外 7 米,看它算不算进了维修道。
+      // 维修道在哪一侧,用探针车试出来:放到条带外缘外面一点,看它算不算进了维修道。
       const probe = new Vehicle(course, new Physics());
-      const probeOut = layout.halfWidth + 7;
+      const probeOut = layout.halfWidth + TRACK.shoulderWidth + 0.5;
       probe.reset(at.x - at.tangentZ * probeOut, at.z + at.tangentX * probeOut, forward);
       probe.update(createInputFrame(), FIXED_DT);
       if (!probe.inPit) {

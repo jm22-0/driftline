@@ -14,7 +14,7 @@
  * 筛过之后按主题(`palette.ts` 的三套 `THEMES`)分组,每套主题挑不超过 2 条。
  *
  * **目标时间的来源(2026-08 改,现实参照校准)不是这个脚本算出来的**——
- * 是 Alpine A110 官方纽博格林北环圈速换算的配速(`REAL_PACE_S_PER_KM`,
+ * 是 Alpine A110 在霍根海姆 GP 赛道的圈速换算的配速(`REAL_PACE_S_PER_KM`,
  * 见 `curatedTracks.ts` 的类注释与 `docs/CLAUDE.md`「现实参照」一节)乘赛道
  * 长度。`Autopilot`(M2 的验收循迹器,保守、不甩尾)在这里**只做可行性
  * 校验**——证明这条赛道确实能在合理时间内跑完,不是拿它的圈速当目标来源:
@@ -38,10 +38,10 @@ import { Vehicle } from '../src/game/vehicle';
 import { createPalette } from '../src/gfx/palette';
 
 /**
- * Alpine A110(2017 基础版)纽博格林北环官方圈速 8:03(483s)/ 20.832km。
- * 来源与信心等级见 `docs/CLAUDE.md`「现实参照」一节。
+ * Alpine A110(252 马力)霍根海姆 GP 圈速 2:01.9 / 4.574km。来源见
+ * `src/game/curatedTracks.ts` 的类注释。
  */
-const REAL_PACE_S_PER_KM = 483 / 20.832;
+const REAL_PACE_S_PER_KM = 121.9 / 4.574;
 const MIN_LENGTH = 2600;
 const MAX_LENGTH = 3800;
 /** 一圈最多推进这么多帧(200 秒)还没完赛就放弃,免得卡死在异常 seed 上。 */

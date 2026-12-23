@@ -1154,14 +1154,14 @@ describe('SurfaceNoise(出界)', () => {
     const surface = new SurfaceNoise(bus, new Rng(6));
     const gain = (surface as unknown as { gain: FakeGainNode }).gain;
 
-    surface.update(false, 1, bus.context);
+    surface.update(0, 1, bus.context);
     expect(gain.gain.value).toBeCloseTo(0, 6);
 
-    surface.update(true, 1, bus.context);
+    surface.update(1, 1, bus.context);
     expect(gain.gain.value).toBeCloseTo(AUDIO.surfaceMaxGain, 5);
 
     // 出界但停着不动也不该响。
-    surface.update(true, 0, bus.context);
+    surface.update(1, 0, bus.context);
     expect(gain.gain.value).toBeCloseTo(0, 6);
     surface.dispose();
   });
