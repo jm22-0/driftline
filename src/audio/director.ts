@@ -4,9 +4,11 @@ import { normalize01 } from '../core/mathx';
 import type { Rng } from '../core/rng';
 import { CROWD_SOUND, ENGINE_SOUND, GEARBOX, LIMITED_TOP_SPEED, RACE_CALL, REFERENCE_TOP_SPEED } from '../game/tuning';
 import type { Vehicle } from '../game/vehicle';
-import { Commentator, RecordedVoice } from './commentator';
+import { Commentator, RecordedVoice, prepareVoices } from './commentator';
 import { AudioBus, loadCommentary, saveCommentary } from './context';
 import { CrowdMood, CrowdSound, type CrowdSource, loopRecording } from './crowd';
+import { CabinAlerts, type CabinReadings, CabinSound } from './cabin';
+import { RewindSound } from './rewind';
 import { type Moment, type MomentCar, type MomentScene, RaceMoments } from './raceMoments';
 import { Samples } from './samples';
 import { EngineSound } from './engine';
@@ -24,7 +26,11 @@ export interface SoundScene {
   readonly rivalControls: readonly Pedals[];
   /** 0 号是玩家。 */
   readonly standings: MomentScene['standings'];
-  readonly session: MomentScene['session'];
+  readonly session: (MomentScene['session'] & { readonly countdown: number }) | null;
+  readonly race: { readonly isNewBestLap: boolean } | null;
+  readonly lapFraction: number;
+  readonly pit: { readonly phase: string };
+  readonly cameraPreset: string;
 }
 
 /**
@@ -55,13 +61,23 @@ export class AudioDirector {
   private wasGrounded = true;
   private readonly dice: Rng;
   private readonly voice: RecordedVoice;
+  private readonly partner: RecordedVoice;
   private readonly commentator: Commentator;
   private readonly moments = new RaceMoments((moment) => this.onMoment(moment));
+  private readonly cabin: CabinSound;
+  private readonly alerts = new CabinAlerts((alert) => this.cabin.play(alert));
+  private stale = false;
+  private readonly rewindSound: RewindSound;
   private readonly ambience: GainNode;
   private commentaryOn = loadCommentary();
   private gone = false;
+  private rewinding = false;
+  private arrivedAt = 0;
+  private readonly readings: { -readonly [K in keyof CabinReadings]: CabinReadings[K] } = {
+    rpm: 0, gear: 0, throttle: 0, fuel: 1, brakeHeat: 0, tyreWear: 0, damage: 0, inPit: false, pitPhase: 'idle', laps: 0, best: false, countdown: 0,
+  };
 
-  constructor(rng: Rng, crowdSources: readonly CrowdSource[] = [], options: { readonly night: boolean; readonly base: string }) {
+  constructor(rng: Rng, crowdSources: readonly CrowdSource[] = [], options: { readonly night: boolean; readonly base: string; readonly place: number }) {
     this.bus = new AudioBus();
     this.engine = new EngineSound(this.bus, rng.fork());
     this.wind = new WindNoise(this.bus, rng.fork());
@@ -76,8 +92,12 @@ export class AudioDirector {
     this.dice = rng.fork();
     const samples = new Samples(this.bus.context, options.base);
     void this.crowd.useRecordings(samples);
-    this.voice = new RecordedVoice(this.bus.context, this.bus.master, samples);
-    this.commentator = new Commentator(this.voice, this.dice, options.night);
+    const clips = prepareVoices(samples);
+    this.voice = new RecordedVoice(this.bus.context, this.bus.master, samples, clips, -RACE_CALL.pan);
+    this.partner = new RecordedVoice(this.bus.context, this.bus.master, samples, clips, RACE_CALL.pan);
+    this.commentator = new Commentator(this.voice, this.dice, options.night, this.partner, options.place);
+    this.cabin = new CabinSound(this.bus);
+    this.rewindSound = new RewindSound(this.bus, rng.fork());
     this.ambience = this.bus.context.createGain();
     this.ambience.gain.value = 0;
     this.ambience.connect(this.bus.master);
@@ -160,8 +180,13 @@ export class AudioDirector {
         FIXED_DT,
       );
       this.moments.update(scene, vehicle, scene.rivals, FIXED_DT);
+      this.dashboard(vehicle, input, scene, player?.laps ?? 0);
       const { phase } = scene.session ?? { phase: '' };
-      if (phase === 'countdown' && this.phase !== 'countdown') this.commentator.hush();
+      // 第一次倒计时接着飞进来时的招呼说,重开才换话。
+      if (phase === 'countdown' && this.phase !== 'countdown' && this.phase !== '') {
+        if (this.commentaryOn) this.commentator.again();
+        else this.commentator.hush();
+      }
       this.phase = phase;
       if (this.commentaryOn) this.commentator.update(player?.position ?? 0, phase === 'running', FIXED_DT);
       this.crowd.update(this.mood.closeness, this.mood.excitement, this.bus.context, this.commentator.speaking ? 1 : 0);
@@ -183,6 +208,52 @@ export class AudioDirector {
     this.commentaryOn = on;
     if (!on) this.commentator.hush();
     saveCommentary(on);
+  }
+
+  private dashboard(vehicle: Vehicle, input: InputFrame, scene: SoundScene, laps: number): void {
+    const r = this.readings;
+    r.rpm = vehicle.gearbox.rpm;
+    r.gear = vehicle.gearbox.gear;
+    r.throttle = input.throttle;
+    r.fuel = vehicle.fuel.fraction;
+    r.brakeHeat = vehicle.condition.brakeHeat;
+    r.tyreWear = vehicle.condition.tireWear;
+    r.damage = vehicle.condition.damage;
+    r.inPit = vehicle.inPit;
+    r.pitPhase = scene.pit.phase;
+    r.laps = laps;
+    r.best = scene.race?.isNewBestLap ?? false;
+    r.countdown = scene.session?.phase === 'countdown' ? scene.session.countdown : 0;
+    this.cabin.setInside(scene.cameraPreset === 'cockpit');
+    if (this.stale) this.alerts.sync(r);
+    else this.alerts.update(r, FIXED_DT);
+    this.stale = false;
+  }
+
+  /** 镜头开始飞向赛道:解说员打招呼。 */
+  welcome(): void {
+    if (this.commentaryOn) this.commentator.welcome();
+    this.arrivedAt = this.bus.context.currentTime;
+  }
+
+  /** 飞的那几秒主循环还没转,每画一帧调一次,解说才能接着往下说。 */
+  arriving(): void {
+    const now = this.bus.context.currentTime;
+    this.commentator.update(0, false, Math.min(0.1, now - this.arrivedAt));
+    this.arrivedAt = now;
+  }
+
+  /** 倒带开始、结束。期间不要调 `update()`。 */
+  setRewinding(on: boolean): void {
+    if (on === this.rewinding) return;
+    this.rewinding = on;
+    this.bus.duck(on);
+    this.rewindSound.set(on);
+    if (on) this.commentator.hush();
+    else {
+      this.moments.jump();
+      this.stale = true;
+    }
   }
 
   triggerUiClick(): void {
@@ -220,6 +291,9 @@ export class AudioDirector {
     this.crowd.dispose();
     this.gone = true;
     this.voice.stop();
+    this.partner.stop();
+    this.cabin.dispose();
+    this.rewindSound.dispose();
     this.ambience.disconnect();
     this.bus.dispose();
   }

@@ -104,6 +104,7 @@ function makeFrame(over: Partial<Omit<HudFrame, 'car'>> & { car?: Partial<HudFra
     standings: null,
     session: null,
     pit: null,
+    arc: 0,
     ...rest,
     car: {
       speed: 0,

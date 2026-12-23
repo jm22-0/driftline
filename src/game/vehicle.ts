@@ -1058,6 +1058,15 @@ export class Vehicle {
    * 是这个项目的地基(CLAUDE.md 的无头验证契约)。50 克的台阶在 1200 公斤上
    * 是 4e-5,手感上不可能察觉,却把写入次数降到几十次。
    */
+  /** 倒带之后:字段已经是那一刻的值,把刚体也摆成一样。 */
+  resume(): void {
+    const s = this.state;
+    this.physics.resetForces(this.body);
+    this.physics.setTransform(this.body, s.x, s.y, s.z, s.qx, s.qy, s.qz, s.qw);
+    this.physics.setVelocity(this.body, s.vx, s.vy, s.vz, s.wx, s.wy, s.wz);
+    this.physics.setChassisMass(this.body, this.chassisSpec, this.appliedMass);
+  }
+
   private syncMass(): void {
     const total = CAR.mass + this.fuel.massKg;
     if (Math.abs(total - this.appliedMass) < VEHICLE.massUpdateStepKg) {

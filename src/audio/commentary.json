@@ -1,92 +1,676 @@
 {
   "start": [
-    ["Lights out! And away we go!", 1.1, 0.9],
-    ["Green light! And they are off! Eight cars, charging down to turn one!", 1.12, 0.9],
-    ["And we are racing! Who will be brave into the first corner?", 1.1, 0.8]
+    [
+      "Lights out! And away we go!",
+      1.1,
+      0.9
+    ],
+    [
+      "Green light! And they are off! Eight cars, charging down to turn one!",
+      1.12,
+      0.9
+    ],
+    [
+      "And we are racing! Who will be brave into the first corner?",
+      1.1,
+      0.8
+    ],
+    [
+      "Go, go, go! The whole field is away, and what a noise that is!",
+      1.12,
+      1
+    ]
   ],
   "place1": [
-    ["Into the lead! Oh, that is sensational! The sixty four car hits the front!", 1.12, 1],
-    ["We have a new leader! What a move that was!", 1.12, 1]
+    [
+      "Into the lead! Oh, that is sensational! The sixty four car hits the front!",
+      1.12,
+      1
+    ],
+    [
+      "We have a new leader! What a move that was!",
+      1.12,
+      1
+    ],
+    [
+      "There it is! There it is! The sixty four car leads the race!",
+      1.14,
+      1
+    ],
+    [
+      "From hunter to hunted! The sixty four takes the lead!",
+      1.12,
+      0.9
+    ]
   ],
   "place2": [
-    ["Up into second! Only one car left to catch now!", 1.12, 0.9],
-    ["Second place! And the leader will be checking the mirrors!", 1.1, 0.8]
+    [
+      "Up into second! Only one car left to catch now!",
+      1.12,
+      0.9
+    ],
+    [
+      "Second place! And the leader will be checking the mirrors!",
+      1.1,
+      0.8
+    ],
+    [
+      "That is second place! Now, can they go one better?",
+      1.12,
+      0.9
+    ]
   ],
   "place3": [
-    ["Up into third! That is a podium position!", 1.12, 0.9],
-    ["Third place now! What a drive this is turning into!", 1.1, 0.8]
+    [
+      "Up into third! That is a podium position!",
+      1.12,
+      0.9
+    ],
+    [
+      "Third place now! What a drive this is turning into!",
+      1.1,
+      0.8
+    ],
+    [
+      "Onto the podium places! Third, and still coming!",
+      1.12,
+      0.9
+    ]
   ],
   "gain": [
-    ["Oh, lovely move! That is another place gained!", 1.1, 0.8],
-    ["Through goes the sixty four! Brilliantly done!", 1.12, 0.9],
-    ["Up the inside, and through! Fantastic driving!", 1.12, 0.9],
-    ["And that is a position! The crowd loved that one!", 1.1, 0.8]
+    [
+      "Oh, lovely move! That is another place gained!",
+      1.1,
+      0.8
+    ],
+    [
+      "Through goes the sixty four! Brilliantly done!",
+      1.12,
+      0.9
+    ],
+    [
+      "Up the inside, and through! Fantastic driving!",
+      1.12,
+      0.9
+    ],
+    [
+      "And that is a position! The crowd loved that one!",
+      1.1,
+      0.8
+    ],
+    [
+      "Another one! They are picking them off one by one!",
+      1.14,
+      0.9
+    ],
+    [
+      "Oh, that is clean! That is beautifully clean!",
+      1.12,
+      0.9
+    ],
+    [
+      "Gone! Did you see that? Straight past!",
+      1.14,
+      1
+    ],
+    [
+      "Room for one more? Yes there is! Up another place!",
+      1.12,
+      0.9
+    ]
   ],
   "lostLead": [
-    ["The lead changes hands! This is not over!", 1.1, 0.9],
-    ["And the leader has been passed! Wow!", 1.1, 0.9]
+    [
+      "The lead changes hands! This is not over!",
+      1.1,
+      0.9
+    ],
+    [
+      "And the leader has been passed! Wow!",
+      1.1,
+      0.9
+    ]
   ],
   "lost": [
-    ["Oh, a place goes the other way there.", 1.02, 0.4],
-    ["The sixty four is passed! Can the driver fight back?", 1.08, 0.7],
-    ["That is a position lost. There is work to do now.", 1.02, 0.4]
+    [
+      "Oh, a place goes the other way there.",
+      1.02,
+      0.4
+    ],
+    [
+      "The sixty four is passed! Can the driver fight back?",
+      1.08,
+      0.7
+    ],
+    [
+      "That is a position lost. There is work to do now.",
+      1.02,
+      0.4
+    ],
+    [
+      "And back comes the other car! Position lost for the sixty four!",
+      1.1,
+      0.8
+    ],
+    [
+      "Swamped into the corner! The sixty four drops a place!",
+      1.1,
+      0.8
+    ]
   ],
   "crash": [
-    ["Oh! Into the wall! That is a huge hit!", 1.15, 1],
-    ["Contact! Big contact! There are bits of car everywhere!", 1.15, 1],
-    ["Oh no! The sixty four is in the barriers!", 1.12, 1]
+    [
+      "Oh! Into the wall! That is a huge hit!",
+      1.15,
+      1
+    ],
+    [
+      "Contact! Big contact! There are bits of car everywhere!",
+      1.15,
+      1
+    ],
+    [
+      "Oh no! The sixty four is in the barriers!",
+      1.12,
+      1
+    ],
+    [
+      "Oh, that is enormous! Straight into the barrier!",
+      1.16,
+      1
+    ],
+    [
+      "Hard into the wall! Oh, that is going to hurt!",
+      1.15,
+      1
+    ]
   ],
   "knock": [
-    ["And there is a bit of contact there!", 1.08, 0.7],
-    ["That is a scrape! It will have left a mark!", 1.08, 0.6],
-    ["Elbows out! Nobody is giving an inch!", 1.1, 0.8]
+    [
+      "And there is a bit of contact there!",
+      1.08,
+      0.7
+    ],
+    [
+      "That is a scrape! It will have left a mark!",
+      1.08,
+      0.6
+    ],
+    [
+      "Elbows out! Nobody is giving an inch!",
+      1.1,
+      0.8
+    ],
+    [
+      "Oh, they touch! Wheel to wheel, and they touch!",
+      1.12,
+      0.9
+    ],
+    [
+      "A little kiss of the bodywork there! No quarter given!",
+      1.1,
+      0.7
+    ]
   ],
-  "rival0": [["Keller is in trouble! That is a big hit!", 1.12, 0.9]],
-  "rival1": [["A big hit for Sato! Ouch, that looked expensive!", 1.12, 0.9]],
-  "rival2": [["And Moretti is in the wall! Oh, what a shame!", 1.12, 0.9]],
-  "rival3": [["Trouble for Lindqvist! That is a heavy knock!", 1.12, 0.9]],
-  "rival4": [["Duarte has had a moment there! A big one!", 1.12, 0.9]],
-  "rival5": [["A heavy hit for Novak! That will need more than a bit of tape!", 1.12, 0.9]],
-  "rival6": [["Bellamy has hit the barrier! The car is still running!", 1.12, 0.9]],
+  "rival0": [
+    [
+      "Keller is in trouble! That is a big hit!",
+      1.12,
+      0.9
+    ]
+  ],
+  "rival1": [
+    [
+      "A big hit for Sato! Ouch, that looked expensive!",
+      1.12,
+      0.9
+    ]
+  ],
+  "rival2": [
+    [
+      "And Moretti is in the wall! Oh, what a shame!",
+      1.12,
+      0.9
+    ]
+  ],
+  "rival3": [
+    [
+      "Trouble for Lindqvist! That is a heavy knock!",
+      1.12,
+      0.9
+    ]
+  ],
+  "rival4": [
+    [
+      "Duarte has had a moment there! A big one!",
+      1.12,
+      0.9
+    ]
+  ],
+  "rival5": [
+    [
+      "A heavy hit for Novak! That will need more than a bit of tape!",
+      1.12,
+      0.9
+    ]
+  ],
+  "rival6": [
+    [
+      "Bellamy has hit the barrier! The car is still running!",
+      1.12,
+      0.9
+    ]
+  ],
   "chasing": [
-    ["This is close! Look at the gap to the car in front! There is nothing in it!", 1.08, 0.7],
-    ["The sixty four is right on the tail here. Waiting for a mistake.", 1.04, 0.5],
-    ["You can feel a move coming. It is only a matter of time.", 1.02, 0.4]
+    [
+      "This is close! Look at the gap to the car in front! There is nothing in it!",
+      1.08,
+      0.7
+    ],
+    [
+      "The sixty four is right on the tail here. Waiting for a mistake.",
+      1.04,
+      0.5
+    ],
+    [
+      "You can feel a move coming. It is only a matter of time.",
+      1.02,
+      0.4
+    ],
+    [
+      "Closing, closing, closing! The car ahead is right there!",
+      1.12,
+      0.9
+    ],
+    [
+      "Look at this! Nose to tail! Who blinks first?",
+      1.12,
+      0.9
+    ]
   ],
   "chased": [
-    ["There is a car all over the back of the sixty four!", 1.08, 0.7],
-    ["The pressure is on now. One mistake, and that place is gone.", 1.02, 0.4]
+    [
+      "There is a car all over the back of the sixty four!",
+      1.08,
+      0.7
+    ],
+    [
+      "The pressure is on now. One mistake, and that place is gone.",
+      1.02,
+      0.4
+    ],
+    [
+      "Mirrors full of headlights for the sixty four! Defend, defend!",
+      1.12,
+      0.9
+    ],
+    [
+      "They are coming, and they are coming fast! Hold on to it!",
+      1.12,
+      0.8
+    ]
   ],
   "lap": [
-    ["Across the line, and another lap in the books.", 1.02, 0.4],
-    ["One lap down. And the pace has been relentless.", 1.02, 0.4]
+    [
+      "Across the line, and another lap in the books.",
+      1.02,
+      0.4
+    ],
+    [
+      "One lap down. And the pace has been relentless.",
+      1.02,
+      0.4
+    ],
+    [
+      "That is another lap done. Count them down!",
+      1.06,
+      0.6
+    ],
+    [
+      "Over the line they go, and nobody is lifting!",
+      1.1,
+      0.7
+    ]
   ],
   "last": [
-    ["This is it! The final lap! It all comes down to this!", 1.08, 0.9],
-    ["Last lap! Everything they have got left, they need to use it now!", 1.08, 0.8]
+    [
+      "This is it! The final lap! It all comes down to this!",
+      1.08,
+      0.9
+    ],
+    [
+      "Last lap! Everything they have got left, they need to use it now!",
+      1.08,
+      0.8
+    ],
+    [
+      "One lap to go! Hold on to your seats!",
+      1.12,
+      1
+    ]
   ],
   "finish1": [
-    ["Across the line! The sixty four wins it! What a race! What a drive!", 1.1, 1],
-    ["And that is the win! Absolutely magnificent!", 1.1, 1]
+    [
+      "Across the line! The sixty four wins it! What a race! What a drive!",
+      1.1,
+      1
+    ],
+    [
+      "And that is the win! Absolutely magnificent!",
+      1.1,
+      1
+    ],
+    [
+      "Victory! Victory for the sixty four! Listen to that crowd!",
+      1.14,
+      1
+    ]
   ],
-  "finish2": [["Second place at the finish! So close! What a performance!", 1.08, 0.9]],
-  "finish3": [["It is third place, and a spot on the podium! Well deserved!", 1.08, 0.8]],
+  "finish2": [
+    [
+      "Second place at the finish! So close! What a performance!",
+      1.08,
+      0.9
+    ],
+    [
+      "Second! What a fight, right to the very last metre!",
+      1.12,
+      0.9
+    ]
+  ],
+  "finish3": [
+    [
+      "It is third place, and a spot on the podium! Well deserved!",
+      1.08,
+      0.8
+    ],
+    [
+      "Third place! They will take that, and they will celebrate it too!",
+      1.1,
+      0.8
+    ]
+  ],
   "finish": [
-    ["And the sixty four takes the flag. Not the result they wanted, but a proper fight.", 1.02, 0.4],
-    ["Home safely, just off the podium pace. There is always next time.", 1.0, 0.3]
+    [
+      "And the sixty four takes the flag. Not the result they wanted, but a proper fight.",
+      1.02,
+      0.4
+    ],
+    [
+      "Home safely, just off the podium pace. There is always next time.",
+      1.0,
+      0.3
+    ]
   ],
   "leading": [
-    ["Out in front, and looking very comfortable indeed.", 1.0, 0.2],
-    ["Lap after lap, inch perfect. This is a lesson in how to lead a race.", 1.0, 0.3]
+    [
+      "Out in front, and looking very comfortable indeed.",
+      1.0,
+      0.2
+    ],
+    [
+      "Lap after lap, inch perfect. This is a lesson in how to lead a race.",
+      1.0,
+      0.3
+    ],
+    [
+      "Clear road ahead. That is the best view in motor racing.",
+      1.02,
+      0.4
+    ]
   ],
   "idle": [
-    ["Watch how early the brakes go on here. Grip is everything on this circuit.", 1.0, 0.2],
-    ["The stands are packed today, and you can see why.", 1.0, 0.2],
-    ["It is all about the exit. Get on the power early, and the straight comes to you.", 1.0, 0.2],
-    ["These cars are moving around underneath their drivers. It is not easy out there.", 1.0, 0.2]
+    [
+      "Watch how early the brakes go on here. Grip is everything on this circuit.",
+      1.0,
+      0.2
+    ],
+    [
+      "The stands are packed today, and you can see why.",
+      1.0,
+      0.2
+    ],
+    [
+      "It is all about the exit. Get on the power early, and the straight comes to you.",
+      1.0,
+      0.2
+    ],
+    [
+      "These cars are moving around underneath their drivers. It is not easy out there.",
+      1.0,
+      0.2
+    ],
+    [
+      "Listen to those engines. You can feel it right through the floor up here.",
+      1.02,
+      0.4
+    ],
+    [
+      "Flat out, brake, turn, and do it all again. No time to breathe.",
+      1.06,
+      0.5
+    ]
   ],
   "night": [
-    ["Racing under the lights. There is nothing quite like it.", 1.0, 0.2],
-    ["Just look at those headlights cutting through the dark. What a sight.", 1.0, 0.2]
+    [
+      "Racing under the lights. There is nothing quite like it.",
+      1.0,
+      0.2
+    ],
+    [
+      "Just look at those headlights cutting through the dark. What a sight.",
+      1.0,
+      0.2
+    ]
+  ],
+  "wide": [
+    [
+      "Wide! The sixty four runs out of road!",
+      1.14,
+      1
+    ],
+    [
+      "Off the circuit! Dust everywhere! Get it back, get it back!",
+      1.15,
+      1
+    ],
+    [
+      "Oh, that is a big moment on the grass!",
+      1.12,
+      0.9
+    ]
+  ],
+  "slide": [
+    [
+      "Look at that slide! Hold it, hold it! Oh, that is magic!",
+      1.15,
+      1
+    ],
+    [
+      "Sideways! Completely sideways! And still on the throttle!",
+      1.15,
+      1
+    ],
+    [
+      "The back steps out, and it is caught! Beautiful car control!",
+      1.12,
+      0.9
+    ]
+  ],
+  "flat": [
+    [
+      "Flat out now! Nothing left in the pedal! That is serious speed!",
+      1.12,
+      0.9
+    ],
+    [
+      "Top gear, foot to the floor! Listen to it go!",
+      1.12,
+      0.9
+    ]
+  ],
+  "pitIn": [
+    [
+      "Into the pit lane comes the sixty four! This could decide everything!",
+      1.1,
+      0.8
+    ],
+    [
+      "And they are in for service! Clock is ticking!",
+      1.1,
+      0.8
+    ]
+  ],
+  "pitOut": [
+    [
+      "Good stop! Away it goes, back into the fight!",
+      1.12,
+      0.9
+    ]
+  ],
+  "best": [
+    [
+      "That is the best lap yet from the sixty four! They are flying!",
+      1.12,
+      1
+    ],
+    [
+      "Personal best! Where did they find that?",
+      1.12,
+      0.9
+    ]
+  ],
+  "side": [
+    [
+      "Side by side! Side by side! There is no room here!",
+      1.16,
+      1
+    ],
+    [
+      "Door handle to door handle! Neither one is lifting!",
+      1.15,
+      1
+    ],
+    [
+      "Two into one does not go! Somebody has to give!",
+      1.14,
+      1
+    ]
+  ],
+  "leader0": [
+    [
+      "Keller takes the lead! Calm, precise, and now in front!",
+      1.12,
+      0.9
+    ]
+  ],
+  "leader1": [
+    [
+      "Sato hits the front! What a charge that has been!",
+      1.12,
+      0.9
+    ]
+  ],
+  "leader2": [
+    [
+      "Moretti leads! And the Italian flags are waving!",
+      1.12,
+      0.9
+    ]
+  ],
+  "leader3": [
+    [
+      "Lindqvist into the lead! Nobody saw that coming!",
+      1.12,
+      0.9
+    ]
+  ],
+  "leader4": [
+    [
+      "Duarte goes to the front! Fearless, absolutely fearless!",
+      1.12,
+      0.9
+    ]
+  ],
+  "leader5": [
+    [
+      "Novak has the lead! That car is a rocket ship!",
+      1.12,
+      0.9
+    ]
+  ],
+  "leader6": [
+    [
+      "Bellamy leads the race! And how the crowd enjoys that one!",
+      1.12,
+      0.9
+    ]
+  ],
+  "stuck": [
+    [
+      "The sixty four has stopped! Come on, get it going again!",
+      1.12,
+      0.9
+    ],
+    [
+      "They are stationary! Every second here costs places!",
+      1.1,
+      0.8
+    ]
+  ],
+  "rewind": [
+    [
+      "Hang on. Did we not just see that?",
+      1.04,
+      0.6
+    ],
+    [
+      "I have the strangest feeling we have been here before.",
+      1.0,
+      0.4
+    ],
+    [
+      "Well. Let us pretend that never happened, shall we?",
+      1.0,
+      0.4
+    ]
+  ],
+  "wreck": [
+    [
+      "Look at the state of that car! It is held together by hope!",
+      1.12,
+      0.9
+    ],
+    [
+      "There are pieces missing from the sixty four, and it just keeps going!",
+      1.12,
+      0.9
+    ]
+  ],
+  "fuel": [
+    [
+      "The sixty four is running low on fuel. They will have to think about a stop.",
+      1.04,
+      0.5
+    ]
+  ],
+  "charge": [
+    [
+      "Three places in no time at all! This is a charge! This is a proper charge!",
+      1.14,
+      1
+    ]
+  ],
+  "stretch": [
+    [
+      "Half a lap to go! Everything on the line now!",
+      1.14,
+      1
+    ],
+    [
+      "Here they come, the final few corners! Can they hold it together?",
+      1.13,
+      1
+    ]
   ]
 }

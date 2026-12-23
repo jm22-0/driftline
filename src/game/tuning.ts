@@ -271,6 +271,91 @@ export const CAMERA = {
   lookFocusAngle: 0.3,
 } as const;
 
+/** 倒带,实现见 `game/rewind.ts`。 */
+export const REWIND = {
+  /** 按住最多倒多少秒;点一下倒多少秒。 */
+  seconds: 10,
+  tap: 5,
+  /** 磁带上不到这么多秒就不让倒(刚发车)。 */
+  least: 0.5,
+  /** 倒的时候一步退几格,多少秒加到这个速度。 */
+  rate: 2.6,
+  spinUp: 0.5,
+  /** 烟、火花、碎屑隔几步录一格。 */
+  particleEvery: 4,
+  /** 接着跑的时候从几倍慢动作起,多少秒回到正常。 */
+  resumeScale: 0.25,
+  resumeEase: 1.1,
+} as const;
+
+/** 大弯提示,实现见 `game/cornerHints.ts` 和 `game/hudCorner.ts`。 */
+export const CORNER_HINT = {
+  /** 曲率(1/米)过这条线算在拐;同方向的两段隔这么近(米)算一个弯;转过这么多度才提示。 */
+  curvature: 0.005,
+  joinGap: 24,
+  minDegrees: 45,
+  /** 提前几秒的路程出现,最近、最远多少米;弯里拐过几成就收起来。 */
+  seconds: 3.6,
+  minAhead: 70,
+  maxAhead: 230,
+  hideAfter: 0.8,
+  /** 图案里弯的前后各带多长一段直路(米),整个画进多大的框。 */
+  lead: 26,
+  box: [96, 74] as readonly [number, number],
+} as const;
+
+/** 车内提示音,实现见 `audio/cabin.ts`。什么时候响用的是仪表灯那套门槛。 */
+export const CABIN_SOUND = {
+  gain: 0.2,
+  /** 车外视角只剩这么多。 */
+  outside: 0.5,
+  /** 换挡提示提前到升挡转速的几成。 */
+  shiftAt: 0.965,
+  /** 车损每多这么多响一次;维修道限速隔多久嘀一下(秒)。 */
+  damageEvery: 0.15,
+  pitEvery: 0.8,
+} as const;
+
+/** 倒带的声音,实现见 `audio/rewind.ts`。 */
+export const REWIND_SOUND = {
+  gain: 0.5,
+  /** 风声的中心频率从哪卷到哪(赫兹)。 */
+  low: 260,
+  high: 1900,
+  /** 倒带时赛道上的声音还剩多少。 */
+  duck: 0.1,
+} as const;
+
+/** 反射光追,实现见 `gfx/rayMirror.ts`。 */
+export const RAYS = {
+  /** 一棵树最多走几步。走不完就当没打中,不能让显卡卡死。 */
+  steps: 352,
+  /** 追多远(米)。再远倒影里就是几个像素。 */
+  reach: 90,
+  /** 离镜头这么远以内的路面才追。 */
+  roadRange: 70,
+  /** 车壳替身合并顶点的格子(米)。 */
+  cell: 0.075,
+  /** 零件比车壳薄得多,格子要小。 */
+  partCell: 0.05,
+  /** 漆面破损过这么多,倒影里就不再是亮漆。 */
+  scuff: 0.5,
+  /** 最多几块掉在地上的零件进倒影(离镜头近的优先)。 */
+  loose: 6,
+  /** 清漆底下那层金属漆跟着倒影变多少。 */
+  baseShare: 0.6,
+  /** 路面颗粒把倒影抖碎多少、每米糊掉多少。 */
+  roadGrain: 0.35,
+  roadBlur: 0.45,
+  /** 水膜:石子把倒影抖碎多少、没打中车时最亮取到多少、水膜盖住几成路面的反光、灯上下拉多长。 */
+  filmGrain: 0.12,
+  filmPeak: 12,
+  filmShare: 0.8,
+  filmSmear: 0.035,
+  /** 夜里灯在倒影里亮几倍。直接看灯会过曝成白,照着画面里的亮度去反射就几乎没有了。 */
+  nightLamps: 6,
+} as const;
+
 /** 车身倒影,实现见 `gfx/carReflections.ts`。 */
 export const REFLECTIONS = {
   /** 立方体每面的像素。滤波会再糊一层,再大也看不出来。 */
@@ -807,6 +892,8 @@ export const TOUCH = {
     { action: 'airBrake', centre: [0.68, 0.84] as readonly [number, number], radius: 0.07 },
     { action: 'reverse', centre: [0.83, 0.55] as readonly [number, number], radius: 0.05 },
   ],
+  /** 倒带键。它不是驾驶输入,不进录像,单独放。 */
+  rewind: { centre: [0.7, 0.62] as readonly [number, number], radius: 0.05 },
 } as const;
 
 /**
@@ -819,7 +906,9 @@ export const TOUCH = {
  */
 export const PERF = {
   /*
-   * 画质档位。**先降分辨率,后处理留到最后一档才关**,顺序不能反:
+   * 画质档位。最先关的是反射光追:它最贵,关了只是倒影粗一点。
+   *
+   * 之后**先降分辨率,后处理留到最后一档才关**,顺序不能反:
    *
    * - 分辨率是唯一对每一个 pass 都生效的杠杆,降一档全链一起省。
    * - 关 SMAA 之后低分辨率的锯齿会直接暴露出来,画面比"糊一点"难看得多;
@@ -830,6 +919,7 @@ export const PERF = {
    * 是让人自己关效果,而不是继续替他降。
    */
   levels: [
+    { scale: 1, post: true, rays: true },
     { scale: 1, post: true },
     { scale: 0.85, post: true },
     { scale: 0.72, post: true },
@@ -2579,7 +2669,7 @@ export const HUD_TUNING = {
   /** 分段 delta 在界面上高亮显示的保持时间(秒)。 */
   deltaHoldTime: 3.5,
   /** 操作提示,左下角和暂停菜单共用一份。 */
-  controlsHelp: 'W Throttle · S Brake / Reverse · A/D Steer · Space Brake · C Camera · L Driving Line · Click + Mouse Look · Esc Menu',
+  controlsHelp: 'W Throttle · S Brake / Reverse · A/D Steer · Space Brake · R Rewind · C Camera · L Driving Line · Click + Mouse Look · Esc Menu',
   /**
    * 时间差 = 距离 ÷ 车速,车速低于这个值(m/s)按它算。不设的话发车和停车时
    * 差距会显示成几百秒。
@@ -2882,6 +2972,35 @@ export const RACE_CALL = {
   crashEvery: 6,
   /** `hard` 到这么大才算大事故(解说喊的词不一样,观众惊呼)。 */
   bigCrash: 0.45,
+
+  /** 开出来的场面:冲出赛道、甩尾(侧向米/秒)、油门到底(占极速)、并排(米)、散架、缺油。 */
+  wideSpeed: 12,
+  slideSpeed: 14,
+  slideSideways: 4.5,
+  flatShare: 0.9,
+  sideGap: 3.4,
+  wreck: 0.5,
+  lowFuel: 0.15,
+  /** 发车后这么久(秒)才算这些,起步那一堆车全是并排的。 */
+  settle: 9,
+  /** 这么多秒里连过几台算一路猛追;最后一圈跑过多少喊冲刺;倒带多久才再打趣一次。 */
+  chargeSeconds: 24,
+  chargePlaces: 3,
+  stretch: 0.6,
+  rewindEvery: 45,
+
+  /** 搭档:多大机会接一句、再被回一句、当场叫出声;叫声晚多少秒;接话前停多久。 */
+  reply: 0.75,
+  answer: 0.4,
+  shout: 0.6,
+  shoutDelay: 0.45,
+  beat: 0.12,
+  /** 有搭档时,安静多久(秒,从…到…)就开始聊天。 */
+  chatAfter: [1.5, 5],
+  /** 这时多大机会是两个人对聊(不然解说员自己说一句)。 */
+  chat: 0.85,
+  /** 两个人坐在左右两边一点点。 */
+  pan: 0.16,
 
   /** 解说:排队的话超过这么久(秒)就过气了,按急的程度 0..4 排;两句之间喘口气;多久没话说就聊两句。 */
   stale: [0, 3.5, 6, 10, 30],

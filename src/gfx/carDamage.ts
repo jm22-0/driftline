@@ -386,6 +386,23 @@ function outward(at: Vector3, out: Vector3): Vector3 {
     .normalize();
 }
 
+/**
+ * 车身坐标里的一个点:位置和法线就地弯成撞过的样子,返回漆面破损程度。
+ * 倒影里的替身(`rayMirror.ts`)和真车身用的是同一个位移场,形状才对得上。
+ */
+export function bend(at: Vector3, normal: Vector3, zones: DamageZones, spots: DamageZones): number {
+  if (!sample(at, zones, spots)) return 0;
+  cofactorN.set(0, 0, 0);
+  cofactorN.addScaledVector(cross.crossVectors(col1, col2), normal.x);
+  cofactorN.addScaledVector(cross.crossVectors(col2, col0), normal.y);
+  cofactorN.addScaledVector(cross.crossVectors(col0, col1), normal.z);
+  normal.copy(cofactorN).normalize();
+  at.x += centre[0] as number;
+  at.y += centre[1] as number;
+  at.z += centre[2] as number;
+  return centre[3] as number;
+}
+
 export class CarDamageRig {
   private readonly soft: SoftPart[] = [];
   private readonly rigid: RigidPart[] = [];

@@ -260,6 +260,14 @@ export class CarEffects {
     }
   }
 
+  /** 倒带改写了粒子和胎印之后重新上传。 */
+  refresh(): void {
+    this.smoke.refresh();
+    this.flames.refresh();
+    this.sparks.refresh();
+    this.marks.wipe();
+  }
+
   present(alpha: number, dt: number, eyeVelocity: Vector3): void {
     const lead = (alpha - 1) * dt;
     this.smoke.present(lead);

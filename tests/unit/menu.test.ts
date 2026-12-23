@@ -118,6 +118,7 @@ const NOOP_CALLBACKS = {
   onVolumeChange: (_volume: number) => {},
   onToggleMute: () => {},
   onToggleCommentary: () => {},
+  onToggleRays: () => {},
   onToggleDrivingLine: () => {},
       onToggleView: () => {},
 };

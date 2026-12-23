@@ -173,6 +173,45 @@ test('夜赛:灯照得亮路面,天是黑的,没有报错', async ({ page }) => 
   expect(problems).toEqual([]);
 });
 
+test('反射光追:潮湿的赛道上编译得过、画得出来,没有报错', async ({ page }) => {
+  const problems = watchForProblems(page);
+  await driveScene(page, BASE_URL, { seed: 107, frames: 30, camera: 'chase', input: { throttle: 1 }, extra: 'rt=1' });
+  const stats = await shoot(page, 'smoke-rays.png');
+  expect(stats.distinctColors).toBeGreaterThan(MIN_DISTINCT_COLORS);
+  expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+  expect(problems).toEqual([]);
+});
+
+test('倒带:整场退回去,画面上有提示,松手接着跑,没有报错', async ({ page }) => {
+  const problems = watchForProblems(page);
+  const before = await driveScene(page, BASE_URL, { seed: SEED, frames: 120, camera: 'chase', input: { throttle: 1 }, extra: 'rewind=1' });
+  const back = await page.evaluate(() => {
+    const api = window.__DRIFTLINE_TEST__;
+    if (api === undefined) throw new Error('__DRIFTLINE_TEST__ 未挂载');
+    api.setRewind(true);
+    api.advance(30);
+    return api.snapshot();
+  });
+  expect(back['rewinding']).toBe(1);
+  expect(back['lapTime'] ?? 99).toBeLessThan((before['lapTime'] ?? 0) - 0.3);
+  expect(back['groundSpeed'] ?? 99).toBeLessThan(before['groundSpeed'] ?? 0);
+  await expect(page.locator('.rewind-overlay')).toBeVisible();
+  const stats = await shoot(page, 'smoke-rewind.png');
+  expect(stats.distinctColors).toBeGreaterThan(MIN_DISTINCT_COLORS);
+  const after = await page.evaluate(() => {
+    const api = window.__DRIFTLINE_TEST__;
+    if (api === undefined) throw new Error('__DRIFTLINE_TEST__ 未挂载');
+    api.setRewind(false);
+    for (let i = 0; i < 12 && api.snapshot()['rewinding'] === 1; i++) api.advance(10);
+    api.advance(20);
+    return api.snapshot();
+  });
+  expect(after['rewinding']).toBe(0);
+  expect(after['groundSpeed'] ?? 0).toBeGreaterThan(0.5);
+  await expect(page.locator('.rewind-overlay')).toBeHidden();
+  expect(problems).toEqual([]);
+});
+
 test('油门真的能开动车,并且画面跟着变', async ({ page }) => {
   const problems = watchForProblems(page);
   // 发车位在起跑线后面,弧长要减掉起点再比。
@@ -240,8 +279,10 @@ async function runTracked(
       let done = 0;
       while (done < count) {
         const chunk = Math.min(stride, count - done);
-        api.advance(chunk);
         done += chunk;
+        // 中途只读侧向速度,没人看画面。
+        if (done < count) api.skim(chunk);
+        else api.advance(chunk);
         peak = Math.max(peak, Math.abs(api.snapshot()['lateralSpeed'] ?? 0));
       }
       return { snapshot: api.snapshot(), peakLateralSpeed: peak };

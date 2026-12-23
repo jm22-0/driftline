@@ -39,6 +39,8 @@ export class Loop {
   private readonly cancelFrame: (handle: number) => void;
 
   private accumulator = 0;
+  /** 慢动作:真实时间打几折。只影响走得多快,每一步还是一样长。 */
+  timeScale = 1;
   private frameCount = 0;
   private lastTimeMs: number | null = null;
   private handle: number | null = null;
@@ -114,6 +116,14 @@ export class Loop {
     this.handlers.render(1);
   }
 
+  /** 同 `advance()`,但不渲染。 */
+  skim(frames: number): void {
+    if (!Number.isInteger(frames) || frames < 0) {
+      throw new RangeError(`skim() 需要非负整数,收到 ${String(frames)}`);
+    }
+    for (let i = 0; i < frames; i++) this.step();
+  }
+
   private step(): void {
     this.handlers.update(this.fixedDt);
     this.frameCount++;
@@ -132,7 +142,7 @@ export class Loop {
   pump(timeMs: number): void {
     const previous = this.lastTimeMs ?? timeMs;
     this.lastTimeMs = timeMs;
-    this.accumulator += Math.max(0, (timeMs - previous) / 1000);
+    this.accumulator += Math.max(0, (timeMs - previous) / 1000) * this.timeScale;
 
     const budget = this.maxStepsPerTick * this.fixedDt;
     if (this.accumulator > budget) {

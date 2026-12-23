@@ -6,6 +6,8 @@ export interface PerfLevel {
   readonly scale: number;
   /** 这一档是否还开后处理。 */
   readonly post: boolean;
+  /** 这一档开不开反射光追。不写就是不开。 */
+  readonly rays?: boolean;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { RACE_CALL } from '../game/tuning';
+import { LIMITED_TOP_SPEED, RACE_CALL } from '../game/tuning';
 
 /** 比赛里值得喊一声的事。观众和解说都听它。 */
 export type Moment =
@@ -13,11 +13,33 @@ export type Moment =
   | { readonly kind: 'battle'; readonly ahead: boolean }
   /** 玩家开始第几圈(从 2 数),`last` 是最后一圈。 */
   | { readonly kind: 'lap'; readonly lap: number; readonly last: boolean }
-  | { readonly kind: 'finish'; readonly position: number };
+  | { readonly kind: 'finish'; readonly position: number }
+  /** 对手抢到了第一(玩家抢到的算 `place`)。 */
+  | { readonly kind: 'leader'; readonly car: number }
+  /** 几秒里连过几台车。 */
+  | { readonly kind: 'charge' }
+  /** 和旁边的车并排。 */
+  | { readonly kind: 'side' }
+  /** 最后一圈的后半圈。 */
+  | { readonly kind: 'stretch' }
+  /** 刚倒过带。 */
+  | { readonly kind: 'rewind' }
+  /** 冲出赛道、甩尾、油门到底、停在路上、进站、出站、刷新最佳圈、车快散架、快没油。 */
+  | { readonly kind: 'wide' | 'slide' | 'flat' | 'stuck' | 'pitIn' | 'pitOut' | 'best' | 'wreck' | 'fuel' };
 
 export interface MomentCar {
   readonly wallNormalSpeed: number;
   readonly bumpSpeed: number;
+}
+
+/** 玩家的车比对手多看几样。 */
+export interface MomentPlayer extends MomentCar {
+  readonly onTrack: boolean;
+  readonly inPit: boolean;
+  readonly groundSpeed: number;
+  readonly lateralSpeed: number;
+  readonly condition: { readonly damage: number };
+  readonly fuel: { readonly fraction: number };
 }
 
 export interface MomentScene {
@@ -25,6 +47,9 @@ export interface MomentScene {
   readonly standings: {
     readonly rows: readonly { readonly position: number; readonly laps: number; readonly gapToAhead: number; readonly gapToBehind: number }[];
   } | null;
+  readonly race?: { readonly isNewBestLap: boolean } | null;
+  /** 玩家在这一圈里跑到了哪儿,0..1。 */
+  readonly lapFraction?: number;
 }
 
 /**
@@ -44,10 +69,20 @@ export class RaceMoments {
   private fight = 0;
   private quiet = 0;
   private readonly cooldown: number[] = [];
+  /** 每种场面已经持续了多久、还要多久才能再报。 */
+  private readonly lasting = new Map<string, number>();
+  private readonly resting = new Map<string, number>();
+  private clock = 0;
+  /** 最近几次超车的时刻和名次,用来看是不是一路猛追。 */
+  private chargeFrom = 0;
+  private chargeAt = 0;
+  private leader = -1;
+  private inPit = false;
+  private stretched = false;
 
   constructor(private readonly tell: (moment: Moment) => void) {}
 
-  update(scene: MomentScene, player: MomentCar, rivals: readonly MomentCar[], dt: number): void {
+  update(scene: MomentScene, player: MomentPlayer, rivals: readonly MomentCar[], dt: number): void {
     const { session, standings } = scene;
     const row = standings?.rows[0];
     if (session === null || row === undefined) return;
@@ -63,7 +98,10 @@ export class RaceMoments {
     }
     if (session.phase !== 'running' || this.over) return;
 
+    this.clock += dt;
     this.crashes(player, rivals, dt);
+    this.driving(player, row, dt);
+    this.front(scene, dt);
 
     if (row.laps !== this.laps) {
       const done = row.laps;
@@ -74,10 +112,17 @@ export class RaceMoments {
         this.over = true;
         return;
       }
-      if (forward) this.tell({ kind: 'lap', lap: done + 1, last: done + 1 === session.totalLaps });
+      const last = done + 1 === session.totalLaps;
+      // 头一圈没有东西可比。
+      if (forward && !last && done > 1 && scene.race?.isNewBestLap === true) this.tell({ kind: 'best' });
+      else if (forward) this.tell({ kind: 'lap', lap: done + 1, last });
     }
 
-    if (this.told === 0) this.told = row.position;
+    if (!this.stretched && session.totalLaps > 1 && row.laps === session.totalLaps - 1 && (scene.lapFraction ?? 0) > C.stretch) {
+      this.stretched = true;
+      this.tell({ kind: 'stretch' });
+    }
+    if (this.told === 0) this.told = this.chargeFrom = row.position;
     if (row.position !== this.wanted) {
       this.wanted = row.position;
       this.held = 0;
@@ -87,7 +132,14 @@ export class RaceMoments {
       const by = this.told - this.wanted;
       this.told = this.wanted;
       this.fight = 0;
-      this.tell({ kind: 'place', position: this.told, by });
+      if (by < 0 || this.clock - this.chargeAt > C.chargeSeconds) {
+        this.chargeFrom = this.told + Math.max(0, by);
+        this.chargeAt = this.clock;
+      }
+      if (this.chargeFrom - this.told >= C.chargePlaces && this.told > 3) {
+        this.chargeFrom = this.told;
+        this.tell({ kind: 'charge' });
+      } else this.tell({ kind: 'place', position: this.told, by });
     }
 
     const ahead = row.position > 1 && row.gapToAhead < C.battleGap;
@@ -100,6 +152,16 @@ export class RaceMoments {
     }
   }
 
+  /** 倒过带:名次、圈数一下子变了,那不是超车,不要报。 */
+  jump(): void {
+    if (this.due('rewind', true, 0, RACE_CALL.rewindEvery, 0)) this.tell({ kind: 'rewind' });
+    this.leader = -1;
+    this.over = false;
+    this.told = 0;
+    this.held = 0;
+    this.fight = 0;
+  }
+
   private reset(): void {
     this.over = false;
     this.told = 0;
@@ -109,6 +171,54 @@ export class RaceMoments {
     this.fight = 0;
     this.quiet = 0;
     this.cooldown.length = 0;
+    this.lasting.clear();
+    this.resting.clear();
+    this.clock = 0;
+    this.chargeFrom = 0;
+    this.chargeAt = 0;
+    this.leader = -1;
+    this.inPit = false;
+    this.stretched = false;
+  }
+
+  /** `now` 连着成立 `hold` 秒就报一次,之后 `every` 秒里不再报。 */
+  private due(name: string, now: boolean, hold: number, every: number, dt: number): boolean {
+    const lasted = now ? (this.lasting.get(name) ?? 0) + dt : 0;
+    this.lasting.set(name, lasted);
+    if (!now || lasted < hold || this.clock < (this.resting.get(name) ?? 0)) return false;
+    this.resting.set(name, this.clock + every);
+    return true;
+  }
+
+  /** 玩家自己开出来的场面。 */
+  private driving(player: MomentPlayer, row: { readonly gapToAhead: number; readonly gapToBehind: number; readonly position: number }, dt: number): void {
+    const C = RACE_CALL;
+    const { groundSpeed: speed, onTrack, inPit } = player;
+    if (inPit !== this.inPit) {
+      this.inPit = inPit;
+      if (this.clock > C.settle) this.tell({ kind: inPit ? 'pitIn' : 'pitOut' });
+    }
+    if (this.due('wide', !onTrack && !inPit && speed > C.wideSpeed, 0.35, 14, dt)) this.tell({ kind: 'wide' });
+    if (this.due('slide', onTrack && speed > C.slideSpeed && Math.abs(player.lateralSpeed) > C.slideSideways, 0.3, 16, dt)) this.tell({ kind: 'slide' });
+    if (this.due('flat', speed > LIMITED_TOP_SPEED * C.flatShare, 2.5, 70, dt)) this.tell({ kind: 'flat' });
+    if (this.due('stuck', this.clock > C.settle && !inPit && speed < 1, 3.5, 30, dt)) this.tell({ kind: 'stuck' });
+    const beside = (row.position > 1 && row.gapToAhead < C.sideGap) || (row.gapToBehind > 0 && row.gapToBehind < C.sideGap);
+    if (this.due('side', this.clock > C.settle && speed > C.wideSpeed && beside, 1.2, 26, dt)) this.tell({ kind: 'side' });
+    if (this.due('wreck', player.condition.damage > C.wreck, 2, 90, dt)) this.tell({ kind: 'wreck' });
+    if (this.due('fuel', player.fuel.fraction < C.lowFuel, 1, 90, dt)) this.tell({ kind: 'fuel' });
+  }
+
+  /** 领头的换成了另一台对手车。 */
+  private front(scene: MomentScene, dt: number): void {
+    const now = scene.standings?.rows.findIndex((r) => r.position === 1) ?? -1;
+    if (now < 0) return;
+    if (this.leader < 0) this.leader = now;
+    // 玩家抢到、丢掉第一由名次那条报。
+    if (now === 0 || this.leader === 0) this.leader = now;
+    if (this.due('leader', now !== this.leader, RACE_CALL.placeHold, 20, dt)) {
+      this.leader = now;
+      this.tell({ kind: 'leader', car: now - 1 });
+    }
   }
 
   private crashes(player: MomentCar, rivals: readonly MomentCar[], dt: number): void {

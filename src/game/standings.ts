@@ -185,6 +185,11 @@ export class Standings {
   }
 
   /** 按 id 取行,找不到返回 null。 */
+  /** 倒带改写了每一行之后,把顺序也排回去。 */
+  restack(): void {
+    this.order.sort((a, b) => a.position - b.position);
+  }
+
   rowOf(id: string): StandingRow | null {
     return this.rows.find((row) => row.id === id) ?? null;
   }

@@ -228,6 +228,12 @@ export class PuffField {
     (this.points.material.uniforms['lead'] as { value: number }).value = lead;
   }
 
+  /** 数组被倒带直接改写之后重新上传。 */
+  refresh(): void {
+    this.points.visible = this.alive > 0;
+    for (const attribute of this.attributes) attribute.needsUpdate = true;
+  }
+
   clear(): void {
     this.state.fill(0);
     this.look.fill(0);
@@ -375,6 +381,12 @@ export class SparkField {
     eyeVelocity.toArray((this.points.material.uniforms['eyeVelocity'] as { value: number[] }).value);
   }
 
+  /** 数组被倒带直接改写之后重新上传。 */
+  refresh(): void {
+    this.points.visible = this.alive > 0;
+    for (const attribute of this.attributes) attribute.needsUpdate = true;
+  }
+
   clear(): void {
     this.state.fill(0);
     this.look.fill(0);
@@ -391,6 +403,8 @@ export class SkidMarks {
   readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
   /** 一共印过几段。 */
   laid = 0;
+  /** 已经画进网格的段数。倒带把 `laid` 退回去之后靠它知道要擦掉哪些。 */
+  private drawn = 0;
 
   private readonly position: Float32Array;
   /** 黑的程度、横向 -1..1。 */
@@ -485,6 +499,7 @@ export class SkidMarks {
         this.inkAt.addUpdateRange(i * 8, 8);
         this.at.needsUpdate = true;
         this.inkAt.needsUpdate = true;
+        this.drawn = this.laid;
         this.mesh.geometry.setDrawRange(0, Math.min(this.laid, this.capacity) * 6);
       }
     }
@@ -494,9 +509,23 @@ export class SkidMarks {
     trail[t + 7] = ink > 0.02 ? 1 : 0;
   }
 
+  /** 倒带:`laid` 之后画上去的胎印擦掉。 */
+  wipe(): void {
+    if (this.drawn <= this.laid) return;
+    for (let k = this.laid; k < Math.min(this.drawn, this.laid + this.capacity); k++) {
+      const i = k % this.capacity;
+      this.ink.fill(0, i * 8, i * 8 + 8);
+    }
+    this.drawn = this.laid;
+    this.inkAt.clearUpdateRanges();
+    this.inkAt.needsUpdate = true;
+    this.mesh.geometry.setDrawRange(0, Math.min(this.laid, this.capacity) * 6);
+  }
+
   clear(): void {
     this.trail.fill(0);
     this.laid = 0;
+    this.drawn = 0;
     this.mesh.geometry.setDrawRange(0, 0);
   }
 }

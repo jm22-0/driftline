@@ -69,6 +69,8 @@ export interface Craft {
   setDamage(zones: DamageZones, spots?: DamageZones): boolean;
   /** 左右后视镜还牢不牢。 */
   mirrorFirm(side: 'mirrorLeft' | 'mirrorRight'): boolean;
+  /** 会掉的零件。 */
+  readonly parts: readonly CarPart[];
   /** 刚掉下来、还没人领走的零件。`World` 每帧取走,扔到赛道上。 */
   readonly fallen: CarPart[];
   /**
@@ -84,6 +86,8 @@ export interface Craft {
   setNight(on: boolean): void;
   /** 大灯照得出多少光 0..1。 */
   readonly headlight: number;
+  /** 左尾灯这一帧有多亮(乘在尾灯基色上)。 */
+  readonly tailGlow: number;
   /** 刹车盘烧红的程度 0..1。 */
   setBrakeGlow(level: number): void;
   /** 隔着玻璃看的那套内饰。第一人称换成精细座舱时要藏掉。 */
@@ -260,10 +264,14 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       if (leftBroken) tailLamp.color.copy(CAR_COLORS.tailLamp).multiplyScalar(0.03);
       if (rightBroken) tailLampRight.color.copy(CAR_COLORS.tailLamp).multiplyScalar(0.03);
     },
+    parts,
     fallen,
     setNight(on: boolean): void {
       night = on;
       lightLamps();
+    },
+    get tailGlow(): number {
+      return tailLamp.color.r / CAR_COLORS.tailLamp.r;
     },
     get headlight(): number {
       return night ? (frontBroken ? 0.12 : 1) : 0;
@@ -348,16 +356,29 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
  */
 const shellMasters = new WeakMap<CarStyle, readonly BufferGeometry[]>();
 
+/** 这种车型的车壳(不带前保险杠)和座舱,没变形的那一份。**只读**,别的车在共用。 */
+export function shellsOf(style: CarStyle): readonly BufferGeometry[] {
+  if (!shellMasters.has(style)) shells(new BodyShape(style)).forEach((copy) => copy.dispose());
+  const [body, cabin] = shellMasters.get(style) ?? [];
+  if (body === undefined || cabin === undefined) return [];
+  return [splitMaster(style, body)[0], cabin];
+}
+
 /** 切好的 [车壳其余部分, 前保险杠],同样按车型存。 */
 const splitMasters = new WeakMap<CarStyle, [BufferGeometry, BufferGeometry]>();
 
-function splitShell(style: CarStyle, shell: BufferGeometry): [BufferGeometry, BufferGeometry] {
+function splitMaster(style: CarStyle, shell: BufferGeometry): [BufferGeometry, BufferGeometry] {
   let masters = splitMasters.get(style);
   if (masters === undefined) {
     masters = splitBumper(shell);
     splitMasters.set(style, masters);
   }
-  return [masters[0].clone(), masters[1].clone()];
+  return masters;
+}
+
+function splitShell(style: CarStyle, shell: BufferGeometry): [BufferGeometry, BufferGeometry] {
+  const [rest, bumper] = splitMaster(style, shell);
+  return [rest.clone(), bumper.clone()];
 }
 
 const NO_SPOTS: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };

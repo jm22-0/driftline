@@ -27,8 +27,10 @@ export class TouchOverlay {
   private readonly stickKnob: HTMLDivElement;
   private readonly buttons = new Map<string, HTMLDivElement>();
   private readonly container: HTMLElement;
+  private readonly rewind: HTMLDivElement | null = null;
 
-  constructor(container: HTMLElement) {
+  /** @param onRewind 倒带键按下、松开。不给就不放这个键。 */
+  constructor(container: HTMLElement, onRewind?: (held: boolean) => void) {
     this.container = container;
     this.root = document.createElement('div');
     this.root.className = 'touch';
@@ -46,6 +48,26 @@ export class TouchOverlay {
       element.textContent = LABELS[button.action] ?? '';
       this.buttons.set(button.action, element);
       this.root.append(element);
+    }
+
+    if (onRewind !== undefined) {
+      const key = document.createElement('div');
+      key.className = 'touch-button touch-rewind';
+      key.setAttribute('aria-label', 'Rewind');
+      key.append(document.createElement('b'));
+      // 事件不能再往上冒:底下那层会把它当成打方向。
+      const hold = (event: PointerEvent, held: boolean): void => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (held) key.setPointerCapture(event.pointerId);
+        key.classList.toggle('is-held', held);
+        onRewind(held);
+      };
+      key.addEventListener('pointerdown', (event) => hold(event, true));
+      key.addEventListener('pointerup', (event) => hold(event, false));
+      key.addEventListener('pointercancel', (event) => hold(event, false));
+      this.rewind = key;
+      this.root.append(key);
     }
 
     container.append(this.root);
@@ -68,6 +90,7 @@ export class TouchOverlay {
     const unit = Math.min(width, height);
 
     place(this.stickRing, TOUCH.stickCentre[0] * width, TOUCH.stickCentre[1] * height, TOUCH.stickRadius * unit);
+    if (this.rewind !== null) place(this.rewind, TOUCH.rewind.centre[0] * width, TOUCH.rewind.centre[1] * height, TOUCH.rewind.radius * unit);
     for (const button of TOUCH.buttons) {
       const element = this.buttons.get(button.action);
       if (element !== undefined) {

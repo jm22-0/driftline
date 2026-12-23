@@ -1019,7 +1019,7 @@ body {
 }
 
 .hud-delta-badge {
-  top: 22%;
+  top: 27%;
   padding: 0.1em 0.6em;
   font-size: 1.5em;
   font-weight: 700;
@@ -1038,6 +1038,145 @@ body {
 
 .hud-delta-equal {
   background: var(--hud-white);
+}
+
+/* ── 大弯提示 ── */
+.hud-corner {
+  position: absolute;
+  top: 8%;
+  left: 50%;
+  width: 8.4em;
+  margin-left: -4.2em;
+  text-align: center;
+  color: var(--hud-white);
+  opacity: 0;
+  translate: 0 -0.5em;
+  transition:
+    opacity 0.25s ease,
+    translate 0.25s ease;
+}
+
+.hud-corner.is-on {
+  opacity: 1;
+  translate: none;
+}
+
+.hud-corner-art {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+/* 底下垫一层宽的深色,天空再亮也看得清。 */
+.hud-corner-road,
+.hud-corner-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hud-corner-road {
+  stroke: rgb(8 11 17 / 55%);
+  stroke-width: 15;
+}
+
+.hud-corner-line {
+  stroke: currentcolor;
+  stroke-width: 7;
+}
+
+.hud-corner-head {
+  fill: currentcolor;
+  stroke: rgb(8 11 17 / 55%);
+  stroke-width: 3;
+  paint-order: stroke;
+}
+
+.hud-corner-text {
+  margin-top: 0.1em;
+  font-size: 1.5em;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-shadow:
+    0 0 0.12em #080b11,
+    0 0 0.35em rgb(8 11 17 / 85%);
+}
+
+/* ── 倒带 ── */
+.rewind-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: grid;
+  place-items: end center;
+  padding-bottom: 12vh;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 45%, rgb(4 7 12 / 62%) 100%);
+  animation: rewind-in 0.18s ease-out;
+}
+
+.rewind-overlay[hidden] {
+  display: none;
+}
+
+@keyframes rewind-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.rewind-box {
+  width: min(24rem, 80vw);
+  color: #fff;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 55%);
+}
+
+.rewind-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  font-size: 1.7rem;
+  font-weight: 700;
+}
+
+.rewind-head span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.rewind-arrows {
+  width: 1.3em;
+  height: 0.8em;
+  background: #fff;
+  clip-path: polygon(50% 0, 50% 50%, 100% 0, 100% 100%, 50% 50%, 50% 100%, 0 50%);
+  animation: rewind-pulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes rewind-pulse {
+  from {
+    opacity: 0.45;
+  }
+}
+
+.rewind-track {
+  height: 3px;
+  margin: 0.55rem 0 0.5rem;
+  background: rgb(255 255 255 / 25%);
+}
+
+.rewind-track i {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transform-origin: right;
+}
+
+.rewind-box p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: rgb(255 255 255 / 78%);
 }
 
 .hud-pit-banner {
@@ -1308,6 +1447,10 @@ body {
   gap: 1.8em;
 }
 
+.menu-setting[hidden] {
+  display: none;
+}
+
 .menu-label {
   font-weight: 500;
 }
@@ -1517,6 +1660,13 @@ body {
   opacity: 1;
   background: rgb(120 200 255 / 32%);
   border-color: rgb(160 220 255 / 70%);
+}
+
+.touch-rewind b {
+  width: 46%;
+  height: 32%;
+  background: currentcolor;
+  clip-path: polygon(50% 0, 50% 50%, 100% 0, 100% 100%, 50% 50%, 50% 100%, 0 50%);
 }
 
 .touch-knob {

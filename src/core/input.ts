@@ -220,6 +220,11 @@ export class InputRecorder {
     frame.airBrake = airBrake / QUANTIZE;
   }
 
+  /** 倒带:只留前 `length` 步。 */
+  truncate(length: number): void {
+    this.samples.length = Math.min(this.samples.length, length * 4);
+  }
+
   clear(): void {
     this.samples.length = 0;
   }
@@ -243,6 +248,15 @@ export class RecordedInput implements InputSource {
 
   get finished(): boolean {
     return this.cursor >= this.data.length;
+  }
+
+  get at(): number {
+    return this.cursor;
+  }
+
+  /** 跳到之前读到过的位置。 */
+  seek(cursor: number): void {
+    this.cursor = clamp(cursor, 0, this.data.length);
   }
 
   rewind(): void {

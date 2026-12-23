@@ -242,6 +242,14 @@ export class CarSmoke {
     this.points.visible = true;
   }
 
+  /** 数组被倒带直接改写之后重新上传。 */
+  refresh(): void {
+    this.points.visible = this.alive > 0;
+    for (const name of ['position', 'velocity', 'look']) {
+      (this.points.geometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
+    }
+  }
+
   clear(): void {
     this.life.fill(0);
     this.look.fill(0);
