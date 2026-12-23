@@ -1,5 +1,6 @@
 import {
   BoxGeometry,
+  type BufferGeometry,
   CircleGeometry,
   Color,
   CylinderGeometry,
@@ -10,6 +11,7 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
   Group,
+  type Material,
   Mesh,
   MeshBasicMaterial,
   MeshPhysicalMaterial,
@@ -21,6 +23,7 @@ import {
   TorusGeometry,
   Vector2,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   CABIN_SPAN,
   CAR_COLORS,
@@ -180,6 +183,8 @@ export function createProceduralCraft(_rng: Rng, palette: Palette): Craft {
   for (const child of group.children.slice(decalStart)) child.userData['damage'] = 'decal';
   addRearDetails(group, trim, tailLamp, tailLampRight);
 
+  mergeSmallParts(group);
+
   // 轮子是 Group、还没挂上来,不在这张表里 —— 钣金变形,轮子不动。
   const targets: DamageTarget[] = [];
   for (const child of group.children) {
@@ -246,6 +251,45 @@ export function createProceduralCraft(_rng: Rng, palette: Palette): Craft {
       });
     },
   };
+}
+
+/**
+ * 把共用同一份材质的零碎件(钣金缝、尾灯灯珠、内饰)各并成一个网格。
+ *
+ * 一台车原来 116 个网格,主画面和速度缓冲各画一遍;同场 8 台车就是一千多次绘制调用。
+ * 只并不投影、不透明、材质不会单独换掉的:前灯透镜撞碎时要单独藏,留着不动。
+ */
+function mergeSmallParts(group: Group): void {
+  const batches = new Map<string, Mesh[]>();
+  for (const child of group.children) {
+    if (!(child instanceof Mesh) || Array.isArray(child.material)) continue;
+    const material = child.material as Material;
+    child.updateMatrix();
+    if (child.castShadow || material.transparent || child.userData['separate'] === true || child.matrix.determinant() <= 0) {
+      continue;
+    }
+    const geometry = child.geometry as BufferGeometry;
+    const attributes = Object.keys(geometry.attributes).sort().join();
+    const key = `${material.uuid}|${String(child.userData['damage'])}|${attributes}|${geometry.index !== null}`;
+    const batch = batches.get(key);
+    if (batch === undefined) batches.set(key, [child]);
+    else batch.push(child);
+  }
+  for (const batch of batches.values()) {
+    const first = batch[0];
+    if (first === undefined || batch.length < 2) continue;
+    const baked = batch.map((mesh) => (mesh.geometry as BufferGeometry).clone().applyMatrix4(mesh.matrix));
+    const geometry = mergeGeometries(baked);
+    for (const part of baked) part.dispose();
+    if (geometry === null) continue;
+    const merged = new Mesh(geometry, first.material);
+    merged.userData['damage'] = first.userData['damage'];
+    for (const mesh of batch) {
+      mesh.geometry.dispose();
+      group.remove(mesh);
+    }
+    group.add(merged);
+  }
 }
 
 /**
@@ -352,6 +396,7 @@ function addPanelDetails(
       const m = new Mesh(lens, lampMaterial);
       m.position.set(sx * (p[0] - 0.02), p[1], p[2]);
       m.scale.x = sx;
+      m.userData['separate'] = true;
       lenses.push(m);
       parent.add(m);
     }

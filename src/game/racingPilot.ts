@@ -1,3 +1,4 @@
+import { FIXED_DT } from '../core/loop';
 import { clamp, lerp, normalize01 } from '../core/mathx';
 import type { InputFrame } from '../core/input';
 import { CAR, RACING_AI } from './tuning';
@@ -60,6 +61,22 @@ export class RacingPilot {
   /** 正在超哪辆、从它哪一侧(瞄点偏移的正负,0 = 没在超)。 */
   private passing: Vehicle | null = null;
   private passSide = 0;
+  /** 起步守的那条道(瞄点偏移,米),和还守几步。 */
+  private launchOffset = 0;
+  private launchSteps = 0;
+
+  /**
+   * 摆上发车格之后调一次:先守住自己那条道,跑起来再去抢线。
+   *
+   * 不守的话所有车一起步就往走线上并、互相换边超车,方向打死,前轮的抓地全耗在
+   * 转向上:头两秒只走 8 米,直线起步的车走 14 米,后面的车一头扎进来。
+   */
+  launch(vehicle: Vehicle): void {
+    this.launchOffset = -vehicle.lateral;
+    this.launchSteps = Math.round(RACING_AI.launchTime / FIXED_DT);
+    this.passing = null;
+    this.passSide = 0;
+  }
 
   drive(vehicle: Vehicle, out: InputFrame, rivals: readonly Vehicle[] = []): void {
     const { samples, spacing } = this.layout;
@@ -84,6 +101,8 @@ export class RacingPilot {
     const grip = vehicle.gripScale;
     const brakeAccel = RACING_AI.brakeAccel * this.aggression * grip * vehicle.condition.brakeScale;
     const range = RACING_AI.rivalAheadDistance + (speed * speed) / (2 * brakeAccel);
+    const launching = this.launchSteps > 0 && speed < RACING_AI.launchSpeed;
+    this.launchSteps = launching ? this.launchSteps - 1 : 0;
     const blocker = this.findBlocker(vehicle, rivals, range);
     const blockerAhead =
       blocker === null ? 0 : this.arcAhead(vehicle, blocker, this.layout.totalLength);
@@ -92,7 +111,7 @@ export class RacingPilot {
     // 前视点走 `aheadIndex()`,不在这儿再算一遍 —— 测试断言 `aimOffset()` 时
     // 用的是同一个口径,两边各算一份迟早会漂开。
     let aheadIdx = this.aheadIndex(vehicle);
-    if (blocker !== null && blockerAhead > 0 && this.canPass(vehicle, blocker, blockerAhead)) {
+    if (!launching && blocker !== null && blockerAhead > 0 && this.canPass(vehicle, blocker, blockerAhead)) {
       /*
        * 挡路车比前视点还近时,瞄点改到**挡路车旁边**。纯追踪的前视距离在
        * 低速下也有 14 米:离前车只剩 8 米时照着 16 米外的点打方向,横向挪得
@@ -112,9 +131,19 @@ export class RacingPilot {
       return;
     }
 
-    const offset = this.aimOffset(vehicle, rivals, aheadIdx, blocker);
-    const committed = blocker !== null && this.canPass(vehicle, blocker, blockerAhead);
-    this.passSide = committed ? Math.sign(offset + blocker.lateral) : 0;
+    let offset = launching
+      ? this.launchOffset
+      : this.leaveRoom(vehicle, rivals, this.aimOffset(vehicle, rivals, aheadIdx, blocker));
+    let committed = !launching && blocker !== null && this.canPass(vehicle, blocker, blockerAhead);
+    if (committed && blocker !== null && Math.abs(offset + blocker.lateral) < RACING_AI.rivalLateralGap) {
+      // 选中的那一侧已经有别的车了。换另一侧;两侧都没空就老实跟着,别往中间扎。
+      const theirs = -blocker.lateral;
+      const away = theirs + Math.sign(theirs - offset || 1) * RACING_AI.rivalPassGap;
+      const other = this.leaveRoom(vehicle, rivals, clamp(away, -this.lineRoom, this.lineRoom));
+      committed = Math.abs(other - theirs) >= RACING_AI.rivalLateralGap;
+      offset = committed ? other : this.leaveRoom(vehicle, rivals, -vehicle.lateral);
+    }
+    this.passSide = committed && blocker !== null ? Math.sign(offset + blocker.lateral) : 0;
     this.passing = committed ? blocker : null;
 
     // ── 2. 目标速度:朝前扫,取所有前方弯所允许的最小当前速度 ──
@@ -126,6 +155,10 @@ export class RacingPilot {
     // 地板:算出来的弯速可以低到把 AI 刹死在原地,而停下之后目标速度还是
     // 那个值,永远不再给油。见 `RACING_AI.minTargetSpeed` 的注释。
     targetSpeed = Math.max(targetSpeed, RACING_AI.minTargetSpeed);
+    if (targetSpeed < speed) {
+      // 该为第一个弯刹车了,起步阶段到此为止。
+      this.launchSteps = 0;
+    }
 
     // 前车限速放在地板**之后**:地板是「弯里别把自己刹死」,不能拿它去顶撞
     // 一辆停在路上的车。见 `blockerSpeedCap()`。
@@ -331,6 +364,29 @@ export class RacingPilot {
       }
     }
     return clamp(theirs + side * RACING_AI.rivalPassGap, -room, room);
+  }
+
+  /**
+   * 旁边并排着车就不往它身上靠:瞄点最多贴到离它 `sideRoom`。两边都有车就走中间。
+   *
+   * `findBlocker()` 只看前面。不看旁边的话,一排车会同时往走线上并,互相顶出去。
+   */
+  private leaveRoom(vehicle: Vehicle, rivals: readonly Vehicle[], offset: number): number {
+    const mine = -vehicle.lateral;
+    let low = -this.lineRoom;
+    let high = this.lineRoom;
+    for (const other of rivals) {
+      if (other === vehicle || Math.abs(this.arcAhead(vehicle, other, this.layout.totalLength)) > RACING_AI.sideReach) {
+        continue;
+      }
+      const theirs = -other.lateral;
+      if (theirs > mine) {
+        high = Math.min(high, theirs - RACING_AI.sideRoom);
+      } else {
+        low = Math.max(low, theirs + RACING_AI.sideRoom);
+      }
+    }
+    return low > high ? clamp((low + high) / 2, -this.lineRoom, this.lineRoom) : clamp(offset, low, high);
   }
 
   /**

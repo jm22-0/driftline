@@ -72,6 +72,14 @@ export class HudBoard {
     this.setVisible(false);
   }
 
+  /**
+   * 表上现在写的名次。车顶名牌读这个而不是即时名次:表有迟滞,各读各的,
+   * 两车并排时同一台车会在画面上同时写着 6 和 7。
+   */
+  placeOf(index: number): number {
+    return this.order.indexOf(index) + 1;
+  }
+
   update(standings: Standings | null, speedOf: (index: number) => number): void {
     this.frames++;
     const size = standings?.rows.length ?? 0;

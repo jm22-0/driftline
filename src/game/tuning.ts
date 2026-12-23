@@ -1554,11 +1554,11 @@ export const RACE_FORMAT = {
   /**
    * 同场对手车数量。
    *
-   * 3 辆(算上玩家共 4 辆)。再多两个问题:每辆车都要一套四轮 raycast +
-   * 轮胎求解,`test:visual` 那条 SwiftShader 软渲染回路本来就慢;而且赛道
-   * 半宽只有 7.5 米,发车队形排不下更多列还不打架。
+   * 7 辆(算上玩家共 8 辆)。原来是 3 辆,怕物理太贵、发车排不下。量过:8 台车连同
+   * 对手的驾驶逻辑,Node 里每步 0.42~0.49 ms;发车是两两一排往后加排,不占更多宽度。
+   * 车少的时候开出去几个弯就只剩自己一个人。
    */
-  rivalCount: 3,
+  rivalCount: 7,
   /**
    * 发车队形:同一排两辆车的横向间距(米),以及前后排的纵向间距(米)。
    *
@@ -1790,10 +1790,10 @@ export const RACING_AI = {
    * 对手之间的难度递减步长:第 i 号对手用 `defaultAggression - i × 这个值`。
    *
    * 全场同速会变成一列火车,谁也超不了谁。拉开档次之后才会有名次变化,
-   * 也更像真实的排位差距。赛道有了刹车区之后弯速拉开了,最快和最慢的对手一圈差十来秒:
+   * 也更像真实的排位差距。7 辆从 1.4 排到 0.8,首尾的档次和原来 3 辆时差不多:
    * 不会刹车的人垫底,会一点的能和后面的争,开顺了才碰得到第一。
    */
-  aggressionSpread: 0.22,
+  aggressionSpread: 0.1,
   /**
    * 目标速度的**下限**(m/s)。没有它 AI 会把自己刹死在原地。
    *
@@ -1851,6 +1851,9 @@ export const RACING_AI = {
   brakePerSpeed: 0.55,
   pedalHold: 0.2,
   coastBand: 0.4,
+  /** 起步守自己那条道,守到这个车速(m/s),最多守这么久(秒)。见 `RacingPilot.launch()`。 */
+  launchSpeed: 45,
+  launchTime: 9,
   /** 转向越多、油门给得越少(牵引力控制)。比 Autopilot 的 0.5 温和,那个太保守。 */
   tractionCut: 0.3,
   /*
@@ -1923,6 +1926,9 @@ export const RACING_AI = {
   /** 正在超的车横向离开多远(米)才算超出去了;选定一侧后最多允许挤多少(米)还不换边。 */
   rivalPassHold: 6,
   passSqueeze: 1,
+  /** 前后差不到 `sideReach` 米算并排(车长 4.4 米),横向至少给它留 `sideRoom` 米(车宽 1.9 米)。 */
+  sideReach: 6,
+  sideRoom: 2.7,
   /**
    * 「追不上前车」限速里留的跟车距离(米,车头到车头)。车长 4.2 米,
    * 留 8 米是贴着但不碰,见 `RacingPilot.blockerSpeedCap()`。
@@ -2537,4 +2543,116 @@ export const DRIVING_LINE = {
   go: [0.05, 0.42, 0.95],
   coast: [0.95, 0.6, 0.03],
   brake: [0.95, 0.04, 0.02],
+} as const;
+
+/**
+ * 对手车的引擎声(`audio/rivals.ts`)。音量是拿玩家引擎的响度标定的:并排时
+ * 听得很清楚,但比自己的车轻几个 dB。
+ */
+export const RIVAL_SOUND = {
+  /** 同时出声的车数。再多就是一团嗡嗡,分不出方位。 */
+  voices: 3,
+  /** 这么远以外完全听不见(米);`fadeFrom` 起开始往零收。 */
+  range: 120,
+  fadeFrom: 60,
+  /** 这么近以内算并排,音量不再涨(米);之后按 (near / d)^rolloff 衰减。 */
+  near: 4,
+  rolloff: 0.8,
+  gain: 0.45,
+  /** 收油时相对踩油的音量与亮度。 */
+  coastGain: 0.6,
+  coastCutoff: 0.6,
+  /** 低通截止(Hz):越远越闷。 */
+  cutoffNear: 6500,
+  cutoffFar: 800,
+  /** 每个声部的音高偏一点:和玩家同型号同转速时叠在一起会有梳状的相位感。 */
+  detune: [0.955, 1.045, 0.915],
+  /** 声像最多偏到多少;`panSoftness`(米)让贴得很近的车不会瞬间从左跳到右。 */
+  panWidth: 0.9,
+  panSoftness: 3,
+  /** 多普勒:声速(m/s)与变调上限(比例)。 */
+  soundSpeed: 343,
+  dopplerLimit: 0.08,
+  /** 换车的迟滞:新车要近出这么多米、且不到原来的这个比例,声部拿到手后至少留这么久。 */
+  swapMetres: 6,
+  swapRatio: 0.8,
+  holdSeconds: 0.6,
+  /** 换车前先淡出这么久。 */
+  releaseSeconds: 0.15,
+  smoothing: 0.05,
+  /** 循环缓冲渲染后归一到的均方根。 */
+  loopRms: 0.22,
+  /** 缓冲里直达声相对排气共振的比例,和高通拐点(Hz)。 */
+  direct: 0.25,
+  highpass: 140,
+} as const;
+
+/** 观众声(`audio/crowd.ts`):一段人群底噪 + 一段欢呼,都在构造时合成。 */
+export const CROWD_SOUND = {
+  /** 人声的能量在 3 kHz 以下,用低采样率渲染省一半时间。 */
+  sampleRate: 22050,
+  /** 两段循环长度不同,叠起来才不容易听出重复。 */
+  bedSeconds: 3.7,
+  cheerSeconds: 2.9,
+  bedGrains: 180,
+  cheerGrains: 70,
+  /** 元音的三个共振峰(Hz)。 */
+  vowels: [
+    [730, 1090, 2440],
+    [530, 1840, 2480],
+    [570, 840, 2410],
+    [400, 920, 2240],
+    [660, 1720, 2410],
+  ],
+  formantBandwidth: [90, 130, 200],
+  formantGain: [1, 0.7, 0.35],
+  /** 嗓音基频(Hz)、时长(秒):闲聊 / 喊叫。 */
+  bedPitch: [110, 320],
+  bedDuration: [0.15, 0.6],
+  cheerPitch: [220, 560],
+  cheerDuration: [0.4, 1.2],
+  /** 气声(噪声)占声源的比例。 */
+  breath: 0.6,
+  /** 底下那层"哗"声的频带(Hz)与它相对人声的均方根比例。 */
+  washLow: 350,
+  washHigh: 2400,
+  wash: 0.45,
+  loopRms: 0.16,
+
+  /** 离观众多近算贴着(米),多远完全听不见。 */
+  nearMetres: 18,
+  farMetres: 110,
+  /** 一个 `cell` 米见方的格子里站够这么多人就算"大看台"。 */
+  cellMetres: 24,
+  fullPeople: 45,
+  /** 大看台和弯道看台:沿赛道每隔几米放一个声源点,离路肩外缘多远。 */
+  standStep: 12,
+  standOffset: 6,
+
+  bedGain: 0.17,
+  /** 兴奋时底噪再抬高的比例。 */
+  bedLift: 0.6,
+  cheerGain: 0.32,
+  /** 音量平滑(秒):欢呼起得快、落得慢。 */
+  bedSmoothing: 0.25,
+  attackSmoothing: 0.18,
+  releaseSmoothing: 0.6,
+
+  /** 兴奋值的衰减时间常数(秒)。 */
+  excitementDecay: 2.2,
+  /** 高速掠过大看台:贴近度超过 `passOn` 触发一次,掉到 `passOff` 以下才重新上膛。 */
+  passOn: 0.6,
+  passOff: 0.3,
+  passSpeed: 25,
+  fullSpeed: 60,
+  passBoost: 0.75,
+  /** 一直开在人群前面时的底噪兴奋度。 */
+  sustain: 0.2,
+  /** 在观众面前超车。 */
+  overtakeBoost: 0.8,
+  overtakeCooldown: 3,
+  overtakeCloseness: 0.25,
+  overtakeSpeed: 8,
+  /** 过线。最后一圈给满。 */
+  lapBoost: 0.75,
 } as const;

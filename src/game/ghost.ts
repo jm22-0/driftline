@@ -7,8 +7,9 @@ import { normalize01 } from '../core/mathx';
 import type { GroundQuery } from './groundQuery';
 import { Physics } from './physics';
 import { Race } from './race';
+import { gridPose } from './startGrid';
 import type { TrackLayout } from './trackLayout';
-import { CRAFT, GHOST, REFERENCE_TOP_SPEED } from './tuning';
+import { CRAFT, GHOST, RACE_FORMAT, REFERENCE_TOP_SPEED } from './tuning';
 import { rollAt } from './wheelView';
 import { Vehicle } from './vehicle';
 
@@ -76,7 +77,7 @@ export class Ghost {
   }
 
   /**
-   * 从起跑线重新开始这一圈的回放。**由玩家的圈计时驱动**(玩家每次跨过
+   * 从玩家的发车位重新开始这一圈的回放。**由玩家的圈计时驱动**(玩家每次跨过
    * 起跑线,幽灵也重新起跑),这样两车在视觉上是「同时出发」的,而不是
    * 幽灵按自己的节奏无限循环。
    */
@@ -85,12 +86,9 @@ export class Ghost {
     // `Vehicle.reset()` 不清车况。不清的话幽灵撞过一次,损伤一圈圈叠下去,
     // 带着跑偏和掉动力重放同一段输入,越跑越歪。
     this.vehicle.condition.reset();
-    const start = this.layout.samples[0];
-    if (start !== undefined) {
-      this.vehicle.reset(start.x, start.z, Math.atan2(start.tangentX, start.tangentZ));
-    } else {
-      this.vehicle.reset();
-    }
+    // 必须和 `World.spawnAtStart()` 摆玩家的位置逐位一致,录的输入才对得上。
+    const start = gridPose(this.layout, RACE_FORMAT.rivalCount);
+    this.vehicle.reset(start.x, start.z, start.yaw);
     this.race.reset();
     this.prevPosition.copy(this.vehicle.position);
     this.prevOrientation.copy(this.vehicle.orientation);

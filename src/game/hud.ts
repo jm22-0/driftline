@@ -127,7 +127,7 @@ export class Hud {
     this.root.id = 'readout';
     this.board = new HudBoard(colors);
     this.speedOf = (index) => this.frame?.cars[index]?.groundSpeed ?? 0;
-    this.placeOf = (index) => this.frame?.standings?.rows[index]?.position ?? 0;
+    this.placeOf = (index) => this.board.placeOf(index);
 
     // 绑定赛道 seed 到 race 实例以加载历史成绩
     if (race !== null) {

@@ -25,6 +25,7 @@ import { pitRowIndex, type PitLane } from '../game/pitLane';
 import type { Palette } from './palette';
 import type { SurroundingsPlan } from './surroundings';
 import { createCrowd, planCrowd } from './crowd';
+import { crowdSources } from './crowdSources';
 import { createGrass } from './grass';
 
 /**
@@ -635,6 +636,8 @@ export function createLandscape(
   const group = new Group();
   group.name = 'landscape';
   const crowd = planCrowd(course, pit, buildings);
+  // 给声音用(`findCrowdSources`),省得再规划一遍。
+  group.userData['crowdSources'] = crowdSources(course, pit, crowd);
   group.add(createTrees(course, palette, buildings, crowd.zones));
   group.add(createFences(course, pit));
   group.add(createCrowd(course, crowd));

@@ -642,6 +642,22 @@ describe('车头名牌', () => {
     expect(Number(shown[0]?.style['opacity'])).toBeGreaterThan(Number(shown[1]?.style['opacity']));
     hud.dispose();
   });
+
+  it('名牌上的名次和排名表一致,并排互换时也不打架', () => {
+    const container = document.createElement('div');
+    const hud = new Hud(container, 1, null, null, null);
+    const tags = [tag(0, 0), tag(20, 100), tag(30, 500)];
+    const places = (): string[] =>
+      (container.querySelector('.hud-tags') as unknown as MockNode).children
+        .filter((n) => !n.hidden)
+        .map((n) => n.children[0]?.textContent ?? '');
+    hud.update(makeFrame({ cars: cars.slice(0, 3), standings: makeStandings([100, 300, 299]), tags }));
+    expect(places()).toEqual(['1', '2']);
+    // 差距在门槛以内:表还没换,名牌也不能先换。
+    hud.update(makeFrame({ cars: cars.slice(0, 3), standings: makeStandings([100, 300, 300.5]), tags }));
+    expect(places()).toEqual(['1', '2']);
+    hud.dispose();
+  });
 });
 
 describe('赛制显示(M7)', () => {
