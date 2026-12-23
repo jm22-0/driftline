@@ -546,7 +546,8 @@ test.describe.serial('逐物体运动模糊真的把轮辐糊平了', () => {
    * "上一帧矩阵"全是第一个网格的。画面上轮子照样糊,只是幅度不对。
    */
   const spokeContrast = async (page: Page, extra: string): Promise<number> => {
-    await page.goto(`${BASE_URL}?test=1&seed=42${extra}`, { waitUntil: 'load' });
+    // 空场地:赛道上有 7 台对手,起步的路线和高低一变,框就从轮辋滑到轮拱上去了。
+    await page.goto(`${BASE_URL}?test=1&seed=42&course=flat${extra}`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__DRIFTLINE_TEST__ !== undefined);
     await page.evaluate(async () => {
       await window.__DRIFTLINE_TEST__!.ready;
@@ -565,8 +566,8 @@ test.describe.serial('逐物体运动模糊真的把轮辐糊平了', () => {
       // 只框住后轮那个圆盘,一点富余都不留 —— 框大了量到的是车身边缘和路面。
       // 坐标是拿局部放大截图量出来的;换车模(第八十六节)之后重量过一次,
       // 只框轮辋,不含轮拱边缘 —— 轮拱是静止的高对比边,框进来会淹掉轮辐。
-      const rx = 703;
-      const ry = 356;
+      const rx = 696;
+      const ry = 364;
       const rw = 9;
       const rh = 13;
       scratch.width = rw;
@@ -615,6 +616,7 @@ test.describe.serial('逐物体运动模糊真的把轮辐糊平了', () => {
     const on = await spokeContrast(page, '');
     // 实测 37.4 → 20.2。阈值留足余量:要拦的是"完全没生效"和"幅度被钉住",
     // 不是把某个具体数字钉死。
+    console.log(`轮辐对比度 关 ${off.toFixed(2)} → 开 ${on.toFixed(2)}`);
     expect(on, `开=${on.toFixed(2)} 关=${off.toFixed(2)}`).toBeLessThan(off * 0.75);
     expect(problems).toEqual([]);
   });
