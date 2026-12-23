@@ -21,6 +21,7 @@ import {
   LOOSE_GROUND,
   TIRE,
   TIRE_WALL,
+  WALL_HIT,
   TRACTION,
   VEHICLE,
 } from './tuning';
@@ -1061,7 +1062,7 @@ export class Vehicle {
     scratch.z -= s.vz;
     const bumpFromForward = scratch.dot(chassisForward);
     const bumpFromLeft = scratch.dot(chassisLeft);
-    this.resolveWall(dt);
+    this.resolveWall();
 
     /*
      * 车况放在 `resolveWall()` **之后**:损伤要读这一帧的 `wallNormalSpeed`,
@@ -1230,9 +1231,9 @@ export class Vehicle {
    * 就是 ∓外缘半宽。
    *
    * 车身占多宽按**朝向**算(`wallReach()`):只看半宽的话,车头正对着墙能扎进去
-   * 一米多。冲量仍然只作用在质心、不产生力矩,撞完车头朝哪还是由轮胎决定。
+   * 一米多。冲量作用在碰到墙的那一点(`hitWall()`)。
    */
-  private resolveWall(dt: number): void {
+  private resolveWall(): void {
     const lateral = this.hit.lateral;
     if (!Number.isFinite(lateral)) {
       this.wallImpact = 0;
@@ -1298,42 +1299,104 @@ export class Vehicle {
       return;
     }
 
-    // 轮胎墙(第八十五节)弹得少、拖得多;混凝土墙照旧,逐位不变。
-    const soft = wall > 0 ? this.hit.softRight : this.hit.softLeft;
-    this.wallSoft = soft;
-    const restitution = 1 + (soft ? TIRE_WALL.restitution : CAR.wallRestitution);
-    const wallFriction = soft ? TIRE_WALL.friction : CAR.wallFriction;
-    this.velocity.addScaledVector(scratch, -inwardSpeed * restitution);
-
-    // 护墙摩擦力: 沿车身前进方向阻尼速度与偏航角速度
-    const fwdSpeed = this.velocity.dot(chassisForward);
-    this.velocity.addScaledVector(
-      chassisForward,
-      -fwdSpeed * Math.min(1, wallFriction * 10 * dt),
-    );
-    const dampedWy = s.wy * Math.max(0, 1 - wallFriction * 10 * dt);
-
-    this.physics.setVelocity(
-      this.body,
-      this.velocity.x,
-      this.velocity.y,
-      this.velocity.z,
-      s.wx,
-      dampedWy,
-      s.wz,
-    );
+    this.wallSoft = wall > 0 ? this.hit.softRight : this.hit.softLeft;
+    // 墙在走廊内侧方向 `scratch` 的反面。
+    this.wallFromForward = -scratch.dot(chassisForward);
+    this.wallFromLeft = -scratch.dot(chassisLeft);
+    const speed = this.velocity.length() || 1;
+    const closing = this.hitWall(scratch.x, scratch.z);
 
     this.field.sample(this.position.x, this.position.z, this.hit);
     this.lateral = this.hit.lateral;
     this.onTrack = this.hit.onTrack;
     this.inPit = this.hit.inPit;
 
-    const speed = this.velocity.length() || 1;
-    // 墙在走廊内侧方向 `scratch` 的反面。
-    this.wallFromForward = -scratch.dot(chassisForward);
-    this.wallFromLeft = -scratch.dot(chassisLeft);
-    this.wallImpact = Math.min(1, -inwardSpeed / speed) * -inwardSpeed;
-    this.wallNormalSpeed = -inwardSpeed;
+    this.wallImpact = Math.min(1, closing / speed) * closing;
+    this.wallNormalSpeed = closing;
+  }
+
+  /**
+   * 撞墙的冲量,作用在碰到墙的那一点上。`(nx, nz)` 是指向走廊内侧的法线。
+   *
+   * 返回折算成「整车正撞」的闭合速度(m/s):车角斜着擦上去时,只有一部分质量顶在墙上,
+   * 其余的动能变成转动,钣金吃到的没有那么多。损伤和撞击声都看它。
+   */
+  private hitWall(nx: number, nz: number): number {
+    const s = this.state;
+    const mass = this.appliedMass;
+    const inertia = (mass / 12) * (CAR.bodyWidth ** 2 + CAR.bodyLength ** 2);
+    const fx = chassisForward.x;
+    const fz = chassisForward.z;
+    const lx = chassisLeft.x;
+    const lz = chassisLeft.z;
+    const ahead = this.wallFromForward;
+    const aside = this.wallFromLeft;
+    const central = -(this.velocity.x * nx + this.velocity.z * nz);
+
+    const crush = Math.min(WALL_HIT.crushMax, WALL_HIT.crushBase + WALL_HIT.crushPerSpeed * central);
+    contactOffset(ahead, aside, this.wallSoft ? crush + TIRE_WALL.depth * 0.15 : crush, wallContact);
+    // 受力点沿墙的那一半力臂随撞击变狠而缩短,见 `WALL_HIT.spreadSpeed`。
+    const spread = 1 / (1 + Math.max(0, central) / WALL_HIT.spreadSpeed);
+    const slide = (wallContact.left * ahead - wallContact.forward * aside) * (spread - 1);
+    wallContact.forward -= slide * aside;
+    wallContact.left += slide * ahead;
+    const rx = fx * wallContact.forward + lx * wallContact.left;
+    const rz = fz * wallContact.forward + lz * wallContact.left;
+
+    // 绕 Y 转的刚体,点 r 的速度是 v + ω × r = v + ω(r_z, −r_x)。
+    const armN = rz * nx - rx * nz;
+    const intoWall = -(this.velocity.x * nx + this.velocity.z * nz + s.wy * armN);
+    if (intoWall <= 0) {
+      return 0;
+    }
+
+    const part = Math.abs(ahead);
+    const end = ahead > 0 ? WALL_HIT.front : WALL_HIT.rear;
+    const zone = (a: number, b: number): number => lerp(a, b, part * part);
+    const e0 = this.wallSoft ? TIRE_WALL.restitution : zone(WALL_HIT.side.restitution, end.restitution);
+    const v0 = zone(WALL_HIT.side.softening, end.softening);
+    const restitution = e0 / (1 + (intoWall / v0) ** 2);
+    const grip = this.wallSoft
+      ? TIRE_WALL.friction
+      : zone(WALL_HIT.side.friction, end.friction) *
+        lerp(1, WALL_HIT.slideKeep, Math.min(1, Math.abs(this.velocity.x * nz - this.velocity.z * nx) / WALL_HIT.slideSpeed));
+
+    const inverseN = 1 / mass + (armN * armN) / inertia;
+    const push = ((1 + restitution) * intoWall) / inverseN;
+    let wy = s.wy + (push * armN) / inertia;
+    this.velocity.x += (push / mass) * nx;
+    this.velocity.z += (push / mass) * nz;
+
+    // 刮擦:最多把接触点沿墙的滑动刹停,再大也不会倒着推。
+    const tx = nz;
+    const tz = -nx;
+    const armT = rz * tx - rx * tz;
+    const sliding = this.velocity.x * tx + this.velocity.z * tz + wy * armT;
+    const stop = Math.abs(sliding) / (1 / mass + (armT * armT) / inertia);
+    const drag = -Math.sign(sliding) * Math.min(grip * push, stop);
+    wy += (drag * armT) / inertia;
+    this.velocity.x += (drag / mass) * tx;
+    this.velocity.z += (drag / mass) * tz;
+
+    const spinLimit = Math.max(Math.abs(s.wy), WALL_HIT.spinMax);
+    wy = clamp(wy, -spinLimit, spinLimit);
+
+    // 接触点在质心下面,冲量会把车头往下按、车尾翘起来(撞侧面则是侧倾)。
+    const jx = push * nx + drag * tx;
+    const jz = push * nz + drag * tz;
+    const tilt = Math.hypot(jx, jz) * (WALL_HIT.height / inertia);
+    const k = tilt > 0 ? ((WALL_HIT.height / inertia) * Math.min(1, WALL_HIT.tiltMax / tilt)) : 0;
+
+    this.physics.setVelocity(
+      this.body,
+      this.velocity.x,
+      this.velocity.y,
+      this.velocity.z,
+      s.wx - jz * k,
+      wy,
+      s.wz + jx * k,
+    );
+    return intoWall / Math.sqrt(inverseN * mass);
   }
 }
 
@@ -1351,6 +1414,49 @@ export function wallReach(noseToWall: number): number {
     reach = Math.max(reach, half * across + z * along);
   }
   return reach;
+}
+
+/** 撞墙接触点在车身坐标里的位置(米)。每帧路径上,复用。 */
+const wallContact = { forward: 0, left: 0 };
+
+/**
+ * 和墙贴上的那一段车身,取离质心最近的一点作为受力点,写进 `out`。
+ *
+ * `ahead` / `aside` 是墙的方向在车头、车左上的分量,`crush` 是压溃深度:轮廓上离墙最近
+ * 的点往里这么深都算贴上。整条侧面或整个车头贴上时受力点正对质心,车不转;只碰到一个角
+ * 时就落在那个角上。两者之间是连续的,角度差一点点不会突然换一种撞法。
+ */
+export function contactOffset(ahead: number, aside: number, crush: number, out: { forward: number; left: number }): void {
+  let reach = Number.NEGATIVE_INFINITY;
+  let forward = 0;
+  let left = 0;
+  for (const [half, z] of CAR.wallOutline) {
+    const x = aside < 0 ? -half : half;
+    const d = z * ahead + x * aside;
+    if (d > reach) {
+      reach = d;
+      forward = z;
+      left = x;
+    }
+  }
+  // 沿墙方向的坐标:最深点在 t0,贴上的一段是 [lo, hi]。
+  const t0 = left * ahead - forward * aside;
+  let lo = t0;
+  let hi = t0;
+  for (const [half, z] of CAR.wallOutline) {
+    for (let side = -1; side <= 1; side += 2) {
+      const x = half * side;
+      const share = 1 - (reach - (z * ahead + x * aside)) / crush;
+      if (share > 0) {
+        const t = t0 + (x * ahead - z * aside - t0) * share;
+        lo = Math.min(lo, t);
+        hi = Math.max(hi, t);
+      }
+    }
+  }
+  const t = clamp(0, lo, hi);
+  out.forward = reach * ahead - t * aside;
+  out.left = reach * aside + t * ahead;
 }
 
 function makeWheel(
