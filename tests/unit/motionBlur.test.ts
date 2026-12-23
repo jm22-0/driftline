@@ -1,5 +1,14 @@
-import { BoxGeometry, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, ShaderMaterial } from 'three';
-import type { BufferGeometry, Camera, Group, Material, Scene, WebGLRenderer } from 'three';
+import {
+  BoxGeometry,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  Scene,
+  ShaderMaterial,
+  Texture,
+} from 'three';
+import type { BufferGeometry, Camera, Group, Material, WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import { MotionBlurShader, motionBlurStrength } from '../../src/gfx/motionBlur';
 import {
@@ -216,6 +225,31 @@ describe('VelocityBuffer.remember()', () => {
     mesh.updateMatrixWorld();
     expect(prevMatrixSeenBy(mesh).equals(mesh.matrixWorld)).toBe(true);
     buffer.dispose();
+  });
+});
+
+describe('VelocityBuffer.render()', () => {
+  it('不画天空背景 —— three 画背景不看图层,画进来整屏都会被当成会动的物体糊掉', () => {
+    const scene = new Scene();
+    const sky = new Texture();
+    scene.background = sky;
+    const backgrounds: unknown[] = [];
+    const renderer = {
+      getRenderTarget: () => null,
+      setRenderTarget: () => undefined,
+      getViewport: () => undefined,
+      setViewport: () => undefined,
+      getClearColor: () => undefined,
+      getClearAlpha: () => 1,
+      setClearColor: () => undefined,
+      clear: () => undefined,
+      render: (drawn: Scene) => backgrounds.push(drawn.background),
+    } as unknown as WebGLRenderer;
+    new VelocityBuffer().render(renderer, scene, new PerspectiveCamera());
+    expect(backgrounds).toEqual([null]);
+    // 主画面还要画天空,必须还回去。
+    expect(scene.background).toBe(sky);
+    expect(scene.overrideMaterial).toBeNull();
   });
 });
 

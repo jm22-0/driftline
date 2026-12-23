@@ -254,6 +254,7 @@ export class VelocityBuffer {
   render(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
     const savedTarget = renderer.getRenderTarget();
     const savedOverride = scene.overrideMaterial;
+    const savedBackground = scene.background;
     const savedMask = camera.layers.mask;
     renderer.getViewport(this.savedViewport);
     renderer.getClearColor(this.savedClearColor);
@@ -276,6 +277,12 @@ export class VelocityBuffer {
 
     camera.layers.set(MOVING_LAYER);
     scene.overrideMaterial = this.material;
+    /*
+     * 天空照片是 `scene.background`,three 画它时**不看图层**(`layers.enableAll()`),
+     * 还会给它套上 `overrideMaterial`:整屏都被写成「会动的物体」,速度是乱的。
+     * 车速一过启动线整个画面就糊掉,HANDOFF 第一百一十一节。
+     */
+    scene.background = null;
     renderer.setRenderTarget(this.target);
     // 清成全 0:alpha=0 就是「这里没有会动的东西」,模糊那一级据此跳过。
     renderer.setClearColor(0x000000, 0);
@@ -283,6 +290,7 @@ export class VelocityBuffer {
     renderer.render(scene, camera);
 
     scene.overrideMaterial = savedOverride;
+    scene.background = savedBackground;
     camera.layers.mask = savedMask;
     renderer.setRenderTarget(savedTarget);
     renderer.setViewport(this.savedViewport);
