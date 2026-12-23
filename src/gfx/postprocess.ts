@@ -3,6 +3,7 @@ import {
   type PerspectiveCamera,
   type Scene,
   Vector2,
+  type Vector4,
   type WebGLRenderer,
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -21,13 +22,15 @@ import {
   VelocityBuffer,
   objectMotionStrength,
 } from './objectMotionBlur';
+import { HeatHazeShader } from './heatHaze';
 import { prefersReducedMotion } from '../core/reducedMotion';
 
 /** 可单独开关的环节。`?post=` 按名字启用,量各级成本、诊断画面问题都靠它。 */
-export type PostStage = 'ao' | 'motion' | 'objmotion' | 'bloom' | 'smaa' | 'vignette';
+export type PostStage = 'ao' | 'haze' | 'motion' | 'objmotion' | 'bloom' | 'smaa' | 'vignette';
 
 export const ALL_STAGES: readonly PostStage[] = [
   'ao',
+  'haze',
   'motion',
   'objmotion',
   'bloom',
@@ -54,6 +57,7 @@ export const ALL_STAGES: readonly PostStage[] = [
  * 代码留着不删:M5 的隧道段一进来,遮蔽关系就有了,那时把 'ao' 加回默认即可。
  */
 export const DEFAULT_STAGES: readonly PostStage[] = [
+  'haze',
   'motion',
   'objmotion',
   'bloom',
@@ -82,6 +86,7 @@ export class Postprocess {
   private readonly renderPass: RenderPass;
   private readonly gtao: GTAOPass | null = null;
   private readonly bloom: UnrealBloomPass | null = null;
+  private readonly haze: ShaderPass | null = null;
   private readonly motion: ShaderPass | null = null;
   private readonly objectMotion: ShaderPass | null = null;
   private readonly velocity: VelocityBuffer | null = null;
@@ -125,6 +130,15 @@ export class Postprocess {
       this.composer.addPass(gtao);
       this.effects.push(gtao);
       this.gtao = gtao;
+    }
+
+    // 热浪是光线进镜头之前的折射,所以排在曝光(动态模糊)之前。
+    if (enabled.has('haze')) {
+      const haze = new ShaderPass(HeatHazeShader);
+      haze.enabled = false;
+      this.composer.addPass(haze);
+      this.effects.push(haze);
+      this.haze = haze;
     }
 
     /*
@@ -264,6 +278,22 @@ export class Postprocess {
     setNumberUniform(pass, 'strength', strength);
     const focus = pass.uniforms['focus']?.value as Vector2 | undefined;
     focus?.set(focusX, focusY);
+  }
+
+  /** 每帧喂一次热浪的位置(见 `CarEffects.haze`)。一处都没有时整级关掉。 */
+  setHeatHaze(spots: readonly Vector4[], time: number): void {
+    const pass = this.haze;
+    if (pass === null || !this.effectsOn) return;
+    const slots = pass.uniforms['spots']?.value as Vector4[] | undefined;
+    pass.enabled = false;
+    for (let i = 0; i < spots.length; i++) {
+      const spot = spots[i];
+      if (spot === undefined) continue;
+      slots?.[i]?.copy(spot);
+      if (spot.w > 0) pass.enabled = true;
+    }
+    setNumberUniform(pass, 'time', time);
+    setNumberUniform(pass, 'aspect', this.width / this.height);
   }
 
   /**

@@ -3,13 +3,15 @@ import {
   Quaternion,
   Scene,
   Vector3,
+  type Vector4,
   type WebGLRenderer,
 } from 'three';
 import { type InputFrame, InputRecorder, createInputFrame } from '../core/input';
 import { rollAt } from './wheelView';
 import { Rng } from '../core/rng';
-import { rivalStyle } from '../gfx/carStyles';
+import { PLAYER_STYLE, rivalStyle } from '../gfx/carStyles';
 import { type Craft, createCraft } from '../gfx/craft';
+import { CarEffects, brakeGlow } from '../gfx/carEffects';
 import { CarSmoke } from '../gfx/carSmoke';
 import { FIXED_DT } from '../core/loop';
 import type { Color, Object3D } from 'three';
@@ -168,6 +170,11 @@ export class World {
   private readonly rivalCrafts: Craft[] = [];
   /** 车损冒烟:0 = 玩家,之后依次是对手。 */
   private readonly smokes: CarSmoke[] = [];
+  /** 胎烟、火花、回火、胎印这些实时特效。车造好、天气定了之后才有。 */
+  private effects: CarEffects | null = null;
+  private readonly cars: Vehicle[] = [];
+  private readonly crafts: Craft[] = [];
+  private readonly controls: InputFrame[] = [];
   /** 每辆车的漆色,玩家在第 0 个。HUD 用它让排名表、小地图和画面上的车对得上。 */
   readonly liveries: Color[] = [];
   private readonly rivalInputs: InputFrame[] = [];
@@ -300,6 +307,18 @@ export class World {
     for (const rival of this.rivals) {
       rival.setWeather(this.weather);
     }
+    this.cars.push(this.vehicle, ...this.rivals);
+    this.crafts.push(this.craft, ...this.rivalCrafts);
+    this.controls.push(this.input, ...this.rivalInputs);
+    const [r, g, b] = palette.terrainSurface.base;
+    this.effects = new CarEffects(
+      [PLAYER_STYLE, ...this.rivals.map((_, i) => rivalStyle(i))],
+      // 扬在空中的是最细最干的那层土,比地面亮。
+      [r * 0.8 + 0.16, g * 0.8 + 0.14, b * 0.8 + 0.11],
+      this.weather.damp,
+      this.atmosphere.sunDirection,
+    );
+    this.scene.add(this.effects.group);
     this.startLamps = findStartLamps(trackMesh);
     if (trackMesh !== null) {
       applyTrackDamp(trackMesh, this.weather.damp);
@@ -327,6 +346,7 @@ export class World {
   /** 把载具放到起跑线,车头朝赛道前进方向。平地场景就是原点朝 +Z。 */
   spawnAtStart(): void {
     for (const smoke of this.smokes) smoke.clear();
+    this.effects?.clear();
     this.race?.reset();
     this.recorder.clear();
     this.ghost?.restartLap();
@@ -574,6 +594,13 @@ export class World {
     this.chase.update(this.vehicle, dt);
     this.cockpitCamera.update(this.vehicle, dt);
     this.updateSmoke(dt);
+    if (!countingDown) this.effects?.update(dt, this.cars, this.controls);
+  }
+
+  /** 这一帧画面上哪几处有热浪。`present()` 之后调。 */
+  heatHaze(): readonly Vector4[] {
+    this.effects?.locateHaze(this.camera, this.crafts, this.cars);
+    return this.effects?.haze ?? [];
   }
 
   /** 玩家沿车头方向的车速(m/s),倒着走是负的。 */
@@ -787,6 +814,8 @@ export class World {
     this.craft.group.quaternion.copy(shownOrientation);
     this.craft.setDamage(this.vehicle.condition.zones);
     for (const smoke of this.smokes) smoke.present(alpha, FIXED_DT);
+    this.effects?.present(alpha, FIXED_DT, this.vehicle.velocity);
+    this.craft.setBrakeGlow(brakeGlow(this.vehicle));
     // 尾焰要油门和速度都满才到全亮:光有油门(起步)或光有速度(松手滑行)
     // 都只是半亮,踩着油门冲刺才烧起来。
     this.craft.setThrust(
@@ -827,6 +856,7 @@ export class World {
       craft.group.position.copy(rivalShownPosition);
       craft.group.quaternion.copy(rivalShownOrientation);
       craft.setDamage(rival.condition.zones);
+      craft.setBrakeGlow(brakeGlow(rival));
       craft.setThrust(
         input.throttle * CRAFT.thrustThrottleWeight +
           normalize01(rival.groundSpeed, 0, REFERENCE_TOP_SPEED) * CRAFT.thrustSpeedWeight,

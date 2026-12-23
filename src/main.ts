@@ -35,6 +35,7 @@ import {
   readTelemetry as readVehicleTelemetry,
   setTelemetryEnabled,
 } from './game/diagnostics';
+import { SCENE_MOTION } from './gfx/sceneMotion';
 import { ALL_STAGES, DEFAULT_STAGES, type PostStage, Postprocess } from './gfx/postprocess';
 import { AudioDirector } from './audio/director';
 import { findCrowdSources } from './gfx/crowdSources';
@@ -548,6 +549,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       const speed01 = normalize01(speed, 0, REFERENCE_TOP_SPEED);
       post.setMotionBlur(speed01, focusX, focusY, alignment);
       post.setObjectMotionBlur(speed01);
+      post.setHeatHaze(world.heatHaze(), SCENE_MOTION.time.value);
       draw();
       touch?.present();
       if (!painted) {
