@@ -71,24 +71,33 @@ export interface CarStyle {
   readonly face: readonly Graphic[];
   readonly back: readonly Graphic[];
   /** 侧面的黑色件或进气口 [z, 离地高度]。 */
-  readonly vents: readonly { readonly part: Part; readonly shape: Line; readonly round?: number }[];
-  readonly wing: 'none' | 'gt' | 'roof';
+  readonly vents: readonly { readonly part: Part; readonly shape: Line; readonly round?: number; readonly recess: number }[];
+  readonly wing: 'none' | 'gt' | 'deck' | 'roof';
   /** 前唇、侧裙这类赛道套件。 */
   readonly splitter: boolean;
   readonly exhaust: { readonly x: readonly number[]; readonly height: number; readonly radius: number };
   readonly wheel: {
-    readonly spokes: number;
-    /** 一组两根细辐条。 */
-    readonly twin: boolean;
-    /** 辐条根部、梢部半宽。 */
-    readonly width: readonly [number, number];
+    /** 辐条排布,造型在 `carWheels.ts`。 */
+    readonly kind: 'twin' | 'ten' | 'five' | 'y' | 'mesh' | 'austin';
+    /** 轮圈和辐条侧面的漆色(线性)。 */
     readonly color: readonly [number, number, number];
+    /** 辐条正面和外唇:车亮面轮毂比侧面亮,单色轮毂和 `color` 一样。 */
+    readonly face: readonly [number, number, number];
+    readonly caliper: readonly [number, number, number];
+    /** 中央锁止螺母,否则 5 颗螺栓。 */
+    readonly centerLock?: boolean;
   };
 }
 
 const SILVER = [0.2, 0.205, 0.215] as const;
 const BLACK = [0.03, 0.03, 0.033] as const;
 const BRONZE = [0.17, 0.1, 0.045] as const;
+const GUNMETAL = [0.07, 0.075, 0.085] as const;
+const MACHINED = [0.45, 0.46, 0.48] as const;
+const RED = [0.55, 0.02, 0.012] as const;
+const BLUE = [0.015, 0.07, 0.42] as const;
+const YELLOW = [0.8, 0.45, 0.01] as const;
+const GRAPHITE = [0.09, 0.09, 0.095] as const;
 
 const box = (x0: number, x1: number, y0: number, y1: number): Line => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 const disc = (x: number, y: number, r: number): Pick<Graphic, 'shape' | 'round'> => ({
@@ -118,22 +127,24 @@ const MID: CarStyle = {
     { part: Part.Drl, shape: [[0.5, 0.6], [0.6, 0.56], [0.74, 0.585], [0.8, 0.67], [0.77, 0.74], [0.64, 0.7]], round: 0.025, outline: { inset: 0.016, line: 0.011 }, clip: box(0.4, 0.9, 0.5, 0.64), on: [Part.Lamp], detail: 0.012 },
     { part: Part.Reflector, ...disc(0.64, 0.628, 0.028), on: [Part.Lamp], detail: 0.01 },
     { part: Part.Reflector, ...disc(0.725, 0.655, 0.024), on: [Part.Lamp], detail: 0.01 },
-    { part: Part.Grille, shape: [[0, 0.2], [0.44, 0.2], [0.5, 0.31], [0.4, 0.37], [0, 0.38]], round: 0.015, recess: 0.05 },
-    { part: Part.Grille, shape: [[0.6, 0.23], [0.76, 0.25], [0.77, 0.4], [0.64, 0.37]], round: 0.015, recess: 0.04 },
+    { part: Part.Grille, shape: [[0, 0.2], [0.44, 0.2], [0.5, 0.31], [0.4, 0.37], [0, 0.38]], round: 0.015, recess: 0.08 },
+    { part: Part.Grille, shape: [[0.6, 0.23], [0.76, 0.25], [0.77, 0.4], [0.64, 0.37]], round: 0.015, recess: 0.064 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.165) },
   ],
   back: [
     { part: Part.TailHousing, shape: [[0, 0.755], [0.62, 0.755], [0.8, 0.735], [0.82, 0.82], [0.6, 0.835], [0, 0.835]], round: 0.008 },
     { part: Part.TailLamp, shape: [[0, 0.788], [0.56, 0.788], [0.56, 0.803], [0, 0.803]], on: [Part.TailHousing], detail: 0.014 },
     { part: Part.TailLamp, shape: [[0.55, 0.765], [0.79, 0.75], [0.8, 0.81], [0.56, 0.825]], outline: { inset: 0.004, line: 0.012 }, on: [Part.TailHousing], detail: 0.012 },
-    { part: Part.Grille, shape: [[0, 0.6], [0.5, 0.6], [0.56, 0.68], [0, 0.69]], round: 0.01, recess: 0.03 },
     { part: Part.Trim, shape: [[0, 0], [1, 0], [1, 0.36], [0.62, 0.36], [0.5, 0.47], [0, 0.47]] },
+    { part: Part.Paint, shape: [[0, 0.577], [0.26, 0.577], [0.27, 0.717], [0, 0.717]], round: 0.01, recess: 0.042, detail: 0.025 },
+    { part: Part.Grille, shape: [[0, 0.495], [0.4, 0.495], [0.46, 0.55], [0, 0.55]], round: 0.008, recess: 0.05 },
+    { part: Part.Trim, shape: [[0, 0.435], [0.11, 0.435], [0.19, 0.39], [0.54, 0.39], [0.6, 0.2], [0, 0.2]], recess: 0.23, on: [Part.Paint, Part.Trim], detail: 0.03 },
   ],
-  vents: [{ part: Part.Trim, shape: [[-0.52, 0.86], [-0.7, 0.86], [-0.8, 0.72], [-0.62, 0.6]], round: 0.01 }],
+  vents: [{ part: Part.Grille, shape: [[-0.52, 0.86], [-0.7, 0.86], [-0.8, 0.72], [-0.62, 0.6]], round: 0.01, recess: 0.07 }],
   wing: 'none',
   splitter: false,
   exhaust: { x: [0], height: 0.37, radius: 0.055 },
-  wheel: { spokes: 5, twin: true, width: [0.018, 0.026], color: SILVER },
+  wheel: { kind: 'twin', color: SILVER, face: MACHINED, caliper: BLUE },
 };
 
 /** 中置双座的赛道版:Porsche 718 Cayman GT4,高 1.269 m。黑顶、三个进气口、大尾翼。 */
@@ -157,8 +168,8 @@ const MID_TRACK: CarStyle = {
     { part: Part.Lamp, shape: [[0.56, 0.62], [0.68, 0.58], [0.79, 0.62], [0.83, 0.74], [0.77, 0.84], [0.66, 0.78]], round: 0.03, detail: 0.02 },
     { part: Part.Drl, ...disc(0.685, 0.68, 0.062), outline: { inset: 0.0, line: 0.012 }, on: [Part.Lamp], detail: 0.01 },
     { part: Part.Reflector, ...disc(0.685, 0.68, 0.036), on: [Part.Lamp], detail: 0.01 },
-    { part: Part.Grille, shape: [[0, 0.17], [0.36, 0.17], [0.4, 0.36], [0, 0.38]], round: 0.015, recess: 0.06 },
-    { part: Part.Grille, shape: [[0.48, 0.18], [0.76, 0.22], [0.8, 0.42], [0.5, 0.37]], round: 0.015, recess: 0.05 },
+    { part: Part.Grille, shape: [[0, 0.17], [0.36, 0.17], [0.4, 0.36], [0, 0.38]], round: 0.015, recess: 0.096 },
+    { part: Part.Grille, shape: [[0.48, 0.18], [0.76, 0.22], [0.8, 0.42], [0.5, 0.37]], round: 0.015, recess: 0.08 },
     { part: Part.Drl, shape: [[0.5, 0.44], [0.78, 0.475], [0.78, 0.487], [0.5, 0.453]], detail: 0.02 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.14) },
   ],
@@ -168,12 +179,14 @@ const MID_TRACK: CarStyle = {
     { part: Part.TailLamp, shape: [[0.62, 0.715], [0.81, 0.7], [0.81, 0.782], [0.64, 0.775]], outline: { inset: 0.004, line: 0.013 }, on: [Part.TailHousing], detail: 0.012 },
     { part: Part.Grille, shape: [[0.55, 0.42], [0.78, 0.44], [0.78, 0.52], [0.58, 0.5]], round: 0.01, recess: 0.03 },
     { part: Part.Trim, shape: [[0, 0], [1, 0], [1, 0.32], [0.6, 0.32], [0.48, 0.45], [0, 0.45]] },
+    { part: Part.Paint, shape: [[0, 0.517], [0.26, 0.517], [0.27, 0.657], [0, 0.657]], round: 0.01, recess: 0.042, detail: 0.025 },
+    { part: Part.Trim, shape: [[0, 0.395], [0.52, 0.395], [0.58, 0.2], [0, 0.2]], recess: 0.23, on: [Part.Paint, Part.Trim], detail: 0.03 },
   ],
-  vents: [{ part: Part.Trim, shape: [[-0.6, 0.88], [-0.76, 0.86], [-0.84, 0.66], [-0.66, 0.6]], round: 0.012 }],
+  vents: [{ part: Part.Grille, shape: [[-0.6, 0.88], [-0.76, 0.86], [-0.84, 0.66], [-0.66, 0.6]], round: 0.012, recess: 0.08 }],
   wing: 'gt',
   splitter: true,
-  exhaust: { x: [-0.2, 0.2], height: 0.33, radius: 0.045 },
-  wheel: { spokes: 5, twin: true, width: [0.014, 0.018], color: BLACK },
+  exhaust: { x: [-0.075, 0.075], height: 0.333, radius: 0.052 },
+  wheel: { kind: 'twin', color: BLACK, face: GRAPHITE, caliper: RED },
 };
 
 /** 前置长头双座:Toyota GR Supra(A90),高 1.292 m。座舱退到后轮前,车顶一条弧线落到短尾。 */
@@ -199,22 +212,25 @@ const GT: CarStyle = {
     { part: Part.Reflector, ...disc(0.6, 0.652, 0.022), on: [Part.Lamp], detail: 0.009 },
     { part: Part.Reflector, ...disc(0.675, 0.668, 0.022), on: [Part.Lamp], detail: 0.009 },
     { part: Part.Reflector, ...disc(0.75, 0.69, 0.022), on: [Part.Lamp], detail: 0.009 },
-    { part: Part.Grille, shape: [[0, 0.19], [0.36, 0.19], [0.44, 0.3], [0.3, 0.44], [0, 0.46]], round: 0.015, recess: 0.06 },
-    { part: Part.Grille, shape: [[0.52, 0.22], [0.76, 0.24], [0.79, 0.46], [0.7, 0.48], [0.5, 0.32]], round: 0.014, recess: 0.05 },
+    { part: Part.Grille, shape: [[0, 0.19], [0.36, 0.19], [0.44, 0.3], [0.3, 0.44], [0, 0.46]], round: 0.015, recess: 0.096 },
+    { part: Part.Grille, shape: [[0.52, 0.22], [0.76, 0.24], [0.79, 0.46], [0.7, 0.48], [0.5, 0.32]], round: 0.014, recess: 0.08 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.16) },
   ],
   back: [
     { part: Part.TailHousing, shape: [[0.42, 0.8], [0.62, 0.76], [0.82, 0.76], [0.84, 0.85], [0.6, 0.86]], round: 0.01 },
     { part: Part.TailLamp, shape: [[0.44, 0.803], [0.62, 0.77], [0.82, 0.77], [0.83, 0.84], [0.6, 0.85]], outline: { inset: 0.002, line: 0.013 }, on: [Part.TailHousing], detail: 0.012 },
     { part: Part.TailLamp, shape: [[0.58, 0.803], [0.8, 0.803], [0.8, 0.815], [0.58, 0.815]], on: [Part.TailHousing], detail: 0.015 },
-    { part: Part.Trim, shape: [[0.68, 0.38], [0.8, 0.4], [0.8, 0.66], [0.72, 0.62]], round: 0.01 },
+    { part: Part.Trim, shape: [[0.68, 0.38], [0.8, 0.4], [0.8, 0.66], [0.72, 0.62]], round: 0.01, recess: 0.045, detail: 0.025 },
     { part: Part.Trim, shape: [[0, 0], [1, 0], [1, 0.3], [0.64, 0.33], [0.5, 0.43], [0, 0.43]] },
+    { part: Part.Paint, shape: [[0, 0.587], [0.26, 0.587], [0.27, 0.727], [0, 0.727]], round: 0.01, recess: 0.042, detail: 0.025 },
+    { part: Part.Trim, shape: [[0, 0.385], [0.36, 0.385], [0.42, 0.2], [0, 0.2]], recess: 0.23, on: [Part.Paint, Part.Trim], detail: 0.03 },
+    { part: Part.Trim, shape: [[0.48, 0.255], [0.65, 0.255], [0.635, 0.37], [0.495, 0.37]], round: 0.012, recess: 0.09, on: [Part.Paint, Part.Trim], detail: 0.025 },
   ],
-  vents: [{ part: Part.Trim, shape: [[0.86, 0.72], [0.62, 0.66], [0.64, 0.62], [0.88, 0.58]], round: 0.008 }],
+  vents: [{ part: Part.Grille, shape: [[0.86, 0.72], [0.62, 0.66], [0.64, 0.62], [0.88, 0.58]], round: 0.008, recess: 0.06 }],
   wing: 'none',
   splitter: false,
   exhaust: { x: [-0.56, 0.56], height: 0.31, radius: 0.052 },
-  wheel: { spokes: 10, twin: false, width: [0.012, 0.02], color: SILVER },
+  wheel: { kind: 'ten', color: GUNMETAL, face: MACHINED, caliper: RED },
 };
 
 /** 后置发动机溜背:Porsche 911(992),高 1.298 m。圆灯立在翼子板上,机盖陷在中间。 */
@@ -242,8 +258,8 @@ const CLASSIC: CarStyle = {
     { part: Part.Drl, ...disc(0.62, 0.66, 0.014), on: [Part.Lamp], detail: 0.008 },
     { part: Part.Drl, ...disc(0.71, 0.66, 0.014), on: [Part.Lamp], detail: 0.008 },
     { part: Part.Reflector, ...disc(0.665, 0.7, 0.036), on: [Part.Lamp], detail: 0.01 },
-    { part: Part.Grille, shape: [[0, 0.2], [0.42, 0.2], [0.44, 0.3], [0, 0.3]], round: 0.012, recess: 0.05 },
-    { part: Part.Grille, shape: [[0.52, 0.2], [0.78, 0.23], [0.8, 0.4], [0.52, 0.36]], round: 0.014, recess: 0.05 },
+    { part: Part.Grille, shape: [[0, 0.2], [0.42, 0.2], [0.44, 0.3], [0, 0.3]], round: 0.012, recess: 0.08 },
+    { part: Part.Grille, shape: [[0.52, 0.2], [0.78, 0.23], [0.8, 0.4], [0.52, 0.36]], round: 0.014, recess: 0.08 },
     { part: Part.Drl, shape: [[0.54, 0.405], [0.76, 0.44], [0.76, 0.452], [0.54, 0.417]], detail: 0.02 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.15) },
   ],
@@ -252,12 +268,15 @@ const CLASSIC: CarStyle = {
     { part: Part.TailLamp, shape: [[0, 0.73], [0.6, 0.725], [0.82, 0.708], [0.82, 0.724], [0.6, 0.743], [0, 0.748]], on: [Part.TailHousing], detail: 0.018 },
     { part: Part.Grille, shape: [[0, 0.785], [0.5, 0.785], [0.46, 0.84], [0, 0.84]], round: 0.006, recess: 0.02 },
     { part: Part.Trim, shape: [[0, 0], [1, 0], [1, 0.3], [0.7, 0.32], [0.6, 0.42], [0, 0.42]] },
+    { part: Part.Paint, shape: [[0, 0.507], [0.26, 0.507], [0.27, 0.647], [0, 0.647]], round: 0.01, recess: 0.042, detail: 0.025 },
+    { part: Part.Trim, shape: [[0, 0.365], [0.28, 0.365], [0.34, 0.2], [0, 0.2]], recess: 0.23, on: [Part.Paint, Part.Trim], detail: 0.03 },
+    { part: Part.Trim, shape: [[0.37, 0.255], [0.56, 0.255], [0.54, 0.385], [0.39, 0.385]], round: 0.012, recess: 0.09, on: [Part.Paint, Part.Trim], detail: 0.025 },
   ],
   vents: [],
   wing: 'none',
   splitter: false,
   exhaust: { x: [-0.46, 0.46], height: 0.32, radius: 0.055 },
-  wheel: { spokes: 5, twin: false, width: [0.03, 0.04], color: SILVER },
+  wheel: { kind: 'five', color: SILVER, face: MACHINED, caliper: GRAPHITE, centerLock: true },
 };
 
 /** 低趴楔形超跑:Lamborghini Huracán,高 1.165 m。机盖和风挡几乎一条直线。 */
@@ -281,22 +300,25 @@ const WEDGE: CarStyle = {
     { part: Part.Lamp, shape: [[0.52, 0.5], [0.7, 0.49], [0.82, 0.55], [0.84, 0.67], [0.72, 0.585]], round: 0.01, detail: 0.018 },
     { part: Part.Drl, shape: [[0.56, 0.507], [0.69, 0.503], [0.77, 0.565], [0.76, 0.577], [0.685, 0.518], [0.56, 0.52]], on: [Part.Lamp], detail: 0.01 },
     { part: Part.Drl, shape: [[0.69, 0.503], [0.8, 0.548], [0.8, 0.56], [0.7, 0.518]], on: [Part.Lamp], detail: 0.01 },
-    { part: Part.Grille, shape: [[0.24, 0.17], [0.62, 0.15], [0.8, 0.22], [0.8, 0.36], [0.5, 0.33], [0.34, 0.36]], round: 0.012, recess: 0.08 },
+    { part: Part.Grille, shape: [[0.24, 0.17], [0.62, 0.15], [0.8, 0.22], [0.8, 0.36], [0.5, 0.33], [0.34, 0.36]], round: 0.012, recess: 0.128 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.135) },
   ],
   back: [
     { part: Part.TailHousing, shape: [[0.42, 0.7], [0.8, 0.68], [0.84, 0.78], [0.44, 0.78]], round: 0.008 },
     { part: Part.TailLamp, shape: [[0.46, 0.735], [0.62, 0.735], [0.8, 0.695], [0.8, 0.71], [0.64, 0.747], [0.8, 0.765], [0.8, 0.778], [0.62, 0.75], [0.46, 0.75]], on: [Part.TailHousing], detail: 0.012 },
-    { part: Part.Grille, shape: [[0, 0.5], [0.66, 0.5], [0.76, 0.62], [0.36, 0.64], [0.3, 0.82], [0, 0.82]], round: 0.012, recess: 0.05 },
+    { part: Part.Grille, shape: [[0, 0.49], [0.66, 0.49], [0.76, 0.62], [0, 0.635]], round: 0.012, recess: 0.06 },
     { part: Part.Trim, shape: [[0, 0], [1, 0], [1, 0.34], [0.72, 0.36], [0.6, 0.45], [0, 0.45]] },
+    { part: Part.Paint, shape: [[0, 0.654], [0.25, 0.654], [0.26, 0.794], [0, 0.794]], round: 0.01, recess: 0.042, detail: 0.025 },
+    { part: Part.Trim, shape: [[0, 0.34], [0.56, 0.34], [0.62, 0.2], [0, 0.2]], recess: 0.23, on: [Part.Paint, Part.Trim], detail: 0.03 },
+    { part: Part.Trim, shape: [[0.18, 0.355], [0.43, 0.355], [0.42, 0.46], [0.19, 0.46]], round: 0.012, recess: 0.09, on: [Part.Paint, Part.Trim], detail: 0.025 },
   ],
   vents: [
-    { part: Part.Trim, shape: [[-0.52, 0.8], [-0.86, 0.86], [-0.84, 0.62], [-0.62, 0.5]], round: 0.01 },
+    { part: Part.Grille, shape: [[-0.52, 0.8], [-0.86, 0.86], [-0.84, 0.62], [-0.62, 0.5]], round: 0.01, recess: 0.1 },
   ],
   wing: 'none',
   splitter: true,
-  exhaust: { x: [-0.3, -0.18, 0.18, 0.3], height: 0.4, radius: 0.042 },
-  wheel: { spokes: 7, twin: false, width: [0.016, 0.03], color: BRONZE },
+  exhaust: { x: [-0.36, -0.25, 0.25, 0.36], height: 0.405, radius: 0.044 },
+  wheel: { kind: 'y', color: BRONZE, face: BRONZE, caliper: YELLOW },
 };
 
 /** 掀背:Volkswagen Golf GTI(Mk7),高 1.442 m。车头高、车顶平,车尾几乎直着落下来。 */
@@ -325,7 +347,7 @@ const HATCH: CarStyle = {
     { part: Part.Drl, shape: [[0.52, 0.658], [0.72, 0.663], [0.8, 0.692], [0.8, 0.704], [0.71, 0.675], [0.52, 0.67]], on: [Part.Lamp], detail: 0.01 },
     { part: Part.Reflector, ...disc(0.59, 0.703, 0.024), on: [Part.Lamp], detail: 0.009 },
     { part: Part.Reflector, ...disc(0.695, 0.722, 0.026), on: [Part.Lamp], detail: 0.009 },
-    { part: Part.Grille, shape: [[0, 0.24], [0.46, 0.24], [0.54, 0.42], [0, 0.42]], round: 0.014, recess: 0.05 },
+    { part: Part.Grille, shape: [[0, 0.24], [0.46, 0.24], [0.54, 0.42], [0, 0.42]], round: 0.014, recess: 0.08 },
     { part: Part.Grille, shape: [[0.62, 0.26], [0.78, 0.28], [0.8, 0.46], [0.66, 0.42]], round: 0.012, recess: 0.03 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.19) },
   ],
@@ -333,14 +355,16 @@ const HATCH: CarStyle = {
     { part: Part.TailHousing, shape: [[0.46, 0.77], [0.82, 0.75], [0.84, 0.92], [0.5, 0.91]], round: 0.012 },
     { part: Part.TailLamp, shape: [[0.48, 0.78], [0.81, 0.765], [0.82, 0.905], [0.52, 0.9]], outline: { inset: 0.006, line: 0.016 }, on: [Part.TailHousing], detail: 0.014 },
     { part: Part.TailLamp, shape: [[0.56, 0.832], [0.77, 0.826], [0.77, 0.848], [0.56, 0.852]], on: [Part.TailHousing], detail: 0.016 },
-    { part: Part.Trim, shape: [[0, 0.53], [0.25, 0.53], [0.25, 0.64], [0, 0.64]], round: 0.006 },
     { part: Part.Trim, shape: [[0, 0], [1, 0], [1, 0.24], [0.76, 0.26], [0.66, 0.37], [0, 0.37]] },
+    { part: Part.Paint, shape: [[0, 0.622], [0.26, 0.622], [0.27, 0.762], [0, 0.762]], round: 0.01, recess: 0.042, detail: 0.025 },
+    { part: Part.Trim, shape: [[0, 0.375], [0.4, 0.375], [0.46, 0.2], [0, 0.2]], recess: 0.23, on: [Part.Paint, Part.Trim], detail: 0.03 },
+    { part: Part.Trim, shape: [[0.5, 0.245], [0.66, 0.245], [0.65, 0.355], [0.51, 0.355]], round: 0.012, recess: 0.09, on: [Part.Paint, Part.Trim], detail: 0.025 },
   ],
   vents: [],
   wing: 'roof',
   splitter: false,
   exhaust: { x: [-0.58, 0.58], height: 0.3, radius: 0.045 },
-  wheel: { spokes: 5, twin: false, width: [0.022, 0.05], color: BLACK },
+  wheel: { kind: 'austin', color: GUNMETAL, face: MACHINED, caliper: RED },
 };
 
 /** 三厢房车赛车:BMW M3(E30),高 1.37 m。方头方尾,三段分明,四只圆灯,尾箱上一片翼。 */
@@ -369,21 +393,22 @@ const SALOON: CarStyle = {
     { part: Part.Drl, ...disc(0.64, 0.68, 0.06), outline: { inset: 0, line: 0.008 }, on: [Part.Lamp], detail: 0.01 },
     { part: Part.Grille, shape: [[0, 0.61], [0.36, 0.61], [0.36, 0.75], [0, 0.75]], on: [Part.Trim], recess: 0.03 },
     { part: Part.Reflector, shape: [[0.024, 0.628], [0.1, 0.628], [0.11, 0.734], [0.02, 0.734]], outline: { inset: 0, line: 0.01 }, round: 0.006, on: [Part.Grille, Part.Trim], detail: 0.012 },
-    { part: Part.Grille, shape: [[0, 0.22], [0.5, 0.22], [0.54, 0.36], [0, 0.36]], round: 0.01, recess: 0.05 },
+    { part: Part.Grille, shape: [[0, 0.22], [0.5, 0.22], [0.54, 0.36], [0, 0.36]], round: 0.01, recess: 0.08 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.16) },
   ],
   back: [
     { part: Part.TailHousing, shape: [[0.36, 0.64], [0.8, 0.64], [0.8, 0.8], [0.36, 0.8]], round: 0.006 },
     { part: Part.TailLamp, shape: [[0.55, 0.735], [0.79, 0.735], [0.79, 0.79], [0.55, 0.79]], on: [Part.TailHousing], detail: 0.02 },
     { part: Part.TailLamp, shape: [[0.38, 0.65], [0.53, 0.65], [0.53, 0.72], [0.38, 0.72]], on: [Part.TailHousing], detail: 0.02 },
-    { part: Part.Trim, shape: [[0, 0.62], [0.28, 0.62], [0.28, 0.74], [0, 0.74]], round: 0.006 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.27) },
+    { part: Part.Paint, shape: [[0, 0.642], [0.27, 0.642], [0.28, 0.782], [0, 0.782]], round: 0.01, recess: 0.042, detail: 0.025 },
+    { part: Part.Trim, shape: [[0, 0.355], [0.32, 0.355], [0.38, 0.2], [0, 0.2]], recess: 0.23, on: [Part.Paint, Part.Trim], detail: 0.03 },
   ],
   vents: [],
-  wing: 'gt',
+  wing: 'deck',
   splitter: true,
-  exhaust: { x: [0.44, 0.54], height: 0.27, radius: 0.036 },
-  wheel: { spokes: 10, twin: false, width: [0.01, 0.016], color: BRONZE },
+  exhaust: { x: [0.45, 0.54], height: 0.265, radius: 0.038 },
+  wheel: { kind: 'mesh', color: SILVER, face: MACHINED, caliper: GRAPHITE },
 };
 
 /** 玩家的车。幽灵和玩家同一种。 */

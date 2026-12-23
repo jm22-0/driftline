@@ -1,13 +1,9 @@
 import {
   BoxGeometry,
   type BufferGeometry,
-  CircleGeometry,
   Color,
-  CylinderGeometry,
   DataTexture,
-  DoubleSide,
   ExtrudeGeometry,
-  LatheGeometry,
   LinearMipmapLinearFilter,
   RepeatWrapping,
   SRGBColorSpace,
@@ -18,7 +14,6 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   Shape,
-  SphereGeometry,
   TorusGeometry,
   Vector2,
 } from 'three';
@@ -28,22 +23,19 @@ import {
   CAR_COLORS,
   GROUND_Y,
   VISUAL_WHEEL_R,
-  WHEEL_Y,
   cabinFloorY,
-  createArchLinerGeometry,
   createBodyGeometry,
   createCabinGeometry,
-  createRimBarrelGeometry,
-  createSpokesGeometry,
-  createTireGeometry,
-  tirePixels,
 } from './carBody';
+import { createArchLiners, createWheels } from './carWheels';
 import { Part } from './carShell';
-import { type CarStyle, PLAYER_STYLE, REAR } from './carStyles';
+import { addRear } from './carRear';
+import { type CarStyle, PLAYER_STYLE } from './carStyles';
 import type { Rng } from '../core/rng';
 import type { DamageZones } from '../game/condition';
 import { CarDamageRig, type DamageTarget } from './carDamage';
 import { addScuffs, crackedLensTexture } from './carScuffs';
+import { addSeams, addTrim } from './carTrim';
 import { CAR, CRAFT, DAMAGE_LOOK } from '../game/tuning';
 import type { Palette } from './palette';
 
@@ -164,7 +156,10 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   addScuffs(paint);
   addScuffs(trim);
 
-  for (const geometry of shells(shape)) {
+  addSeams(paint, shape);
+
+  const hull = shells(shape);
+  for (const geometry of hull) {
     const mesh = new Mesh(geometry, materials);
     // 车身投影是唯一真实的高度参照,必须投也必须接(自阴影)。
     mesh.castShadow = true;
@@ -172,24 +167,14 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     group.add(mesh);
   }
 
-  const linerGeometry = createArchLinerGeometry();
-  for (const z of [CAR.wheelBase / 2, -CAR.wheelBase / 2]) {
-    for (const sign of [-1, 1]) {
-      const liner = new Mesh(linerGeometry, trim);
-      liner.position.set(0, WHEEL_Y, z);
-      liner.scale.x = sign;
-      liner.userData['damage'] = 'fixed';
-      group.add(liner);
-    }
-  }
+  group.add(createArchLiners(shape));
 
-  addMirrors(group, shape, paint, glass);
+  addTrim(group, shape, hull, paint, trim);
   const interiorStart = group.children.length;
   addInterior(group, shape);
   for (const child of group.children.slice(interiorStart)) child.userData['damage'] = 'fixed';
-  addTailPipes(group, shape);
   addAeroKit(group, shape, trim);
-  addWing(group, shape, trim, paint);
+  const disposeRear = addRear(group, shape, { trim, paint, tailLamp }, palette.craftHull);
 
   mergeSmallParts(group);
 
@@ -234,7 +219,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       }
     },
     setWheel(index: number, suspensionLength: number, steerAngle: number, rollAngle: number): void {
-      const node = wheels[index];
+      const node = wheels.nodes[index];
       if (node === undefined) {
         return;
       }
@@ -248,9 +233,11 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     },
     dispose(): void {
       // 几何与材质全是这辆车现造的,没有跨车共享,可以整棵树扫掉。
+      wheels.dispose();
       cracked.map?.dispose();
       cracked.dispose();
       lamp.dispose();
+      disposeRear();
       const seen = new Set<object>();
       group.traverse((child) => {
         if (!(child instanceof Mesh)) {
@@ -282,39 +269,7 @@ function shells(shape: BodyShape): BufferGeometry[] {
   return masters.map((g) => g.clone());
 }
 
-/**
- * 排气尾管:管壁有厚度、里面是黑的。原来是两根实心圆柱,端面朝着镜头反光,
- * 追尾视角里像两个白灯泡。
- */
-function addTailPipes(parent: Group, shape: BodyShape): void {
-  const { x: xs, height, radius } = shape.style.exhaust;
-  const pipe = new LatheGeometry(
-    [
-      [radius * 0.8, -0.05],
-      [radius * 0.82, 0.045],
-      [radius * 0.9, 0.052],
-      [radius, 0.045],
-      [radius, -0.08],
-    ].map(([x, y]) => new Vector2(x, y)),
-    24,
-  );
-  pipe.rotateX(-Math.PI / 2);
-  const steel = new MeshStandardMaterial({ color: new Color(0.3, 0.3, 0.32), roughness: 0.3, metalness: 0.8, side: DoubleSide });
-  const bore = new CircleGeometry(radius * 0.82, 24);
-  bore.rotateY(Math.PI);
-  const dark = new MeshBasicMaterial({ color: new Color(0.004, 0.004, 0.004) });
-  const y = height + GROUND_Y;
-  for (const x of xs) {
-    const z = shape.rearAt(x, y);
-    const tip = new Mesh(pipe, steel);
-    tip.position.set(x, y, z + 0.02);
-    const inside = new Mesh(bore, dark);
-    inside.position.set(x, y, z - 0.01);
-    parent.add(tip, inside);
-  }
-}
-
-/** 沿车头(或车尾)弧面走的一片水平板:前唇和扩散器底板。 */
+/** 沿车头弧面走的一片水平板:前唇。 */
 function lipGeometry(edge: (x: number) => number, half: number, depth: number, thickness: number): BufferGeometry {
   const outline: Vector2[] = [];
   const n = 24;
@@ -332,14 +287,8 @@ function lipGeometry(edge: (x: number) => number, half: number, depth: number, t
   return g;
 }
 
-/** 扩散器竖鳍(每台车都有),以及赛道套件的前唇和侧裙。 */
+/** 赛道套件的前唇和侧裙。 */
 function addAeroKit(parent: Group, shape: BodyShape, trim: Material): void {
-  const low = GROUND_Y + 0.27;
-  for (const x of [-0.42, -0.14, 0.14, 0.42]) {
-    const fin = new Mesh(new BoxGeometry(0.014, 0.12, 0.16), trim);
-    fin.position.set(x, low - 0.03, shape.rearAt(x, low) + 0.05);
-    parent.add(fin);
-  }
   if (!shape.style.splitter) return;
   const y = GROUND_Y + 0.135;
   const lip = new Mesh(lipGeometry((x) => shape.frontAt(x, y + 0.08) + 0.035, 0.8, 0.22, 0.016), trim);
@@ -435,52 +384,6 @@ function honeycombTexture(): DataTexture {
   // uv 按米,一格孔约 2.2 厘米。
   t.repeat.set(1 / 0.044, 1 / 0.04);
   return t;
-}
-
-/** 尾翼截面:前缘圆、后缘薄、上弯的翼片。弦长沿 −Z,展向 X。 */
-function aerofoil(span: number, chord: number): BufferGeometry {
-  const profile: [number, number][] = [];
-  const n = 8;
-  const camber = (t: number): number => 0.18 * chord * t * t;
-  const thick = (t: number): number => chord * 0.22 * Math.sqrt(t) * (1 - t) + 0.003;
-  for (let i = 0; i <= n; i++) profile.push([-(i / n) * chord, camber(i / n) + thick(i / n)]);
-  for (let i = n; i >= 0; i--) profile.push([-(i / n) * chord, camber(i / n) - thick(i / n) * 0.35]);
-  const outline = new Shape(profile.map(([z, y]) => new Vector2(-z, y)));
-  const g = new ExtrudeGeometry(outline, { depth: span, bevelEnabled: false, curveSegments: 1 });
-  // 挤出方向是 +Z、轮廓在 XY 面:转到弦长朝 −Z、展向沿 X。
-  g.rotateY(Math.PI / 2);
-  g.translate(-span / 2, 0, 0);
-  return g;
-}
-
-/**
- * 尾翼。每一种都站在这台车自己的尾盖高度上。
- * 和车身一起投影、一起变形 —— 车尾撞瘪了,翼跟着歪。
- */
-function addWing(parent: Group, shape: BodyShape, trim: MeshStandardMaterial, paint: MeshPhysicalMaterial): void {
-  const { wing } = shape.style;
-  const add = (geometry: BufferGeometry, material: Material, x: number, y: number, z: number, pitch = 0): void => {
-    const m = new Mesh(geometry, material);
-    m.position.set(x, y, z);
-    m.rotation.x = pitch;
-    m.castShadow = true;
-    m.receiveShadow = true;
-    parent.add(m);
-  };
-  const deckZ = REAR + 0.3;
-  const deck = Math.min(shape.crown(deckZ), shape.shoulder(deckZ));
-  if (wing === 'gt') {
-    const y = deck + 0.25;
-    add(aerofoil(1.62, 0.24), trim, 0, y, REAR + 0.33, 0.1);
-    for (const sign of [-1, 1]) {
-      add(new BoxGeometry(0.008, 0.1, 0.27), trim, sign * 0.812, y - 0.005, REAR + 0.2);
-      add(new BoxGeometry(0.01, 0.27, 0.07), trim, sign * 0.4, y - 0.125, REAR + 0.24, 0.12);
-    }
-  } else if (wing === 'roof') {
-    // 车顶后沿伸出去一片,盖在后窗上面。
-    const z = shape.style.glass.rear[0] + 0.2;
-    add(aerofoil(1.08, 0.27), paint, 0, shape.roof(z) - 0.03, z, 0.05);
-  }
 }
 
 /** 确定性的整数哈希,贴图生成用(不碰世界 RNG)。 */
@@ -584,125 +487,4 @@ function addInterior(parent: Group, shape: BodyShape): void {
   wheel.rotation.x = -0.45;
   parent.add(wheel);
   for (const part of parent.children.slice(first)) part.position.z += shape.style.seat;
-}
-
-/** 后视镜:镜壳车漆色,镜面朝后。挂在 A 柱根部外侧。 */
-function addMirrors(parent: Group, shape: BodyShape, paint: MeshPhysicalMaterial, glass: MeshPhysicalMaterial): void {
-  // 挂在 A 柱根部外侧,跟着座舱前后、腰线高低走。
-  const z = shape.cabinFront - 0.36;
-  const y = shape.shoulder(z) + 0.1;
-  const shell = new SphereGeometry(1, 14, 10);
-  shell.scale(0.05, 0.038, 0.085);
-  const face = new CircleGeometry(1, 14);
-  face.scale(0.065, 0.04, 1);
-  face.rotateY(Math.PI);
-  const arm = new CylinderGeometry(0.012, 0.016, 0.1, 6);
-  arm.rotateZ(Math.PI / 2);
-  for (const sign of [-1, 1]) {
-    const m = new Mesh(shell, paint);
-    m.position.set(sign * 0.88, y, z);
-    m.castShadow = true;
-    const f = new Mesh(face, glass);
-    f.position.set(sign * 0.88, y, z - 0.105);
-    const a = new Mesh(arm, paint);
-    a.position.set(sign * 0.8, y - 0.02, z + 0.02);
-    parent.add(m, f, a);
-  }
-}
-
-/** 一个车轮的两级节点:外层管转向(绕车身 Y),内层管滚转(绕轮轴 X)。 */
-interface WheelNode {
-  readonly steer: Group;
-  readonly roll: Group;
-}
-
-/*
- * 四个轮子共用同一份几何与材质。几何在函数里建,不提到模块作用域:
- * `rotateZ` 是就地改顶点的,模块级共享几何会在第二次调用时被再转一次。
- */
-function createWheels(parent: Group, style: CarStyle['wheel']): readonly WheelNode[] {
-  const tireGeometry = createTireGeometry();
-  const barrelGeometry = createRimBarrelGeometry();
-  const spokesGeometry = createSpokesGeometry(style);
-  const discGeometry = new CylinderGeometry(VISUAL_WHEEL_R * 0.66, VISUAL_WHEEL_R * 0.66, 0.028, 36);
-  discGeometry.rotateZ(Math.PI / 2);
-  const caliperGeometry = new BoxGeometry(0.05, 0.1, 0.16);
-
-  const tireTex = new DataTexture(tirePixels(), 512, 64);
-  tireTex.wrapS = RepeatWrapping;
-  tireTex.generateMipmaps = true;
-  tireTex.minFilter = LinearMipmapLinearFilter;
-  tireTex.needsUpdate = true;
-  // 同一张灰度图既当颜色乘数(沟底更黑)也当凹凸(沟是凹下去的)。
-  const tireMaterial = new MeshStandardMaterial({
-    color: CAR_COLORS.tire,
-    map: tireTex,
-    bumpMap: tireTex,
-    bumpScale: 2.5,
-    roughness: 0.88,
-    metalness: 0,
-  });
-  /*
-   * 轮辋不给高 metalness:强 IBL 下高金属度轮辋会反射整片天空、烧成一块白饼
-   * (这个坑踩过三次)。真铝合金轮毂有涂层,漫反射占大头。
-   */
-  const rimMaterial = new MeshStandardMaterial({
-    color: new Color(...style.color),
-    roughness: 0.32,
-    metalness: 0.75,
-  });
-  const discMaterial = new MeshStandardMaterial({
-    color: CAR_COLORS.disc,
-    roughness: 0.5,
-    metalness: 0.7,
-  });
-  const caliperMaterial = new MeshStandardMaterial({
-    color: CAR_COLORS.caliper,
-    roughness: 0.45,
-    metalness: 0.1,
-  });
-
-  const halfBase = CAR.wheelBase / 2;
-  const halfTrack = CAR.trackWidth / 2;
-  // 顺序必须与 vehicle.ts 的 wheels 数组一致:前右、前左、后右、后左。
-  // +X 是车左,所以「右」在 −X;这里沿用原实现的符号(物理侧已验证过)。
-  const layout: readonly (readonly [number, number])[] = [
-    [halfTrack, halfBase],
-    [-halfTrack, halfBase],
-    [halfTrack, -halfBase],
-    [-halfTrack, -halfBase],
-  ];
-
-  const nodes: WheelNode[] = [];
-  for (const [x, z] of layout) {
-    const outward = Math.sign(x);
-    const steer = new Group();
-    steer.name = 'craft-wheel';
-    steer.position.set(x, 0, z);
-
-    const roll = new Group();
-    const tire = new Mesh(tireGeometry, tireMaterial);
-    const barrel = new Mesh(barrelGeometry, rimMaterial);
-    const spokes = new Mesh(spokesGeometry, rimMaterial);
-    const disc = new Mesh(discGeometry, discMaterial);
-    disc.position.x = -outward * 0.02;
-    // 辐条和轮辋几何的外侧朝 +X;右侧轮子镜像过来,外侧才朝外。
-    barrel.scale.x = outward;
-    spokes.scale.x = outward;
-    for (const mesh of [tire, barrel, spokes]) {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-    }
-    roll.add(tire, barrel, spokes, disc);
-    steer.add(roll);
-
-    // 卡钳跟着转向、不跟着滚,卡在刹车盘后上方。
-    const caliper = new Mesh(caliperGeometry, caliperMaterial);
-    caliper.position.set(-outward * 0.01, VISUAL_WHEEL_R * 0.48, -Math.sign(z) * 0.08);
-    steer.add(caliper);
-
-    parent.add(steer);
-    nodes.push({ steer, roll });
-  }
-  return nodes;
 }
