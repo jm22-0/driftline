@@ -1,7 +1,7 @@
 import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { loadSkyPhoto, PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U } from './gfx/skyPhoto';
 import { ACESFilmicToneMapping, type Color, PCFSoftShadowMap, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
-import { decodeGhostInput, loadDrivingLine, loadRecord, saveDrivingLine, setStorageEnabled } from './game/records';
+import { decodeGhostInput, loadCockpitView, loadDrivingLine, loadRecord, saveDrivingLine, saveCockpitView, setStorageEnabled } from './game/records';
 import {
   type InputFrame,
   KeyboardInput,
@@ -26,6 +26,7 @@ import { findCrowdSources } from './gfx/crowdSources';
 import { TouchOverlay, shouldShowTouchControls } from './game/touchOverlay';
 import { type PerfLevel, PerfGovernor } from './core/perfGovernor';
 import { Hud } from './game/hud';
+import { loadCockpit } from './gfx/cockpit';
 import { MouseLook } from './core/mouseLook';
 import { CAMERA } from './game/tuning';
 import { Menu } from './game/menu';
@@ -322,7 +323,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
       source.sample(frame);
       if (mouseLook !== null) {
         mouseLook.update(dt);
-        world.chase.setLookAngles(mouseLook.yaw, mouseLook.pitch, dt);
+        world.setLookAngles(mouseLook.yaw, mouseLook.pitch, dt);
       }
       world.update(frame, dt);
       hudCar.tripMetres += world.vehicle.groundSpeed * dt;
@@ -400,7 +401,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
       const speed01 = normalize01(speed, 0, REFERENCE_TOP_SPEED);
       post.setMotionBlur(speed01, focusX, focusY, alignment);
       post.setObjectMotionBlur(speed01);
-      post.render(world.camera);
+      draw();
       touch?.present();
       if (!painted) {
         painted = true;
@@ -446,10 +447,24 @@ async function boot(container: HTMLDivElement): Promise<void> {
   // 路面状态一局之内不变,开局写一次就行(见 `Hud.setTrackState()`)。
   readout?.setTrackState(world.weather);
 
+  // 后视镜是画面里的一张贴图,要赶在整帧之前画好。
+  const draw = (): void => {
+    world.renderMirrors(renderer);
+    post.render(world.camera);
+  };
+
   // 速度缓冲只画标记过的子树。
   post.markMoving(world.movingGroups);
 
-
+  // 精细座舱约 3 MB,不挡首屏:测试模式里等它到齐再开始,实际游玩时到了再换上。
+  const cockpitReady = loadCockpit(import.meta.env.BASE_URL)
+    .then((model) => {
+      if (model !== null) post.markMoving([world.installCockpit(model)]);
+    })
+    .catch((error: unknown) => {
+      console.warn('座舱装不上,第一人称用简单内饰:', error);
+    });
+  if (testMode) await cockpitReady;
 
   /*
    * 「能开始画了」这个时刻。**和 `data-painted` 分开量**:后者还包含第一帧的
@@ -477,6 +492,16 @@ async function boot(container: HTMLDivElement): Promise<void> {
       world.showDrivingLine(on);
       menu?.setDrivingLine(on);
       saveDrivingLine(on);
+    };
+    let cockpitView = loadCockpitView();
+    const setView = (on: boolean): void => {
+      cockpitView = on;
+      mouseLook?.reset();
+      world.setCameraPreset(on ? 'cockpit' : 'chase');
+      world.present(1);
+      container.classList.toggle('is-cockpit', on);
+      menu?.setCockpitView(on);
+      saveCockpitView(on);
     };
     menu = new Menu(
       container,
@@ -516,14 +541,20 @@ async function boot(container: HTMLDivElement): Promise<void> {
           menu?.setMuted(audio.muted);
         },
         onToggleDrivingLine: () => setLine(!lineOn),
+        onToggleView: () => setView(!cockpitView),
       },
     );
 
     setLine(lineOn);
+    if (cockpitView) setView(true);
 
     window.addEventListener('keydown', (event) => {
       if (event.code === 'KeyL' && !event.repeat) {
         setLine(!lineOn);
+        return;
+      }
+      if (event.code === 'KeyC' && !event.repeat) {
+        setView(!cockpitView);
         return;
       }
       if (event.code !== 'Escape') {
@@ -585,7 +616,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
       setCamera: (preset) => {
         world.setCameraPreset(preset);
         world.present(1);
-        post.render(world.camera);
+        draw();
       },
       setInput: (partial) => {
         scripted.set(partial);
@@ -597,7 +628,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
         zones.left = clamp(left, 0, 1);
         zones.right = clamp(right, 0, 1);
         world.present(1);
-        post.render(world.camera);
+        draw();
       },
       reset: () => {
         scripted.reset();

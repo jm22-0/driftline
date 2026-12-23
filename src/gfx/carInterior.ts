@@ -110,7 +110,8 @@ function seat(out: Cabin, x: number, floor: number, k: number): void {
 
 function steeringWheel(out: Cabin, x: number, y: number, z: number): void {
   const place = (g: BufferGeometry): void => {
-    g.rotateX(-0.38);
+    // 上沿离驾驶员远、下沿近,转向柱往前下方伸进仪表台。
+    g.rotateX(0.38);
     g.translate(x, y, z);
     out.leather.push(g);
   };
@@ -366,7 +367,7 @@ function paint(g: BufferGeometry, [r, gr, b]: Rgb): BufferGeometry {
 }
 
 /** 装内饰,钣金变形时不跟着动。 */
-export function addInterior(parent: Group, shape: BodyShape): void {
+export function addInterior(parent: Group, shape: BodyShape): Mesh {
   let master = masters.get(shape.style);
   if (master === undefined) {
     const cabin = build(shape);
@@ -384,4 +385,5 @@ export function addInterior(parent: Group, shape: BodyShape): void {
   const mesh = new Mesh(master.clone(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 }));
   mesh.userData['damage'] = 'fixed';
   parent.add(mesh);
+  return mesh;
 }

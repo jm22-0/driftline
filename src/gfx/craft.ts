@@ -36,7 +36,8 @@ import type { Rng } from '../core/rng';
 import type { DamageZones } from '../game/condition';
 import { CarDamageRig, type DamageTarget } from './carDamage';
 import { addScuffs, crackedLensTexture } from './carScuffs';
-import { addSeams, addTrim } from './carTrim';
+import { addSeams, addTrim, mirrorGlass } from './carTrim';
+import type { MirrorOutline } from './cockpit';
 import { CAR, CRAFT, DAMAGE_LOOK } from '../game/tuning';
 import type { Palette } from './palette';
 
@@ -66,6 +67,12 @@ export interface Craft {
    * @param rollAngle 累计滚转角(弧度)
    */
   setWheel(index: number, suspensionLength: number, steerAngle: number, rollAngle: number): void;
+  /** 隔着玻璃看的那套内饰。第一人称换成精细座舱时要藏掉。 */
+  readonly interior: Mesh;
+  /** 车顶和立柱的内衬,第一人称里换成绒布。 */
+  readonly liner: Mesh;
+  /** 左后视镜的镜片,第一人称在上面贴后视画面。 */
+  readonly mirrorGlass: MirrorOutline;
   /** 释放这辆车独占的 GPU 资源(几何与材质都是逐车现造的)。 */
   dispose(): void;
 }
@@ -173,7 +180,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   group.add(createArchLiners(shape));
 
   addTrim(group, shape, [bodyShell, cabinShell], paint, trim);
-  addInterior(group, shape);
+  const interior = addInterior(group, shape);
   // 车顶和立柱的内衬:车壳只有朝外的一面,从车窗看进去顶棚和对面的立柱会是透明的。
   const lining = new MeshStandardMaterial({ color: CAR_COLORS.trim, roughness: 0.95, side: BackSide });
   const none = new MeshBasicMaterial({ visible: false });
@@ -206,6 +213,9 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
 
   return {
     group,
+    interior,
+    liner,
+    mirrorGlass: mirrorGlass(shape),
     setThrust(level: number): void {
       const eased = Math.min(1, Math.max(0, level));
       const gain = CRAFT.thrusterIdleGain + (CRAFT.thrusterFullGain - CRAFT.thrusterIdleGain) * eased;
@@ -397,7 +407,7 @@ function honeycombTexture(): DataTexture {
 }
 
 /** 确定性的整数哈希,贴图生成用(不碰世界 RNG)。 */
-function hash2(x: number, y: number, k: number): number {
+export function hash2(x: number, y: number, k: number): number {
   let h = (x * 374761393 + y * 668265263 + k * 2147483647) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;

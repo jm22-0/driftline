@@ -1295,3 +1295,9 @@ body {
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
+
+/* 第一人称:车速、转速、挡位都在车里的仪表上,屏幕上不再叠一份。胎耗、车损和亮起来的告警灯车里没有,留着。 */
+.is-cockpit .hud-cluster > :not(.cl-wing, .cl-lamps-left, .cl-lamps-right),
+.is-cockpit .hud-lamp:not(.is-on) {
+  display: none;
+}
