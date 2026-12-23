@@ -30,10 +30,10 @@ import { type CarStyle, type Graphic, REAR } from './carStyles';
  * 撞变形时也要和车壳查同一个位移场。
  */
 
-type Vec2 = readonly [number, number];
+export type Vec2 = readonly [number, number];
 
 /** 一圈圈点连成的闭合实体,两端封口;朝向按体积符号自动摆正,调用方不用管绕序。 */
-function solid(rings: readonly (readonly Vector3[])[]): BufferGeometry {
+export function solid(rings: readonly (readonly Vector3[])[]): BufferGeometry {
   const n = (rings[0] as readonly Vector3[]).length;
   const position: number[] = [];
   const uv: number[] = [];
@@ -108,16 +108,16 @@ function creased(g: BufferGeometry): BufferGeometry {
 }
 
 /** 沿 X 放样:每个 x 给一圈 (z, y) 轮廓。 */
-function sweep(xs: readonly number[], profile: (x: number) => readonly Vec2[]): BufferGeometry {
+export function sweep(xs: readonly number[], profile: (x: number) => readonly Vec2[]): BufferGeometry {
   return solid(xs.map((x) => profile(x).map(([z, y]) => new Vector3(x, y, z))));
 }
 
-function span(a: number, b: number, n: number): number[] {
+export function span(a: number, b: number, n: number): number[] {
   return Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
 }
 
 /** 侧视轮廓沿 X 拉成一块厚板,两面的边倒角 —— 直角方块在高光下就是「玩具」。 */
-function prism(outline: readonly Vec2[], x0: number, x1: number, bevel = 0.004): BufferGeometry {
+export function prism(outline: readonly Vec2[], x0: number, x1: number, bevel = 0.004): BufferGeometry {
   const n = outline.length;
   let area = 0;
   for (let i = 0; i < n; i++) {

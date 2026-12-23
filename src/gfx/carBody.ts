@@ -388,6 +388,9 @@ function graphicRegions(list: readonly Graphic[], end: 1 | -1): Region[] {
 /** 格栅黑框的宽度(米)。 */
 const GRILLE_FRAME = 0.011;
 
+/** 座舱盆比机盖高度低多少(米)。 */
+const CABIN_WELL = 0.7;
+
 function bodyRegions(shape: BodyShape): Region[] {
   const { style } = shape;
   const regions: Region[] = [
@@ -401,6 +404,18 @@ function bodyRegions(shape: BodyShape): Region[] {
     ...graphicRegions(style.face, 1),
     ...graphicRegions(style.back, -1),
   ];
+  /*
+   * 座舱口。车壳是一根封闭的管子,座舱底下原来横着一层车漆,座椅和仪表台都被它盖住。
+   * 不开洞,往下压成一个盆 —— 地板和侧壁一起有了,车壳也仍然是闭合的。
+   */
+  const inside = (p: ShellPoint): number => Math.max(Math.abs(p.x) - (shape.cabinWidth(p.z) - 0.05), (0.45 - p.ny) * 0.2);
+  // 前沿跟着风挡根部的弧走:走直线的话,弧鼓出去的那一块车漆会从玻璃底下露出来。
+  const root = (x: number): number =>
+    shape.cabinFront + style.bow[0] * Math.max(0, 1 - (x / shape.cabinWidth(shape.cabinFront)) ** 2);
+  const cabin = (p: ShellPoint): number => Math.max(inside(p) - 0.045, p.z - (root(p.x) - 0.012 - 0.09 * Math.min(1, Math.abs(p.x) / shape.cabinWidth(shape.cabinFront)) ** 10), shape.cabinRear + 0.03 - p.z);
+  const [well, sill] = [style.seat - 0.84, style.seat + 0.72];
+  regions.push({ part: Part.Trim, field: cabin });
+  regions.push({ part: Part.Trim, field: (p) => Math.max(inside(p) + 0.02, p.z - sill, well - p.z), on: [Part.Trim], recess: CABIN_WELL, recessAxis: 1 });
   // 侧面进气口:一圈黑框,里面的格栅往车里凹。
   for (const v of style.vents) {
     const f = polygonField(v.shape, v.round ?? 0);
@@ -524,6 +539,8 @@ export function createCabinGeometry(shape: BodyShape): BufferGeometry {
   if (shape.style.blackRoof) {
     regions.push({ part: Part.TailHousing, field: (p) => Math.max((SIDE_TOP - p.h) * 0.03, glass.rear[0] - p.z, p.z - glass.screen - 0.02) });
   }
+  // 座舱壳的底板去掉,不然它横在座椅上面。
+  regions.push({ part: HOLE, field: (p) => (p.h - SECTION_PER * 1.9) * 0.03 });
   return shellGeometry(rings, regions);
 }
 
@@ -543,7 +560,7 @@ export const CAR_COLORS = {
   trim: new Color(0.018, 0.019, 0.021),
   lamp: new Color(0.05, 0.054, 0.062),
   housing: new Color(0.014, 0.007, 0.007),
-  reflector: new Color(0.62, 0.64, 0.68),
+  reflector: new Color(0.66, 0.61, 0.54),
   glass: new Color(0.05, 0.06, 0.07),
   tire: new Color(0.04, 0.04, 0.045),
   /** 日行灯(线性 HDR):压在 bloom 阈值下,白天读作亮白而不是发光棒。 */

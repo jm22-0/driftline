@@ -100,11 +100,19 @@ function screenBase(shape: BodyShape, x: number): number {
   return shape.cabinFront + shape.style.bow[0] * across;
 }
 
+/** 通风盖板的半宽:两头正好收在 A 柱脚。 */
+const cowlHalf = (shape: BodyShape): number => shape.cabinWidth(shape.cabinFront) - 0.035;
+
 function seamLines(shape: BodyShape): Seam[] {
   const { style } = shape;
   const seams: Seam[] = style.doors.map((door) => [0, fillet(door, 0.11, true)]);
-  const cowlZ = shape.cabinFront;
-  const hood: Line = [[FRONT - 0.36, 0], [FRONT - 0.39, 0.4], [FRONT - 0.52, 0.56], [HALF_BASE, 0.66], [cowlZ + 0.04, 0.69]];
+  // 后角往里收,钻到通风盖板底下;停在翼子板上的话,看着像划了一刀。
+  const tuck = cowlHalf(shape) * 0.86;
+  const corner = Math.min(0.69, cowlHalf(shape) + 0.035);
+  const hood: Line = [
+    [FRONT - 0.36, 0], [FRONT - 0.39, 0.4], [FRONT - 0.52, 0.56], [HALF_BASE, Math.min(0.66, corner)],
+    [screenBase(shape, corner) + 0.075, corner], [screenBase(shape, tuck) + 0.03, tuck],
+  ];
   seams.push([2, fillet(hood, 0.1, false)]);
   const deck = shape.cabinRear;
   if (deck > REAR + 0.45) {
@@ -514,15 +522,27 @@ function intakes(shape: BodyShape, probes: Probes, bits: Bits): void {
 
 /** 风挡根部的通风盖板:几道棱,雨刮停在它上沿。 */
 function cowl(shape: BodyShape, probes: Probes, bits: Bits): void {
-  const half = shape.cabinWidth(shape.cabinFront) - 0.06;
-  const profile: readonly (readonly [number, number])[] = [
-    [0.085, 0.001], [0.074, 0.009], [0.058, 0.004], [0.046, 0.011], [0.03, 0.004], [0.018, 0.011], [-0.02, 0.006],
+  const half = cowlHalf(shape);
+  // [离根部多远, 抬多高, 在哪儿量车身高度]。玻璃根部是一级竖直的台阶,盖板要在台阶前面就抬到
+  // 上沿那么高,不然台阶会从两排点中间穿出来。
+  const profile: readonly (readonly [number, number, number?])[] = [
+    [0.085, 0.001], [0.074, 0.009], [0.058, 0.004], [0.046, 0.011], [0.03, 0.004], [0.018, 0.011], [0.01, 0.006, -0.012], [-0.012, 0.006], [-0.024, 0.005],
   ];
-  const rows = profile.map(([dz, lift]) =>
-    Array.from({ length: 29 }, (_, i) => {
-      const x = -half + (2 * half * i) / 28;
-      const taper = 1 - (x / half) ** 6 * 0.7;
-      return onTop(shape, probes, x, screenBase(shape, x) + dz * taper, lift);
+  const rows = profile.map(([dz, lift, probe = dz]) =>
+    Array.from({ length: 41 }, (_, i) => {
+      // 两头加密:收尖的那一段短,格子粗了又成一刀切。
+      const x = half * Math.sin(((i / 40) * 2 - 1) * Math.PI * 0.5);
+      const taper = Math.sqrt(Math.max(0, 1 - Math.abs(x / half) ** 7));
+      const base = screenBase(shape, x);
+      const near = (d: number): number => base + (d > 0.01 ? 0.01 + (d - 0.01) * taper : d);
+      const p = onTop(shape, probes, x, near(probe), Math.min(lift, 0.006) + Math.max(0, lift - 0.006) * taper);
+      if (probe !== dz) {
+        // 两头贴回车身,不留一截竖着的断面。
+        const low = onTop(shape, probes, x, near(dz), 0.004).y;
+        p.y = low + (p.y - low) * Math.min(1, taper * 5);
+        p.z = near(dz);
+      }
+      return p;
     }),
   );
   bits.trim.push(loft(rows, false, UP));
@@ -538,7 +558,7 @@ function wipers(shape: BodyShape, probes: Probes, bits: Bits): void {
     });
     bits.trim.push(tube(blade, 0.008));
     const mid = (from + to) / 2;
-    bits.trim.push(tube([glass(pivot, -0.03, 0.012), glass((pivot + mid) / 2, 0.03, 0.028), glass(mid, 0.072, 0.02)], 0.007));
+    bits.trim.push(tube([glass(pivot, 0.008, 0.012), glass((pivot + mid) / 2, 0.03, 0.028), glass(mid, 0.072, 0.02)], 0.007));
   }
 }
 
