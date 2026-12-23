@@ -5,6 +5,7 @@
 | `day-8k.jpg`、`day-2k.jpg` | 地表 | Natural Earth「Natural Earth I with Shaded Relief and Water」1:50m,重新调成卫星照片的色调 |
 | `data.jpg` | R 陆地,G 夜里的灯光,B 海深浅 | Natural Earth 1:50m Land、1:10m Populated Places,灯光按城市人口撒点画出来 |
 | `near-<种子>.jpg` | 五个赛场周围的高清地表,上半是颜色,下半是陆地 | Natural Earth「Natural Earth I with Shaded Relief, Water, and Drainages」1:10m、1:10m Land;山谷明暗按 AWS Terrain Tiles 的高程算,只用其中 SRTM、GMTED2010、ETOPO1 的块 |
+| `close-<种子>.jpg` | 五个赛场当地 60 公里见方的卫星照片,20 米一个像素 | Landsat 8(USGS / NASA,公有领域),从 Google 的公开存储 `gcp-public-data-landsat` 读取,景号见 `tools/earth/make_close.py` |
 
 Natural Earth 的数据属于公有领域(<https://www.naturalearthdata.com/about/terms-of-use/>),
 下载自 <https://naturalearth.s3.amazonaws.com/>。

@@ -201,6 +201,11 @@ export class AudioDirector {
     return this.bus.isMuted;
   }
 
+  fadeOut(): void {
+    this.commentator.hush();
+    this.bus.fadeOut();
+  }
+
   setMuted(muted: boolean): void {
     this.bus.setMuted(muted);
   }

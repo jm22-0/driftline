@@ -42,12 +42,13 @@ function loadSettings(): StoredAudioSettings {
     if (raw === null) {
       return { volume: AUDIO.masterVolume, muted: false };
     }
-    const parsed = JSON.parse(raw) as Partial<StoredAudioSettings>;
+    // 存成 `silenced`:以前的 `muted` 会被「换场地」误存成静音,那些旧值不能信。
+    const parsed = JSON.parse(raw) as { volume?: unknown; silenced?: unknown };
     const volume =
       typeof parsed.volume === 'number' && parsed.volume >= 0 && parsed.volume <= 1
         ? parsed.volume
         : AUDIO.masterVolume;
-    return { volume, muted: parsed.muted === true };
+    return { volume, muted: parsed.silenced === true };
   } catch {
     return { volume: AUDIO.masterVolume, muted: false };
   }
@@ -59,7 +60,7 @@ function saveSettings(settings: StoredAudioSettings): void {
     return;
   }
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    storage.setItem(STORAGE_KEY, JSON.stringify({ volume: settings.volume, silenced: settings.muted }));
   } catch {
     // 存不下就算了,音量控件本身还能用,只是刷新后回到默认值。
   }
@@ -147,6 +148,11 @@ export class AudioBus {
 
   get isMuted(): boolean {
     return this.muted;
+  }
+
+  /** 离场时收声。不动玩家自己的静音设置,也不存:整页重来之后还得有声音。 */
+  fadeOut(): void {
+    this.master.gain.setTargetAtTime(0, this.context.currentTime, 0.12);
   }
 
   setMuted(muted: boolean): void {

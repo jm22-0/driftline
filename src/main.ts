@@ -706,7 +706,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         },
         // 整页重来:World 只在进场时造一次。先淡到太空的底色,启动界面就从那片黑里亮起来。
         onChangeCircuit: () => {
-          audio?.setMuted(true);
+          audio?.fadeOut();
           container.classList.add('is-leaving');
           window.setTimeout(() => window.location.assign(window.location.pathname), 650);
         },
