@@ -1,3 +1,25 @@
+/* 开源字体(SIL OFL 1.1),来源和许可见 public/fonts/SOURCES.md。 */
+@font-face {
+  font-family: 'Saira Semi Condensed';
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/saira-semi-condensed-latin-500-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Saira Semi Condensed';
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/saira-semi-condensed-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Saira Semi Condensed';
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/saira-semi-condensed-latin-700-normal.woff2') format('woff2');
+}
+
 :root {
   color-scheme: dark;
 }
@@ -12,7 +34,9 @@ body {
   height: 100%;
   overflow: hidden;
   background: #05060a;
-  font-family: 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
+  font-family: 'Saira Semi Condensed', 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
+  /* Saira 自带的行高接近 1.6,不压住的话菜单和排名牌会被撑高。 */
+  line-height: 1.2;
 }
 
 #app {

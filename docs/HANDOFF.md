@@ -6964,3 +6964,13 @@ api.polyhaven.com / dl.polyhaven.org。
   (14.6 → 6.2)。
 - 车顶名牌的名次改读排名表(`HudBoard.placeOf()`):表有迟滞、名牌没有,并排时同一台车会同时写着 6 和 7。
 - 真显卡上 8 台车的帧率没测过,需要人类试玩确认。
+
+## 第一百二十一节:界面换字体(2026-12)
+
+人类:「字体高级一点」。套在真实画面上比过四款(Titillium Web、Saira、Barlow、Exo 2),人类选了 Saira。
+
+- **Saira Semi Condensed**,500 / 600 / 700 三档,只收拉丁字母,合计约 55 KB,在 `public/fonts/`。
+  许可 SIL OFL 1.1,全文随附。这是「字体也由代码生成」那条规矩的破例,写进了 CLAUDE.md。
+- `body` 上压了 `line-height: 1.2`:这款字体自带行高接近 1.6,不压菜单和排名牌会被撑高。
+- 仪表里的大数字、DRIFTLINE 字样、广告牌仍然是代码画的,没动。
+- 加载失败退回系统字体。
