@@ -282,6 +282,8 @@ export const REFLECTIONS = {
   /** 探头离车身原点多高(米):齐腰线。 */
   height: 0.35,
   strength: 0.8,
+  /** 树、草、观众这些离探头超过这么远(米)就不拍:倒影里糊成一片,却占了大半的面数。 */
+  detailRange: 180,
   /** 截图模式里挪动超过这么远才重拍(米)。 */
   stillWithin: 6,
 } as const;

@@ -403,32 +403,48 @@ test('advance(60) 精确推进 60 帧', async ({ page }) => {
   expect(after['elapsed']).toBeCloseTo(90 / 60, 10);
 });
 
-test('同 seed 同输入跑两次,数值完全一致', async ({ page }) => {
+/*
+ * 下面几条都要载入两三次整个赛场。每次载入光编译着色器就要半分钟上下,CI 分到慢机器时
+ * 凑在一条测试里会撞上 120 秒超时。所以拆成一次载入一条,各用各的时限,判据一个没动;
+ * `serial`:后一条要用前一条的读数。
+ */
+test.describe.serial('同 seed 同输入跑两次,数值完全一致', () => {
   const options = { seed: SEED, frames: 150, camera: 'chase', input: { throttle: 1, steer: 0.6 } };
+  let first: Record<string, number> = {};
 
-  const first = await driveScene(page, BASE_URL, options);
-  const second = await driveScene(page, BASE_URL, options);
+  test('第一次', async ({ page }) => {
+    first = await driveScene(page, BASE_URL, options);
+    expect(first['frame']).toBeGreaterThan(0);
+  });
 
-  expect(second).toEqual(first);
+  test('第二次和第一次一样', async ({ page }) => {
+    expect(await driveScene(page, BASE_URL, options)).toEqual(first);
+  });
 });
 
-test('换 seed 会换掉地形与配色', async ({ page }) => {
+test.describe.serial('换 seed 会换掉地形与配色', () => {
   // 跑够远才有意义:出生点周围是强制压平的,120 帧还没出那片平地,
   // 两个 seed 的高度当然一模一样 —— 那不能说明地形没变。
   const options = { frames: 300, camera: 'chase', input: { throttle: 1 } } as const;
+  let a: Record<string, number> = {};
+  let aStats: FrameStats | null = null;
 
-  const a = await driveScene(page, BASE_URL, { seed: SEED, ...options });
-  const aStats = await shoot(page, `smoke-chase-seed${SEED}-a.png`);
+  test(`seed ${SEED}`, async ({ page }) => {
+    a = await driveScene(page, BASE_URL, { seed: SEED, ...options });
+    aStats = await shoot(page, `smoke-chase-seed${SEED}-a.png`);
+  });
 
-  const b = await driveScene(page, BASE_URL, { seed: OTHER_SEED, ...options });
-  const bStats = await shoot(page, `smoke-chase-seed${OTHER_SEED}.png`);
+  test(`seed ${OTHER_SEED} 和它不一样`, async ({ page }) => {
+    const b = await driveScene(page, BASE_URL, { seed: OTHER_SEED, ...options });
+    const bStats = await shoot(page, `smoke-chase-seed${OTHER_SEED}.png`);
 
-  const delta = Math.max(
-    ...aStats.meanColor.map((channel, index) => Math.abs(channel - (bStats.meanColor[index] ?? 0))),
-  );
-  expect(delta).toBeGreaterThan(MIN_SEED_COLOR_DELTA);
-  // 同样的输入在不同地形上必然跑出不同结果。
-  expect(b).not.toEqual(a);
+    const delta = Math.max(
+      ...(aStats as FrameStats).meanColor.map((channel, index) => Math.abs(channel - (bStats.meanColor[index] ?? 0))),
+    );
+    expect(delta).toBeGreaterThan(MIN_SEED_COLOR_DELTA);
+    // 同样的输入在不同地形上必然跑出不同结果。
+    expect(b).not.toEqual(a);
+  });
 });
 
 /*
@@ -444,18 +460,18 @@ test('换 seed 会换掉地形与配色', async ({ page }) => {
  *
  * 每个 seed 都跑到赛道深处再拍:起跑线那一段朝向固定,背光路段根本走不到。
  */
-test('每个 seed 在赛道各处都渲染出有内容的画面', async ({ page }) => {
-  const problems = watchForProblems(page);
+for (const seed of [1337, 7, 1]) {
+  test(`seed ${seed} 在赛道各处都渲染出有内容的画面`, async ({ page }) => {
+    const problems = watchForProblems(page);
 
-  const check = (stats: FrameStats, where: string): void => {
-    expect(stats.luminanceVariance, `${where} 的画面方差`).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
-    expect(stats.distinctColors, `${where} 的颜色数`).toBeGreaterThan(MIN_DISTINCT_COLORS);
-    expect(stats.lowerMeanLuminance, `${where} 的地面亮度`).toBeGreaterThan(MIN_GROUND_LUMINANCE);
-    // 过曝的另一头也要拦:逆光 seed 上 bloom 阈值取低了会把画面冲成一片白。
-    expect(stats.lowerMeanLuminance, `${where} 的地面亮度`).toBeLessThan(MAX_GROUND_LUMINANCE);
-  };
+    const check = (stats: FrameStats, where: string): void => {
+      expect(stats.luminanceVariance, `${where} 的画面方差`).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+      expect(stats.distinctColors, `${where} 的颜色数`).toBeGreaterThan(MIN_DISTINCT_COLORS);
+      expect(stats.lowerMeanLuminance, `${where} 的地面亮度`).toBeGreaterThan(MIN_GROUND_LUMINANCE);
+      // 过曝的另一头也要拦:逆光 seed 上 bloom 阈值取低了会把画面冲成一片白。
+      expect(stats.lowerMeanLuminance, `${where} 的地面亮度`).toBeLessThan(MAX_GROUND_LUMINANCE);
+    };
 
-  for (const seed of [1337, 7, 1]) {
     // 一个 seed 只加载一次页面,起步和深处两个点在同一次加载里连着推。
     //
     // 这么写的初衷是省 shader 编译(SwiftShader 上首帧要 7 秒),但**实测收益在
@@ -473,10 +489,10 @@ test('每个 seed 在赛道各处都渲染出有内容的画面', async ({ page 
       api.advance(390);
     });
     check(await shoot(page, `smoke-seed${seed}-f420.png`), `seed ${seed} 第 420 帧`);
-  }
 
-  expect(problems).toEqual([]);
-});
+    expect(problems).toEqual([]);
+  });
+}
 
 test('固定机位可用,且未知机位会明确报错', async ({ page }) => {
   await driveScene(page, BASE_URL, {
@@ -558,7 +574,11 @@ test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page 
   await page.goto(BASE_URL, { waitUntil: 'load' });
   await page.locator('.start-row').nth(2).click();
   await page.locator('.start-race').click();
-  await page.waitForFunction(() => document.documentElement.dataset['stopped'] === '1', null, { timeout: 200_000 });
+  await page.waitForFunction(() => document.documentElement.dataset['stopped'] === '1', null, {
+    timeout: 200_000,
+    // 默认按 rAF 轮询,而 rAF 正是要停掉的东西:循环停在前面的话就永远等不到了。
+    polling: 100,
+  });
   await expect(page.locator('.start')).toHaveCount(0);
   await expect(page.locator('#app.is-arriving')).toHaveCount(0);
   await expect(page.locator('#readout')).toContainText('km/h');
@@ -665,9 +685,7 @@ test.describe.serial('逐物体运动模糊真的把轮辐糊平了', () => {
   });
 });
 
-test('advance(n) 拍出来的车和逐帧渲染时一样清楚 —— 截图不再把高速的车糊成一片', async ({ page }) => {
-  const problems = watchForProblems(page);
-
+test.describe.serial('advance(n) 拍出来的车和逐帧渲染时一样清楚 —— 截图不再把高速的车糊成一片', () => {
   /*
    * 逐物体运动模糊要「上一帧」才算得出速度。真人每帧都渲染,上一帧永远是
    * 1/60 秒前;测试模式的 `advance(n)` 走 n 步只渲染一次,原来最后那一帧拿到的
@@ -678,7 +696,7 @@ test('advance(n) 拍出来的车和逐帧渲染时一样清楚 —— 截图不�
    * 所以断言:一口气 `advance(200)` 和 `advance(199)` + `advance(1)` 拍出来的车
    * 那一块应该一样。后者最后一帧的历史就是前一步,和真人看到的一致。
    */
-  const carRegion = async (split: boolean): Promise<number[]> => {
+  const carRegion = async (page: Page, split: boolean): Promise<number[]> => {
     await page.goto(`${BASE_URL}?test=1&seed=5`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__DRIFTLINE_TEST__ !== undefined);
     await page.evaluate(async () => {
@@ -709,18 +727,28 @@ test('advance(n) 拍出来的车和逐帧渲染时一样清楚 —— 截图不�
     }, split);
   };
 
-  const single = await carRegion(false);
-  const stepped = await carRegion(true);
-  let diff = 0;
-  for (let i = 0; i < single.length; i += 4) {
-    diff +=
-      Math.abs((single[i] ?? 0) - (stepped[i] ?? 0)) +
-      Math.abs((single[i + 1] ?? 0) - (stepped[i + 1] ?? 0)) +
-      Math.abs((single[i + 2] ?? 0) - (stepped[i + 2] ?? 0));
-  }
-  const meanDiff = diff / ((single.length / 4) * 3);
-  expect(meanDiff, `车身那一块平均每通道差 ${meanDiff.toFixed(2)}/255`).toBeLessThan(1);
-  expect(problems).toEqual([]);
+  let single: number[] = [];
+
+  test('一口气 advance(200)', async ({ page }) => {
+    const problems = watchForProblems(page);
+    single = await carRegion(page, false);
+    expect(problems).toEqual([]);
+  });
+
+  test('advance(199) + advance(1) 拍出来一样', async ({ page }) => {
+    const problems = watchForProblems(page);
+    const stepped = await carRegion(page, true);
+    let diff = 0;
+    for (let i = 0; i < single.length; i += 4) {
+      diff +=
+        Math.abs((single[i] ?? 0) - (stepped[i] ?? 0)) +
+        Math.abs((single[i + 1] ?? 0) - (stepped[i + 1] ?? 0)) +
+        Math.abs((single[i + 2] ?? 0) - (stepped[i + 2] ?? 0));
+    }
+    const meanDiff = diff / ((single.length / 4) * 3);
+    expect(meanDiff, `车身那一块平均每通道差 ${meanDiff.toFixed(2)}/255`).toBeLessThan(1);
+    expect(problems).toEqual([]);
+  });
 });
 
 test.describe('触屏控件', () => {

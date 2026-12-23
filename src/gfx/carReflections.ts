@@ -1,6 +1,8 @@
 import {
+  type BufferGeometry,
   CubeCamera,
   HalfFloatType,
+  InstancedMesh,
   type Material,
   Mesh,
   MeshStandardMaterial,
@@ -8,6 +10,7 @@ import {
   PMREMGenerator,
   type PerspectiveCamera,
   type Scene,
+  type Sphere,
   Vector3,
   type WebGLCubeRenderTarget as CubeTarget,
   WebGLCubeRenderTarget,
@@ -33,6 +36,9 @@ export class CarReflections {
   private maker: PMREMGenerator | null = null;
   private filtered: WebGLRenderTarget | null = null;
   private face = 0;
+  /** 远了可以不拍的东西;`reach` 为 null 的从来不拍。第一次拍的时候才收集。 */
+  private details: { readonly mesh: Mesh; readonly reach: Sphere | null }[] | null = null;
+  private readonly hidden: Mesh[] = [];
   private readonly takenAt = new Vector3(Infinity, 0, 0);
 
   constructor(private readonly cars: readonly Object3D[]) {
@@ -79,17 +85,47 @@ export class CarReflections {
     const own = this.cars[0] as Object3D;
     const shown = own.visible;
     own.visible = false;
+    const hidden = this.hideFar(scene);
     const count = first || whole ? FACES : REFLECTIONS.facesPerFrame;
     for (let i = 0; i < count; i++) {
       renderer.setRenderTarget(this.cube, this.face);
       renderer.clear();
       renderer.render(scene, this.probe.children[this.face] as PerspectiveCamera);
       this.face = (this.face + 1) % FACES;
+      // 六面看的是同一个太阳,阴影图画一次就够。
+      renderer.shadowMap.autoUpdate = false;
     }
     own.visible = shown;
+    for (const mesh of hidden) mesh.visible = true;
     renderer.shadowMap.autoUpdate = shadows;
     if (this.face === 0) this.filter();
     renderer.setRenderTarget(before);
+  }
+
+  /** 藏掉远处的景物和轮胎墙,返回藏了哪些。 */
+  private hideFar(scene: Scene): readonly Mesh[] {
+    if (this.details === null) {
+      this.details = [];
+      scene.getObjectByName('landscape')?.traverse((child) => {
+        if (!(child instanceof Mesh)) return;
+        const own = child instanceof InstancedMesh ? child : (child.geometry as BufferGeometry);
+        if (own.boundingSphere === null) own.computeBoundingSphere();
+        if (own.boundingSphere === null) return;
+        child.updateWorldMatrix(true, false);
+        this.details?.push({ mesh: child, reach: own.boundingSphere.clone().applyMatrix4(child.matrixWorld) });
+      });
+      const walls = scene.getObjectByName('tire-walls');
+      // 上千条轮胎,倒影里只是矮矮一条深色的边。
+      if (walls instanceof Mesh) this.details.push({ mesh: walls, reach: null });
+    }
+    this.hidden.length = 0;
+    for (const { mesh, reach } of this.details) {
+      if (!mesh.visible) continue;
+      if (reach !== null && reach.distanceToPoint(this.probe.position) < REFLECTIONS.detailRange) continue;
+      mesh.visible = false;
+      this.hidden.push(mesh);
+    }
+    return this.hidden;
   }
 
   private filter(): void {

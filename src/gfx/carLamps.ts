@@ -168,6 +168,8 @@ const STEP = 0.018;
 /** 一片可以按正视图坐标查高度的表面。 */
 class Surface {
   private readonly tris: number[][] = [];
+  /** 每个三角形的包围盒:x 小大、y 小大。 */
+  private readonly boxes: number[] = [];
 
   constructor(
     body: BufferGeometry,
@@ -189,7 +191,12 @@ class Surface {
           if (part === null && normal.getZ(i) * dir < 0.15) keep = false;
           tri.push(position.getX(i), position.getY(i), position.getZ(i), normal.getX(i), normal.getY(i), normal.getZ(i));
         }
-        if (keep) this.tris.push(tri);
+        if (keep) {
+          this.tris.push(tri);
+          const xs = [tri[0], tri[6], tri[12]] as number[];
+          const ys = [tri[1], tri[7], tri[13]] as number[];
+          this.boxes.push(Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys));
+        }
       }
     }
   }
@@ -241,7 +248,14 @@ class Surface {
     let best = Infinity;
     let front = -Infinity;
     let z = 0;
-    for (const t of this.tris) {
+    const { boxes } = this;
+    for (let i = 0; i < this.tris.length; i++) {
+      // 离包围盒都比现在最好的还远,就不用细算了。大多数三角形在这里就出局。
+      const o = i * 4;
+      const dx = Math.max((boxes[o] as number) - x, x - (boxes[o + 1] as number), 0);
+      const dy = Math.max((boxes[o + 2] as number) - y, y - (boxes[o + 3] as number), 0);
+      if (dx > best + 1e-5 || dy > best + 1e-5) continue;
+      const t = this.tris[i] as number[];
       const ax = t[0] as number;
       const ay = t[1] as number;
       const bx = (t[6] as number) - ax;
