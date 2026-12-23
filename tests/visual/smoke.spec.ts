@@ -693,7 +693,7 @@ test.describe('触屏控件', () => {
       await window.__DRIFTLINE_TEST__!.ready;
     });
 
-    const throttle = page.locator('.touch-button', { hasText: '油门' });
+    const throttle = page.locator('.touch-button', { hasText: 'GAS' });
     await expect(throttle).toBeVisible();
     await expect(page.locator('.touch-stick')).toBeVisible();
 
