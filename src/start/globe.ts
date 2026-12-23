@@ -148,6 +148,7 @@ export class Globe {
   private last = 0;
   private handle = 0;
   private stopped = false;
+  private pending: WebGLSync | null = null;
 
   private width = 1;
   private height = 1;
@@ -262,6 +263,18 @@ export class Globe {
 
   private readonly frame = (now: number): void => {
     if (this.stopped) return;
+    /*
+     * 上一帧显卡还没画完就不再往里塞。造赛道用的是同一条队列,这边一帧接一帧地堆,那边就
+     * 永远排不上;而且堆着的时候帧间隔看着正常,下面降分辨率的判断也不会动。
+     */
+    if (this.pending !== null) {
+      if (this.gl.getSyncParameter(this.pending, this.gl.SYNC_STATUS) !== this.gl.SIGNALED) {
+        this.handle = requestAnimationFrame(this.frame);
+        return;
+      }
+      this.gl.deleteSync(this.pending);
+      this.pending = null;
+    }
     const gap = this.last === 0 ? 16 : now - this.last;
     // 云盖满之后只剩等赛道造好。分辨率降到底还画不动的机器,把时间让给造赛道,云慢点飘就慢点飘。
     if (this.diving > 2.5 && this.scale <= 0.3 && gap > 100) setTimeout(() => (this.handle = requestAnimationFrame(this.frame)), 1500);
@@ -271,6 +284,8 @@ export class Globe {
     // 卡了一大下之后别让镜头瞬移过去。
     this.step(Math.min(gap / 1000, 0.05), Math.min(gap / 1000, 0.5));
     this.draw();
+    this.pending = this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    this.gl.flush();
   };
 
   /** 画不动就降分辨率:地球糊一点无所谓,一顿一顿的不行。 */

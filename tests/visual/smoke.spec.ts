@@ -572,6 +572,18 @@ test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await stopLoopAfter(page, 2);
   await page.goto(BASE_URL, { waitUntil: 'load' });
+  // CI 上超时的时候,光看「等不到」分不出是慢还是卡住了,所以把走到哪一步、花了多久印出来。
+  await page.evaluate(() => {
+    let before = '';
+    setInterval(() => {
+      const now = JSON.stringify({ ...document.documentElement.dataset, start: document.querySelector('.start')?.className });
+      if (now !== before) console.log(`进场 ${(performance.now() / 1000).toFixed(1)}s ${now}`);
+      before = now;
+    }, 200);
+  });
+  page.on('console', (message) => {
+    if (message.text().startsWith('进场')) console.log(message.text());
+  });
   await page.locator('.start-row').nth(2).click();
   await page.locator('.start-race').click();
   await page.waitForFunction(() => document.documentElement.dataset['stopped'] === '1', null, {
