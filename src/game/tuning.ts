@@ -678,7 +678,7 @@ export const SKY = {
    * 大约是 6:1 到 8:1,现在取到这个量级:阴影仍然分明,暗部还留得住材质。
    */
   sunIntensity: 11.5,
-  environmentIntensity: 0.68,
+  environmentIntensity: 1.05,
   /** 阳光的颜色:太阳越低穿过的空气越厚,越暖。按 `elevationMin`..`elevationMax` 插值。 */
   sunLow: [1.12, 0.86, 0.58],
   sunHigh: [1.06, 0.96, 0.82],
@@ -967,7 +967,7 @@ export const POST = {
   /** 调色(和暗角同一级,显示空间)。暗部偏冷、亮部偏暖各多少,饱和度、反差。 */
   gradeSplit: 0.022,
   gradeSaturation: 1.1,
-  gradeContrast: 0.1,
+  gradeContrast: 0.06,
 
   /*
    * ── 径向动态模糊(速度感)────────────────────────────────────────────────
