@@ -48,6 +48,8 @@ import type { GroundQuery } from './groundQuery';
 import { Physics } from './physics';
 import { Race } from './race';
 import { Blimp } from '../gfx/blimp';
+import { StateTape } from '../core/stateTape';
+import { Rewind } from './rewind';
 import { RayMirror } from '../gfx/rayMirror';
 import { CarReflections } from '../gfx/carReflections';
 import { Cockpit, type CockpitModel, wheelAngle } from '../gfx/cockpit';
@@ -58,7 +60,7 @@ import { SCENE_MOTION } from '../gfx/sceneMotion';
 import { encodeGhostInput, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, RAYS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, RAYS, REWIND, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -227,13 +229,19 @@ export class World {
   private sceneTime = 0;
   private readonly blimp: Blimp | null;
 
+  /** 倒带。null:这一局不录(测试默认如此,磁带要几十兆内存)。 */
+  private readonly rewind: Rewind | null;
+  /** 倒带要一起退回去、但不归哪个对象管的几个数。 */
+  private ghostCursor = 0;
+  private recordedLength = 0;
+
   /** 反射光追。null:这一局没编进着色器(测试默认如此)。 */
   private rays: RayMirror | null = null;
 
   constructor(
     rng: Rng,
     kind: CourseKind = 'race',
-    options: { skipCountdown?: boolean; rays?: boolean } = {},
+    options: { skipCountdown?: boolean; rays?: boolean; rewind?: boolean } = {},
     stage: Stage = new Stage(rng, kind),
   ) {
     if (stage.kind !== kind) {
@@ -342,8 +350,10 @@ export class World {
       this.atmosphere.sunDirection,
     );
     this.scene.add(this.effects.group);
-    this.debris = new CarDebris(this.field);
+    const history = options.rewind === true ? Math.round(REWIND.seconds / FIXED_DT) + REWIND.particleEvery + 1 : 0;
+    this.debris = new CarDebris(this.field, history);
     this.scene.add(this.debris.group);
+    this.rewind = history > 0 ? this.createRewind(history) : null;
     this.startLamps = findStartLamps(trackMesh);
     if (trackMesh !== null) {
       applyTrackDamp(trackMesh, this.weather.damp);
@@ -375,6 +385,7 @@ export class World {
     this.debris?.clear();
     this.lastDamage.length = 0;
     this.effects?.clear();
+    this.rewind?.clear();
     this.race?.reset();
     this.recorder.clear();
     this.ghost?.restartLap();
@@ -454,6 +465,7 @@ export class World {
     // 入口前留 60 米,够把车速降到限速以下再切进引道。
     const entryRow = ((lane.entryRow - Math.round(60 / spacing)) % samples.length +
       samples.length) % samples.length;
+    this.rewind?.clear();
     const row = where === 'box' ? Math.floor(centre.arc / spacing) % samples.length : entryRow;
     const lateral = where === 'box' ? centre.lateral : 0;
     const sample = samples[row];
@@ -500,6 +512,10 @@ export class World {
   }
 
   update(input: InputFrame, dt: number): void {
+    if (this.rewind?.active === true) {
+      this.rewind.step();
+      return;
+    }
     this.sceneTime += dt;
     this.prevPosition.copy(this.vehicle.position);
     this.prevOrientation.copy(this.vehicle.orientation);
@@ -624,6 +640,85 @@ export class World {
     this.updateSmoke(dt);
     this.updateDebris(dt);
     if (!countingDown) this.effects?.update(dt, this.cars, this.controls);
+    if (this.rewind !== null && !countingDown) {
+      this.ghostCursor = this.ghost?.cursor ?? 0;
+      this.recordedLength = this.recorder.length;
+      this.rewind.record();
+    }
+  }
+
+  /** 按下倒带键。返回有没有开始倒(刚发车、已经完赛、正在倒的时候都不会)。 */
+  pressRewind(): boolean {
+    if (this.rewind === null || this.session?.phase === 'finished' || this.session?.phase === 'countdown') return false;
+    return this.rewind.press();
+  }
+
+  releaseRewind(): void {
+    this.rewind?.release();
+  }
+
+  get rewinding(): boolean {
+    return this.rewind?.active === true;
+  }
+
+  /** 已经倒回去多少秒、现在一步倒几格。 */
+  get rewindSeconds(): number {
+    return this.rewind?.seconds ?? 0;
+  }
+
+  get rewindSpeed(): number {
+    return this.rewind?.speed ?? 0;
+  }
+
+  private createRewind(history: number): Rewind {
+    const vehicle = ['physics', 'body', 'field', 'chassisSpec'];
+    const camera = ['camera', 'field', 'lookYaw', 'lookPitch'];
+    const fine = new StateTape(history);
+    fine.pick(this, [
+      'sceneTime', 'ghostCursor', 'recordedLength', 'input', 'rivalInputs',
+      'prevPosition', 'prevOrientation', 'rivalPrevPositions', 'rivalPrevOrientations',
+    ]);
+    for (const car of this.cars) fine.add(car, vehicle);
+    for (const pilot of this.rivalPilots) fine.add(pilot, ['layout', 'line']);
+    for (const recovery of this.rivalRecoveries) fine.add(recovery, ['layout']);
+    // 最佳圈是跑出来、存了盘的,倒带不收回。
+    if (this.race !== null) fine.add(this.race, ['layout', 'bestLapTime', 'bestSectorTimes', 'seed', 'rewound']);
+    if (this.session !== null) fine.add(this.session);
+    if (this.standings !== null) fine.add(this.standings);
+    fine.add(this.pit).add(this.chase, camera).add(this.cockpitCamera, camera);
+    this.ghost?.recordOn(fine);
+
+    const coarse = new StateTape(Math.ceil(history / REWIND.particleEvery) + 1);
+    const { effects, debris, smokes } = this;
+    if (effects !== null) {
+      fine.add(effects, ['group', 'smoke', 'flames', 'sparks', 'marks', 'haze', 'styles', 'dust']);
+      fine.add(effects.marks, ['mesh', 'position', 'ink', 'at', 'inkAt', 'drawn']);
+      for (const field of [effects.smoke, effects.flames, effects.sparks]) coarse.add(field, ['points', 'attributes']);
+    }
+    for (const smoke of smokes) coarse.add(smoke, ['points']);
+    if (debris !== null) coarse.add(debris, ['group', 'chunks', 'chips', 'inner', 'field']);
+
+    return new Rewind({
+      fine,
+      coarse,
+      recorded: (step) => debris?.record(step),
+      loaded: (step) => {
+        this.standings?.restack();
+        effects?.refresh();
+        for (const smoke of smokes) smoke.refresh();
+        debris?.load(step);
+        debris?.refresh();
+      },
+      resumed: (step) => {
+        debris?.cut(step);
+        for (const car of this.cars) car.resume();
+        this.recorder.truncate(this.recordedLength);
+        this.ghost?.resumeAt(this.ghostCursor);
+        if (this.race !== null) this.race.rewound = true;
+        // 不对齐的话,下一步会把「损伤变回来」当成刚挨了一下。
+        this.cars.forEach((car, i) => (this.lastDamage[i] = { ...car.condition.zones }));
+      },
+    });
   }
 
   /** 这一帧画面上哪几处有热浪。`present()` 之后调。 */
@@ -913,12 +1008,16 @@ export class World {
   /** 返回这一帧有没有重算钣金。 */
   private showDamage(craft: Craft, car: Vehicle): boolean {
     const heavy = craft.setDamage(car.condition.zones, car.condition.spots);
-    for (const part of craft.fallen) this.debris?.drop(part, car);
+    // 倒带时零件的来去由磁带管。
+    if (!this.rewinding) for (const part of craft.fallen) this.debris?.drop(part, car);
     craft.fallen.length = 0;
     return heavy;
   }
 
-  present(alpha: number): void {
+  present(fraction: number): void {
+    const alpha = this.rewind?.active === true ? this.rewind.show(fraction) : fraction;
+    // 粒子录得稀,离最近那一格差几步就用速度推几步。
+    const drift = alpha + (this.rewind?.particleLag ?? 0) / FIXED_DT;
     if (this.drivingLine !== null) {
       this.drivingLine.update(this.vehicle.arc, this.vehicle.groundSpeed, this.vehicle.gripScale);
       this.drivingLine.mesh.visible = this.lineShown && !this.vehicle.inPit;
@@ -931,8 +1030,8 @@ export class World {
     // 一帧只重算一辆车的钣金,其余的下一帧轮到:连环撞时不会卡成一大顿。
     let heavy = this.showDamage(this.craft, this.vehicle);
     if (heavy) this.cockpit?.showSideMirrors(this.craft.mirrorFirm('mirrorLeft'), this.craft.mirrorFirm('mirrorRight'));
-    for (const smoke of this.smokes) smoke.present(alpha, FIXED_DT);
-    this.effects?.present(alpha, FIXED_DT, this.vehicle.velocity);
+    for (const smoke of this.smokes) smoke.present(drift, FIXED_DT);
+    this.effects?.present(drift, FIXED_DT, this.vehicle.velocity);
     this.craft.setBrakeGlow(brakeGlow(this.vehicle));
     // 尾焰要油门和速度都满才到全亮:光有油门(起步)或光有速度(松手滑行)
     // 都只是半亮,踩着油门冲刺才烧起来。

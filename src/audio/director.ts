@@ -7,6 +7,7 @@ import type { Vehicle } from '../game/vehicle';
 import { Commentator, RecordedVoice } from './commentator';
 import { AudioBus, loadCommentary, saveCommentary } from './context';
 import { CrowdMood, CrowdSound, type CrowdSource, loopRecording } from './crowd';
+import { RewindSound } from './rewind';
 import { type Moment, type MomentCar, type MomentScene, RaceMoments } from './raceMoments';
 import { Samples } from './samples';
 import { EngineSound } from './engine';
@@ -57,6 +58,7 @@ export class AudioDirector {
   private readonly voice: RecordedVoice;
   private readonly commentator: Commentator;
   private readonly moments = new RaceMoments((moment) => this.onMoment(moment));
+  private readonly rewindSound: RewindSound;
   private readonly ambience: GainNode;
   private commentaryOn = loadCommentary();
   private gone = false;
@@ -78,6 +80,7 @@ export class AudioDirector {
     void this.crowd.useRecordings(samples);
     this.voice = new RecordedVoice(this.bus.context, this.bus.master, samples);
     this.commentator = new Commentator(this.voice, this.dice, options.night);
+    this.rewindSound = new RewindSound(this.bus, rng.fork());
     this.ambience = this.bus.context.createGain();
     this.ambience.gain.value = 0;
     this.ambience.connect(this.bus.master);
@@ -185,6 +188,14 @@ export class AudioDirector {
     saveCommentary(on);
   }
 
+  /** 倒带开始、结束。期间不要调 `update()`。 */
+  setRewinding(on: boolean): void {
+    this.bus.duck(on);
+    this.rewindSound.set(on);
+    if (on) this.commentator.hush();
+    else this.moments.jump();
+  }
+
   triggerUiClick(): void {
     playUiClick(this.bus);
   }
@@ -220,6 +231,7 @@ export class AudioDirector {
     this.crowd.dispose();
     this.gone = true;
     this.voice.stop();
+    this.rewindSound.dispose();
     this.ambience.disconnect();
     this.bus.dispose();
   }

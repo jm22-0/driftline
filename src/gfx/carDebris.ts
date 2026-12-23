@@ -32,7 +32,12 @@ interface Chunk {
   readonly velocity: Vector3;
   readonly spin: Vector3;
   moving: boolean;
+  /** 倒带用:每步的位置、朝向、速度、自转、还在不在动。`stamps` 记着那一格是第几步的,-1 是还没掉。 */
+  readonly path: Float32Array;
+  readonly stamps: Int32Array;
 }
+
+const PATH = 14;
 
 const ground = createGroundHit();
 const up = new Vector3(0, 1, 0);
@@ -71,7 +76,8 @@ export class CarDebris {
   private flying = 0;
   private n = 0;
 
-  constructor(private readonly field: GroundQuery) {
+  /** @param history 掉下来的零件记多少步的轨迹,倒带用。0 = 不记。 */
+  constructor(private readonly field: GroundQuery, private readonly history = 0) {
     this.chips = new InstancedMesh(chipGeometry(), new MeshStandardMaterial({ roughness: 0.45, metalness: 0.15 }), DEBRIS.chips);
     this.chips.instanceMatrix.setUsage(DynamicDrawUsage);
     this.chips.frustumCulled = false;
@@ -99,7 +105,7 @@ export class CarDebris {
           root.add(back);
         }
       }
-      chunk = { root, half: part.half, velocity: new Vector3(), spin: new Vector3(), moving: false };
+      chunk = { root, half: part.half, velocity: new Vector3(), spin: new Vector3(), moving: false, path: new Float32Array(this.history * PATH), stamps: new Int32Array(this.history).fill(-1) };
       this.chunks.set(part, chunk);
     }
     this.n++;
@@ -195,9 +201,66 @@ export class CarDebris {
     this.chips.instanceMatrix.needsUpdate = true;
   }
 
+  /** 倒带:记下第 `step` 步掉在外面的零件。 */
+  record(step: number): void {
+    if (this.history === 0) return;
+    const slot = step % this.history;
+    for (const { root, velocity, spin, moving, path, stamps } of this.chunks.values()) {
+      stamps[slot] = root.parent === null ? -1 : step;
+      if (root.parent === null) continue;
+      const o = slot * PATH;
+      root.position.toArray(path, o);
+      root.quaternion.toArray(path, o + 3);
+      velocity.toArray(path, o + 7);
+      spin.toArray(path, o + 10);
+      path[o + 13] = moving ? 1 : 0;
+    }
+  }
+
+  /** 倒带:零件飞回第 `step` 步的位置,那时还没掉的收走。 */
+  load(step: number): void {
+    const slot = step % this.history;
+    for (const chunk of this.chunks.values()) {
+      const { root, velocity, spin, path, stamps } = chunk;
+      if (stamps[slot] !== step) {
+        chunk.moving = false;
+        root.removeFromParent();
+        continue;
+      }
+      const o = slot * PATH;
+      root.position.fromArray(path, o);
+      root.quaternion.fromArray(path, o + 3);
+      velocity.fromArray(path, o + 7);
+      spin.fromArray(path, o + 10);
+      chunk.moving = path[o + 13] === 1;
+      this.group.add(root);
+    }
+  }
+
+  /** 倒带:第 `step` 步之后的轨迹作废。 */
+  cut(step: number): void {
+    for (const { stamps } of this.chunks.values()) {
+      for (let i = 0; i < stamps.length; i++) if ((stamps[i] as number) > step) stamps[i] = -1;
+    }
+  }
+
+  /** 碎屑的数组被倒带直接改写之后重新摆好。 */
+  refresh(): void {
+    let count = 0;
+    for (let i = 0; i < DEBRIS.chips; i++) {
+      if (this.live[i] !== 0) {
+        this.place(i);
+        count = i + 1;
+      } else if (i < this.chips.count) this.chips.setMatrixAt(i, matrix.makeScale(0, 0, 0));
+    }
+    this.chips.count = count;
+    this.chips.instanceMatrix.needsUpdate = true;
+  }
+
   /** 重开一局:赛道扫干净。 */
   clear(): void {
     for (const chunk of this.chunks.values()) {
+      chunk.stamps.fill(-1);
       chunk.moving = false;
       chunk.root.removeFromParent();
     }

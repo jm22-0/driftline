@@ -1040,6 +1040,81 @@ body {
   background: var(--hud-white);
 }
 
+/* ── 倒带 ── */
+.rewind-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: grid;
+  place-items: end center;
+  padding-bottom: 12vh;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 45%, rgb(4 7 12 / 62%) 100%);
+  animation: rewind-in 0.18s ease-out;
+}
+
+.rewind-overlay[hidden] {
+  display: none;
+}
+
+@keyframes rewind-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.rewind-box {
+  width: min(24rem, 80vw);
+  color: #fff;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 55%);
+}
+
+.rewind-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  font-size: 1.7rem;
+  font-weight: 700;
+}
+
+.rewind-head span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.rewind-arrows {
+  width: 1.3em;
+  height: 0.8em;
+  background: #fff;
+  clip-path: polygon(50% 0, 50% 50%, 100% 0, 100% 100%, 50% 50%, 50% 100%, 0 50%);
+  animation: rewind-pulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes rewind-pulse {
+  from {
+    opacity: 0.45;
+  }
+}
+
+.rewind-track {
+  height: 3px;
+  margin: 0.55rem 0 0.5rem;
+  background: rgb(255 255 255 / 25%);
+}
+
+.rewind-track i {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transform-origin: right;
+}
+
+.rewind-box p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: rgb(255 255 255 / 78%);
+}
+
 .hud-pit-banner {
   top: 24%;
   padding: 0.3em 0.9em;
@@ -1521,6 +1596,13 @@ body {
   opacity: 1;
   background: rgb(120 200 255 / 32%);
   border-color: rgb(160 220 255 / 70%);
+}
+
+.touch-rewind b {
+  width: 46%;
+  height: 32%;
+  background: currentcolor;
+  clip-path: polygon(50% 0, 50% 50%, 100% 0, 100% 100%, 50% 50%, 50% 100%, 0 50%);
 }
 
 .touch-knob {

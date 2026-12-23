@@ -34,6 +34,7 @@ const KEYS: readonly (readonly [keys: readonly string[], what: string])[] = [
   [['S'], 'Brake, reverse'],
   [['A', 'D'], 'Steer'],
   [['Space'], 'Brake'],
+  [['R'], 'Rewind'],
   [['C'], 'Camera'],
   [['L'], 'Driving line'],
   [['Esc'], 'Resume'],

@@ -309,9 +309,9 @@ export class Hud {
       this.lastShownLaps = lapKey;
       this.board.lapBadge.textContent = total > 0 ? `${lap}/${total}` : String(lap);
       if (race.laps < this.seenLaps) {
-        // 重开了一场。
+        // 重开了一场,或者倒带倒过了线。
         this.seenLaps = race.laps;
-        this.lapTimes.length = 0;
+        this.lapTimes.length = Math.min(this.lapTimes.length, race.laps);
         this.lapPanel.hidden = true;
         this.lapPanelHideAt = 0;
       } else if (race.laps > this.seenLaps) {

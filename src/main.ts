@@ -26,11 +26,12 @@ import {
 } from './core/input';
 import { Loop } from './core/loop';
 import { fatalMessage } from './core/fatalMessage';
+import { RewindOverlay } from './game/rewindOverlay';
 import { loadSwitch, saveSwitch } from './core/preferences';
 import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, HUD_TUNING, NIGHT, PERF, POST, REFERENCE_TOP_SPEED, SKY } from './game/tuning';
+import { AUDIO, CAR, HUD_TUNING, NIGHT, PERF, POST, REFERENCE_TOP_SPEED, REWIND, SKY } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -117,6 +118,7 @@ const stages: readonly PostStage[] =
 // 反射光追。测试默认不编进去:软件渲染追不动,画面基线也不该跟着变。
 const raysParam = params.get('rt');
 const raysWanted = raysParam === null ? !testMode : raysParam === '1';
+const rewindWanted = !testMode || params.get('rewind') === '1';
 const forceTouch = params.get('touch') === '1';
 
 /**
@@ -248,7 +250,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
 
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
-  const world = new World(rng, courseKind, { skipCountdown: testMode, rays: raysWanted }, stage);
+  const world = new World(rng, courseKind, { skipCountdown: testMode, rays: raysWanted, rewind: rewindWanted }, stage);
   await boot(container, { seed, rng, renderer, stage, post, world }, null);
 }
 
@@ -293,7 +295,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     };
     await breathe();
     if (!alive()) return discard();
-    const world = new World(rng, courseKind, { skipCountdown: false, rays: raysWanted }, stage);
+    const world = new World(rng, courseKind, { skipCountdown: false, rays: raysWanted, rewind: rewindWanted }, stage);
     await breathe();
     if (!alive()) return discard();
     // 着色器按「画进渲染目标」编译,和后处理链里真正用的那一套才对得上。
@@ -400,7 +402,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    * 有触屏。合并规则是"绝对值大的赢",见 `MergedInput` 的注释 —— 后者覆盖
    * 前者的话,没在用的那一路每帧都会把另一路清零。
    */
-  const touch = shouldShowTouchControls(forceTouch) ? new TouchOverlay(container) : null;
+  const touch = shouldShowTouchControls(forceTouch) ? new TouchOverlay(container, rewindWanted ? holdRewind : undefined) : null;
   const base = keyboard ?? scripted;
   /*
    * **测试模式也建**,只要 `?touch=1`。无头 Chromium 的 `maxTouchPoints` 是 0,
@@ -500,6 +502,36 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
   // 远早于「画面上有东西」—— 冒烟测试拿前者当后者用,后处理一接上就开始拍到空白。
   let painted = false;
 
+  const rewindOverlay = rewindWanted ? new RewindOverlay(container) : null;
+  // 松手之后先慢动作再回到正常速度,不然车一下子扑过来接不住。null:没在缓。
+  let easing: number | null = null;
+  // 触屏层在循环之前就建好了,所以是函数声明(会提升)。
+  function holdRewind(held: boolean): void {
+    if (held) startRewind();
+    else world.releaseRewind();
+  }
+  const startRewind = (): void => {
+    const running = world.rewinding;
+    if (!world.pressRewind()) {
+      // 正在自动倒的时候再按一下是停。
+      if (running && !world.rewinding) endRewind();
+      return;
+    }
+    easing = null;
+    loop.timeScale = 1;
+    audio?.setRewinding(true);
+  };
+  const endRewind = (): void => {
+    audio?.setRewinding(false);
+    if (!testMode) easing = performance.now();
+  };
+  const easeIn = (): void => {
+    if (easing === null) return;
+    const t = clamp((performance.now() - easing) / 1000 / REWIND.resumeEase, 0, 1);
+    loop.timeScale = REWIND.resumeScale + (1 - REWIND.resumeScale) * t * t;
+    if (t === 1) easing = null;
+  };
+
   const loop = new Loop({
     update: (dt) => {
       // 每个固定步采一次输入:采样频率和物理步长绑死,回放才可能逐帧复现。
@@ -508,7 +540,13 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         mouseLook.update(dt);
         world.setLookAngles(mouseLook.yaw, mouseLook.pitch, dt);
       }
+      const rewinding = world.rewinding;
       world.update(frame, dt);
+      if (rewinding) {
+        hudCar.tripMetres = Math.max(0, hudCar.tripMetres - world.vehicle.groundSpeed * dt * world.rewindSpeed);
+        if (!world.rewinding) endRewind();
+        return;
+      }
       hudCar.tripMetres += world.vehicle.groundSpeed * dt;
       audio?.update(world.vehicle, frame, world);
     },
@@ -520,7 +558,9 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         }
         lastFrameMs = now;
       }
+      easeIn();
       world.present(alpha);
+      rewindOverlay?.update(world.rewinding ? world.rewindSeconds : null);
       if (readout !== null) {
         const car = world.vehicle;
         hudCar.speed = car.groundSpeed;
@@ -737,6 +777,9 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           mouseLook?.reset();
           world.spawnAtStart();
           world.chase.snapTo(world.vehicle);
+          audio?.setRewinding(false);
+          easing = null;
+          loop.timeScale = 1;
           hudCar.tripMetres = 0;
           resume();
         },
@@ -788,6 +831,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         setLine(!lineOn);
         return;
       }
+      if (event.code === 'KeyR') {
+        if (!event.repeat && menu?.isOpen !== true) holdRewind(true);
+        return;
+      }
       if (event.code === 'KeyC' && !event.repeat) {
         setView(!cockpitView);
         return;
@@ -799,6 +846,12 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       if (menu?.isOpen) resume();
       else pause();
     });
+
+    window.addEventListener('keyup', (event) => {
+      if (event.code === 'KeyR') world.releaseRewind();
+    });
+    // 切到别的窗口就收不到松手了。
+    window.addEventListener('blur', () => world.releaseRewind());
 
     /*
      * 浏览器自动播放策略:AudioContext 必须在真实用户手势之后才会出声。
@@ -860,6 +913,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         world.present(1);
         draw();
       },
+      setRewind: (held) => holdRewind(held),
       reset: () => {
         scripted.reset();
         world.spawnAtStart();
@@ -903,6 +957,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         lateral: world.vehicle.lateral,
         arc: world.vehicle.arc,
         laps: world.race?.laps ?? 0,
+        rewinding: world.rewinding ? 1 : 0,
         lapTime: world.race?.lapTime ?? 0,
         lastLapTime: world.race?.lastLapTime ?? 0,
         bestLapTime: world.race?.bestLapTime ?? 0,

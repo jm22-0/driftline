@@ -54,6 +54,8 @@ export class Race {
   deltaCheckpoint = 0;
   /** 上一圈是否刷新了最佳纪录。 */
   isNewBestLap = false;
+  /** 这一圈倒过带:照常计时、照常算名次,但不刷新最佳圈。 */
+  rewound = false;
 
   private seed: number | null = null;
   private readonly checkpointArc: number;
@@ -89,6 +91,7 @@ export class Race {
     this.lastLapTime = 0;
     this.nextCheckpoint = 1;
     this.lastCheckpoint = 0;
+    this.rewound = false;
     this.recovery.reset();
     this.currentSectorTimes.fill(0);
     this.delta = null;
@@ -144,7 +147,8 @@ export class Race {
       this.laps++;
       this.lastLapTime = this.lapTime;
       const prevBest = this.bestLapTime;
-      const isNewBest = prevBest === 0 || this.lapTime < prevBest;
+      const isNewBest = !this.rewound && (prevBest === 0 || this.lapTime < prevBest);
+      this.rewound = false;
 
       if (prevBest > 0) {
         this.delta = this.lapTime - prevBest;

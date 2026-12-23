@@ -271,6 +271,33 @@ export const CAMERA = {
   lookFocusAngle: 0.3,
 } as const;
 
+/** 倒带,实现见 `game/rewind.ts`。 */
+export const REWIND = {
+  /** 按住最多倒多少秒;点一下倒多少秒。 */
+  seconds: 10,
+  tap: 5,
+  /** 磁带上不到这么多秒就不让倒(刚发车)。 */
+  least: 0.5,
+  /** 倒的时候一步退几格,多少秒加到这个速度。 */
+  rate: 2.6,
+  spinUp: 0.5,
+  /** 烟、火花、碎屑隔几步录一格。 */
+  particleEvery: 4,
+  /** 接着跑的时候从几倍慢动作起,多少秒回到正常。 */
+  resumeScale: 0.25,
+  resumeEase: 1.1,
+} as const;
+
+/** 倒带的声音,实现见 `audio/rewind.ts`。 */
+export const REWIND_SOUND = {
+  gain: 0.5,
+  /** 风声的中心频率从哪卷到哪(赫兹)。 */
+  low: 260,
+  high: 1900,
+  /** 倒带时赛道上的声音还剩多少。 */
+  duck: 0.1,
+} as const;
+
 /** 反射光追,实现见 `gfx/rayMirror.ts`。 */
 export const RAYS = {
   /** 一棵树最多走几步。走不完就当没打中,不能让显卡卡死。 */
@@ -831,6 +858,8 @@ export const TOUCH = {
     { action: 'airBrake', centre: [0.68, 0.84] as readonly [number, number], radius: 0.07 },
     { action: 'reverse', centre: [0.83, 0.55] as readonly [number, number], radius: 0.05 },
   ],
+  /** 倒带键。它不是驾驶输入,不进录像,单独放。 */
+  rewind: { centre: [0.7, 0.62] as readonly [number, number], radius: 0.05 },
 } as const;
 
 /**
@@ -2606,7 +2635,7 @@ export const HUD_TUNING = {
   /** 分段 delta 在界面上高亮显示的保持时间(秒)。 */
   deltaHoldTime: 3.5,
   /** 操作提示,左下角和暂停菜单共用一份。 */
-  controlsHelp: 'W Throttle · S Brake / Reverse · A/D Steer · Space Brake · C Camera · L Driving Line · Click + Mouse Look · Esc Menu',
+  controlsHelp: 'W Throttle · S Brake / Reverse · A/D Steer · Space Brake · R Rewind · C Camera · L Driving Line · Click + Mouse Look · Esc Menu',
   /**
    * 时间差 = 距离 ÷ 车速,车速低于这个值(m/s)按它算。不设的话发车和停车时
    * 差距会显示成几百秒。

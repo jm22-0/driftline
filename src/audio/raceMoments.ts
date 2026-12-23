@@ -100,6 +100,14 @@ export class RaceMoments {
     }
   }
 
+  /** 倒过带:名次、圈数一下子变了,那不是超车,不要报。 */
+  jump(): void {
+    this.over = false;
+    this.told = 0;
+    this.held = 0;
+    this.fight = 0;
+  }
+
   private reset(): void {
     this.over = false;
     this.told = 0;

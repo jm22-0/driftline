@@ -1,5 +1,5 @@
 import { clamp } from '../core/mathx';
-import { AUDIO } from '../game/tuning';
+import { AUDIO, REWIND_SOUND } from '../game/tuning';
 
 const STORAGE_KEY = 'driftline:audio';
 
@@ -94,7 +94,10 @@ export function saveCommentary(on: boolean): void {
  */
 export class AudioBus {
   readonly context: AudioContext;
+  /** 赛道上的声音都接到这儿。 */
   readonly master: GainNode;
+  /** 总音量。倒带的声音直接接这儿,不跟着赛道的声音一起压低。 */
+  readonly over: GainNode;
 
   private volume: number;
   private muted: boolean;
@@ -102,7 +105,9 @@ export class AudioBus {
   constructor() {
     this.context = new AudioContext();
     this.master = this.context.createGain();
-    this.master.connect(this.context.destination);
+    this.over = this.context.createGain();
+    this.master.connect(this.over);
+    this.over.connect(this.context.destination);
 
     const settings = loadSettings();
     this.volume = settings.volume;
@@ -152,7 +157,12 @@ export class AudioBus {
 
   /** 离场时收声。不动玩家自己的静音设置,也不存:整页重来之后还得有声音。 */
   fadeOut(): void {
-    this.master.gain.setTargetAtTime(0, this.context.currentTime, 0.12);
+    this.over.gain.setTargetAtTime(0, this.context.currentTime, 0.12);
+  }
+
+  /** 倒带时把赛道上的声音压低。 */
+  duck(on: boolean): void {
+    this.master.gain.setTargetAtTime(on ? REWIND_SOUND.duck : 1, this.context.currentTime, on ? 0.08 : 0.25);
   }
 
   setMuted(muted: boolean): void {
@@ -163,7 +173,7 @@ export class AudioBus {
 
   private applyGain(): void {
     // setTargetAtTime 而不是直接赋值:音量滑块拖动时不能有咔哒声。
-    this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.context.currentTime, 0.05);
+    this.over.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.context.currentTime, 0.05);
   }
 
   dispose(): void {

@@ -1,3 +1,4 @@
+import type { StateTape } from '../core/stateTape';
 import { Mesh, Quaternion, Vector3 } from 'three';
 import { type InputFrame, RecordedInput, createInputFrame } from '../core/input';
 import type { Rng } from '../core/rng';
@@ -92,6 +93,22 @@ export class Ghost {
     this.race.reset();
     this.prevPosition.copy(this.vehicle.position);
     this.prevOrientation.copy(this.vehicle.orientation);
+  }
+
+  /** 把自己的状态交给倒带的磁带。 */
+  recordOn(tape: StateTape): void {
+    tape.add(this, ['craft', 'physics', 'layout', 'body', 'field', 'chassisSpec', 'bestLapTime', 'bestSectorTimes', 'seed', 'rewound']);
+  }
+
+  /** 倒带要存的:哪一份录像、放到哪儿。 */
+  get cursor(): number {
+    return this.recording?.at ?? 0;
+  }
+
+  /** 倒带:自己的车已经由磁带摆好了,录像也退回去。 */
+  resumeAt(cursor: number): void {
+    this.recording?.seek(cursor);
+    this.vehicle.resume();
   }
 
   update(dt: number): void {
