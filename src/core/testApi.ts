@@ -22,6 +22,8 @@ export interface DriftlineTestApi {
    * 输入路径不是同一条码。
    */
   setInput(input: Partial<InputFrame>): void;
+  /** 直接写玩家车的分区损伤(0..1),下一次渲染生效;给车损外观截图用。 */
+  setDamage(front: number, rear: number, left: number, right: number): void;
   /** M1 新增:把载具放回出生点并清空输入。让一次页面加载能跑多个场景。 */
   reset(): void;
   /**

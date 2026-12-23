@@ -1,0 +1,501 @@
+import { BufferAttribute, type BufferGeometry, Matrix3, Matrix4, type Mesh, Quaternion, Vector3 } from 'three';
+import { clamp } from '../core/mathx';
+import type { DamageZones } from '../game/condition';
+import { CAR, DAMAGE_LOOK } from '../game/tuning';
+import { WHEEL_Y } from './carBody';
+
+/*
+ * 车身变形。
+ *
+ * 整件事是一个**位置 → 位移**的纯函数(`damageField`),车壳、座舱和贴在表面的
+ * 零件全部查同一个函数。位移只看位置,所以同一处的顶点必然一起走,接缝不会裂、
+ * 零件不会浮空。
+ *
+ * 法线不重算,而是用位移场的雅可比把**原法线**变过去:`carBody.ts` 的平滑法线
+ * 是网格自己平均出来的,分开的网格(车壳/座舱/贴片)各自重算会在交界处留亮线。
+ */
+
+const HALF_LENGTH = CAR.bodyLength / 2;
+const HALF_BASE = CAR.wheelBase / 2;
+
+/** 轮心周围这个半径内的车身一动不动,到 `ARCH_FREE` 才完全放开。 */
+const ARCH_FIXED = 0.365;
+const ARCH_FREE = 0.52;
+
+function smooth(a: number, b: number, v: number): number {
+  const t = clamp((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function hash(x: number, y: number): number {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * 揉皱的钣金,0..1:斜三角晶格上的**线性**插值,得到一块块平面和直的折线。
+ * 平滑噪声读起来像融化的蜡,高频噪声像毛刺。`u`/`v` 的单位是「一块板」。
+ */
+function crumple(u: number, v: number): number {
+  const su = u + v * 0.5;
+  const sv = v - u * 0.21;
+  const iu = Math.floor(su);
+  const iv = Math.floor(sv);
+  const fu = su - iu;
+  const fv = sv - iv;
+  if (fu + fv < 1) {
+    const a = hash(iu, iv);
+    return a + (hash(iu + 1, iv) - a) * fu + (hash(iu, iv + 1) - a) * fv;
+  }
+  const d = hash(iu + 1, iv + 1);
+  return d + (hash(iu, iv + 1) - d) * (1 - fu) + (hash(iu + 1, iv) - d) * (1 - fv);
+}
+
+/** 一道折痕:中心高 1,两侧直线落到 0。 */
+function ridge(t: number, width: number): number {
+  return Math.max(0, 1 - (Math.sqrt(t * t + 0.0003) - 0.0173) / width);
+}
+
+/** 离最近轮心的侧视距离决定的放行系数;车身中间(轮子够不到)不受限。 */
+function archMask(x: number, y: number, z: number): number {
+  const near = smooth(0.45, 0.62, Math.abs(x));
+  if (near === 0) return 1;
+  const d = Math.hypot(y - WHEEL_Y, Math.abs(z) - HALF_BASE);
+  return 1 - near * (1 - smooth(ARCH_FIXED, ARCH_FREE, d));
+}
+
+/**
+ * 车身局部坐标 (x, y, z) 处的位移写进 `out[0..2]`,漆面破损程度写进 `out[3]`。
+ */
+export function damageField(x: number, y: number, z: number, zones: DamageZones, out: Float64Array): void {
+  let dx = 0;
+  let dy = 0;
+  let dz = 0;
+  let paint = 0;
+  const end = z > 0 ? 1 : -1;
+  const a = z > 0 ? zones.front : zones.rear;
+  const along = Math.abs(z);
+  if (a > 0 && along > 1.3) {
+    const dyWheel = y - WHEEL_Y;
+    // 压缩从轮拱开口**外面**才开始:靠「够不着」保证不穿轮,而不是事后遮罩 ——
+    // 遮罩会在轮拱边上把钣金折叠过来。
+    const start = Math.max(1.38, HALF_BASE + 0.012 + Math.sqrt(Math.max(0, 0.137 - dyWheel * dyWheel)));
+    const u = clamp((along - start) / (HALF_LENGTH - start), 0, 1);
+    // 接近直线的剖面:斜率始终小于 1/最大压缩量,站位之间不会互相穿越。
+    const profile = 0.7 * u + 0.3 * u * u * (3 - 2 * u);
+    // 压入深度只看 (x, y),不看 z —— 同样是为了不翻面。撞击点偏右一点,左右不对称。
+    const hit = Math.exp(-((x + end * 0.22) ** 2) / 0.12);
+    const facet = crumple(x * 2.6 + end * 3.1, y * 3.4);
+    dz = -end * DAMAGE_LOOK.endCrush * a * clamp(0.58 + 0.3 * hit + 0.22 * facet, 0, 1) * profile;
+
+    const mask = archMask(x, y, z);
+    const top = smooth(0.03, 0.17, y);
+    const skew = 0.13 * Math.abs(x) + 0.06 * (crumple(x * 2.5 + 11, end * 5) - 0.5);
+    // 机盖/尾盖被挤得拱起来:两道横向山脊夹一道沟。
+    const buckle =
+      0.1 * ridge(along - 1.6 - skew, 0.15) -
+      0.055 * ridge(along - 1.82 + skew * 0.6, 0.11) +
+      0.035 * ridge(along - 1.93 - x * 0.12, 0.09);
+    const envelope = smooth(1.4, 1.75, along);
+    const wrinkle = envelope * 0.065 * (crumple(x * 3.2 + y, z * 3.6) - 0.5);
+    dy = a * mask * (buckle * top - 0.07 * profile * (0.4 + 0.6 * hit) + wrinkle);
+    dx = a * mask * envelope * 0.05 * (crumple(z * 3.2 + 5, y * 4) - 0.5);
+    paint = a * smooth(1.3, 1.9, along);
+  }
+
+  const side = x > 0 ? 1 : -1;
+  const b = x > 0 ? zones.left : zones.right;
+  if (b > 0) {
+    const env =
+      smooth(0.42, 0.72, Math.abs(x)) *
+      (1 - smooth(0.42, 0.64, y)) *
+      (1 - smooth(0.55, 1.3, Math.abs(z + 0.05)));
+    if (env > 0) {
+      const mask = archMask(x, y, z);
+      const facet = crumple(z * 2.2 + side * 2.3, y * 3);
+      // 撞击点一个大坑,外加一道顺着车身斜下去的折线 —— 「侧面被别车怼过」的形状。
+      // 坑的边缘用直线落差:圆滑过渡在车门这种大平面上几乎看不出来。
+      const bowl = clamp((0.56 - Math.hypot(z + 0.1 + (y - 0.1) * 0.35, (y - 0.08) * 1.5)) / 0.3, 0, 1);
+      const crease = ridge(y - 0.12 - 0.14 * z, 0.075);
+      const lip = ridge(y - 0.29 + 0.05 * z, 0.07);
+      const depth =
+        DAMAGE_LOOK.sideCrush * clamp(0.12 + 0.62 * bowl + 0.2 * facet + 0.34 * crease - 0.3 * lip, 0, 1);
+      dx -= side * b * env * mask * depth;
+      dy += b * env * mask * 0.02 * (crumple(z * 2.4 - 3, y * 3) - 0.5);
+      paint = Math.max(paint, clamp(b * env * (0.45 + 0.4 * bowl + 0.8 * crease), 0, 1));
+    }
+  }
+  out[0] = dx;
+  out[1] = dy;
+  out[2] = dz;
+  out[3] = paint;
+}
+
+/** 超过这个尺寸的零件逐顶点变形,小的按中心整体挪。 */
+const RIGID_SIZE = 0.2;
+/** 车壳/座舱只需要切开端盖这类大三角形;网格本身(最宽约 12 厘米)够用,别跟着翻倍。 */
+const MAX_EDGE = 0.13;
+/** 贴在表面的件切得更细,折痕处的弦高差才不会让车身从底下顶出来。 */
+const MAX_EDGE_DECAL = 0.045;
+/** 表面件额外抬起(米,按损伤程度),同样是盖住弦高差。 */
+const DECAL_LIFT = 0.009;
+const EPS = 0.006;
+
+/**
+ * 把过大的三角形对半切开。车头尾端盖、前格栅板、尾灯盒原本只有一圈轮廓点,
+ * 没有内部顶点就没法皱。按**边长**决定切不切,相邻三角形(包括不共享顶点的)
+ * 得到同样的切法,不会裂缝。
+ */
+export function refineGeometry(geometry: BufferGeometry, maxEdge: number): void {
+  const names = ['position', 'normal', 'uv'].filter((n) => geometry.getAttribute(n) !== undefined);
+  const sizes = names.map((n) => geometry.getAttribute(n).itemSize);
+  const data = names.map((n) => Array.from(geometry.getAttribute(n).array as Float32Array));
+  const pos = data[0] as number[];
+  const source = geometry.getIndex();
+  if (source === null) return;
+  const groups = geometry.groups.length > 0 ? geometry.groups : [{ start: 0, count: source.count, materialIndex: 0 }];
+  let parts = groups.map((g) => Array.from(source.array.slice(g.start, g.start + g.count)));
+  const mids = new Map<string, number>();
+  const long = (a: number, b: number): boolean =>
+    Math.hypot(
+      (pos[a * 3] as number) - (pos[b * 3] as number),
+      (pos[a * 3 + 1] as number) - (pos[b * 3 + 1] as number),
+      (pos[a * 3 + 2] as number) - (pos[b * 3 + 2] as number),
+    ) > maxEdge;
+  const mid = (a: number, b: number): number => {
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    let index = mids.get(key);
+    if (index === undefined) {
+      index = pos.length / 3;
+      data.forEach((d, i) => {
+        const size = sizes[i] as number;
+        for (let c = 0; c < size; c++) d.push(((d[a * size + c] as number) + (d[b * size + c] as number)) / 2);
+      });
+      mids.set(key, index);
+    }
+    return index;
+  };
+  for (let pass = 0; pass < 12; pass++) {
+    let changed = false;
+    parts = parts.map((tris) => {
+      const next: number[] = [];
+      for (let t = 0; t < tris.length; t += 3) {
+        let a = tris[t] as number;
+        let b = tris[t + 1] as number;
+        let c = tris[t + 2] as number;
+        const split = [long(a, b), long(b, c), long(c, a)];
+        const count = split.filter(Boolean).length;
+        if (count === 0) {
+          next.push(a, b, c);
+          continue;
+        }
+        changed = true;
+        if (count === 3) {
+          const ab = mid(a, b);
+          const bc = mid(b, c);
+          const ca = mid(c, a);
+          next.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+          continue;
+        }
+        // 轮换顶点顺序(绕序不变),让要切的边落在固定位置。
+        const first = count === 1 ? split.indexOf(true) : (split.indexOf(false) + 1) % 3;
+        if (first === 1) [a, b, c] = [b, c, a];
+        else if (first === 2) [a, b, c] = [c, a, b];
+        const ab = mid(a, b);
+        if (count === 1) {
+          next.push(a, ab, c, ab, b, c);
+        } else {
+          const bc = mid(b, c);
+          next.push(ab, b, bc, a, ab, bc, a, bc, c);
+        }
+      }
+      return next;
+    });
+    if (!changed) break;
+  }
+  names.forEach((n, i) => {
+    geometry.setAttribute(n, new BufferAttribute(new Float32Array(data[i] as number[]), sizes[i] as number));
+  });
+  const index: number[] = [];
+  const hadGroups = geometry.groups.length > 0;
+  const materialIndices = groups.map((g) => g.materialIndex ?? 0);
+  geometry.clearGroups();
+  parts.forEach((tris, i) => {
+    if (hadGroups) geometry.addGroup(index.length, tris.length, materialIndices[i]);
+    for (const v of tris) index.push(v);
+  });
+  geometry.setIndex(index);
+}
+
+/**
+ * 切好的网格,按零件序号存。每辆车的车壳几何完全一样,只有颜色不同;切一次要
+ * 几十毫秒,五辆车(含幽灵)各切一遍,开局就多等将近半秒。
+ */
+const refined: BufferGeometry[] = [];
+
+/**
+ * 把 `geometry` 换成切细的版本。
+ *
+ * 数据每辆车拷一份,不共用同一个 `BufferAttribute`:three 在一个几何 dispose 时会删掉
+ * 它名下的 GPU 缓冲,别的车还在用的话画出来就是乱的。拷贝本身不到一毫秒。
+ */
+function refineShared(geometry: BufferGeometry, slot: number, maxEdge: number, toCar: Matrix4): void {
+  let master = refined[slot];
+  if (master === undefined) {
+    master = geometry.clone();
+    refineGeometry(master, maxEdge);
+    const position = master.getAttribute('position');
+    const rest = new Float32Array(position.count * 3);
+    for (let i = 0; i < position.count; i++) {
+      p.fromBufferAttribute(position, i).applyMatrix4(toCar).toArray(rest, i * 3);
+    }
+    master.setAttribute('aRest', new BufferAttribute(rest, 3));
+    refined[slot] = master;
+  }
+  for (const name of Object.keys(master.attributes)) {
+    geometry.setAttribute(name, (master.getAttribute(name) as BufferAttribute).clone());
+  }
+  geometry.setAttribute(
+    'aDamage',
+    new BufferAttribute(new Float32Array(master.getAttribute('position').count), 1),
+  );
+  geometry.setIndex(master.getIndex()?.clone() ?? null);
+  geometry.clearGroups();
+  for (const group of master.groups) {
+    geometry.addGroup(group.start, group.count, group.materialIndex);
+  }
+}
+
+interface SoftPart {
+  readonly geometry: BufferGeometry;
+  readonly position: Float32Array;
+  readonly normal: Float32Array;
+  /** 未变形时的车身局部坐标。 */
+  readonly rest: Float32Array;
+  /** 网格局部 → 车身局部,及其逆。零件都是 `group` 的直接子节点。 */
+  readonly toCar: Matrix4;
+  readonly fromCar: Matrix4;
+  readonly lift: number;
+}
+
+interface RigidPart {
+  readonly mesh: Mesh;
+  readonly position: Vector3;
+  readonly quaternion: Quaternion;
+  readonly lift: number;
+}
+
+export interface DamageTarget {
+  readonly mesh: Mesh;
+  /** 贴在车身表面的薄件。 */
+  readonly decal: boolean;
+}
+
+const centre = new Float64Array(4);
+const probe = new Float64Array(4);
+const jacobian = new Float64Array(9);
+const p = new Vector3();
+const n = new Vector3();
+const disp = new Vector3();
+const col0 = new Vector3();
+const col1 = new Vector3();
+const col2 = new Vector3();
+const cofactorN = new Vector3();
+const cross = new Vector3();
+const linear = new Matrix3();
+const inverseLinear = new Matrix3();
+const basis = new Matrix4();
+const turn = new Quaternion();
+
+/** 车头/车尾那一区够不够得着这一点。界限比位移场本身宽一点。 */
+function endReach(z: number): boolean {
+  return Math.abs(z) > 1.29;
+}
+
+function sideReach(x: number, y: number, z: number): boolean {
+  return Math.abs(x) > 0.41 && y < 0.65 && Math.abs(z) < 1.37;
+}
+
+/** 写 `centre`(位移与漆损)和三列 I + ∂d/∂p。返回这一点是否受影响。 */
+function sample(at: Vector3, zones: DamageZones): boolean {
+  // 大部分顶点哪个区都够不着,省下四次位移场(重算耗时的大头)。
+  const end = at.z > 0 ? zones.front : zones.rear;
+  const side = at.x > 0 ? zones.left : zones.right;
+  if (!(end > 0 && endReach(at.z)) && !(side > 0 && sideReach(at.x, at.y, at.z))) {
+    centre.fill(0);
+    return false;
+  }
+  damageField(at.x, at.y, at.z, zones, centre);
+  let moved = centre[0] !== 0 || centre[1] !== 0 || centre[2] !== 0 || centre[3] !== 0;
+  for (let axis = 0; axis < 3; axis++) {
+    damageField(
+      at.x + (axis === 0 ? EPS : 0),
+      at.y + (axis === 1 ? EPS : 0),
+      at.z + (axis === 2 ? EPS : 0),
+      zones,
+      probe,
+    );
+    for (let c = 0; c < 3; c++) {
+      const d = ((probe[c] as number) - (centre[c] as number)) / EPS;
+      if (d !== 0) moved = true;
+      jacobian[axis * 3 + c] = d + (axis === c ? 1 : 0);
+    }
+  }
+  col0.fromArray(jacobian, 0);
+  col1.fromArray(jacobian, 3);
+  col2.fromArray(jacobian, 6);
+  return moved;
+}
+
+/** 表面件抬起的方向:超椭球法线,连续、朝外,不依赖零件自己(细带的法线是零)。 */
+function outward(at: Vector3, out: Vector3): Vector3 {
+  return out
+    .set((at.x / 0.9) ** 3 / 0.9, ((at.y - 0.02) / 0.4) ** 3 / 0.4, (at.z / HALF_LENGTH) ** 7 / HALF_LENGTH)
+    .normalize();
+}
+
+export class CarDamageRig {
+  private readonly soft: SoftPart[] = [];
+  private readonly rigid: RigidPart[] = [];
+  /** [车尾, 车头] / [右, 左] 这一次有没有变。 */
+  private readonly dirtyEnd = [false, false];
+  private readonly dirtySide = [false, false];
+  private readonly applied: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
+
+  constructor(targets: readonly DamageTarget[]) {
+    for (let slot = 0; slot < targets.length; slot++) {
+      const { mesh, decal } = targets[slot] as DamageTarget;
+      const geometry = mesh.geometry;
+      geometry.computeBoundingBox();
+      const box = geometry.boundingBox;
+      if (box === null) continue;
+      box.getSize(p);
+      const lift = decal ? DECAL_LIFT : 0;
+      if (Math.max(p.x, p.y, p.z) <= RIGID_SIZE) {
+        this.rigid.push({ mesh, position: mesh.position.clone(), quaternion: mesh.quaternion.clone(), lift });
+        continue;
+      }
+      mesh.updateMatrix();
+      const toCar = mesh.matrix.clone();
+      refineShared(geometry, slot, decal ? MAX_EDGE_DECAL : MAX_EDGE, toCar);
+      const position = geometry.getAttribute('position') as BufferAttribute;
+      const normal = geometry.getAttribute('normal') as BufferAttribute;
+      this.soft.push({
+        geometry,
+        position: (position.array as Float32Array).slice(),
+        normal: (normal.array as Float32Array).slice(),
+        rest: geometry.getAttribute('aRest').array as Float32Array,
+        toCar,
+        fromCar: toCar.clone().invert(),
+        lift,
+      });
+    }
+  }
+
+  /** 损伤变化够大才重算。返回是否重算了。 */
+  update(zones: DamageZones): boolean {
+    const a = this.applied;
+    const changed = (now: number, was: number): boolean =>
+      Math.abs(now - was) > DAMAGE_LOOK.updateStep || (now === 0 && was !== 0);
+    if (
+      !changed(zones.front, a.front) &&
+      !changed(zones.rear, a.rear) &&
+      !changed(zones.left, a.left) &&
+      !changed(zones.right, a.right)
+    ) {
+      return false;
+    }
+    // 只重算够得着「变了的那一区」的顶点:车已经四面全损时再挨一下,不该重算整车。
+    this.dirtyEnd[0] = zones.rear !== a.rear;
+    this.dirtyEnd[1] = zones.front !== a.front;
+    this.dirtySide[0] = zones.right !== a.right;
+    this.dirtySide[1] = zones.left !== a.left;
+    a.front = zones.front;
+    a.rear = zones.rear;
+    a.left = zones.left;
+    a.right = zones.right;
+    for (const part of this.soft) this.deform(part, a);
+    for (const part of this.rigid) this.move(part, a);
+    return true;
+  }
+
+  private deform(part: SoftPart, zones: DamageZones): void {
+    const position = part.geometry.getAttribute('position') as BufferAttribute;
+    const normal = part.geometry.getAttribute('normal') as BufferAttribute;
+    const damage = part.geometry.getAttribute('aDamage') as BufferAttribute;
+    const out = position.array as Float32Array;
+    const outN = normal.array as Float32Array;
+    linear.setFromMatrix4(part.toCar);
+    inverseLinear.setFromMatrix4(part.fromCar);
+    let touched = false;
+    for (let i = 0; i < position.count; i++) {
+      const o = i * 3;
+      p.fromArray(part.rest, o);
+      const stale =
+        (this.dirtyEnd[p.z > 0 ? 1 : 0] === true && endReach(p.z)) ||
+        (this.dirtySide[p.x > 0 ? 1 : 0] === true && sideReach(p.x, p.y, p.z));
+      if (!stale) {
+        continue;
+      }
+      touched = true;
+      if (!sample(p, zones)) {
+        // 原样拷回,归零才能逐位还原。
+        for (let c = 0; c < 3; c++) {
+          out[o + c] = part.position[o + c] as number;
+          outN[o + c] = part.normal[o + c] as number;
+        }
+        damage.setX(i, 0);
+        continue;
+      }
+      disp.set(centre[0] as number, centre[1] as number, centre[2] as number);
+      const amount = centre[3] as number;
+      if (part.lift > 0) disp.addScaledVector(outward(p, cross), part.lift * Math.min(1, amount * 2));
+      disp.applyMatrix3(inverseLinear);
+      out[o] = (part.position[o] as number) + disp.x;
+      out[o + 1] = (part.position[o + 1] as number) + disp.y;
+      out[o + 2] = (part.position[o + 2] as number) + disp.z;
+
+      // 法线用余子式矩阵变换(和逆转置同方向,免一次求逆)。
+      n.fromArray(part.normal, o).applyMatrix3(linear);
+      cofactorN.set(0, 0, 0);
+      cofactorN.addScaledVector(cross.crossVectors(col1, col2), n.x);
+      cofactorN.addScaledVector(cross.crossVectors(col2, col0), n.y);
+      cofactorN.addScaledVector(cross.crossVectors(col0, col1), n.z);
+      cofactorN.applyMatrix3(inverseLinear).normalize();
+      cofactorN.toArray(outN, o);
+      damage.setX(i, amount);
+    }
+    if (!touched) {
+      return;
+    }
+    position.needsUpdate = true;
+    normal.needsUpdate = true;
+    damage.needsUpdate = true;
+    part.geometry.computeBoundingSphere();
+  }
+
+  private move(part: RigidPart, zones: DamageZones): void {
+    p.copy(part.position);
+    if (!sample(p, zones)) {
+      part.mesh.position.copy(part.position);
+      part.mesh.quaternion.copy(part.quaternion);
+      return;
+    }
+    part.mesh.position.set(
+      p.x + (centre[0] as number),
+      p.y + (centre[1] as number),
+      p.z + (centre[2] as number),
+    );
+    if (part.lift > 0) {
+      part.mesh.position.addScaledVector(outward(p, cross), part.lift * Math.min(1, (centre[3] as number) * 2));
+    }
+    // 零件跟着所在的那块钣金歪过去:雅可比正交化后取旋转部分。
+    col2.normalize();
+    col1.addScaledVector(col2, -col1.dot(col2)).normalize();
+    col0.crossVectors(col1, col2);
+    basis.makeBasis(col0, col1, col2);
+    turn.setFromRotationMatrix(basis);
+    part.mesh.quaternion.copy(turn).multiply(part.quaternion);
+  }
+}

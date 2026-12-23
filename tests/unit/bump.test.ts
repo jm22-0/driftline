@@ -160,6 +160,26 @@ describe('两辆车', () => {
     });
   }
 
+  it('车撞车也坏车:撞的那辆坏车头,挨撞的按被撞的那一面记', () => {
+    for (const [yawB, hit] of [
+      [0, 'rear'],
+      // 车头朝 +X 时驾驶员的左手边是 -Z,正是撞过来的那一侧。
+      [Math.PI / 2, 'left'],
+      [-Math.PI / 2, 'right'],
+    ] as const) {
+      const reachB = yawB === 0 ? CAR.bodyLength / 2 : CAR.bodyWidth / 2;
+      const { a, b, inputA, step } = pair(0, -CAR.bodyLength / 2 - reachB - 40, yawB);
+      inputA.throttle = 1;
+      for (let i = 0; i < 60 * 10 && a.bumpSpeed === 0; i++) {
+        step();
+      }
+      expect(a.condition.zones.front, hit).toBeGreaterThan(0.2);
+      expect(a.condition.zones.rear, hit).toBe(0);
+      expect(b.condition.zones[hit], hit).toBeGreaterThan(0.2);
+      expect(b.condition.zones[hit], hit).toBeGreaterThan(0.9 * b.condition.damage);
+    }
+  });
+
   it('顶着前车一直推,只在刚碰上时报,不会每一步都报', () => {
     const { a, b, inputA, inputB, step } = pair(0, -CAR.bodyLength - 2);
     inputA.throttle = 1;

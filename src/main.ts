@@ -501,6 +501,15 @@ async function boot(container: HTMLDivElement): Promise<void> {
       setInput: (partial) => {
         scripted.set(partial);
       },
+      setDamage: (front, rear, left, right) => {
+        const zones = world.vehicle.condition.zones;
+        zones.front = clamp(front, 0, 1);
+        zones.rear = clamp(rear, 0, 1);
+        zones.left = clamp(left, 0, 1);
+        zones.right = clamp(right, 0, 1);
+        world.present(1);
+        post.render(world.camera);
+      },
       reset: () => {
         scripted.reset();
         world.spawnAtStart();

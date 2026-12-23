@@ -1557,14 +1557,44 @@ export const CONDITION = {
 
   /*
    * ── 碰撞损伤 ──────────────────────────────────────────────────────────
-   * 撞墙/撞车会掉动力。**不可修复** —— 出界回收把车扶起来,但不修车。
+   * 撞墙/撞车按撞击方向记到四个区上,只有进站能修。没有退赛:撞得再烂也要
+   * 能开回维修站。
    */
-  /** 法向撞击速度(m/s)到多少算一次满额损伤。 */
-  damageRefSpeed: 14,
-  /** 一次满额撞击加多少损伤。 */
-  damagePerImpact: 0.22,
-  /** 损伤到底时驱动力掉多少比例。 */
-  damagePowerLoss: 0.35,
+  /**
+   * 低于这个撞击速度(m/s)完全不算。贴墙蹭、轻轻一碰、被别的车挤一下是
+   * 比赛的常态,那种接触坏车只会让人觉得莫名其妙。
+   */
+  damageMinSpeed: 2.5,
+  /** 撞击速度(m/s)到多少一下就把挨撞的区撞满。30 = 法向 108 km/h。 */
+  damageRefSpeed: 30,
+  /**
+   * 严重度 = (v / damageRefSpeed)^这个数。大于 1 是因为撞击能量按速度平方走,
+   * 小磕碰要明显轻;不直接取 2 是怕日常擦墙轻到察觉不出。
+   */
+  damageExponent: 1.5,
+  /** 轮胎墙吸能,损伤打几折。 */
+  damageSoftScale: 0.5,
+  /** 总损伤里「最重的那个区」占多少,其余给四区平均。 */
+  damagePeakWeight: 0.5,
+  /** 驱动力最多掉多少。必须明显小于 1,否则撞烂了爬不回维修站。 */
+  damagePowerLoss: 0.6,
+  /** 车头损伤(散热器)相对车尾损伤(发动机,记 1)对动力的影响。 */
+  damagePowerFrontWeight: 0.8,
+  /** 折算受损极速用的完好极速(m/s),≈248 km/h。 */
+  damageTopSpeedRef: 69,
+  /** 超过受损极速多少 m/s 之内把驱动力矩收到 0。渐收,免得像撞上限速器。 */
+  damageTopSpeedBand: 2,
+  /** 车头车尾全毁时气动阻力多多少比例。 */
+  damageDragGain: 0.35,
+  /** 车头车尾全毁时下压力少多少比例。 */
+  damageDownforceLoss: 0.5,
+  /**
+   * 跑偏的最大前轮偏角(弧度,约 1.2°)。要大到手上感觉得到、得一直带着
+   * 方向,又不能大到直道上没法开。
+   */
+  damageSteerPull: (1.2 * Math.PI) / 180,
+  /** 车头完好时,单侧损伤能给出最大偏角的几成。 */
+  damagePullSideShare: 0.7,
 } as const;
 
 /**
@@ -2246,4 +2276,24 @@ export const MINIMAP_TUNING = {
   playerColor: '#ffffff',
   playerDotRadius: 4.5,
   playerHeadingLength: 8,
+} as const;
+
+/** 车损的**外观**(钣金变形、灯碎、冒烟)。性能损失另在 `CONDITION`。 */
+export const DAMAGE_LOOK = {
+  /** 任一区域变化超过它才重算钣金。重算要几十毫秒,不能每帧来。 */
+  updateStep: 0.02,
+  /** 满损伤时车头/车尾端面往里缩(米)。前悬只有 0.8 米,再大就顶到轮子了。 */
+  endCrush: 0.35,
+  /** 满损伤时车门往里凹(米)。 */
+  sideCrush: 0.12,
+  /** 超过它,那一端的灯碎。 */
+  lampBreak: 0.45,
+  /** 超过它,那一端开始冒烟。 */
+  smokeStart: 0.5,
+  /** 每辆车的烟团上限。 */
+  smokeParticles: 40,
+  /** 刚开始冒 / 冒得最凶时每秒几团。 */
+  smokeRate: [9, 28],
+  /** 一团烟活多久(秒)。 */
+  smokeLife: 1.4,
 } as const;
