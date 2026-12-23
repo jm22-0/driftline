@@ -1,11 +1,16 @@
 import type { CuratedTrack } from './curatedTracks';
+import { prefersReducedMotion } from '../core/reducedMotion';
+import { HudBoard, racerName } from './hudBoard';
 import { type ClusterReadings, HudCluster } from './hudCluster';
+import { element } from './hudDom';
 import { GlyphText, svg } from './hudGlyphs';
+import { Minimap } from './hudMap';
+import { type HudTag, HudTags } from './hudTags';
 import type { PitLane } from './pitLane';
-import { HUD_TUNING, MINIMAP_TUNING, PIT, RIVAL_NAMES } from './tuning';
+import { HUD_TUNING, PIT } from './tuning';
 import type { Race } from './race';
-import type { TrackLayout, TrackSample } from './trackLayout';
-import type { StandingRow, Standings } from './standings';
+import type { TrackLayout } from './trackLayout';
+import type { Standings } from './standings';
 import type { RaceSession } from './raceSession';
 import type { Weather } from './weather';
 
@@ -40,25 +45,22 @@ export interface HudFrame {
   readonly standings: Standings | null;
   readonly session: RaceSession | null;
   readonly pit: PitStatus | null;
+  /** 车在屏幕上的位置,给名牌用。与 `cars` 同序。 */
+  readonly tags?: readonly HudTag[];
 }
 
-/** 排名表的一行。 */
-interface BoardRow {
+/** 圈时列表留几行(含正在跑的这一圈)。 */
+const LAP_ROWS = 4;
+
+interface LapRow {
   readonly root: HTMLDivElement;
-  readonly position: HTMLSpanElement;
-  readonly name: HTMLSpanElement;
-  readonly swatch: HTMLSpanElement;
-  readonly gap: HTMLSpanElement;
-  id: string;
-  gapKey: number;
+  readonly lap: HTMLSpanElement;
+  readonly time: HTMLSpanElement;
 }
-
-/** 时间差隔多少帧刷新一次:每帧都跳的小数没人读得清。 */
-const GAP_INTERVAL = 15;
 
 /**
- * HUD(HANDOFF 第一百一十三节)。版式参照真实赛车游戏的转播图:左上名次与排名表,
- * 右上赛道图,左下圈时,正中下方仪表组(`HudCluster`)。
+ * HUD(HANDOFF 第一百一十三节)。版式照真实赛车游戏的转播图:左上名次与排名表
+ * (`HudBoard`),右上赛道图与圈时,左下本圈时间,正中下方仪表组(`HudCluster`)。
  *
  * - DOM / SVG 叠加层,不往 WebGL canvas 里排文字。
  * - **没有卡片底板。** 信息直接浮在画面上,靠阴影保证可读。
@@ -68,20 +70,20 @@ const GAP_INTERVAL = 15;
 export class Hud {
   private readonly root: HTMLDivElement;
   private readonly cluster = new HudCluster();
-
-  private readonly raceBox: HTMLDivElement;
-  private readonly posBadge: HTMLDivElement;
-  private readonly posInfo: HTMLDivElement;
-  private readonly posTotal: HTMLSpanElement;
-  private readonly lapBadge: HTMLSpanElement;
-  private readonly board: HTMLDivElement;
-  private readonly rows: BoardRow[] = [];
-  private readonly colors: readonly string[];
+  private readonly board: HudBoard;
+  private readonly tags = new HudTags();
 
   private readonly currentTime: GlyphText;
+  private readonly help: HTMLParagraphElement;
   private readonly deltaBadge: HTMLDivElement;
+  private readonly lapPanel: HTMLDivElement;
+  private readonly lapPanelTime: GlyphText;
+  private readonly lapPanelDelta: HTMLDivElement;
+  private readonly lapList: HTMLDivElement;
+  private readonly lapRows: LapRow[] = [];
+  /** 本场已经跑完的圈时。 */
+  private readonly lapTimes: number[] = [];
   private readonly bestTimeVal: HTMLSpanElement;
-  private readonly lastTimeVal: HTMLSpanElement;
   private readonly trackState: HTMLParagraphElement;
   private readonly pitBanner: HTMLDivElement;
   private readonly countdownEl: HTMLDivElement;
@@ -89,19 +91,26 @@ export class Hud {
   private readonly resultsBody: HTMLDivElement;
 
   private readonly map: Minimap | null;
+  private readonly speedOf: (index: number) => number;
+  private readonly placeOf: (index: number) => number;
+  private frame: HudFrame | null = null;
 
   private lastShownLapTime = -1;
   private lastShownBest = -1;
-  private lastShownLast = -1;
   private lastShownLaps = -1;
+  private seenLaps = 0;
+  private lapPanelHideAt = 0;
   /** delta 的整型脏检查键(百分之一秒)。NaN = 没在显示。 */
   private lastShownDelta = Number.NaN;
-  private lastShownPosKey = -1;
   private lastPitText = '';
   private lastShownCountdown = -1;
   private countdownHideAt = 0;
   private resultsShown = false;
-  private frames = 0;
+  private lastUpdateAt = 0;
+  private drivenMs = 0;
+  private counting = false;
+  private introTick = false;
+  private readonly still = prefersReducedMotion();
 
   constructor(
     parent: HTMLElement,
@@ -114,32 +123,19 @@ export class Hud {
     /** 每辆车的代表色(CSS 颜色),与 `HudFrame.cars` 同序。 */
     colors: readonly string[] = [],
   ) {
-    this.colors = colors;
-    this.root = element('div', 'hud-root');
+    this.root = element('div', this.rootClass());
     this.root.id = 'readout';
+    this.board = new HudBoard(colors);
+    this.speedOf = (index) => this.frame?.cars[index]?.groundSpeed ?? 0;
+    this.placeOf = (index) => this.frame?.standings?.rows[index]?.position ?? 0;
 
     // 绑定赛道 seed 到 race 实例以加载历史成绩
     if (race !== null) {
       race.setSeed(seed);
+      this.seenLaps = race.laps;
     }
 
-    // ── 左上:名次、圈数、排名表 ──
-    this.raceBox = element('div', 'hud-race');
-    this.posBadge = element('div', 'hud-pos-badge', '1');
-    const posInfo = element('div', 'hud-stat');
-    this.posTotal = element('span', 'hud-stat-value hud-pos-total', '/ 1');
-    posInfo.append(element('span', 'hud-stat-label', 'POSITION'), this.posTotal);
-    const lapInfo = element('div', 'hud-stat');
-    this.lapBadge = element('span', 'hud-stat-value hud-lap-badge', '1');
-    lapInfo.append(element('span', 'hud-stat-label', 'LAP'), this.lapBadge);
-    this.board = element('div', 'hud-board');
-    // 没有对手车(flat 场地)时名次整个隐藏,不占位。
-    this.posBadge.hidden = true;
-    posInfo.hidden = true;
-    this.posInfo = posInfo;
-    this.raceBox.append(this.posBadge, posInfo, lapInfo);
-
-    // ── 右上:赛道图、路面、圈速记录 ──
+    // ── 右上:赛道图、圈时列表、路面与目标 ──
     const right = element('div', 'hud-right');
     const mapBox = element('div', 'hud-minimap-card');
     if (track !== null && track.samples.length > 0) {
@@ -149,28 +145,38 @@ export class Hud {
       this.map = null;
       mapBox.style.display = 'none';
     }
-    this.trackState = element('p', 'hud-track-state');
+    this.lapList = element('div', 'hud-laps');
+    for (let i = 0; i < LAP_ROWS; i++) {
+      const row = element('div', 'hud-lap-row');
+      const lap = element('span', 'hud-lap-no');
+      const time = element('span', 'hud-lap-time');
+      row.append(lap, time);
+      row.hidden = true;
+      this.lapList.append(row);
+      this.lapRows.push({ root: row, lap, time });
+    }
     const records = element('div', 'hud-records');
     if (curated !== null) {
       records.append(record('TARGET', 'hud-target-val', formatLap(curated.targetLapTime)).row);
     }
     const best = record('BEST', 'hud-best-val', formatLap(race?.bestLapTime ?? 0));
-    const last = record('LAST', 'hud-last-val', formatLap(race?.lastLapTime ?? 0));
     this.bestTimeVal = best.value;
-    this.lastTimeVal = last.value;
-    records.append(best.row, last.row);
-    right.append(mapBox, this.trackState, records);
+    records.append(best.row);
+    this.trackState = element('p', 'hud-track-state');
+    records.append(this.trackState);
+    right.append(mapBox, this.lapList, records);
 
-    // ── 左下:本圈时间、操作提示、构建号 ──
+    // ── 左下:操作提示、本圈时间、构建号 ──
     const info = element('div', 'hud-info-card');
-    const clock = svg('svg', { viewBox: '-2 -4 236 26', class: 'hud-current-time' });
+    const clock = svg('svg', { viewBox: '-2 -2 200 20', class: 'hud-current-time' });
     this.currentTime = new GlyphText(0, 0, 16, 'start', 10);
     this.currentTime.element.setAttribute('class', 'hud-digits');
     clock.append(this.currentTime.element);
     this.currentTime.set(formatClock(0));
+    this.help = element('p', 'readout-help', HUD_TUNING.controlsHelp);
     info.append(
+      this.help,
       clock,
-      element('p', 'readout-help', HUD_TUNING.controlsHelp),
       // 试玩反馈靠构建号识别版本,必须保留在左下角
       element('p', 'readout-build', __BUILD_ID__),
     );
@@ -179,6 +185,14 @@ export class Hud {
     // 分段差:过计时点时闪几秒,放在视线正前方偏上。
     this.deltaBadge = element('div', 'hud-delta-badge');
     this.deltaBadge.hidden = true;
+    this.lapPanel = element('div', 'hud-lap-panel');
+    const panelClock = svg('svg', { viewBox: '-100 -2 200 20', class: 'hud-lap-panel-time' });
+    this.lapPanelTime = new GlyphText(0, 0, 16, 'middle', 10);
+    this.lapPanelTime.element.setAttribute('class', 'hud-digits');
+    panelClock.append(this.lapPanelTime.element);
+    this.lapPanelDelta = element('div', 'hud-lap-panel-delta');
+    this.lapPanel.append(panelClock, this.lapPanelDelta);
+    this.lapPanel.hidden = true;
     this.pitBanner = element('div', 'hud-pit-banner');
     this.pitBanner.hidden = true;
     this.countdownEl = element('div', 'hud-countdown');
@@ -193,17 +207,20 @@ export class Hud {
     );
 
     this.root.append(
-      this.raceBox,
-      this.board,
+      this.tags.element,
+      this.board.head,
+      this.board.list,
       right,
       info,
       this.cluster.element,
       this.deltaBadge,
+      this.lapPanel,
       this.pitBanner,
       this.countdownEl,
       this.resultsEl,
     );
     parent.append(this.root);
+    this.updateLapList(0);
   }
 
   /**
@@ -218,19 +235,45 @@ export class Hud {
   }
 
   update(frame: HudFrame): void {
-    this.cluster.update(frame.car);
+    this.frame = frame;
+    this.cluster.update(frame.car, frame.pit);
+    this.fadeHint(frame.car.speed);
     if (frame.pit !== null) {
       this.updatePit(frame.pit);
     }
     if (frame.race !== null) {
       this.updateTiming(frame.race, frame.session?.totalLaps ?? 0);
     }
-    this.updateStandings(frame);
+    this.board.update(frame.standings, this.speedOf);
+    if (frame.tags !== undefined) {
+      this.tags.update(frame.tags, this.placeOf);
+    }
     if (frame.session !== null) {
       this.updateRaceSession(frame.session);
     }
     this.map?.update(frame.cars);
-    this.frames++;
+    if (this.lapPanelHideAt > 0 && Date.now() > this.lapPanelHideAt) {
+      this.lapPanelHideAt = 0;
+      this.lapPanel.hidden = true;
+    }
+  }
+
+  private rootClass(): string {
+    return `hud-root intro-${this.introTick ? 'b' : 'a'}${this.still ? ' is-still' : ''}`;
+  }
+
+  /** 按键提示只在刚上手时有用。按实际开动的时间算,停在发车线上不计。 */
+  private fadeHint(speed: number): void {
+    const now = Date.now();
+    const elapsed = Math.min(100, now - this.lastUpdateAt);
+    this.lastUpdateAt = now;
+    const limit = HUD_TUNING.hintFadeSeconds * 1000;
+    if (this.drivenMs < limit && speed > 1) {
+      this.drivenMs += elapsed;
+      if (this.drivenMs >= limit) {
+        this.help.className = 'readout-help is-faded';
+      }
+    }
   }
 
   /**
@@ -264,7 +307,19 @@ export class Hud {
     const lapKey = lap * 100 + total;
     if (lapKey !== this.lastShownLaps) {
       this.lastShownLaps = lapKey;
-      this.lapBadge.textContent = total > 0 ? `${lap}/${total}` : String(lap);
+      this.board.lapBadge.textContent = total > 0 ? `${lap}/${total}` : String(lap);
+      if (race.laps < this.seenLaps) {
+        // 重开了一场。
+        this.seenLaps = race.laps;
+        this.lapTimes.length = 0;
+        this.lapPanel.hidden = true;
+        this.lapPanelHideAt = 0;
+      } else if (race.laps > this.seenLaps) {
+        this.seenLaps = race.laps;
+        this.lapTimes.push(race.lastLapTime);
+        this.showLapPanel(race);
+      }
+      this.updateLapList(total);
     }
 
     const now = Math.floor(race.lapTime * 1000);
@@ -277,13 +332,9 @@ export class Hud {
       this.lastShownBest = best;
       this.bestTimeVal.textContent = formatLap(race.bestLapTime);
     }
-    const last = Math.floor(race.lastLapTime * 1000);
-    if (last !== this.lastShownLast) {
-      this.lastShownLast = last;
-      this.lastTimeVal.textContent = formatLap(race.lastLapTime);
-    }
-
-    if (race.delta !== null && race.deltaTimer > 0) {
+    // 过线的那个差值归圈时面板,不重复挂两块(面板收起后它还在计时,也不能再冒出来)。
+    const atLine = race.deltaCheckpoint === 0 && this.seenLaps > 0;
+    if (race.delta !== null && race.deltaTimer > 0 && !atLine) {
       const key = Math.round(race.delta * 100);
       if (key !== this.lastShownDelta) {
         this.lastShownDelta = key;
@@ -299,80 +350,58 @@ export class Hud {
     }
   }
 
-  private updateStandings(frame: HudFrame): void {
-    const standings = frame.standings;
-    const size = standings?.rows.length ?? 0;
-    const player = standings?.rows[0];
-    if (standings === null || player === undefined || size < 2) {
-      if (!this.posBadge.hidden) {
-        this.posBadge.hidden = true;
-        this.posInfo.hidden = true;
-        this.board.hidden = true;
-      }
-      return;
+  private showLapPanel(race: Race): void {
+    this.lapPanelTime.set(formatClock(race.lastLapTime));
+    const delta = race.delta;
+    const parts: string[] = [];
+    if (race.isNewBestLap) {
+      parts.push('NEW BEST');
     }
-
-    const posKey = player.position * 100 + size;
-    if (posKey !== this.lastShownPosKey) {
-      this.lastShownPosKey = posKey;
-      this.posBadge.hidden = false;
-      this.posInfo.hidden = false;
-      this.board.hidden = false;
-      this.posBadge.textContent = String(player.position);
-      this.posBadge.className =
-        player.position === 1 ? 'hud-pos-badge hud-pos-lead' : 'hud-pos-badge';
-      this.posTotal.textContent = `/ ${size}`;
+    if (delta !== null) {
+      parts.push(formatDelta(delta));
     }
-
-    const refresh = this.frames % GAP_INTERVAL === 0;
-    for (let i = 0; i < standings.order.length; i++) {
-      const row = standings.order[i];
-      if (row === undefined) {
-        continue;
-      }
-      const shown = this.boardRow(i);
-      const moved = row.id !== shown.id;
-      if (moved) {
-        shown.id = row.id;
-        const index = racerIndex(row.id);
-        shown.name.textContent = racerName(row.id);
-        shown.swatch.style.background = this.colors[index] ?? 'transparent';
-        shown.root.className = index === 0 ? 'hud-board-row is-player' : 'hud-board-row';
-      }
-      if (moved || refresh) {
-        const speed = frame.cars[racerIndex(row.id)]?.groundSpeed ?? 0;
-        const gap = i === 0 ? 0 : gapSeconds(row, speed);
-        const key = Math.round(gap * 10);
-        if (key !== shown.gapKey) {
-          shown.gapKey = key;
-          shown.gap.textContent = i === 0 ? '' : `+${(key / 10).toFixed(1)}`;
-        }
-      }
-    }
+    this.lapPanelDelta.textContent = parts.join('  ');
+    this.lapPanelDelta.hidden = parts.length === 0;
+    this.lapPanelDelta.className = `hud-lap-panel-delta ${
+      race.isNewBestLap ? 'is-best' : (delta ?? 0) > 0 ? 'is-behind' : 'is-ahead'
+    }`;
+    this.lapPanel.hidden = false;
+    this.lapPanelHideAt = Date.now() + HUD_TUNING.lapPanelMs;
   }
 
-  /** 第 `index` 名那一行,没有就建。 */
-  private boardRow(index: number): BoardRow {
-    const existing = this.rows[index];
-    if (existing !== undefined) {
-      return existing;
+  /** 跑完的最近几圈,加上正在跑的这一圈;本场最快的那一行高亮。 */
+  private updateLapList(total: number): void {
+    const done = this.lapTimes.length;
+    const running = total === 0 || this.seenLaps < total;
+    const count = done + (running ? 1 : 0);
+    const first = Math.max(0, count - LAP_ROWS);
+    let best = Infinity;
+    for (const time of this.lapTimes) {
+      best = Math.min(best, time);
     }
-    const row: BoardRow = {
-      root: element('div', 'hud-board-row'),
-      position: element('span', 'hud-board-pos', String(index + 1)),
-      swatch: element('span', 'hud-board-swatch'),
-      name: element('span', 'hud-board-name'),
-      gap: element('span', 'hud-board-gap'),
-      id: '',
-      gapKey: Number.NaN,
-    };
-    row.root.append(row.position, row.swatch, row.name, row.gap);
-    this.board.append(row.root);
-    this.rows[index] = row;
-    return row;
+    for (let i = 0; i < LAP_ROWS; i++) {
+      const row = this.lapRows[i] as LapRow;
+      const index = first + i;
+      const shown = index < count;
+      row.root.hidden = !shown;
+      if (!shown) {
+        continue;
+      }
+      const time = this.lapTimes[index] ?? 0;
+      row.lap.textContent = String(index < done ? this.seenLaps - done + index + 1 : this.seenLaps + 1);
+      row.time.textContent = formatLap(time);
+      row.root.className = time === best ? 'hud-lap-row is-best' : 'hud-lap-row';
+    }
   }
 
   private updateRaceSession(session: RaceSession): void {
+    // 新一场开始时 HUD 重新滑进来一次。
+    if (session.phase === 'countdown' && !this.counting) {
+      this.introTick = !this.introTick;
+      this.root.className = this.rootClass();
+    }
+    this.counting = session.phase === 'countdown';
+
     // 倒计时:剩余秒数向上取整,最后显示 GO。
     if (session.phase === 'countdown') {
       const shown = Math.ceil(session.countdown);
@@ -396,6 +425,8 @@ export class Hud {
     if (session.phase === 'finished' && !this.resultsShown) {
       this.resultsShown = true;
       this.resultsEl.hidden = false;
+      // 两块都在画面中央。
+      this.lapPanel.hidden = true;
       const winner = session.results[0]?.time ?? 0;
       for (const result of session.results) {
         const row = element(
@@ -426,36 +457,6 @@ export class Hud {
   }
 }
 
-/** `player` → 0,`rival0` → 1 ……,与 `HudFrame.cars` 同序。 */
-function racerIndex(id: string): number {
-  return id === 'player' ? 0 : Number(id.replace('rival', '')) + 1;
-}
-
-export function racerName(id: string): string {
-  const index = racerIndex(id);
-  return index === 0 ? 'YOU' : (RIVAL_NAMES[index - 1] ?? `RIVAL ${index}`);
-}
-
-/**
- * 落后第一名多少秒:距离除以自己的车速。慢下来时有下限 —— 停着的车按这个算法落后无穷久。
- */
-function gapSeconds(row: StandingRow, speed: number): number {
-  return Math.min(99.9, row.gapToLeader / Math.max(HUD_TUNING.gapMinSpeed, speed));
-}
-
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text = '',
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== '') {
-    node.textContent = text;
-  }
-  return node;
-}
-
 function record(
   name: string,
   className: string,
@@ -466,6 +467,8 @@ function record(
   row.append(element('span', 'hud-record-label', name), value);
   return { row, value };
 }
+
+export { racerName };
 
 /** 正在走的圈时:M'SS.mmm。 */
 export function formatClock(seconds: number): string {
@@ -486,156 +489,4 @@ export function formatDelta(delta: number): string {
   const key = Math.round(delta * 100);
   const sign = key > 0 ? '+' : key < 0 ? '−' : '±';
   return `${sign}${(Math.abs(key) / 100).toFixed(2)}`;
-}
-
-/** 右上角的赛道图:一条细白线,每辆车一个点,玩家是箭头。 */
-class Minimap {
-  readonly element: SVGSVGElement;
-  private readonly markers: SVGElement[] = [];
-  private readonly shownX: number[] = [];
-  private readonly shownZ: number[] = [];
-  private shownYaw = Number.NaN;
-  private readonly centerX: number;
-  private readonly centerZ: number;
-  private readonly scale: number;
-
-  constructor(samples: readonly TrackSample[], pit: PitLane | null, colors: readonly string[]) {
-    const M = MINIMAP_TUNING;
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-    for (const s of samples) {
-      minX = Math.min(minX, s.x);
-      maxX = Math.max(maxX, s.x);
-      minZ = Math.min(minZ, s.z);
-      maxZ = Math.max(maxZ, s.z);
-    }
-    this.centerX = (minX + maxX) / 2;
-    this.centerZ = (minZ + maxZ) / 2;
-    const span = Math.max(maxX - minX, maxZ - minZ, 1);
-    this.scale = (M.viewBoxSize * (1 - M.paddingRatio * 2)) / span;
-
-    let d = '';
-    for (const s of samples) {
-      d += `${d === '' ? 'M' : 'L'}${this.u(s.x).toFixed(1)},${this.v(s.z).toFixed(1)}`;
-    }
-    d += 'Z';
-
-    this.element = svg('svg', {
-      viewBox: `0 0 ${M.viewBoxSize} ${M.viewBoxSize}`,
-      class: 'hud-minimap-svg',
-    });
-    const line = (className: string, color: string, width: number): SVGPathElement =>
-      svg('path', {
-        d,
-        class: className,
-        fill: 'none',
-        stroke: color,
-        'stroke-width': String(width),
-        'stroke-linejoin': 'round',
-      });
-    this.element.append(
-      line('hud-map-path-bg', M.trackBgColor, M.trackBgWidth),
-      line('hud-map-path-line', M.trackLineColor, M.trackLineWidth),
-    );
-
-    /*
-     * 维修道入口标一个点,不画岔路:比例尺约 0.18 单位/米,维修道离中心线只有 2.6~4.7
-     * 个单位,画出来整个压在赛道的线里面。玩家真正需要的只有一条:入口在哪儿。
-     */
-    const entry = pit === null ? undefined : samples[pit.entryRow % samples.length];
-    const pitMark = svg('circle', { class: 'hud-map-pit-entry' });
-    if (entry !== undefined) {
-      pitMark.setAttribute('cx', this.u(entry.x).toFixed(1));
-      pitMark.setAttribute('cy', this.v(entry.z).toFixed(1));
-      pitMark.setAttribute('r', String(M.pitEntryRadius));
-      pitMark.setAttribute('fill', M.pitEntryColor);
-    }
-    this.element.append(pitMark);
-    if (entry !== undefined) {
-      // 光一个色点会被认成一辆车。
-      const letter = svg('text', {
-        class: 'hud-map-pit-letter',
-        x: this.u(entry.x).toFixed(1),
-        y: (this.v(entry.z) + 3.4).toFixed(1),
-        'text-anchor': 'middle',
-      });
-      letter.textContent = 'P';
-      this.element.append(letter);
-    }
-
-    // 起跑线:横切赛道的一短划。
-    const start = samples[0];
-    if (start !== undefined) {
-      const x = this.u(start.x);
-      const y = this.v(start.z);
-      const nx = -start.tangentZ * M.startLineLength;
-      const ny = start.tangentX * M.startLineLength;
-      this.element.append(
-        svg('path', {
-          class: 'hud-map-start-node',
-          cx: x.toFixed(1),
-          cy: y.toFixed(1),
-          d: `M${(x - nx).toFixed(1)},${(y - ny).toFixed(1)} L${(x + nx).toFixed(1)},${(y + ny).toFixed(1)}`,
-          stroke: M.startLineColor,
-          'stroke-width': '3',
-        }),
-      );
-    }
-
-    // 对手先画、玩家最后画,重叠时自己的箭头永远在最上面。
-    for (let i = colors.length - 1; i >= 1; i--) {
-      const dot = svg('circle', {
-        class: 'hud-map-rival',
-        r: String(M.rivalDotRadius),
-        fill: colors[i] ?? M.playerColor,
-      });
-      this.markers[i] = dot;
-      this.element.append(dot);
-    }
-    const player = svg('path', {
-      class: 'hud-map-player',
-      // 朝向前方是 SVG 的 −Y。
-      d: 'M0,-10 L7,7 L0,3.5 L-7,7 Z',
-      fill: M.playerColor,
-    });
-    this.markers[0] = player;
-    this.element.append(player);
-  }
-
-  update(cars: readonly HudCar[]): void {
-    for (let i = 0; i < cars.length; i++) {
-      const car = cars[i];
-      const marker = this.markers[i];
-      if (car === undefined || marker === undefined) {
-        continue;
-      }
-      const dx = car.position.x - (this.shownX[i] ?? Infinity);
-      const dz = car.position.z - (this.shownZ[i] ?? Infinity);
-      const turned = i === 0 && !(Math.abs(car.yaw - this.shownYaw) < 0.03);
-      // 挪了不到半米在图上不到十分之一个单位,看不出来。
-      if (dx * dx + dz * dz < 0.25 && !turned) {
-        continue;
-      }
-      this.shownX[i] = car.position.x;
-      this.shownZ[i] = car.position.z;
-      const at = `translate(${this.u(car.position.x).toFixed(1)} ${this.v(car.position.z).toFixed(1)})`;
-      if (i === 0) {
-        this.shownYaw = car.yaw;
-        const degrees = Math.atan2(Math.sin(car.yaw), -Math.cos(car.yaw)) * (180 / Math.PI);
-        marker.setAttribute('transform', `${at} rotate(${degrees.toFixed(1)})`);
-      } else {
-        marker.setAttribute('transform', at);
-      }
-    }
-  }
-
-  private u(x: number): number {
-    return MINIMAP_TUNING.viewBoxSize / 2 + (x - this.centerX) * this.scale;
-  }
-
-  private v(z: number): number {
-    return MINIMAP_TUNING.viewBoxSize / 2 + (z - this.centerZ) * this.scale;
-  }
 }

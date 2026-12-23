@@ -9,7 +9,7 @@ const NS = 'http://www.w3.org/2000/svg';
 
 /** 字身 19 × 16,基线在 y = 16。 */
 const HEIGHT = 16;
-const STROKE = 3.2;
+const STROKE = 2.5;
 const GAP = 5.5;
 
 interface Glyph {
@@ -49,13 +49,13 @@ export class GlyphText {
   private text = '';
   private shape = '';
 
-  /** `x`/`y` 是这一行的锚点(字顶),`size` 是字高,都用所在 SVG 的单位。 */
-  constructor(x: number, y: number, size: number, align: GlyphAlign, maxChars: number) {
+  /** `x`/`y` 是这一行的锚点(字顶),`size` 是字高,都用所在 SVG 的单位;`stroke` 按 16 高的字身算。 */
+  constructor(x: number, y: number, size: number, align: GlyphAlign, maxChars: number, stroke = STROKE) {
     this.align = align;
     this.element = svg('g', { transform: `translate(${x} ${y}) scale(${size / HEIGHT})` });
     this.inner = svg('g', {
       fill: 'none',
-      'stroke-width': String(STROKE),
+      'stroke-width': String(stroke),
       'stroke-linejoin': 'round',
     });
     this.element.append(this.inner);

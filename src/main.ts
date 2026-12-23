@@ -14,7 +14,7 @@ import { fatalMessage } from './core/fatalMessage';
 import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, PERF, POST, REFERENCE_TOP_SPEED, SKY } from './game/tuning';
+import { AUDIO, CAR, HUD_TUNING, PERF, POST, REFERENCE_TOP_SPEED, SKY } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -246,8 +246,18 @@ async function boot(container: HTMLDivElement): Promise<void> {
     reverse: 0,
     fuel: 1,
     tireWear: 0,
+    brakeHeat: 0,
     damage: world.vehicle.condition.zones,
+    damageTotal: 0,
+    steerPull: 0,
+    wheelSlip: 0,
+    offTrack: false,
+    tripMetres: 0,
   };
+  const hudTags = [world.vehicle, ...world.rivals].map(() => ({ x: 0, y: 0, distance: 0, visible: false }));
+  // 和车身网格同序、且已经插过值:名牌挂在物理位置上会比画面里的车抖。
+  const carGroups = world.movingGroups;
+  const tagPoint = new Vector3();
   const hudFrame = {
     car: hudCar,
     cars: [world.vehicle, ...world.rivals],
@@ -255,6 +265,29 @@ async function boot(container: HTMLDivElement): Promise<void> {
     standings: world.standings,
     session: world.session,
     pit: world.pitStatus,
+    tags: hudTags,
+  };
+  const projectTags = (): void => {
+    world.camera.updateMatrixWorld();
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    for (let i = 1; i < hudTags.length; i++) {
+      const tag = hudTags[i];
+      const group = carGroups[i];
+      if (tag === undefined || group === undefined) {
+        continue;
+      }
+      tagPoint.copy(group.position);
+      tagPoint.y += HUD_TUNING.tags.height;
+      tag.distance = tagPoint.distanceTo(world.camera.position);
+      // 相机背后的点投影之后会翻到画面里来,要先在相机坐标里挡掉。
+      tagPoint.applyMatrix4(world.camera.matrixWorldInverse);
+      const ahead = tagPoint.z < 0;
+      tagPoint.applyMatrix4(world.camera.projectionMatrix);
+      tag.visible = ahead && Math.abs(tagPoint.x) < 0.96 && Math.abs(tagPoint.y) < 0.96;
+      tag.x = (tagPoint.x * 0.5 + 0.5) * width;
+      tag.y = (0.5 - tagPoint.y * 0.5) * height;
+    }
   };
   /*
    * 程序化音频。测试模式不构造:`?test=1` 下没有真实用户手势,
@@ -291,6 +324,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
         world.chase.setLookAngles(mouseLook.yaw, mouseLook.pitch, dt);
       }
       world.update(frame, dt);
+      hudCar.tripMetres += world.vehicle.groundSpeed * dt;
       audio?.update(world.vehicle, frame);
     },
     render: (alpha) => {
@@ -312,6 +346,15 @@ async function boot(container: HTMLDivElement): Promise<void> {
         hudCar.reverse = world.drivenInput.reverse;
         hudCar.fuel = car.fuel.fraction;
         hudCar.tireWear = car.condition.tireWear;
+        hudCar.brakeHeat = car.condition.brakeHeat;
+        hudCar.damageTotal = car.condition.damage;
+        hudCar.steerPull = car.condition.steerPull;
+        hudCar.offTrack = car.looseShare > 0;
+        const wheels = car.wheelViews;
+        const rearSpin = ((wheels[2]?.spin ?? 0) + (wheels[3]?.spin ?? 0)) / 2;
+        hudCar.wheelSlip =
+          car.groundSpeed > 3 ? (rearSpin * CAR.wheelRadius) / car.groundSpeed - 1 : 0;
+        projectTags();
         hudFrame.pit = world.pitStatus;
         readout.update(hudFrame);
       }
@@ -445,6 +488,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
           mouseLook?.reset();
           world.spawnAtStart();
           world.chase.snapTo(world.vehicle);
+          hudCar.tripMetres = 0;
           menu?.hide();
           loop.start();
         },

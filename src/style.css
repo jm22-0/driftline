@@ -42,37 +42,40 @@ body {
 /* ══════════════════════════════════════════════════════════════════════════
  * HUD 全屏 DOM 覆盖层(版式见 `game/hud.ts` 的类注释)
  *
- * 全部尺寸用 em,只在 #readout 上按窗口高度定一次字号,整套一起缩放。
+ * 全部尺寸用 em。1em 等于参考图(2000×1125)上的 20 px,所以下面的数都能直接
+ * 对着参考图量。
  * ══════════════════════════════════════════════════════════════════════════ */
 #readout {
   --hud-white: #ffffff;
   --hud-dim: rgb(255 255 255 / 80%);
-  --hud-red: #ff3b30;
+  --hud-red: #e8140c;
   --hud-amber: #ffb020;
   --hud-green: #37d67a;
   --hud-blue: #4aa8ff;
+  --hud-purple: #a04cf0;
+  --hud-box: rgb(12 16 24 / 58%);
+  --hud-ink: #14161c;
 
   position: fixed;
   inset: 0;
+  overflow: hidden;
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
   z-index: 10;
-  font-size: clamp(9px, 1.75vh, 20px);
+  font-size: clamp(9px, min(1vw, 1.778vh), 26px);
   line-height: 1.2;
   color: var(--hud-white);
   font-variant-numeric: tabular-nums;
-  /*
-   * 没有底板,白字在亮天空上靠两层东西:字自己的阴影,和两个上角往里化开的压暗
-   * (像镜头暗角,看不出边)。
-   */
+  /* 亮天空上白字靠两层东西:字自己的阴影,和角上往里化开的压暗(看不出边)。 */
   background:
-    radial-gradient(ellipse 30em 24em at 0 0, rgb(0 0 0 / 55%), transparent),
-    radial-gradient(ellipse 27em 32em at 100% 0, rgb(0 0 0 / 50%), transparent),
-    radial-gradient(ellipse 24em 12em at 0 100%, rgb(0 0 0 / 40%), transparent);
+    radial-gradient(ellipse 28em 30em at 0 0, rgb(0 0 0 / 45%), transparent),
+    radial-gradient(ellipse 26em 34em at 100% 0, rgb(0 0 0 / 48%), transparent),
+    radial-gradient(ellipse 20em 10em at 0 100%, rgb(0 0 0 / 45%), transparent),
+    linear-gradient(0deg, rgb(0 0 0 / 40%), transparent 10em);
   text-shadow:
-    0 0 0.15em rgb(0 0 0 / 65%),
-    0 0.08em 0.35em rgb(0 0 0 / 55%);
+    0 0 0.12em rgb(0 0 0 / 70%),
+    0 0.08em 0.3em rgb(0 0 0 / 55%);
 }
 
 #readout svg {
@@ -87,106 +90,290 @@ body {
 /* ── 左上:名次与排名表 ── */
 .hud-race {
   position: absolute;
-  top: 1.6em;
-  left: 1.8em;
+  top: 2.2em;
+  left: 2.2em;
   display: flex;
   align-items: stretch;
-  gap: 1.1em;
+  gap: 1em;
+}
+
+.hud-pos-box {
+  display: grid;
+  place-items: center;
+  width: 3.75em;
+  height: 3.75em;
+  overflow: hidden;
+  background: var(--hud-box);
 }
 
 .hud-pos-badge {
-  display: grid;
-  place-items: center;
-  min-width: 1.35em;
-  font-size: 3.5em;
+  font-size: 2.1em;
   font-weight: 700;
-  font-style: italic;
-  line-height: 1.08;
-  color: #0b0d12;
-  background: var(--hud-white);
-  text-shadow: none;
+  line-height: 1;
 }
 
-.hud-pos-badge.hud-pos-lead {
-  background: #ffd23e;
+.hud-pos-lead {
+  color: #ffd23e;
 }
 
 .hud-stat {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: space-around;
+  padding: 0.15em 0;
+}
+
+.hud-stat-pos {
+  min-width: 7.6em;
 }
 
 .hud-stat-label {
-  font-size: 0.78em;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--hud-dim);
+  font-size: 0.85em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 .hud-stat-value {
-  font-size: 1.85em;
-  font-weight: 600;
+  font-size: 1.4em;
+  font-weight: 700;
   line-height: 1.1;
 }
 
 .hud-board {
   position: absolute;
-  top: 6.8em;
-  left: 1.8em;
-  width: 15.5em;
+  top: 8.4em;
+  left: 2.1em;
+  width: 12.5em;
 }
 
 .hud-board-row {
-  display: grid;
-  grid-template-columns: 1.4em 0.3em 1fr auto;
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
   align-items: center;
-  column-gap: 0.55em;
-  height: 1.75em;
-  padding: 0 0.6em 0 0.35em;
-  font-weight: 500;
-  background: linear-gradient(90deg, rgb(0 0 0 / 38%), rgb(0 0 0 / 14%));
+  width: 100%;
+  height: 2em;
+  background: var(--hud-box);
+  font-weight: 600;
+  transition: transform 400ms cubic-bezier(0.22, 0.8, 0.24, 1);
 }
 
 .hud-board-row.is-player {
-  font-weight: 700;
-  color: #0b0d12;
-  background: rgb(255 255 255 / 92%);
+  z-index: 1;
+  color: var(--hud-ink);
+  background: rgb(228 230 234 / 95%);
   text-shadow: none;
 }
 
 .hud-board-pos {
-  text-align: right;
+  display: grid;
+  place-items: center;
+  width: 2.2em;
+  height: 100%;
+  flex: none;
+  border: 1px solid rgb(255 255 255 / 40%);
+  font-weight: 700;
+  font-size: 0.95em;
 }
 
-.hud-board-swatch {
-  height: 1.1em;
+.is-player .hud-board-pos {
+  border: 0.14em solid #fff;
+  box-shadow: 0 0 0 1px rgb(20 22 28 / 35%) inset;
 }
 
 .hud-board-name {
+  flex: 1;
+  min-width: 0;
+  margin-left: 0.6em;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  font-size: 0.95em;
+}
+
+.hud-flag {
+  flex: none;
+  width: 1.45em;
+  height: 0.98em;
+  margin-right: 0.55em;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 25%);
+}
+
+.hud-chip {
+  border-radius: 0.15em;
+}
+
+.flag-de {
+  background: linear-gradient(#111 33%, #d8101a 33% 66%, #ffce00 66%);
+}
+
+.flag-jp {
+  background: radial-gradient(circle, #c8102e 0 0.3em, #fff 0.33em);
+}
+
+.flag-it {
+  background: linear-gradient(90deg, #009246 33%, #fff 33% 66%, #ce2b37 66%);
+}
+
+.flag-se {
+  background:
+    linear-gradient(90deg, transparent 30%, #fecc00 30% 45%, transparent 45%),
+    linear-gradient(transparent 39%, #fecc00 39% 61%, transparent 61%), #006aa7;
+}
+
+.flag-pt {
+  background:
+    radial-gradient(circle at 40% 50%, #ffcc00 0 0.24em, transparent 0.27em),
+    linear-gradient(90deg, #046a38 40%, #da291c 40%);
+}
+
+.flag-cz {
+  background:
+    conic-gradient(from 56deg at 48% 50%, transparent 0 68deg, transparent 68deg 180deg, #11457e 180deg 248deg, transparent 248deg),
+    linear-gradient(#fff 50%, #d7141a 50%);
+}
+
+.flag-fr {
+  background: linear-gradient(90deg, #0055a4 33%, #fff 33% 66%, #ef4135 66%);
 }
 
 .hud-board-gap {
-  font-size: 0.92em;
+  position: absolute;
+  top: 0;
+  left: 100%;
+  display: grid;
+  place-items: center;
+  min-width: 4.2em;
+  height: 100%;
+  padding: 0 0.4em;
+  font-weight: 700;
+  font-size: 0.95em;
+  color: #fff;
+  white-space: nowrap;
+  background: #b30f0f;
 }
 
-/* ── 右上:赛道图与圈速记录 ── */
+.hud-board-gap.is-lead {
+  background: #137a43;
+}
+
+.hud-board-behind {
+  position: absolute;
+  top: 100%;
+  right: 0.55em;
+  margin-top: 0.15em;
+  font-size: 0.85em;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 0 0.3em #000;
+}
+
+/* 超车闪一下:只动透明度。a/b 两份一样的动画是为了连续换位时能重新触发。 */
+.hud-flash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.hud-flash.is-up-a,
+.hud-flash.is-up-b {
+  background: #25d366;
+}
+
+.hud-flash.is-down-a,
+.hud-flash.is-down-b {
+  background: #ff2a1f;
+}
+
+.hud-flash.is-up-a,
+.hud-flash.is-down-a {
+  animation: hud-flash-a 900ms ease-out;
+}
+
+.hud-flash.is-up-b,
+.hud-flash.is-down-b {
+  animation: hud-flash-b 900ms ease-out;
+}
+
+@keyframes hud-flash-a {
+  0%,
+  35% {
+    opacity: 0.32;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes hud-flash-b {
+  0%,
+  35% {
+    opacity: 0.32;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.roll-up-a {
+  animation: hud-roll-up-a 420ms cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+.roll-up-b {
+  animation: hud-roll-up-b 420ms cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+.roll-down-a {
+  animation: hud-roll-down-a 420ms cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+.roll-down-b {
+  animation: hud-roll-down-b 420ms cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+@keyframes hud-roll-up-a {
+  from {
+    transform: translateY(110%);
+    opacity: 0;
+  }
+}
+
+@keyframes hud-roll-up-b {
+  from {
+    transform: translateY(110%);
+    opacity: 0;
+  }
+}
+
+@keyframes hud-roll-down-a {
+  from {
+    transform: translateY(-110%);
+    opacity: 0;
+  }
+}
+
+@keyframes hud-roll-down-b {
+  from {
+    transform: translateY(-110%);
+    opacity: 0;
+  }
+}
+
+/* ── 右上:赛道图与圈时 ── */
 .hud-right {
   position: absolute;
-  top: 1.2em;
-  right: 1.8em;
+  top: 0.9em;
+  right: 2.2em;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 0.55em;
+  gap: 0.6em;
 }
 
 .hud-minimap-card {
-  width: 15em;
-  height: 15em;
+  width: 14em;
+  height: 14em;
 }
 
 .hud-minimap-svg {
@@ -200,72 +387,119 @@ body {
   stroke-width: 1.4;
 }
 
+.hud-map-ahead {
+  stroke-linecap: round;
+}
+
+.hud-map-chevron {
+  fill: none;
+  stroke: #e4f4ff;
+  stroke-width: 2.4;
+}
+
 .hud-map-pit-letter {
   font-size: 10px;
   font-weight: 700;
   fill: #ffffff;
 }
 
+.hud-laps {
+  display: grid;
+  gap: 0.2em;
+}
+
+.hud-lap-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+}
+
+.hud-lap-no {
+  display: grid;
+  place-items: center;
+  width: 2.2em;
+  height: 1.7em;
+  font-weight: 700;
+  color: var(--hud-ink);
+  background: rgb(228 230 234 / 92%);
+  text-shadow: none;
+}
+
+.hud-lap-time {
+  width: 4.9em;
+  font-weight: 700;
+  font-size: 1.05em;
+  text-align: right;
+}
+
+.hud-lap-row.is-best .hud-lap-no {
+  color: #fff;
+  background: var(--hud-purple);
+}
+
+.hud-records {
+  display: grid;
+  justify-items: end;
+  gap: 0.1em;
+  font-size: 0.8em;
+}
+
+.hud-record-row {
+  display: grid;
+  grid-template-columns: auto 5.2em;
+  align-items: baseline;
+  column-gap: 0.7em;
+  text-align: right;
+}
+
+.hud-record-label,
+.hud-track-state {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--hud-dim);
+}
+
+.hud-record-val {
+  font-weight: 700;
+}
+
 .hud-track-state {
   margin: 0;
-  font-size: 0.82em;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  color: var(--hud-dim);
 }
 
 .hud-track-state.is-damp {
   color: #8fd0ff;
 }
 
-.hud-records {
-  display: grid;
-  gap: 0.15em;
-}
-
-.hud-record-row {
-  display: grid;
-  grid-template-columns: auto 5.6em;
-  align-items: baseline;
-  column-gap: 0.7em;
-  text-align: right;
-}
-
-.hud-record-label {
-  font-size: 0.78em;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--hud-dim);
-}
-
-.hud-record-val {
-  font-weight: 600;
-}
-
-/* ── 左下:本圈时间、操作提示、构建号 ── */
+/* ── 左下:操作提示、本圈时间、构建号 ── */
 .hud-info-card {
   position: absolute;
-  bottom: 1.3em;
-  left: 1.8em;
-  max-width: min(19em, 17vw);
+  bottom: 0.7em;
+  left: 2.2em;
+  max-width: 11.2em;
 }
 
 .hud-current-time {
-  width: 12.5em;
-  max-width: 100%;
+  width: 10em;
+  height: 1em;
 }
 
-.readout-help,
-.readout-build {
-  margin: 0.8em 0 0;
-  font-size: 0.75em;
-  line-height: 1.45;
+.readout-help {
+  margin: 0 0 1em;
+  font-size: 0.65em;
+  line-height: 1.5;
   color: var(--hud-dim);
+  transition: opacity 1s;
+}
+
+.readout-help.is-faded {
+  opacity: 0;
 }
 
 .readout-build {
-  margin-top: 0.35em;
-  color: rgb(255 255 255 / 50%);
+  margin: 0.45em 0 0;
+  font-size: 0.55em;
+  color: rgb(255 255 255 / 45%);
 }
 
 /* ── 正中下方:仪表组 ── */
@@ -276,48 +510,98 @@ body {
 .hud-cluster {
   position: absolute;
   left: 50%;
-  bottom: 0.3em;
-  width: min(62vw, 52em);
+  bottom: 0.75em;
+  width: 73em;
+  height: 6.75em;
   transform: translateX(-50%);
-  /* 没有边的暗影:车尾和亮路面都会跑到仪表后面,但不能看得出是一块板。 */
-  background: radial-gradient(closest-side, rgb(0 0 0 / 62%) 30%, transparent);
+}
+
+.hud-bracket {
+  fill: none;
+  stroke: rgb(255 255 255 / 78%);
+  stroke-width: 2;
+}
+
+.hud-plate {
+  fill: rgb(14 18 26 / 56%);
 }
 
 .hud-divider {
-  stroke: rgb(255 255 255 / 45%);
-  stroke-width: 1.5;
+  stroke: rgb(255 255 255 / 70%);
+  stroke-width: 2;
 }
 
 .hud-label {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  fill: #fff;
+}
+
+.hud-odo {
+  font-size: 18px;
+  font-weight: 700;
   letter-spacing: 0.04em;
-  fill: rgb(255 255 255 / 78%);
+  fill: #fff;
+}
+
+.hud-odo-back {
+  fill: var(--hud-box);
 }
 
 .hud-rev {
-  fill: rgb(255 255 255 / 24%);
+  fill: rgb(150 156 168 / 55%);
+}
+
+.hud-rev.is-zone {
+  fill: rgb(170 80 80 / 60%);
 }
 
 .hud-rev.is-lit {
-  fill: var(--hud-white);
-}
-
-.hud-rev-red .hud-rev {
-  fill: rgb(210 40 32 / 60%);
-}
-
-.hud-rev-red .hud-rev.is-lit,
-.hud-cluster.is-shifting .hud-rev.is-lit {
   fill: var(--hud-red);
 }
 
-.hud-pedal-track,
-.hud-tire-track {
-  fill: rgb(255 255 255 / 24%);
+/* 到换挡点整条闪。 */
+.hud-cluster.is-shifting .hud-revs {
+  animation: hud-blink 140ms steps(2, jump-none) infinite;
 }
 
-.hud-pedal-throttle {
+.hud-cluster.is-shifting .hud-rev.is-lit {
+  fill: #ff4a3c;
+}
+
+@keyframes hud-blink {
+  to {
+    opacity: 0.55;
+  }
+}
+
+.hud-gear-pop {
+  transform-origin: 48px 71px;
+}
+
+.hud-gear-pop.pop-a {
+  animation: hud-pop-a 220ms ease-out;
+}
+
+.hud-gear-pop.pop-b {
+  animation: hud-pop-b 220ms ease-out;
+}
+
+@keyframes hud-pop-a {
+  40% {
+    transform: scale(1.16);
+  }
+}
+
+@keyframes hud-pop-b {
+  40% {
+    transform: scale(1.16);
+  }
+}
+
+.hud-pedal-throttle,
+.hud-pedal-heat {
   fill: var(--hud-white);
 }
 
@@ -328,7 +612,7 @@ body {
 .hud-fuel-track,
 .hud-fuel-fill {
   fill: none;
-  stroke-width: 7;
+  stroke-width: 5;
 }
 
 .hud-fuel-track {
@@ -339,11 +623,21 @@ body {
   stroke: var(--hud-white);
 }
 
+.hud-fuel-hub {
+  fill: rgb(40 46 58 / 85%);
+}
+
+.hud-fuel-pump {
+  fill: var(--hud-white);
+  fill-rule: evenodd;
+}
+
 .hud-icon {
   fill: none;
   stroke: var(--hud-white);
-  stroke-width: 1.8;
+  stroke-width: 2.2;
   stroke-linejoin: round;
+  stroke-linecap: round;
 }
 
 .hud-fuel.is-low .hud-fuel-fill,
@@ -351,20 +645,28 @@ body {
   stroke: var(--hud-red);
 }
 
+.hud-fuel.is-low .hud-fuel-pump {
+  fill: var(--hud-red);
+}
+
 .hud-tire {
   fill: var(--hud-white);
 }
 
 .hud-tire.is-worn {
-  fill: var(--hud-red);
+  fill: var(--hud-amber);
+}
+
+.hud-tire-track {
+  fill: rgb(255 255 255 / 22%);
 }
 
 .hud-cabin {
-  fill: rgb(10 12 16 / 60%);
+  fill: rgb(255 255 255 / 45%);
 }
 
 .hud-zone {
-  fill: rgb(255 255 255 / 80%);
+  fill: rgb(255 255 255 / 62%);
 }
 
 .hud-zone.is-level-1 {
@@ -379,14 +681,290 @@ body {
   fill: var(--hud-red);
 }
 
-/* 手机上没有键盘,键位提示只会占地方;仪表两头要让开拇指按的键。 */
+.hud-zone.is-hit-a {
+  animation: hud-hit-a 600ms ease-out;
+}
+
+.hud-zone.is-hit-b {
+  animation: hud-hit-b 600ms ease-out;
+}
+
+@keyframes hud-hit-a {
+  0%,
+  50% {
+    opacity: 0.15;
+  }
+  25%,
+  75% {
+    opacity: 1;
+  }
+}
+
+@keyframes hud-hit-b {
+  0%,
+  50% {
+    opacity: 0.15;
+  }
+  25%,
+  75% {
+    opacity: 1;
+  }
+}
+
+.hud-lamp circle {
+  fill: rgb(150 160 175 / 26%);
+}
+
+.hud-lamp path {
+  fill: none;
+  stroke: rgb(255 255 255 / 34%);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.hud-lamp.is-on circle {
+  fill: #fff;
+}
+
+.hud-lamp.is-on.is-amber circle {
+  fill: var(--hud-amber);
+}
+
+.hud-lamp.is-on.is-red circle {
+  fill: var(--hud-red);
+}
+
+.hud-lamp.is-on.is-blue circle {
+  fill: var(--hud-blue);
+}
+
+.hud-lamp.is-on path {
+  stroke: var(--hud-ink);
+}
+
+.hud-lamp.is-on.is-red path {
+  stroke: #fff;
+}
+
+/* ── 名牌 ── */
+.hud-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-bottom: 0.65em;
+  font-size: 0.82em;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hud-tag-pos,
+.hud-tag-name {
+  padding: 0.05em 0.45em;
+  background: var(--hud-box);
+}
+
+.hud-tag-pos {
+  min-width: 1.8em;
+  text-align: center;
+  color: var(--hud-ink);
+  background: #fff;
+  text-shadow: none;
+}
+
+.hud-tag::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  margin-left: -0.32em;
+  border: 0.32em solid transparent;
+  border-top: 0.45em solid #fff;
+  border-bottom: 0;
+}
+
+/* ── 过线圈时 ── */
+.hud-lap-panel {
+  position: absolute;
+  top: 22%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25em;
+  transform: translateX(-50%);
+  animation: hud-drop 320ms ease-out;
+}
+
+.hud-lap-panel-time {
+  width: 10em;
+  height: 1em;
+  box-sizing: content-box;
+  padding: 0.5em 0.9em;
+  background: var(--hud-box);
+}
+
+.hud-lap-panel-delta {
+  padding: 0.1em 0.7em;
+  font-size: 1.05em;
+  font-weight: 700;
+  white-space: pre;
+  text-shadow: none;
+}
+
+.hud-lap-panel-delta.is-ahead {
+  color: var(--hud-ink);
+  background: var(--hud-green);
+}
+
+.hud-lap-panel-delta.is-behind {
+  background: #c41d14;
+}
+
+.hud-lap-panel-delta.is-best {
+  background: var(--hud-purple);
+}
+
+@keyframes hud-drop {
+  from {
+    opacity: 0;
+    translate: 0 -0.8em;
+  }
+}
+
+/* ── 开场滑入。用独立的 translate,免得盖掉居中用的 transform。 ── */
+.intro-a > .hud-race,
+.intro-a > .hud-board,
+.intro-b > .hud-race,
+.intro-b > .hud-board {
+  animation: hud-from-left-a 700ms cubic-bezier(0.22, 0.8, 0.24, 1) backwards;
+}
+
+.intro-b > .hud-race,
+.intro-b > .hud-board {
+  animation-name: hud-from-left-b;
+}
+
+.intro-a > .hud-right {
+  animation: hud-from-right-a 700ms cubic-bezier(0.22, 0.8, 0.24, 1) 100ms backwards;
+}
+
+.intro-b > .hud-right {
+  animation: hud-from-right-b 700ms cubic-bezier(0.22, 0.8, 0.24, 1) 100ms backwards;
+}
+
+.intro-a > .hud-cluster,
+.intro-a > .hud-info-card {
+  animation: hud-from-below-a 700ms cubic-bezier(0.22, 0.8, 0.24, 1) 200ms backwards;
+}
+
+.intro-b > .hud-cluster,
+.intro-b > .hud-info-card {
+  animation: hud-from-below-b 700ms cubic-bezier(0.22, 0.8, 0.24, 1) 200ms backwards;
+}
+
+@keyframes hud-from-left-a {
+  from {
+    opacity: 0;
+    translate: -3em 0;
+  }
+}
+
+@keyframes hud-from-left-b {
+  from {
+    opacity: 0;
+    translate: -3em 0;
+  }
+}
+
+@keyframes hud-from-right-a {
+  from {
+    opacity: 0;
+    translate: 3em 0;
+  }
+}
+
+@keyframes hud-from-right-b {
+  from {
+    opacity: 0;
+    translate: 3em 0;
+  }
+}
+
+@keyframes hud-from-below-a {
+  from {
+    opacity: 0;
+    translate: 0 2.5em;
+  }
+}
+
+@keyframes hud-from-below-b {
+  from {
+    opacity: 0;
+    translate: 0 2.5em;
+  }
+}
+
+#readout.is-still * {
+  animation: none !important;
+  transition: none !important;
+}
+
+/*
+ * 触屏:没有键盘,键位提示只会占地方;两翼要让开拇指按的键,只留中间那一组,
+ * 指示灯挪到转速条两端上方。
+ */
 @media (pointer: coarse) {
-  .readout-help {
+  .readout-help,
+  .cl-wing {
     display: none;
   }
 
   .hud-cluster {
-    width: 44vw;
+    left: 43.5%;
+    width: 79em;
+    height: 7.3em;
+  }
+
+  /* 手机上指示灯会浮到自车身上,灭着的不画。 */
+  .hud-lamp:not(.is-on) {
+    display: none;
+  }
+
+  .cl-lamps-left {
+    transform: translate(182px, -104px);
+  }
+
+  .cl-lamps-right {
+    transform: translate(-182px, -104px);
+  }
+
+  .hud-minimap-card {
+    width: 11.5em;
+    height: 11.5em;
+  }
+
+  .hud-right {
+    top: 0.4em;
+    right: 1em;
+    gap: 0.3em;
+  }
+
+  .hud-race {
+    top: 1em;
+    left: 1em;
+  }
+
+  .hud-board {
+    top: 5.6em;
+    left: 1em;
+  }
+
+  .hud-info-card {
+    left: 1em;
   }
 }
 
@@ -401,9 +979,9 @@ body {
 }
 
 .hud-delta-badge {
-  top: 15%;
-  padding: 0.1em 0.55em;
-  font-size: 2em;
+  top: 22%;
+  padding: 0.1em 0.6em;
+  font-size: 1.5em;
   font-weight: 700;
   color: #0b0d12;
   text-shadow: none;

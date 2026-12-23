@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Rng } from '../../src/core/rng';
 import { Hud, type HudFrame, formatClock, formatDelta, formatLap } from '../../src/game/hud';
 import { damageStep } from '../../src/game/hudCluster';
@@ -114,7 +114,13 @@ function makeFrame(over: Partial<Omit<HudFrame, 'car'>> & { car?: Partial<HudFra
       reverse: 0,
       fuel: 1,
       tireWear: 0,
+      brakeHeat: 0,
       damage: { front: 0, rear: 0, left: 0, right: 0 },
+      damageTotal: 0,
+      steerPull: 0,
+      wheelSlip: 0,
+      offTrack: false,
+      tripMetres: 0,
       ...car,
     },
   };
@@ -219,7 +225,7 @@ describe('HUD 与小地图 UI 逻辑', () => {
 
     const help = container.querySelector('.readout-help');
     expect(help).not.toBeNull();
-    expect(help?.textContent).toContain('W/S');
+    expect(help?.textContent).toContain('S Brake');
 
     hud.dispose();
     expect(container.querySelector('#readout')).toBeNull();
@@ -299,8 +305,14 @@ describe('HUD 与小地图 UI 逻辑', () => {
 
 describe('名次与排名表', () => {
   const cars = [50, 50, 50, 50].map((groundSpeed) => ({ position: { x: 0, z: 0 }, yaw: 0, groundSpeed }));
-  const cells = (board: Element | null, row: number): string[] =>
-    ((board as unknown as MockNode).children[row]?.children ?? []).map((c) => c.textContent);
+  /** 行跟着车走,不在 DOM 里重排;按行上写的名次取。 */
+  const ranked = (board: Element | null): MockNode[] =>
+    [...(board as unknown as MockNode).children].sort(
+      (a, b) => Number(a.children[0]?.textContent) - Number(b.children[0]?.textContent),
+    );
+  const names = (board: Element | null): string[] => ranked(board).map((r) => r.children[1]?.textContent ?? '');
+  const part = (root: Element, selector: string): MockNode =>
+    root.querySelector(selector) as unknown as MockNode;
 
   it('有对手时显示名次,领跑时挂上高亮类', () => {
     const container = document.createElement('div');
@@ -319,19 +331,28 @@ describe('名次与排名表', () => {
     hud.dispose();
   });
 
-  it('排名表按名次排,时间差是到第一名的秒数,自己那行高亮', () => {
+  it('排名表按名次排,自己那行高亮,旁边红格是到前车的秒数,下面小字是到后车的', () => {
     const container = document.createElement('div');
     const hud = new Hud(container, 1, null, null, null);
-    // 50 m/s:落后 100 m = 2 秒,落后 200 m = 4 秒。
+    // 50 m/s:到前车 100 m = 2 秒,到后车 100 m = 2 秒。
     hud.update(makeFrame({ cars, standings: makeStandings([300, 400, 200, 100]) }));
 
     const board = container.querySelector('.hud-board');
-    expect(cells(board, 0)).toEqual(['1', '', RIVAL_NAMES[0], '']);
-    expect(cells(board, 1)).toEqual(['2', '', 'YOU', '+2.0']);
-    expect(cells(board, 2)).toEqual(['3', '', RIVAL_NAMES[1], '+4.0']);
-    expect(cells(board, 3)).toEqual(['4', '', RIVAL_NAMES[2], '+6.0']);
-    const rows = (board as unknown as MockNode).children.map((r) => r.className);
-    expect(rows.map((c) => c.includes('is-player'))).toEqual([false, true, false, false]);
+    expect(names(board)).toEqual([RIVAL_NAMES[0], 'YOU', RIVAL_NAMES[1], RIVAL_NAMES[2]]);
+    expect(ranked(board).map((r) => r.className.includes('is-player'))).toEqual([false, true, false, false]);
+    expect(part(container, '.hud-board-gap').textContent).toBe('+ 2.00');
+    expect(part(container, '.hud-board-gap').className).not.toContain('is-lead');
+    expect(part(container, '.hud-board-behind').textContent).toBe('− 2.00');
+    hud.dispose();
+  });
+
+  it('领跑时那一格变绿,换成领后车多少', () => {
+    const container = document.createElement('div');
+    const hud = new Hud(container, 1, null, null, null);
+    hud.update(makeFrame({ cars, standings: makeStandings([400, 300]) }));
+    expect(part(container, '.hud-board-gap').textContent).toBe('− 2.00');
+    expect(part(container, '.hud-board-gap').className).toContain('is-lead');
+    expect(part(container, '.hud-board-behind').textContent).toBe('');
     hud.dispose();
   });
 
@@ -339,11 +360,65 @@ describe('名次与排名表', () => {
     const container = document.createElement('div');
     const hud = new Hud(container, 1, null, null, null);
     const parked = cars.map((c) => ({ ...c, groundSpeed: 0 }));
-    hud.update(makeFrame({ cars: parked, standings: makeStandings([400, 376]) }));
-    expect(cells(container.querySelector('.hud-board'), 1)[3]).toBe(
-      `+${(24 / HUD_TUNING.gapMinSpeed).toFixed(1)}`,
+    hud.update(makeFrame({ cars: parked, standings: makeStandings([376, 400]) }));
+    expect(part(container, '.hud-board-gap').textContent).toBe(
+      `+ ${(24 / HUD_TUNING.gapMinSpeed).toFixed(2)}`,
     );
     hud.dispose();
+  });
+
+  it('换位时超车那行闪绿、被超的闪红,名次数字翻一下;顺序没变不重复触发', () => {
+    vi.useFakeTimers();
+    const container = document.createElement('div');
+    const hud = new Hud(container, 1, null, null, null);
+    hud.update(makeFrame({ cars, standings: makeStandings([300, 400]) }));
+    const rows = (container.querySelector('.hud-board') as unknown as MockNode).children;
+    const flash = (name: string): string =>
+      rows.find((r) => r.children[1]?.textContent === name)?.children[3]?.className ?? '';
+    const badge = part(container, '.hud-pos-badge');
+    // 第一次摆放不是超车。
+    expect(flash('YOU')).toBe('hud-flash');
+    expect(badge.className).not.toContain('roll');
+
+    const before = rows.find((r) => r.children[1]?.textContent === 'YOU')?.style['transform'];
+    hud.update(makeFrame({ cars, standings: makeStandings([400, 300]) }));
+    expect(flash('YOU')).toContain('is-up');
+    expect(flash(RIVAL_NAMES[0] ?? '')).toContain('is-down');
+    expect(badge.className).toContain('roll-up');
+    expect(rows.find((r) => r.children[1]?.textContent === 'YOU')?.style['transform']).not.toBe(before);
+
+    const once = [flash('YOU'), badge.className];
+    vi.advanceTimersByTime(HUD_TUNING.board.holdMs * 2);
+    hud.update(makeFrame({ cars, standings: makeStandings([400, 300]) }));
+    expect([flash('YOU'), badge.className]).toEqual(once);
+    hud.dispose();
+    vi.useRealTimers();
+  });
+
+  it('并排缠斗来回互换不会让排名表闪', () => {
+    vi.useFakeTimers();
+    const container = document.createElement('div');
+    const hud = new Hud(container, 1, null, null, null);
+    const badge = (): string => part(container, '.hud-pos-badge').textContent;
+    const at = (player: number, rival: number): void =>
+      hud.update(makeFrame({ cars, standings: makeStandings([player, rival]) }));
+    at(300, 310);
+    // 差距在门槛以内:真实名次换了,表不动。
+    for (let i = 0; i < 20; i++) {
+      vi.advanceTimersByTime(100);
+      at(300 + (i % 2), 300 + ((i + 1) % 2));
+      expect(badge()).toBe('2');
+    }
+    // 明确超过去了才换;紧接着又被超回来,要等上一次滑完。
+    at(320, 300);
+    expect(badge()).toBe('1');
+    at(300, 320);
+    expect(badge()).toBe('1');
+    vi.advanceTimersByTime(HUD_TUNING.board.holdMs);
+    at(300, 320);
+    expect(badge()).toBe('2');
+    hud.dispose();
+    vi.useRealTimers();
   });
 
   it('每个对手都有名字', () => {
@@ -422,6 +497,150 @@ describe('仪表组', () => {
     text.set('100');
     text.set('99');
     expect(inner?.children.map((c) => c.getAttribute('d') !== '')).toEqual([true, true, false]);
+  });
+});
+
+describe('指示灯只反映真实状态', () => {
+  const on = (root: HTMLElement, name: string): boolean =>
+    (root.querySelector(`.hud-lamp-${name}`)?.getAttribute('class') ?? '').includes('is-on');
+  const NAMES = ['fuel', 'brake', 'tyre', 'pit', 'tc', 'steer', 'track', 'damage'];
+
+  function mount(over: Parameters<typeof makeFrame>[0]): HTMLElement {
+    const container = document.createElement('div');
+    new Hud(container, 1, null, null, null).update(makeFrame(over));
+    return container;
+  }
+
+  it('一切正常时全灭', () => {
+    const root = mount({});
+    expect(NAMES.filter((name) => on(root, name))).toEqual([]);
+  });
+
+  it.each([
+    ['fuel', { car: { fuel: 0.1 } }],
+    ['brake', { car: { brakeHeat: 0.8 } }],
+    ['tyre', { car: { tireWear: 0.7 } }],
+    ['pit', { pit: { phase: 'idle', remaining: 0, inside: false, inLane: true, limited: false } }],
+    ['tc', { car: { wheelSlip: 0.1, throttle: 1 } }],
+    ['steer', { car: { steerPull: -0.02 } }],
+    ['track', { car: { offTrack: true } }],
+    ['damage', { car: { damageTotal: 0.3 } }],
+  ] as const)('%s 灯只在对应状态下亮', (name, over) => {
+    const root = mount(over);
+    expect(NAMES.filter((lamp) => on(root, lamp))).toEqual([name]);
+  });
+
+  it('瞬时信号至少亮一小会儿,然后灭', () => {
+    vi.useFakeTimers();
+    const container = document.createElement('div');
+    const hud = new Hud(container, 1, null, null, null);
+    hud.update(makeFrame({ car: { offTrack: true } }));
+    hud.update(makeFrame());
+    expect(on(container, 'track')).toBe(true);
+    vi.advanceTimersByTime(HUD_TUNING.lamps.latchMs + 1);
+    hud.update(makeFrame());
+    expect(on(container, 'track')).toBe(false);
+    hud.dispose();
+    vi.useRealTimers();
+  });
+
+  it('损伤加重时那一块跳一下,没变或修好不跳', () => {
+    const container = document.createElement('div');
+    const hud = new Hud(container, 1, null, null, null);
+    const front = (value: number): string => {
+      hud.update(makeFrame({ car: { damage: { front: value, rear: 0, left: 0, right: 0 } } }));
+      return container.querySelector('.hud-zone-front')?.getAttribute('class') ?? '';
+    };
+    expect(front(0)).not.toContain('is-hit');
+    const hit = front(0.4);
+    expect(hit).toContain('is-hit');
+    expect(front(0.4)).toBe(hit);
+    expect(front(0)).not.toContain('is-hit');
+    hud.dispose();
+  });
+});
+
+describe('过线圈时面板', () => {
+  function finishLap(race: Race, time: number, delta: number | null, best: boolean): void {
+    Object.assign(race, { laps: race.laps + 1, lastLapTime: time, delta, deltaTimer: 3, isNewBestLap: best });
+  }
+
+  it('过线时弹出上一圈用时和差值,几秒后收起;圈时列表高亮最快圈', () => {
+    vi.useFakeTimers();
+    const container = document.createElement('div');
+    const race = new Race(generateTrack(new Rng(1)));
+    const hud = new Hud(container, 1, null, race, null);
+    const panel = (): MockNode => container.querySelector('.hud-lap-panel') as unknown as MockNode;
+    const delta = (): MockNode => container.querySelector('.hud-lap-panel-delta') as unknown as MockNode;
+    hud.update(makeFrame({ race }));
+    expect(panel().hidden).toBe(true);
+
+    finishLap(race, 74.083, null, true);
+    hud.update(makeFrame({ race }));
+    expect(panel().hidden).toBe(false);
+    expect(panel().children[0]?.children[0]?.getAttribute('aria-label')).toBe("1'14.083");
+    expect(delta().textContent).toBe('NEW BEST');
+    expect(delta().className).toContain('is-best');
+    // 同一个差值不再另挂一块分段牌子。
+    expect((container.querySelector('.hud-delta-badge') as HTMLElement).hidden).toBe(true);
+
+    vi.advanceTimersByTime(HUD_TUNING.lapPanelMs + 1);
+    Object.assign(race, { deltaTimer: 0 });
+    hud.update(makeFrame({ race }));
+    expect(panel().hidden).toBe(true);
+    // 过线差值还没过期,面板收起后也不能再冒出一块分段牌子。
+    Object.assign(race, { delta: 0.4, deltaTimer: 0.4 });
+    hud.update(makeFrame({ race }));
+    expect((container.querySelector('.hud-delta-badge') as HTMLElement).hidden).toBe(true);
+
+    finishLap(race, 75, 0.92, false);
+    hud.update(makeFrame({ race }));
+    expect(delta().textContent).toBe('+0.92');
+    expect(delta().className).toContain('is-behind');
+
+    const rows = (container.querySelector('.hud-laps') as unknown as MockNode).children.filter((r) => !r.hidden);
+    expect(rows.map((r) => [r.children[0]?.textContent, r.children[1]?.textContent])).toEqual([
+      ['1', "1'14.083"],
+      ['2', "1'15.000"],
+      ['3', "-'--.---"],
+    ]);
+    expect(rows.map((r) => r.className.includes('is-best'))).toEqual([true, false, false]);
+
+    // 重开:面板和列表都清掉。
+    Object.assign(race, { laps: 0, lastLapTime: 0 });
+    hud.update(makeFrame({ race }));
+    expect(panel().hidden).toBe(true);
+    expect((container.querySelector('.hud-laps') as unknown as MockNode).children.filter((r) => !r.hidden)).toHaveLength(1);
+    hud.dispose();
+    vi.useRealTimers();
+  });
+});
+
+describe('车头名牌', () => {
+  const cars = [0, 0, 0, 0, 0].map(() => ({ position: { x: 0, z: 0 }, yaw: 0, groundSpeed: 0 }));
+  const tag = (distance: number, x: number, visible = true): { x: number; y: number; distance: number; visible: boolean } => ({
+    x,
+    y: 200,
+    distance,
+    visible,
+  });
+
+  it('只挂最近的几辆,背后和太远的不挂,越远越淡', () => {
+    const container = document.createElement('div');
+    const hud = new Hud(container, 1, null, null, null);
+    hud.update(
+      makeFrame({
+        cars,
+        standings: makeStandings([100, 200, 300, 400, 500]),
+        tags: [tag(0, 0), tag(20, 100), tag(70, 500), tag(10, 900, false), tag(200, 1300)],
+      }),
+    );
+    const nodes = (container.querySelector('.hud-tags') as unknown as MockNode).children;
+    const shown = nodes.filter((n) => !n.hidden);
+    expect(shown.map((n) => n.children[1]?.textContent)).toEqual([RIVAL_NAMES[0], RIVAL_NAMES[1]]);
+    expect(shown.map((n) => n.children[0]?.textContent)).toEqual(['4', '3']);
+    expect(Number(shown[0]?.style['opacity'])).toBeGreaterThan(Number(shown[1]?.style['opacity']));
+    hud.dispose();
   });
 });
 
