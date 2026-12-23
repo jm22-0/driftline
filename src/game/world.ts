@@ -11,6 +11,7 @@ import { rollAt } from './wheelView';
 import { Rng } from '../core/rng';
 import { PLAYER_STYLE, rivalStyle } from '../gfx/carStyles';
 import { type Craft, createCraft } from '../gfx/craft';
+import { CarDebris } from '../gfx/carDebris';
 import { CarEffects, brakeGlow } from '../gfx/carEffects';
 import { CarSmoke } from '../gfx/carSmoke';
 import { FIXED_DT } from '../core/loop';
@@ -39,6 +40,7 @@ import { ChaseCamera } from './chaseCamera';
 import type { Course } from './course';
 import { Ghost } from './ghost';
 import type { PitStatus } from './hud';
+import type { DamageZones } from './condition';
 import type { GroundQuery } from './groundQuery';
 import { Physics } from './physics';
 import { Race } from './race';
@@ -52,10 +54,11 @@ import { SCENE_MOTION } from '../gfx/sceneMotion';
 import { encodeGhostInput, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
+const ZONES = ['front', 'rear', 'left', 'right'] as const;
 const shownPosition = new Vector3();
 const shownOrientation = new Quaternion();
 const rivalShownPosition = new Vector3();
@@ -172,6 +175,9 @@ export class World {
   private readonly smokes: CarSmoke[] = [];
   /** 胎烟、火花、回火、胎印这些实时特效。车造好、天气定了之后才有。 */
   private effects: CarEffects | null = null;
+  private debris: CarDebris | null = null;
+  /** 上一步每辆车各区的损伤,涨了就是刚挨了一下。和 `cars` 同序。 */
+  private readonly lastDamage: DamageZones[] = [];
   private readonly cars: Vehicle[] = [];
   private readonly crafts: Craft[] = [];
   private readonly controls: InputFrame[] = [];
@@ -320,6 +326,8 @@ export class World {
       this.atmosphere.sunDirection,
     );
     this.scene.add(this.effects.group);
+    this.debris = new CarDebris(this.field);
+    this.scene.add(this.debris.group);
     this.startLamps = findStartLamps(trackMesh);
     if (trackMesh !== null) {
       applyTrackDamp(trackMesh, this.weather.damp);
@@ -347,6 +355,8 @@ export class World {
   /** 把载具放到起跑线,车头朝赛道前进方向。平地场景就是原点朝 +Z。 */
   spawnAtStart(): void {
     for (const smoke of this.smokes) smoke.clear();
+    this.debris?.clear();
+    this.lastDamage.length = 0;
     this.effects?.clear();
     this.race?.reset();
     this.recorder.clear();
@@ -595,6 +605,7 @@ export class World {
     this.chase.update(this.vehicle, dt);
     this.cockpitCamera.update(this.vehicle, dt);
     this.updateSmoke(dt);
+    this.updateDebris(dt);
     if (!countingDown) this.effects?.update(dt, this.cars, this.controls);
   }
 
@@ -615,6 +626,7 @@ export class World {
     this.cockpit = new Cockpit(model, [this.craft.interior], this.craft.liner, this.liveries[0] as Color, this.track?.samples ?? [], this.craft.mirrorGlass);
     this.craft.group.add(this.cockpit.group);
     this.cockpit.show(this.preset === COCKPIT_PRESET);
+    this.cockpit.showSideMirrors(this.craft.mirrorFirm('mirrorLeft'), this.craft.mirrorFirm('mirrorRight'));
     return this.cockpit.group;
   }
 
@@ -672,6 +684,27 @@ export class World {
   /** 对手这一步的输入,和 `rivals` 同序。引擎声要读油门。 */
   get rivalControls(): readonly Readonly<InputFrame>[] {
     return this.rivalInputs;
+  }
+
+  /** 撞击溅出来的碎片。看的是损伤涨了多少:墙、别的车、任何一侧都走这一条。 */
+  private updateDebris(dt: number): void {
+    for (let i = 0; i < this.cars.length; i++) {
+      const car = this.cars[i] as Vehicle;
+      const { zones, spots } = car.condition;
+      let before = this.lastDamage[i];
+      if (before === undefined) this.lastDamage[i] = before = { front: 0, rear: 0, left: 0, right: 0 };
+      for (const zone of ZONES) {
+        const grown = zones[zone] - before[zone];
+        before[zone] = zones[zone];
+        if (grown < 0.015) continue;
+        const lengthwise = zone === 'front' || zone === 'rear';
+        const sign = zone === 'front' || zone === 'left' ? 1 : -1;
+        const x = lengthwise ? spots[zone] * 0.6 : sign * 0.85;
+        const z = lengthwise ? sign * CAR.bodyLength * 0.46 : spots[zone] * 0.6;
+        this.debris?.burst(car, x, z, 4 + 45 * grown, this.liveries[i] as Color, lengthwise ? 0.25 : 0.12);
+      }
+    }
+    this.debris?.update(dt);
   }
 
   private updateSmoke(dt: number): void {
@@ -803,6 +836,14 @@ export class World {
     return busy;
   }
 
+  /** 返回这一帧有没有重算钣金。 */
+  private showDamage(craft: Craft, car: Vehicle): boolean {
+    const heavy = craft.setDamage(car.condition.zones, car.condition.spots);
+    for (const part of craft.fallen) this.debris?.drop(part, car);
+    craft.fallen.length = 0;
+    return heavy;
+  }
+
   present(alpha: number): void {
     if (this.drivingLine !== null) {
       this.drivingLine.update(this.vehicle.arc, this.vehicle.groundSpeed, this.vehicle.gripScale);
@@ -813,7 +854,9 @@ export class World {
 
     this.craft.group.position.copy(shownPosition);
     this.craft.group.quaternion.copy(shownOrientation);
-    this.craft.setDamage(this.vehicle.condition.zones);
+    // 一帧只重算一辆车的钣金,其余的下一帧轮到:连环撞时不会卡成一大顿。
+    let heavy = this.showDamage(this.craft, this.vehicle);
+    if (heavy) this.cockpit?.showSideMirrors(this.craft.mirrorFirm('mirrorLeft'), this.craft.mirrorFirm('mirrorRight'));
     for (const smoke of this.smokes) smoke.present(alpha, FIXED_DT);
     this.effects?.present(alpha, FIXED_DT, this.vehicle.velocity);
     this.craft.setBrakeGlow(brakeGlow(this.vehicle));
@@ -856,7 +899,7 @@ export class World {
       rivalShownOrientation.copy(prevRot).slerp(rival.orientation, alpha);
       craft.group.position.copy(rivalShownPosition);
       craft.group.quaternion.copy(rivalShownOrientation);
-      craft.setDamage(rival.condition.zones);
+      if (!heavy) heavy = this.showDamage(craft, rival);
       craft.setBrakeGlow(brakeGlow(rival));
       craft.setThrust(
         input.throttle * CRAFT.thrustThrottleWeight +

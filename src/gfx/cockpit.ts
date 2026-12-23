@@ -252,6 +252,7 @@ export function wheelAngle(steerAngle: number): number {
 }
 
 interface Mirror {
+  readonly mesh: Mesh;
   readonly target: WebGLRenderTarget;
   readonly camera: PerspectiveCamera;
   /** 相机位置(车体坐标)和往外偏的角度。 */
@@ -464,7 +465,14 @@ export class Cockpit {
     mesh.applyMatrix4(at);
     this.group.add(mesh);
     const camera = new PerspectiveCamera(fov, w / h, 0.2, 700);
-    return { target, camera, eye, turn: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), outward) };
+    return { mesh, target, camera, eye, turn: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), outward) };
+  }
+
+  /** 外后视镜撞松了镜片就对不准、撞掉了就没有:都不画。 */
+  showSideMirrors(left: boolean, right: boolean): void {
+    const [, a, b] = this.mirrors;
+    if (a !== undefined) a.mesh.visible = left;
+    if (b !== undefined) b.mesh.visible = right;
   }
 
   /**
@@ -486,6 +494,7 @@ export class Cockpit {
     for (let i = 0; i < this.mirrors.length; i++) {
       if (i !== 0 && i !== this.turnTaken && !first) continue;
       const m = this.mirrors[i] as Mirror;
+      if (!m.mesh.visible) continue;
       m.camera.position.copy(m.eye).applyQuaternion(car.quaternion).add(car.position);
       m.camera.quaternion.copy(car.quaternion).multiply(m.turn);
       renderer.setRenderTarget(m.target);

@@ -22,6 +22,7 @@ import {
   TIRE,
   TIRE_WALL,
   WALL_HIT,
+  IMPACT_TILT,
   TRACTION,
   VEHICLE,
 } from './tuning';
@@ -1086,6 +1087,7 @@ export class Vehicle {
     scratch.z -= s.vz;
     const bumpFromForward = scratch.dot(chassisForward);
     const bumpFromLeft = scratch.dot(chassisLeft);
+    if (kick > IMPACT_TILT.bumpFrom) this.jolt(-scratch.x, -scratch.z, IMPACT_TILT.betweenCars);
     this.resolveWall();
 
     /*
@@ -1354,6 +1356,27 @@ export class Vehicle {
   }
 
   /**
+   * 水平方向的速度被撞掉 `(dvx, dvz)` 之后,车身的点头、侧倾和离地(见 `IMPACT_TILT`),
+   * 连同已经改好的 `velocity` 和 `state.wy` 一起写回刚体。
+   */
+  private jolt(dvx: number, dvz: number, share: number): void {
+    const s = this.state;
+    const height = IMPACT_TILT.height * share;
+    const { pitchMax, rollMax, hop, hopMax } = IMPACT_TILT;
+    const along = dvx * chassisForward.x + dvz * chassisForward.z;
+    const across = dvx * chassisLeft.x + dvz * chassisLeft.z;
+    const pitch = (-along * height * 12) / (CAR.bodyLength ** 2 + CAR.bodyHeight ** 2);
+    const roll = (across * height * 12) / (CAR.bodyWidth ** 2 + CAR.bodyHeight ** 2);
+    const nod = pitch / (1 + Math.abs(pitch) / pitchMax);
+    const lean = roll / (1 + Math.abs(roll) / rollMax);
+    // 已经离地的不再往上加:贴着墙连撞几步会一级一级把车顶上天。
+    if (this.grounded) this.velocity.y += Math.min(hopMax, hop * share * Math.hypot(dvx, dvz));
+    s.wx = clampRate(s.wx, chassisLeft.x * nod + chassisForward.x * lean);
+    s.wz = clampRate(s.wz, chassisLeft.z * nod + chassisForward.z * lean);
+    this.physics.setVelocity(this.body, this.velocity.x, this.velocity.y, this.velocity.z, s.wx, s.wy, s.wz);
+  }
+
+  /**
    * 撞墙的冲量,作用在碰到墙的那一点上。`(nx, nz)` 是指向走廊内侧的法线。
    *
    * 返回折算成「整车正撞」的闭合速度(m/s):车角斜着擦上去时,只有一部分质量顶在墙上,
@@ -1393,7 +1416,7 @@ export class Vehicle {
     const zone = (a: number, b: number): number => lerp(a, b, part * part);
     const e0 = this.wallSoft ? TIRE_WALL.restitution : zone(WALL_HIT.side.restitution, end.restitution);
     const v0 = zone(WALL_HIT.side.softening, end.softening);
-    const restitution = e0 / (1 + (intoWall / v0) ** 2);
+    const restitution = e0 / (1 + (intoWall / v0) ** 2) + (this.wallSoft ? 0 : WALL_HIT.residual);
     const grip = this.wallSoft
       ? TIRE_WALL.friction
       : zone(WALL_HIT.side.friction, end.friction) *
@@ -1419,21 +1442,8 @@ export class Vehicle {
     const spinLimit = Math.max(Math.abs(s.wy), WALL_HIT.spinMax);
     wy = clamp(wy, -spinLimit, spinLimit);
 
-    // 接触点在质心下面,冲量会把车头往下按、车尾翘起来(撞侧面则是侧倾)。
-    const jx = push * nx + drag * tx;
-    const jz = push * nz + drag * tz;
-    const tilt = Math.hypot(jx, jz) * (WALL_HIT.height / inertia);
-    const k = tilt > 0 ? ((WALL_HIT.height / inertia) * Math.min(1, WALL_HIT.tiltMax / tilt)) : 0;
-
-    this.physics.setVelocity(
-      this.body,
-      this.velocity.x,
-      this.velocity.y,
-      this.velocity.z,
-      s.wx - jz * k,
-      wy,
-      s.wz + jx * k,
-    );
+    s.wy = wy;
+    this.jolt((push * nx + drag * tx) / mass, (push * nz + drag * tz) / mass, 1);
     return intoWall / Math.sqrt(inverseN * mass);
   }
 }
@@ -1452,6 +1462,12 @@ export function wallReach(noseToWall: number): number {
     reach = Math.max(reach, half * across + z * along);
   }
   return reach;
+}
+
+/** 加一份角速度,但结果不超过 `IMPACT_TILT.pitchMax`:连着几下撞击不会叠成翻车。 */
+function clampRate(now: number, add: number): number {
+  const limit = Math.max(Math.abs(now), IMPACT_TILT.pitchMax);
+  return clamp(now + add, -limit, limit);
 }
 
 /** 撞墙接触点在车身坐标里的位置(米)。每帧路径上,复用。 */

@@ -51,7 +51,11 @@ describe('撞墙的反应', () => {
    * 以 `kmh` 的速度、和墙成 `deg` 度撞上左墙;`turn` 是车头相对行进方向的偏角
    * (0 车头先到,180 车尾先到)。返回撞上那一刻的反弹比例和随后 1 秒里车头转了多少度。
    */
-  function crash(kmh: number, deg: number, turn = 0): { bounce: number; turned: number; spin: number; kept: number } {
+  function crash(
+    kmh: number,
+    deg: number,
+    turn = 0,
+  ): { bounce: number; turned: number; spin: number; kept: number; hop: number; nod: number; back: number } {
     const s = course.layout.samples[straight];
     if (s === undefined) throw new Error('采样点缺失');
     const v = kmh / 3.6;
@@ -68,6 +72,10 @@ describe('撞墙的反应', () => {
     let turned = 0;
     let spin = 0;
     let kept = 0;
+    let hop = 0;
+    let nod = 0;
+    let back = 0;
+    let rest = 0;
     let before = car.yaw;
     for (let i = 0, since = -1; i < 240 && since < 60; i++) {
       car.update(input, 1 / 60);
@@ -75,19 +83,25 @@ describe('撞墙的反应', () => {
       before = car.yaw;
       if (since < 0 && car.wallNormalSpeed > 0) {
         since = 0;
+        rest = car.position.y;
         course.sample(car.position.x, car.position.z, hit);
         const out = car.velocity.x * -hit.tangentZ + car.velocity.z * hit.tangentX;
         bounce = out / (v * Math.sin(deg * RAD));
       }
       if (since >= 0) {
         since++;
+        const q = car.orientation;
+        hop = Math.max(hop, car.position.y - rest);
+        // 正 = 车头朝下。
+        nod = Math.max(nod, Math.asin(2 * (q.w * q.x - q.y * q.z)) / RAD);
+        back = Math.max(back, car.velocity.x * -hit.tangentZ + car.velocity.z * hit.tangentX);
         turned += step / RAD;
         spin = Math.max(spin, Math.abs(car.yawRate) / RAD);
         if (since === 30) kept = car.groundSpeed / v;
       }
     }
     expect(bounce, '得真的撞上墙').not.toBe(-1);
-    return { bounce, turned, spin, kept };
+    return { bounce, turned, spin, kept, hop, nod, back };
   }
 
   it('受力点:整面贴上时正对质心,只碰一个角时落在那个角上', () => {
@@ -127,6 +141,21 @@ describe('撞墙的反应', () => {
     for (const kmh of [60, 140, 200]) {
       for (const turn of [0, -40, -90, 180]) expect(crash(kmh, 30, turn).spin).toBeLessThan(380);
     }
+  });
+
+  it('狠狠正撞:车头往下扎、车尾翘起、离地,再弹回来一小段;不会翻过去', () => {
+    const hard = crash(140, 90);
+    expect(hard.nod).toBeGreaterThan(9);
+    expect(hard.nod).toBeLessThan(35);
+    expect(hard.hop).toBeGreaterThan(0.15);
+    expect(hard.hop).toBeLessThan(0.8);
+    expect(hard.back).toBeGreaterThan(0.4);
+  });
+
+  it('轻轻蹭墙不颠', () => {
+    const light = crash(60, 10);
+    expect(light.nod).toBeLessThan(3);
+    expect(light.hop).toBeLessThan(0.03);
   });
 
   it('贴着墙磨比正常开慢得多', () => {
