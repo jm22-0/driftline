@@ -147,3 +147,4 @@ tests/visual/__output__/
 playwright-report/
 test-results/
 .vite/
+__pycache__/
