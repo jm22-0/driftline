@@ -17,7 +17,7 @@ import { CAR, GEARBOX } from './tuning';
  * 1. 由轮速反推发动机转速:`rpm = ω_wheel × 齿比 × 主减速比 × 60/2π`。
  * 2. 查扭矩曲线拿到当前转速下的相对扭矩(峰值在 `peakRpm` 附近,红线区回落)。
  * 3. 轮上力矩 = 相对扭矩 × 齿比 × 主减速比 × `torqueScale`。
- * 4. 转速上红线升挡、掉到 `downshiftRpm` 降挡,换挡期间**扭矩归零**。
+ * 4. 转速上红线升挡、掉到 `downshiftRpm` 降挡(最高挡用自己的一对阈值),换挡期间**扭矩归零**。
  *
  * ## 为什么低挡反而更容易甩尾
  *
@@ -61,12 +61,16 @@ export class Gearbox {
 
     // 升挡:到红线就换。降挡:转速掉太低才换,两个阈值分开留回滞,
     // 否则会在换挡点附近来回抖(和音频那套变速箱同一个道理)。
-    if (this.gear < GEARBOX.ratios.length - 1 && this.rpm >= GEARBOX.upshiftRpm) {
+    // 最高挡有自己的一对,理由见 `GEARBOX.topGearUpshiftRpm`。
+    const top = GEARBOX.ratios.length - 1;
+    const upshiftRpm = this.gear === top - 1 ? GEARBOX.topGearUpshiftRpm : GEARBOX.upshiftRpm;
+    const downshiftRpm = this.gear === top ? GEARBOX.topGearDownshiftRpm : GEARBOX.downshiftRpm;
+    if (this.gear < top && this.rpm >= upshiftRpm) {
       this.gear++;
       this.shiftRemaining = GEARBOX.shiftTime;
       return 0;
     }
-    if (this.gear > 0 && this.rpm <= GEARBOX.downshiftRpm) {
+    if (this.gear > 0 && this.rpm <= downshiftRpm) {
       this.gear--;
       this.shiftRemaining = GEARBOX.shiftTime;
       return 0;

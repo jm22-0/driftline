@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Gearbox, torqueAt } from '../../src/game/gearbox';
-import { GEARBOX } from '../../src/game/tuning';
+import { CAR, GEARBOX, LIMITED_TOP_SPEED } from '../../src/game/tuning';
 
 const DT = 1 / 60;
 
@@ -64,6 +64,43 @@ describe('Gearbox', () => {
       const rpmAfterShift = GEARBOX.upshiftRpm * (after / before);
       expect(rpmAfterShift).toBeGreaterThan(GEARBOX.downshiftRpm);
     }
+  });
+
+  /** 稳定在某个轮速上跑够久,看变速箱最后停在哪一挡、途中换了几次。 */
+  function settle(gb: Gearbox, spin: number): number {
+    let shifts = 0;
+    let prev = gb.gear;
+    for (let i = 0; i < 240; i++) {
+      gb.update(spin, 1, DT);
+      if (gb.gear !== prev) shifts++;
+      prev = gb.gear;
+    }
+    return shifts;
+  }
+
+  it('电子限速下能挂上最高挡,并且稳稳待在里面', () => {
+    const top = GEARBOX.ratios.length - 1;
+    const gb = new Gearbox();
+    gb.gear = top - 1;
+    const spin = LIMITED_TOP_SPEED / CAR.wheelRadius;
+    expect(settle(gb, spin)).toBe(1);
+    expect(gb.gear).toBe(top);
+  });
+
+  it('最高挡升上去之后不会马上又降回来', () => {
+    const top = GEARBOX.ratios.length - 1;
+    const gb = new Gearbox();
+    gb.gear = top - 1;
+    expect(settle(gb, spinFor(top - 1, GEARBOX.topGearUpshiftRpm))).toBe(1);
+    expect(gb.gear).toBe(top);
+  });
+
+  it('进弯减速到 200 km/h 就退出最高挡 —— 否则出弯没劲', () => {
+    const top = GEARBOX.ratios.length - 1;
+    const gb = new Gearbox();
+    gb.gear = top;
+    settle(gb, 200 / 3.6 / CAR.wheelRadius);
+    expect(gb.gear).toBe(top - 1);
   });
 
   it('松油门没有驱动力矩', () => {
