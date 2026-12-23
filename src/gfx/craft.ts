@@ -1,4 +1,5 @@
 import {
+  BackSide,
   BoxGeometry,
   type BufferGeometry,
   Color,
@@ -14,7 +15,6 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   Shape,
-  TorusGeometry,
   Vector2,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -23,12 +23,13 @@ import {
   CAR_COLORS,
   GROUND_Y,
   VISUAL_WHEEL_R,
-  cabinFloorY,
   createBodyGeometry,
   createCabinGeometry,
 } from './carBody';
 import { createArchLiners, createWheels } from './carWheels';
 import { Part } from './carShell';
+import { addInterior } from './carInterior';
+import { addLamps } from './carLamps';
 import { addRear } from './carRear';
 import { type CarStyle, PLAYER_STYLE } from './carStyles';
 import type { Rng } from '../core/rng';
@@ -100,14 +101,8 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     roughnessMap: grainTexture(),
     metalness: 0,
   });
-  // 灯腔:透明灯罩后面一块深色的底,靠清漆层的反射读出「有一层罩子」。
-  const lamp = new MeshPhysicalMaterial({
-    color: CAR_COLORS.lamp,
-    roughness: 0.25,
-    metalness: 0.4,
-    clearcoat: 1,
-    clearcoatRoughness: 0.02,
-  });
+  // 灯腔底板:不带清漆,反光交给外面那层灯罩,底板自己亮了就读不出深度。
+  const lamp = new MeshStandardMaterial({ color: CAR_COLORS.lamp, roughness: 0.42, metalness: 0.55 });
   /*
    * 尾灯走 MeshBasicMaterial:亮度推进线性 HDR,跨过 bloom 阈值时自己烧出
    * 光晕(见 `CRAFT` 的注释)。
@@ -125,7 +120,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     clearcoat: 1,
     clearcoatRoughness: 0.02,
     transparent: true,
-    opacity: 0.8,
+    opacity: 0.6,
   });
   // 车尾撞坏时右半边尾灯单独熄掉。
   const tailLampRight = tailLamp.clone();
@@ -158,8 +153,16 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
 
   addSeams(paint, shape);
 
-  const hull = shells(shape);
-  for (const geometry of hull) {
+  const [bodyShell, cabinShell] = shells(shape) as [BufferGeometry, BufferGeometry];
+  // 灯具要照着变形前的车壳摆,所以赶在损伤装置切细它之前。
+  const headCover = addLamps(group, style, bodyShell, {
+    chrome: reflector,
+    trim,
+    drl,
+    tailLeft: tailLamp,
+    tailRight: tailLampRight,
+  });
+  for (const geometry of [bodyShell, cabinShell]) {
     const mesh = new Mesh(geometry, materials);
     // 车身投影是唯一真实的高度参照,必须投也必须接(自阴影)。
     mesh.castShadow = true;
@@ -169,10 +172,16 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
 
   group.add(createArchLiners(shape));
 
-  addTrim(group, shape, hull, paint, trim);
-  const interiorStart = group.children.length;
+  addTrim(group, shape, [bodyShell, cabinShell], paint, trim);
   addInterior(group, shape);
-  for (const child of group.children.slice(interiorStart)) child.userData['damage'] = 'fixed';
+  // 车顶和立柱的内衬:车壳只有朝外的一面,从车窗看进去顶棚和对面的立柱会是透明的。
+  const lining = new MeshStandardMaterial({ color: CAR_COLORS.trim, roughness: 0.95, side: BackSide });
+  const none = new MeshBasicMaterial({ visible: false });
+  const liner = new Mesh(
+    liningGeometry(cabinShell),
+    materials.map((_, part) => (part === Part.Glass ? none : lining)),
+  );
+  group.add(liner);
   addAeroKit(group, shape, trim);
   const disposeRear = addRear(group, shape, { trim, paint, tailLamp }, palette.craftHull);
 
@@ -187,7 +196,8 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   }
   const rig = new CarDamageRig(style, targets);
   // 碎掉的灯罩。换下来的那一份不在场景树上,释放时要单独管。
-  const cracked = new MeshPhysicalMaterial({ map: crackedLensTexture(), roughness: 0.3 });
+  const cracked = new MeshPhysicalMaterial({ map: crackedLensTexture(), roughness: 0.3, transparent: true, depthWrite: false });
+  const clearCover = headCover?.material as Material | undefined;
   let frontBroken = false;
   let rearBroken = false;
 
@@ -213,7 +223,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       const front = zones.front > DAMAGE_LOOK.lampBreak;
       if (front !== frontBroken) {
         frontBroken = front;
-        materials[Part.Lamp] = front ? cracked : lamp;
+        if (headCover !== null && clearCover !== undefined) headCover.material = front ? cracked : clearCover;
         drl.color.copy(CAR_COLORS.daytimeLight).multiplyScalar(front ? 0.02 : 1);
         reflector.color.copy(CAR_COLORS.reflector).multiplyScalar(front ? 0.2 : 1);
       }
@@ -236,7 +246,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       wheels.dispose();
       cracked.map?.dispose();
       cracked.dispose();
-      lamp.dispose();
+      clearCover?.dispose();
       disposeRear();
       const seen = new Set<object>();
       group.traverse((child) => {
@@ -443,48 +453,13 @@ function grainTexture(): DataTexture {
   return tex;
 }
 
-/** 座舱内饰:深色内衬、两张桶椅、仪表台、方向盘。只做剪影级别,透过玻璃看得出就够。 */
-function addInterior(parent: Group, shape: BodyShape): void {
-  const first = parent.children.length;
-  const cloth = new MeshStandardMaterial({ color: new Color(0.035, 0.035, 0.038), roughness: 0.9, metalness: 0 });
-  const leather = new MeshStandardMaterial({ color: new Color(0.022, 0.02, 0.019), roughness: 0.55, metalness: 0 });
-  const front = 0.95;
-  const rear = -1.55;
-  const mid = (front + rear) / 2;
-  // 内衬盆:封住座舱底,挡住车壳内壁和地面。
-  const tub = new Mesh(new BoxGeometry(1.2, 0.04, front - rear - 0.3), cloth);
-  tub.position.set(0, cabinFloorY(shape, mid), mid + 0.05);
-  parent.add(tub);
-  // 后舱隔板:座椅背后一面竖墙,中置发动机车座椅后面就是防火墙。
-  const bulkhead = new Mesh(new BoxGeometry(1.15, 0.8, 0.04), cloth);
-  bulkhead.position.set(0, cabinFloorY(shape, -0.7) + 0.4, -0.78);
-  parent.add(bulkhead);
-  for (const x of [-0.3, 0.3]) {
-    const seatBase = new Mesh(new BoxGeometry(0.46, 0.1, 0.5), leather);
-    seatBase.position.set(x, cabinFloorY(shape, -0.25) + 0.08, -0.3);
-    const back = new Mesh(new BoxGeometry(0.46, 0.62, 0.1), leather);
-    back.position.set(x, cabinFloorY(shape, -0.55) + 0.38, -0.56);
-    back.rotation.x = -0.25;
-    // 桶椅两侧的护翼。
-    for (const s of [-1, 1]) {
-      const bolster = new Mesh(new BoxGeometry(0.06, 0.5, 0.14), leather);
-      bolster.position.set(x + s * 0.22, cabinFloorY(shape, -0.52) + 0.36, -0.52);
-      bolster.rotation.x = -0.25;
-      parent.add(bolster);
-    }
-    const head = new Mesh(new BoxGeometry(0.26, 0.18, 0.09), leather);
-    head.position.set(x, cabinFloorY(shape, -0.6) + 0.78, -0.66);
-    head.rotation.x = -0.25;
-    parent.add(seatBase, back, head);
+/** 内衬比车壳往里收一层厚度,两张面才不会叠在一起闪。 */
+function liningGeometry(shell: BufferGeometry): BufferGeometry {
+  const g = shell.clone();
+  const position = g.getAttribute('position');
+  const normal = g.getAttribute('normal');
+  for (let i = 0; i < position.count; i++) {
+    position.setXYZ(i, position.getX(i) - normal.getX(i) * 0.012, position.getY(i) - normal.getY(i) * 0.012, position.getZ(i) - normal.getZ(i) * 0.012);
   }
-  // 仪表台:风挡根部下面一条横梁。
-  const dash = new Mesh(new BoxGeometry(1.2, 0.16, 0.36), cloth);
-  dash.position.set(0, cabinFloorY(shape, 0.45) + 0.56, 0.5);
-  parent.add(dash);
-  // 方向盘(左舵,+X 是车左)。
-  const wheel = new Mesh(new TorusGeometry(0.17, 0.018, 8, 28), leather);
-  wheel.position.set(0.3, cabinFloorY(shape, 0.2) + 0.5, 0.28);
-  wheel.rotation.x = -0.45;
-  parent.add(wheel);
-  for (const part of parent.children.slice(first)) part.position.z += shape.style.seat;
+  return g;
 }

@@ -116,7 +116,7 @@ export interface Region {
   /** 往里凹多少米,四周补一圈侧壁。默认沿 z(车头车尾)。 */
   readonly recess?: number | undefined;
   /** 侧面的开口沿 x(0)往里凹。 */
-  readonly recessAxis?: 0 | 2;
+  readonly recessAxis?: 0 | 1 | 2;
 }
 
 const STRIDE = 7;
@@ -330,7 +330,7 @@ function carve(shell: Shell, region: Region): void {
 const WALL = 100;
 
 /** 把一片三角形往车里推 `depth`,边界上补侧壁。格栅因此真的有深度。 */
-function sink(shell: Shell, inside: readonly number[], depth: number, axis: 0 | 2): void {
+function sink(shell: Shell, inside: readonly number[], depth: number, axis: 0 | 1 | 2): void {
   const moved = new Map<number, number>();
   const push = (i: number): number => {
     let m = moved.get(i);
