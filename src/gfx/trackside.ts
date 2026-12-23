@@ -61,7 +61,7 @@ const CORNER_STAND_RAIL = 1;
 /** 弯至少这么长才配一座看台;看台最长这么长(米)。 */
 const CORNER_STAND_MIN_LENGTH = 24;
 const CORNER_STAND_MAX_LENGTH = 48;
-const CORNER_STAND_DEPTH = CORNER_STAND_TIERS * TIER_RUN;
+export const CORNER_STAND_DEPTH = CORNER_STAND_TIERS * TIER_RUN;
 
 /** 灯柱每隔多远一根(米)。 */
 const LAMP_EVERY = 48;
@@ -414,8 +414,9 @@ function createCornerStands(course: Course, palette: Palette, runs: readonly Sid
   const shell: ProfilePoint[] = [
     { out: 0, up: CORNER_STAND_FRONT_HEIGHT, v: 0 },
     { out: 0, up: -SKIRT, v: 0 },
-    { out: CORNER_STAND_DEPTH, up: -SKIRT, v: 0 },
-    { out: CORNER_STAND_DEPTH, up: top + CORNER_STAND_RAIL, v: 0 },
+    // 后墙往外让 4 厘米:和最后一级台阶的立面同一个平面的话,两层会互相闪。
+    { out: CORNER_STAND_DEPTH + 0.04, up: -SKIRT, v: 0 },
+    { out: CORNER_STAND_DEPTH + 0.04, up: top + CORNER_STAND_RAIL, v: 0 },
   ];
   const crowds: BufferGeometry[] = [];
   const shells: BufferGeometry[] = [];
