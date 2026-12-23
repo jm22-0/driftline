@@ -1,6 +1,6 @@
 import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { loadSkyPhoto, PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U } from './gfx/skyPhoto';
-import { ACESFilmicToneMapping, PCFSoftShadowMap, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, type Color, PCFSoftShadowMap, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
 import { decodeGhostInput, loadRecord, setStorageEnabled } from './game/records';
 import {
   type InputFrame,
@@ -227,7 +227,35 @@ async function boot(container: HTMLDivElement): Promise<void> {
   const frame: InputFrame = createInputFrame();
   const readout = testMode
     ? null
-    : new Hud(container, seed, world.track, world.race, getCuratedTrack(seed), world.pitLane);
+    : new Hud(
+        container,
+        seed,
+        world.track,
+        world.race,
+        getCuratedTrack(seed),
+        world.pitLane,
+        world.liveries.map(hudColor),
+      );
+  // 每帧就地改写,不在渲染路径上分配对象。
+  const hudCar = {
+    speed: 0,
+    rpm: 0,
+    gear: 0,
+    throttle: 0,
+    airBrake: 0,
+    reverse: 0,
+    fuel: 1,
+    tireWear: 0,
+    damage: world.vehicle.condition.zones,
+  };
+  const hudFrame = {
+    car: hudCar,
+    cars: [world.vehicle, ...world.rivals],
+    race: world.race,
+    standings: world.standings,
+    session: world.session,
+    pit: world.pitStatus,
+  };
   /*
    * 程序化音频。测试模式不构造:`?test=1` 下没有真实用户手势,
    * `AudioContext` 起不来,建了也是空跑。`rng.fork()` 排在 World 已经
@@ -274,17 +302,19 @@ async function boot(container: HTMLDivElement): Promise<void> {
         lastFrameMs = now;
       }
       world.present(alpha);
-      readout?.update(
-        world.vehicle.groundSpeed,
-        world.race,
-        world.vehicle.position,
-        world.vehicle.yaw,
-        world.standings?.rowOf('player'),
-        world.standings?.rows.length,
-        world.session,
-        world.vehicle.fuel.fraction,
-        world.pitStatus,
-      );
+      if (readout !== null) {
+        const car = world.vehicle;
+        hudCar.speed = car.groundSpeed;
+        hudCar.rpm = car.gearbox.rpm;
+        hudCar.gear = car.gearbox.gear;
+        hudCar.throttle = frame.throttle;
+        hudCar.airBrake = frame.airBrake;
+        hudCar.reverse = frame.reverse;
+        hudCar.fuel = car.fuel.fraction;
+        hudCar.tireWear = car.condition.tireWear;
+        hudFrame.pit = world.pitStatus;
+        readout.update(hudFrame);
+      }
       /*
        * 动态模糊的扩张焦点 = **速度方向在画面上的投影**,每帧现算。
        *
@@ -596,6 +626,13 @@ async function boot(container: HTMLDivElement): Promise<void> {
  * 解析一个调试用的数值 URL 参数。**拿不准就退回 tuning 里的默认值** ——
  * 打错一个字母不该让画面变成黑屏,那会把排查引到完全错误的方向上去。
  */
+/** 车漆在画面上是压得很暗的深色,拿来当标记看不清:只留色相,提亮提艳。 */
+function hudColor(paint: Color): string {
+  const hsl = { h: 0, s: 0, l: 0 };
+  paint.getHSL(hsl);
+  return `#${paint.clone().setHSL(hsl.h, 0.9, 0.3).getHexString()}`;
+}
+
 function parseKnob(raw: string | null, fallback: number): number {
   if (raw === null) {
     return fallback;

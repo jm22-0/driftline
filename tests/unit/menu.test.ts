@@ -167,7 +167,7 @@ describe('Menu 暂停/换 seed 菜单', () => {
     menu.show();
 
     const button = container.querySelector('.menu-button-primary');
-    expect(button?.textContent).toContain('继续');
+    expect(button?.textContent).toContain('Resume');
     button?.dispatch('click');
 
     expect(resumed).toBe(true);
@@ -275,12 +275,12 @@ describe('Menu 暂停/换 seed 菜单', () => {
     const button = container.querySelector('.menu-volume-row')?.children.find(
       (node) => node.tagName === 'BUTTON',
     );
-    expect(button?.textContent).toBe('取消静音');
+    expect(button?.textContent).toBe('Unmute');
     button?.dispatch('click');
     expect(toggled).toBe(true);
 
     menu.setMuted(false);
-    expect(button?.textContent).toBe('静音');
+    expect(button?.textContent).toBe('Mute');
   });
 
   it('dispose 移除挂载的节点', () => {

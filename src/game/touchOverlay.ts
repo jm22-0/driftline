@@ -143,9 +143,9 @@ export class TouchOverlay {
 }
 
 const LABELS: Readonly<Record<string, string>> = {
-  throttle: '油门',
-  airBrake: '刹车',
-  reverse: '倒车',
+  throttle: 'GAS',
+  airBrake: 'BRAKE',
+  reverse: 'REV',
 };
 
 function place(element: HTMLElement, x: number, y: number, radius: number): void {

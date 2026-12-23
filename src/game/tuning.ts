@@ -2208,21 +2208,39 @@ export const AUDIO = {
 export const HUD_TUNING = {
   /** 分段 delta 在界面上高亮显示的保持时间(秒)。 */
   deltaHoldTime: 3.5,
-  /** 极速展示上限(仅用于刻度或视觉参考, km/h)。 */
-  speedMaxScale: 300,
-  /** 配色体系 */
-  colors: {
-    textPrimary: '#e8ecff',
-    textSecondary: '#94a3b8',
-    textDim: '#64748b',
-    deltaAhead: '#4ade80', // 领先(绿色)
-    deltaBehind: '#f87171', // 落后(红色)
-    deltaEqual: '#94a3b8', // 持平
-    recordGold: '#fbbf24', // 最佳成绩高亮金
-    backgroundPanel: 'rgba(5, 8, 18, 0.72)',
-    borderPanel: 'rgba(255, 255, 255, 0.08)',
+  /** 操作提示,左下角和暂停菜单共用一份。 */
+  controlsHelp: 'W/S Throttle/Reverse · A/D Steer · Space Brake · Click + Mouse Look · Esc Menu',
+  /**
+   * 时间差 = 距离 ÷ 车速,车速低于这个值(m/s)按它算。不设的话发车和停车时
+   * 差距会显示成几百秒。
+   */
+  gapMinSpeed: 12,
+  /** 底部仪表组。 */
+  cluster: {
+    /** 转速条分多少格。 */
+    revSegments: 40,
+    /** 超过这个转速整条变红。放在升挡点(6900)前面一点,看得到「快换挡了」。 */
+    shiftRpm: 6450,
+    /** 油量低于百分之几变红。 */
+    fuelLowPercent: 20,
+    /** 车身四块的损伤从多少起显示成轻 / 中 / 重。 */
+    damageLevels: [0.05, 0.3, 0.6],
   },
 } as const;
+
+/**
+ * 对手的名字,按 `rival0`、`rival1`… 的顺序。编的,不对应任何真实车手。
+ * 排名表上全是「RIVAL 1 / RIVAL 2」的话分不清谁是谁。
+ */
+export const RIVAL_NAMES: readonly string[] = [
+  'M. Keller',
+  'R. Sato',
+  'L. Moretti',
+  'J. Lindqvist',
+  'A. Duarte',
+  'T. Novak',
+  'C. Bellamy',
+];
 
 /**
  * 幽灵回放(M4)。幽灵不是新造型,是玩家自己最佳圈的半透明重播 —— 材质在
@@ -2250,15 +2268,17 @@ export const MINIMAP_TUNING = {
   /** 赛道边界到小地图边缘的留白比例。 */
   paddingRatio: 0.12,
   /** 赛道底衬线宽。 */
-  trackBgWidth: 6,
+  trackBgWidth: 8,
   /** 赛道中心线宽。 */
-  trackLineWidth: 3,
+  trackLineWidth: 4,
   /** 赛道底衬颜色。 */
-  trackBgColor: 'rgba(56, 189, 248, 0.18)',
+  trackBgColor: 'rgba(0, 0, 0, 0.45)',
   /** 赛道主线颜色。 */
-  trackLineColor: '#38bdf8',
+  trackLineColor: '#ffffff',
   /** 起跑线标记颜色。 */
-  startLineColor: '#fbbf24',
+  startLineColor: '#ff3b30',
+  /** 起跑线从赛道中心往两边各伸多少。 */
+  startLineLength: 7,
   /**
    * 维修道**入口**的标记点。
    *
@@ -2266,16 +2286,14 @@ export const MINIMAP_TUNING = {
    * "记住这条赛道"这回事;入口在起跑线前 220 米,开到跟前才看得见楔形张开。
    *
    * 标的是一个点而不是整条岔路:小地图的比例尺约 0.18 单位/米,维修道离中心线
-   * 14.5~26.5 米 = 2.6~4.7 个单位,而赛道自己的描边就有 6 个单位宽 ——
+   * 14.5~26.5 米 = 2.6~4.7 个单位,而赛道自己的描边就有 8 个单位宽 ——
    * 岔路会整个被压在赛道的线里面。玩家在这张图上要的信息也只有"入口在哪儿"。
-   * 比起跑线的点小一圈:它是辅助信息,不该和起跑线抢。
    */
-  pitEntryColor: '#94a3b8',
-  pitEntryRadius: 3,
-  /** 玩家箭头/圆点颜色。 */
-  playerColor: '#ffffff',
-  playerDotRadius: 4.5,
-  playerHeadingLength: 8,
+  pitEntryColor: '#1463c8',
+  pitEntryRadius: 6.5,
+  /** 玩家箭头的颜色。线是白的,箭头再用白的会融进去。 */
+  playerColor: '#ff3b30',
+  rivalDotRadius: 5.5,
 } as const;
 
 /** 车损的**外观**(钣金变形、灯碎、冒烟)。性能损失另在 `CONDITION`。 */

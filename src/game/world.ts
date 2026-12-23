@@ -10,7 +10,7 @@ import { Rng } from '../core/rng';
 import { type Craft, createCraft } from '../gfx/craft';
 import { CarSmoke } from '../gfx/carSmoke';
 import { FIXED_DT } from '../core/loop';
-import type { Object3D } from 'three';
+import type { Color, Object3D } from 'three';
 import { rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
 import { applyTrackDamp } from '../gfx/trackMesh';
@@ -151,6 +151,8 @@ export class World {
   private readonly rivalCrafts: Craft[] = [];
   /** 车损冒烟:0 = 玩家,之后依次是对手。 */
   private readonly smokes: CarSmoke[] = [];
+  /** 每辆车的漆色,玩家在第 0 个。HUD 用它让排名表、小地图和画面上的车对得上。 */
+  readonly liveries: Color[] = [];
   private readonly rivalInputs: InputFrame[] = [];
   private readonly rivalPrevPositions: Vector3[] = [];
   private readonly rivalPrevOrientations: Quaternion[] = [];
@@ -233,10 +235,12 @@ export class World {
 
     // 构造时模型就绪的话,造出来的已经是模型版,没有"升级"可做(见字段注释)。
     this.craft = createCraft(rng.fork(), palette);
+    this.liveries.push(palette.craftHull);
     this.scene.add(this.craft.group);
     for (let i = 0; i < this.rivals.length; i++) {
       const colors = rivalCraftColors(palette, i, this.rivals.length);
       const craft = createCraft(rng.fork(), colors);
+      this.liveries.push(colors.craftHull);
       this.rivalCrafts.push(craft);
       this.scene.add(craft.group);
     }

@@ -3,7 +3,7 @@
  *
  * 单独一个文件是为了能单测:`main.ts` 一 import 就会跑整个启动流程,而这段
  * 文案的分支恰恰值得钉住 —— 它是**用户唯一能看到的东西**,写错了没有任何
- * 测试会红,只会有人对着一屏英文报错发懵。
+ * 测试会红,只会有人对着一屏内部报错发懵。
  *
  * ## WebGL 那一类单独给一句人话
  *
@@ -17,14 +17,14 @@
 export function fatalMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   if (!/webgl/i.test(message)) {
-    return `driftline 启动失败\n\n${message}`;
+    return `driftline failed to start\n\n${message}`;
   }
   return [
-    'driftline 起不来:这个浏览器创建不了 WebGL。',
+    'driftline cannot start: this browser could not create a WebGL context.',
     '',
-    '常见原因:浏览器设置里关掉了「硬件加速」、显卡驱动太旧,',
-    '或者跑在没有 GPU 的虚拟机里。',
+    'Common causes: hardware acceleration is turned off in the browser settings,',
+    'the graphics driver is out of date, or this is a virtual machine without a GPU.',
     '',
-    `原始信息:${message}`,
+    `Details: ${message}`,
   ].join('\n');
 }
