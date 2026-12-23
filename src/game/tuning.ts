@@ -2610,6 +2610,41 @@ export const MINIMAP_TUNING = {
   rivalDotRadius: 5.5,
 } as const;
 
+/**
+ * 赛车的实时特效(`gfx/carEffects.ts`):胎烟、扬尘、水雾、火花、回火、胎印、烧红的刹车盘、热浪。
+ *
+ * **只管画面。** 读物理算出来的量,一个字都不写回去。
+ */
+export const CAR_EFFECTS = {
+  /** 离玩家多远(米)以内的车才放特效。 */
+  range: 140,
+  puffs: 2600,
+  flames: 200,
+  sparks: 1600,
+  /** 胎印最多留几段(一段 0.4 米),全场共用。 */
+  marks: 9000,
+  /** 胎面打滑多快(m/s)开始冒烟 / 冒到最浓。 */
+  smokeSlide: [2.5, 9],
+  /** 每个轮子最浓时每秒几团。 */
+  smokeRate: 62,
+  /** 打滑多快(m/s)开始留胎印 / 全黑。 */
+  markSlide: [1.8, 8],
+  /** 松土上每个轮子每秒扬几团(按车速 30 m/s 算),以及多快开始扬。 */
+  dustRate: 44,
+  dustSpeed: 5,
+  /** 路面多湿、开多快(m/s)才带起水雾。 */
+  sprayDamp: 0.15,
+  sprayRate: 20,
+  /** 擦着混凝土走,每米几颗火花;撞上去,每 1 m/s 几颗。 */
+  sparksPerMetre: 13,
+  sparksPerImpact: 18,
+  /** 松油门时转速高过红线的几成才回火;升挡时回火的概率。 */
+  backfireRevs: 0.72,
+  backfireShift: 0.6,
+  /** 刹车多热开始发红(同 `CarCondition.brakeHeat`)、热到几成全亮。 */
+  brakeGlow: [0.12, 0.75],
+} as const;
+
 /** 车损的**外观**(钣金变形、灯碎、冒烟)。性能损失另在 `CONDITION`。 */
 export const DAMAGE_LOOK = {
   /** 任一区域变化超过它才重算钣金。重算要几十毫秒,不能每帧来。 */

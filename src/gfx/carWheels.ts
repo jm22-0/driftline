@@ -13,6 +13,7 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
 } from 'three';
+import { clamp } from '../core/mathx';
 import { CAR } from '../game/tuning';
 import { ARCH_INNER, ARCH_R, type BodyShape, bodyHalfSection, CAR_COLORS, TIRE_WIDTH, VISUAL_WHEEL_R, WHEEL_Y } from './carBody';
 import type { CarStyle } from './carStyles';
@@ -285,6 +286,27 @@ function discPixels(): Uint8Array {
     }
   }
   return data;
+}
+
+const RING_TEX = 64;
+
+function ringPixels(): Uint8Array {
+  const data = new Uint8Array(RING_TEX * RING_TEX * 4);
+  for (let i = 0; i < RING_TEX * RING_TEX; i++) {
+    const r = Math.hypot((((i % RING_TEX) + 0.5) / RING_TEX) * 2 - 1, ((Math.floor(i / RING_TEX) + 0.5) / RING_TEX) * 2 - 1);
+    // 摩擦环中段最热,往盘帽和外沿两边散。
+    const inner = HAT_R / DISC_R;
+    const t = clamp((r - inner) / (1 - inner), 0, 1);
+    data.fill(Math.round(255 * Math.min(1, Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.07)) * 1.25)), i * 4, i * 4 + 3);
+    data[i * 4 + 3] = 255;
+  }
+  return data;
+}
+
+/** 铸铁的颜色跟着温度走:暗红 → 橙 → 发黄。 */
+function glowDisc(material: MeshStandardMaterial, level: number): void {
+  const t = clamp(level, 0, 1);
+  material.emissive.setRGB(4.5 * t * t, 0.95 * t ** 3, 0.1 * t ** 5);
 }
 
 /** 刹车盘:摩擦环加凸起的盘帽。uv 是沿轮轴方向的正投影。 */
@@ -681,6 +703,8 @@ export interface WheelNode {
 
 export interface Wheels {
   readonly nodes: readonly WheelNode[];
+  /** 刹车盘烧红的程度 0..1。后轮分到的制动力少,红得也浅。 */
+  setBrakeGlow(level: number): void;
   /** 几何和材质挂在树上由整车扫掉,贴图扫不到,单独释放。 */
   dispose(): void;
 }
@@ -709,6 +733,11 @@ export function createWheels(parent: Group, style: WheelStyle): Wheels {
    */
   const rim = new MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.72 });
   const disc = new MeshStandardMaterial({ color: new Color(0.42, 0.41, 0.4), map: discTex, roughness: 0.42, metalness: 0.75 });
+  // 只有摩擦环会红,中间的盘帽不会。
+  const ringTex = mipped(ringPixels(), RING_TEX, RING_TEX);
+  disc.emissiveMap = ringTex;
+  disc.emissive.setRGB(0, 0, 0);
+  const rearDisc = disc.clone();
   const caliper = new MeshStandardMaterial({ color: new Color(...style.caliper), roughness: 0.35, metalness: 0.25 });
 
   const halfBase = CAR.wheelBase / 2;
@@ -732,7 +761,7 @@ export function createWheels(parent: Group, style: WheelStyle): Wheels {
     const roll = new Group();
     const tireMesh = new Mesh(geometry.tire, tire);
     const rimMesh = new Mesh(geometry.rim, rim);
-    const discMesh = new Mesh(geometry.disc, disc);
+    const discMesh = new Mesh(geometry.disc, z > 0 ? disc : rearDisc);
     for (const mesh of [rimMesh, discMesh]) mesh.rotation.y = turn;
     for (const mesh of [tireMesh, rimMesh]) mesh.castShadow = true;
     for (const mesh of [tireMesh, rimMesh, discMesh]) mesh.receiveShadow = true;
@@ -750,7 +779,12 @@ export function createWheels(parent: Group, style: WheelStyle): Wheels {
   }
   return {
     nodes,
+    setBrakeGlow(level): void {
+      glowDisc(disc, level);
+      glowDisc(rearDisc, level * 0.62);
+    },
     dispose(): void {
+      ringTex.dispose();
       tireTex.dispose();
       discTex.dispose();
     },

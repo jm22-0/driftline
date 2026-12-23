@@ -68,6 +68,8 @@ export interface Craft {
    * @param rollAngle 累计滚转角(弧度)
    */
   setWheel(index: number, suspensionLength: number, steerAngle: number, rollAngle: number): void;
+  /** 刹车盘烧红的程度 0..1。 */
+  setBrakeGlow(level: number): void;
   /** 隔着玻璃看的那套内饰。第一人称换成精细座舱时要藏掉。 */
   readonly interior: Mesh;
   /** 车顶和立柱的内衬,第一人称里换成绒布。 */
@@ -240,6 +242,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
         reflector.color.copy(CAR_COLORS.reflector).multiplyScalar(front ? 0.2 : 1);
       }
     },
+    setBrakeGlow: (level) => wheels.setBrakeGlow(level),
     setWheel(index: number, suspensionLength: number, steerAngle: number, rollAngle: number): void {
       const node = wheels.nodes[index];
       if (node === undefined) {

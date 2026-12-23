@@ -88,6 +88,13 @@ export interface WheelView {
    * 2π 取过模的,插值会在跨越 0 的那一步走反方向。
    */
   readonly spin: number;
+  readonly grounded: boolean;
+  /** 胎面在地上打滑的速度(m/s)。冒烟、留胎印看它,不参与物理。 */
+  readonly slide: number;
+  /** 脚下有多松,0 = 沥青,1 = 草地碎石。 */
+  readonly loose: number;
+  /** 接地点(世界坐标)。腾空时是上一次着地的地方。 */
+  readonly contact: Vector3;
 }
 
 /** 一个车轮。位置在车身局部系:**+X 是驾驶员左侧,+Z 是车头**。 */
@@ -113,6 +120,9 @@ interface Wheel {
   load: number;
   slipRatio: number;
   slipAngle: number;
+  slide: number;
+  loose: number;
+  readonly contact: Vector3;
 }
 
 interface WheelContext {
@@ -282,9 +292,9 @@ export class Vehicle {
    * 物理,这个决定车轮上到底有多少力矩(见 `gearbox.ts` 的类注释)。
    */
   readonly gearbox = new Gearbox();
-  /** 这一步撞墙时墙在车身哪个方向(前向/左向分量),给分区损伤用。 */
-  private wallFromForward = 0;
-  private wallFromLeft = 0;
+  /** 最近一次碰墙时墙在车身哪个方向(前向/左向分量),给分区损伤和火花用。 */
+  wallFromForward = 0;
+  wallFromLeft = 0;
   /** `applyForces` 存下的刹车输入,给 `readState` 里的车况更新用。 */
   private lastBrakeInput = 0;
   private lastThrottleInput = 0;
@@ -893,10 +903,14 @@ export class Vehicle {
       if (!ctx.grounded || ctx.load <= 0) {
         wheel.slipRatio = 0;
         wheel.slipAngle = 0;
+        wheel.slide = 0;
         continue;
       }
 
       groundedCount++;
+      wheel.slide = Math.hypot(wheel.spin * R - ctx.vLong, ctx.vLeft);
+      wheel.loose = ctx.loose;
+      wheel.contact.set(ctx.contactX, ctx.contactY, ctx.contactZ);
       wheel.slipRatio = (wheel.spin * R - ctx.vLong) / ctx.reference;
       wheel.slipAngle = ctx.slipAngle;
 
@@ -1503,5 +1517,8 @@ function makeWheel(
     load: 0,
     slipRatio: 0,
     slipAngle: 0,
+    slide: 0,
+    loose: 0,
+    contact: new Vector3(),
   };
 }

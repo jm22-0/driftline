@@ -29,7 +29,7 @@ import { DAMAGE_LOOK } from '../game/tuning';
 const COUNT = DAMAGE_LOOK.smokeParticles;
 const MAX_POINT_SIZE = 900;
 
-function hash(i: number, k: number): number {
+export function hash(i: number, k: number): number {
   let h = (Math.imul(i, 374761393) + Math.imul(k, 668265263)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
@@ -38,7 +38,7 @@ function hash(i: number, k: number): number {
 let shared: DataTexture | null = null;
 
 /** 一团絮状的烟:径向衰减乘两层值噪声。全场共用一张。 */
-function puffTexture(): DataTexture {
+export function puffTexture(): DataTexture {
   if (shared !== null) return shared;
   const size = 64;
   const data = new Uint8Array(size * size * 4);
