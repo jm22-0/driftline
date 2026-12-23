@@ -8,6 +8,8 @@ import { type InputFrame, InputRecorder, createInputFrame } from '../core/input'
 import { rollAt } from './wheelView';
 import { Rng } from '../core/rng';
 import { type Craft, createCraft } from '../gfx/craft';
+import { CarSmoke } from '../gfx/carSmoke';
+import { FIXED_DT } from '../core/loop';
 import type { Object3D } from 'three';
 import { rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
@@ -147,6 +149,8 @@ export class World {
    */
   private readonly rivalRecoveries: TrackRecovery[] = [];
   private readonly rivalCrafts: Craft[] = [];
+  /** 车损冒烟:0 = 玩家,之后依次是对手。 */
+  private readonly smokes: CarSmoke[] = [];
   private readonly rivalInputs: InputFrame[] = [];
   private readonly rivalPrevPositions: Vector3[] = [];
   private readonly rivalPrevOrientations: Quaternion[] = [];
@@ -236,6 +240,11 @@ export class World {
       this.rivalCrafts.push(craft);
       this.scene.add(craft.group);
     }
+    for (let i = 0; i <= this.rivals.length; i++) {
+      const smoke = new CarSmoke();
+      this.smokes.push(smoke);
+      this.scene.add(smoke.points);
+    }
 
     this.ghost = this.track === null ? null : new Ghost(this.field, this.track, rng.fork(), palette);
     if (this.ghost !== null) {
@@ -283,6 +292,7 @@ export class World {
 
   /** 把载具放到起跑线,车头朝赛道前进方向。平地场景就是原点朝 +Z。 */
   spawnAtStart(): void {
+    for (const smoke of this.smokes) smoke.clear();
     this.race?.reset();
     this.recorder.clear();
     this.ghost?.restartLap();
@@ -527,6 +537,15 @@ export class World {
       this.ghost?.update(dt);
     }
     this.chase.update(this.vehicle, dt);
+    this.updateSmoke(dt);
+  }
+
+  private updateSmoke(dt: number): void {
+    for (let i = 0; i < this.smokes.length; i++) {
+      const car = i === 0 ? this.vehicle : this.rivals[i - 1];
+      if (car === undefined) continue;
+      this.smokes[i]?.update(dt, car.condition.zones, car.position, car.orientation, car.velocity);
+    }
   }
 
   private stepVehicles(dt: number, locked: boolean): void {
@@ -641,7 +660,7 @@ export class World {
         this.vehicle.condition.tireWear = 0;
       }
       if (service.repair) {
-        this.vehicle.condition.damage = 0;
+        this.vehicle.condition.repair();
       }
       // 停了十几秒,刹车当然也凉了。
       this.vehicle.condition.brakeHeat = 0;
@@ -656,6 +675,8 @@ export class World {
 
     this.craft.group.position.copy(shownPosition);
     this.craft.group.quaternion.copy(shownOrientation);
+    this.craft.setDamage(this.vehicle.condition.zones);
+    for (const smoke of this.smokes) smoke.present(alpha, FIXED_DT);
     // 尾焰要油门和速度都满才到全亮:光有油门(起步)或光有速度(松手滑行)
     // 都只是半亮,踩着油门冲刺才烧起来。
     this.craft.setThrust(
@@ -695,6 +716,7 @@ export class World {
       rivalShownOrientation.copy(prevRot).slerp(rival.orientation, alpha);
       craft.group.position.copy(rivalShownPosition);
       craft.group.quaternion.copy(rivalShownOrientation);
+      craft.setDamage(rival.condition.zones);
       craft.setThrust(
         input.throttle * CRAFT.thrustThrottleWeight +
           normalize01(rival.groundSpeed, 0, REFERENCE_TOP_SPEED) * CRAFT.thrustSpeedWeight,

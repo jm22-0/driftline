@@ -13,7 +13,15 @@ import {
   frameSlot,
   wheelSlot,
 } from './diagnostics';
-import { CAR, LIMITED_TOP_SPEED, TIRE, TIRE_WALL, TRACTION, VEHICLE } from './tuning';
+import {
+  CAR,
+  CONDITION,
+  LIMITED_TOP_SPEED,
+  TIRE,
+  TIRE_WALL,
+  TRACTION,
+  VEHICLE,
+} from './tuning';
 import { FuelTank } from './fuel';
 import { pitLimiterScale } from './pitLane';
 import {
@@ -264,6 +272,9 @@ export class Vehicle {
    * 物理,这个决定车轮上到底有多少力矩(见 `gearbox.ts` 的类注释)。
    */
   readonly gearbox = new Gearbox();
+  /** 这一步撞墙时墙在车身哪个方向(前向/左向分量),给分区损伤用。 */
+  private wallFromForward = 0;
+  private wallFromLeft = 0;
   /** `applyForces` 存下的刹车输入,给 `readState` 里的车况更新用。 */
   private lastBrakeInput = 0;
   private lastThrottleInput = 0;
@@ -685,8 +696,15 @@ export class Vehicle {
      * 也改掉,同一段输入在有/没有维修道时重放出两条线。
      */
     const limiterScale = this.inPit ? pitLimiterScale(this.groundSpeed) : 1;
+    // 只收驱动力矩、不夹轮速:高速中挨撞后车应该滑降下来,而不是像踩了刹车。
+    const damageLimit = clamp(
+      1 - (this.groundSpeed - this.condition.topSpeed) / CONDITION.damageTopSpeedBand,
+      0,
+      1,
+    );
     const throttleTorque =
       limiterScale *
+      damageLimit *
       (gearScale * CAR.driveTorque * this.condition.powerScale * fuelScale -
         input.reverse * CAR.driveTorque * CAR.reverseTorqueScale * this.condition.powerScale * fuelScale);
 
@@ -1010,6 +1028,13 @@ export class Vehicle {
     const kick = Math.hypot(s.vx - scratch.x, s.vy - scratch.y, s.vz - scratch.z);
     this.bumpSpeed = kick > CAR.bumpThreshold ? kick : 0;
     this.writeBack();
+    // 撞击来自速度突变的反方向,即「无碰撞时该有的速度 − 实际速度」。
+    // 必须赶在 `resolveWall()` 复用 `scratch` 之前投到车身轴上。
+    scratch.x -= s.vx;
+    scratch.y -= s.vy;
+    scratch.z -= s.vz;
+    const bumpFromForward = scratch.dot(chassisForward);
+    const bumpFromLeft = scratch.dot(chassisLeft);
     this.resolveWall(dt);
 
     /*
@@ -1025,7 +1050,13 @@ export class Vehicle {
     );
     this.fuel.burn(dt, this.lastThrottleInput, this.gearbox.rpm);
     this.syncMass();
-    this.condition.addImpact(this.wallNormalSpeed);
+    this.condition.addImpact(
+      this.wallNormalSpeed,
+      this.wallFromForward,
+      this.wallFromLeft,
+      this.wallSoft ? CONDITION.damageSoftScale : 1,
+    );
+    this.condition.addImpact(this.bumpSpeed, bumpFromForward, bumpFromLeft);
 
     // 诊断探针的整车帧采样(read 之后才算数),只复写预分配槽,见 diagnostics.ts。
     frameSlot.x = this.state.x;
@@ -1057,8 +1088,11 @@ export class Vehicle {
     // steer 正值是右转,而 yaw/局部 +X 正方向是左,所以这里取负。
     const target = -input.steer * this.steerLimit();
     // 回中比打舵快:真车松手是主销回正力矩在弹,不是驾驶员在推。
-    const rate = Math.abs(target) < Math.abs(this.steerAngle) ? CAR.steerReturnRate : CAR.steerRate;
-    this.steerAngle = damp(this.steerAngle, target, rate, dt);
+    // 车身撞歪的固定偏角叠在舵角上;回中与否看的是驾驶员那一份。
+    const pull = this.condition.steerPull;
+    const rate =
+      Math.abs(target) < Math.abs(this.steerAngle - pull) ? CAR.steerReturnRate : CAR.steerRate;
+    this.steerAngle = damp(this.steerAngle, target + pull, rate, dt);
   }
 
   /**
@@ -1108,11 +1142,11 @@ export class Vehicle {
     const speed = Math.sqrt(speedSq);
 
     // 阻力与速度反向,大小正比于 v²。dragScale 是尾流折扣,默认 1。
-    const drag = CAR.dragArea * speedSq * this.dragScale;
+    const drag = CAR.dragArea * speedSq * this.dragScale * this.condition.aeroDragScale;
     scratch.set(-s.vx / speed, -s.vy / speed, -s.vz / speed).multiplyScalar(drag);
 
     // 下压力沿车身向下:速度越高抓地越强,高速弯反而比低速弯稳。
-    const down = CAR.downforce * speedSq;
+    const down = CAR.downforce * speedSq * this.condition.downforceScale;
     scratch.addScaledVector(chassisUp, -down);
 
     this.physics.addForceAtPoint(
@@ -1255,6 +1289,9 @@ export class Vehicle {
     this.inPit = this.hit.inPit;
 
     const speed = this.velocity.length() || 1;
+    // 墙在走廊内侧方向 `scratch` 的反面。
+    this.wallFromForward = -scratch.dot(chassisForward);
+    this.wallFromLeft = -scratch.dot(chassisLeft);
     this.wallImpact = Math.min(1, -inwardSpeed / speed) * -inwardSpeed;
     this.wallNormalSpeed = -inwardSpeed;
   }

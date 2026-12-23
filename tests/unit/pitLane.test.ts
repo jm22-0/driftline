@@ -425,9 +425,9 @@ describe('planService', () => {
   it('损伤越重修得越久', () => {
     const fuel = new FuelTank(10);
     const light = new CarCondition();
-    light.damage = 0.2;
+    light.zones.front = 0.2;
     const heavy = new CarCondition();
-    heavy.damage = 0.9;
+    heavy.zones.front = 0.9;
     expect(planService(fuel, heavy, 10).seconds).toBeGreaterThan(
       planService(fuel, light, 10).seconds,
     );

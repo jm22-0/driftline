@@ -82,6 +82,9 @@ export class Ghost {
    */
   restartLap(): void {
     this.recording?.rewind();
+    // `Vehicle.reset()` 不清车况。不清的话幽灵撞过一次,损伤一圈圈叠下去,
+    // 带着跑偏和掉动力重放同一段输入,越跑越歪。
+    this.vehicle.condition.reset();
     const start = this.layout.samples[0];
     if (start !== undefined) {
       this.vehicle.reset(start.x, start.z, Math.atan2(start.tangentX, start.tangentZ));
