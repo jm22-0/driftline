@@ -1,16 +1,28 @@
 import type { InputFrame } from '../core/input';
+import { FIXED_DT } from '../core/loop';
 import { normalize01 } from '../core/mathx';
 import type { Rng } from '../core/rng';
 import { ENGINE_SOUND, GEARBOX, LIMITED_TOP_SPEED, REFERENCE_TOP_SPEED } from '../game/tuning';
 import type { Vehicle } from '../game/vehicle';
 import { AudioBus } from './context';
+import { CrowdMood, CrowdSound, type CrowdSource } from './crowd';
 import { EngineSound } from './engine';
 import { ImpactPlayer } from './impact';
+import { type Pedals, type RivalCar, RivalEngines } from './rivals';
 import { ScrapeNoise } from './scrape';
 import { TireSqueal } from './skid';
 import { SurfaceNoise } from './surface';
 import { playUiClick } from './ui';
 import { WindNoise } from './wind';
+
+/** 玩家这辆车以外、声音需要知道的东西。`World` 直接满足。 */
+export interface SoundScene {
+  readonly rivals: readonly RivalCar[];
+  readonly rivalControls: readonly Pedals[];
+  /** 0 号是玩家。 */
+  readonly standings: { readonly rows: readonly { position: number; laps: number }[] } | null;
+  readonly session: { readonly totalLaps: number } | null;
+}
 
 /**
  * 音频总控。持有唯一的 `AudioContext`/`AudioBus`,拼装引擎音 + 气流噪声
@@ -18,7 +30,7 @@ import { WindNoise } from './wind';
  * 注释)。撞击音(`ImpactPlayer`)虽然也是事件驱动,但波形要预先渲染
  * (见 `impact.ts` 的类注释),所以和引擎/气流一样长期持有一个实例。
  *
- * 六个消费者各 `rng.fork()` 一份:它们都要预先渲染自己的波形,共用同一条随机数流
+ * 八个消费者各 `rng.fork()` 一份:它们都要预先渲染自己的波形,共用同一条随机数流
  * 的话,任何一处改了取数个数都会连带改掉其他几处的内容。
  *
  * 和 `Hud`/`Menu` 一样,测试模式下不构造这个类——`?test=1` 下没有真实
@@ -32,10 +44,13 @@ export class AudioDirector {
   private readonly scrape: ScrapeNoise;
   private readonly squeal: TireSqueal;
   private readonly surface: SurfaceNoise;
+  private readonly rivals: RivalEngines;
+  private readonly crowd: CrowdSound;
+  private readonly mood: CrowdMood;
   /** 上一帧是否接地,用来抓「落地」这个瞬间。 */
   private wasGrounded = true;
 
-  constructor(rng: Rng) {
+  constructor(rng: Rng, crowdSources: readonly CrowdSource[] = []) {
     this.bus = new AudioBus();
     this.engine = new EngineSound(this.bus, rng.fork());
     this.wind = new WindNoise(this.bus, rng.fork());
@@ -43,6 +58,10 @@ export class AudioDirector {
     this.scrape = new ScrapeNoise(this.bus, rng.fork());
     this.squeal = new TireSqueal(this.bus, rng.fork());
     this.surface = new SurfaceNoise(this.bus, rng.fork());
+    // 新声源的 fork 只能排在后面,前面几个的波形才不变。
+    this.rivals = new RivalEngines(this.bus, rng.fork());
+    this.crowd = new CrowdSound(this.bus, rng.fork());
+    this.mood = new CrowdMood(crowdSources);
   }
 
   /** 浏览器自动播放策略要求先有一次用户手势才能出声,`main.ts` 在每次手势时调用直到真的跑起来。 */
@@ -56,7 +75,7 @@ export class AudioDirector {
   }
 
   /** 每个固定步调一次,和物理同频率——引擎/气流的参数平滑内建在节点自己的 setTargetAtTime 里。 */
-  update(vehicle: Vehicle, input: InputFrame): void {
+  update(vehicle: Vehicle, input: InputFrame, scene?: SoundScene): void {
     const speed01 = normalize01(vehicle.groundSpeed, 0, REFERENCE_TOP_SPEED);
     /*
      * 引擎音读**物理变速箱**的真转速与真挡位,不再按车速自己编一套。
@@ -93,6 +112,21 @@ export class AudioDirector {
       this.impact.playLanding(Math.max(0, -vehicle.velocity.y));
     }
     this.wasGrounded = vehicle.grounded;
+
+    if (scene !== undefined) {
+      this.rivals.update(vehicle, scene.rivals, scene.rivalControls, this.bus.context);
+      const player = scene.standings?.rows[0];
+      this.mood.update(
+        vehicle.position.x,
+        vehicle.position.z,
+        vehicle.groundSpeed,
+        player?.position ?? 0,
+        player?.laps ?? 0,
+        scene.session?.totalLaps ?? 0,
+        FIXED_DT,
+      );
+      this.crowd.update(this.mood.closeness, this.mood.excitement, this.bus.context);
+    }
   }
 
   triggerUiClick(): void {
@@ -121,6 +155,8 @@ export class AudioDirector {
     this.scrape.dispose();
     this.squeal.dispose();
     this.surface.dispose();
+    this.rivals.dispose();
+    this.crowd.dispose();
     this.bus.dispose();
   }
 }

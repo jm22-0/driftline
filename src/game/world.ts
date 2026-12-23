@@ -592,6 +592,11 @@ export class World {
     return this.input;
   }
 
+  /** 对手这一步的输入,和 `rivals` 同序。引擎声要读油门。 */
+  get rivalControls(): readonly Readonly<InputFrame>[] {
+    return this.rivalInputs;
+  }
+
   private updateSmoke(dt: number): void {
     for (let i = 0; i < this.smokes.length; i++) {
       const car = i === 0 ? this.vehicle : this.rivals[i - 1];

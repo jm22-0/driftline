@@ -21,11 +21,16 @@ Web Audio API 程序化合成。**不放任何音频文件** —— 引擎音、
 - `surface.ts` —— 出界地面滚动噪声。低通得比气流狠得多:出界要「变粗糙」
   不是「变吵」。
 - `ui.ts` —— UI 点击音,事件驱动的一次性脉冲。
+- `rivals.ts` —— 最近几辆对手车的引擎声:共用一段烤好排气共振的循环,按距离
+  衰减变闷、按车头方向摆声像、带一点多普勒。
+- `crowd.ts` —— 观众:构造时合成的底噪和欢呼两段循环;`CrowdMood` 从位置、车速、
+  名次、圈数算出贴近度和兴奋度。观众位置来自 `gfx/crowdSources.ts`。
 
 按车辆状态出声的一览:**转速/油门**→引擎,**车速**→气流,**甩尾**→轮胎尖叫,
-**出界**→地面噪声,**贴墙**→刮擦,**撞墙 / 撞车**→撞击,**落地**→`ImpactPlayer.playLanding()`。
+**出界**→地面噪声,**贴墙**→刮擦,**对手的距离/方位/转速**→对手引擎,
+**离观众多近、超车、过线**→观众,**撞墙 / 撞车**→撞击,**落地**→`ImpactPlayer.playLanding()`。
 - `director.ts` —— `AudioDirector`,`main.ts` 唯一直接接线的入口。
 
 `?test=1` 下不构造 `AudioDirector`(没有真实用户手势,`AudioContext` 起不来),
 和 `Hud`/`Menu` 同一套约定。数值都在 `game/tuning.ts` 的
-`AUDIO` / `ENGINE_SOUND` / `CRASH`。
+`AUDIO` / `ENGINE_SOUND` / `CRASH` / `RIVAL_SOUND` / `CROWD_SOUND`。

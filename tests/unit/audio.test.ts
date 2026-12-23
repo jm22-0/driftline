@@ -9,8 +9,10 @@ import { SurfaceNoise } from '../../src/audio/surface';
 import { createNoiseBuffer } from '../../src/audio/noise';
 import type { CrashKind } from '../../src/audio/synth';
 import { playUiClick } from '../../src/audio/ui';
+import { renderCrowdLoop } from '../../src/audio/crowd';
+import { renderRivalLoop, rivalLevel } from '../../src/audio/rivals';
 import { WindNoise } from '../../src/audio/wind';
-import { AUDIO, ENGINE_SOUND, GEARBOX, REFERENCE_TOP_SPEED } from '../../src/game/tuning';
+import { AUDIO, CROWD_SOUND, ENGINE_SOUND, GEARBOX, REFERENCE_TOP_SPEED } from '../../src/game/tuning';
 import { normalize01 } from '../../src/core/mathx';
 
 /*
@@ -703,6 +705,29 @@ describe('EngineSound', () => {
     expect(limited.pitch).toBeGreaterThan(0.01);
     // 晃过头就成了走音。半音是 6%。
     expect(limited.pitch).toBeLessThan(0.06);
+  });
+});
+
+describe('对手与观众不盖过自己的引擎', () => {
+  const scaled = (data: Float32Array, gain: number): Float32Array => data.map((v) => v * gain);
+
+  it('并排的对手听得清,但比自己轻;观众全场欢呼也比自己轻', () => {
+    const { nodes, update } = makeEngine(REAL_SAMPLE_RATE);
+    update(0.7, 2, 1);
+    const own = engineLoudness(nodes);
+
+    // 低通只会让它更轻,省掉偏严。
+    const rival = loudness(scaled(renderRivalLoop(REAL_SAMPLE_RATE, new Rng(5)), rivalLevel(3)), REAL_SAMPLE_RATE, 0.25);
+    expect(rival).toBeLessThan(own - 2);
+    expect(rival).toBeGreaterThan(own - 14);
+
+    const rate = CROWD_SOUND.sampleRate;
+    const bed = scaled(renderCrowdLoop(rate, new Rng(5), 'bed'), CROWD_SOUND.bedGain * (1 + CROWD_SOUND.bedLift));
+    const cheer = scaled(renderCrowdLoop(rate, new Rng(6), 'cheer'), CROWD_SOUND.cheerGain);
+    const both = cheer.map((v, i) => v + (bed[i] ?? 0));
+    const crowd = loudness(both, rate, 0.25);
+    expect(crowd).toBeLessThan(own - 3);
+    expect(crowd).toBeGreaterThan(own - 20);
   });
 });
 

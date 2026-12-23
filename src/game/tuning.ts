@@ -2538,3 +2538,115 @@ export const DRIVING_LINE = {
   coast: [0.95, 0.6, 0.03],
   brake: [0.95, 0.04, 0.02],
 } as const;
+
+/**
+ * 对手车的引擎声(`audio/rivals.ts`)。音量是拿玩家引擎的响度标定的:并排时
+ * 听得很清楚,但比自己的车轻几个 dB。
+ */
+export const RIVAL_SOUND = {
+  /** 同时出声的车数。再多就是一团嗡嗡,分不出方位。 */
+  voices: 3,
+  /** 这么远以外完全听不见(米);`fadeFrom` 起开始往零收。 */
+  range: 120,
+  fadeFrom: 60,
+  /** 这么近以内算并排,音量不再涨(米);之后按 (near / d)^rolloff 衰减。 */
+  near: 4,
+  rolloff: 0.8,
+  gain: 0.45,
+  /** 收油时相对踩油的音量与亮度。 */
+  coastGain: 0.6,
+  coastCutoff: 0.6,
+  /** 低通截止(Hz):越远越闷。 */
+  cutoffNear: 6500,
+  cutoffFar: 800,
+  /** 每个声部的音高偏一点:和玩家同型号同转速时叠在一起会有梳状的相位感。 */
+  detune: [0.955, 1.045, 0.915],
+  /** 声像最多偏到多少;`panSoftness`(米)让贴得很近的车不会瞬间从左跳到右。 */
+  panWidth: 0.9,
+  panSoftness: 3,
+  /** 多普勒:声速(m/s)与变调上限(比例)。 */
+  soundSpeed: 343,
+  dopplerLimit: 0.08,
+  /** 换车的迟滞:新车要近出这么多米、且不到原来的这个比例,声部拿到手后至少留这么久。 */
+  swapMetres: 6,
+  swapRatio: 0.8,
+  holdSeconds: 0.6,
+  /** 换车前先淡出这么久。 */
+  releaseSeconds: 0.15,
+  smoothing: 0.05,
+  /** 循环缓冲渲染后归一到的均方根。 */
+  loopRms: 0.22,
+  /** 缓冲里直达声相对排气共振的比例,和高通拐点(Hz)。 */
+  direct: 0.25,
+  highpass: 140,
+} as const;
+
+/** 观众声(`audio/crowd.ts`):一段人群底噪 + 一段欢呼,都在构造时合成。 */
+export const CROWD_SOUND = {
+  /** 人声的能量在 3 kHz 以下,用低采样率渲染省一半时间。 */
+  sampleRate: 22050,
+  /** 两段循环长度不同,叠起来才不容易听出重复。 */
+  bedSeconds: 3.7,
+  cheerSeconds: 2.9,
+  bedGrains: 180,
+  cheerGrains: 70,
+  /** 元音的三个共振峰(Hz)。 */
+  vowels: [
+    [730, 1090, 2440],
+    [530, 1840, 2480],
+    [570, 840, 2410],
+    [400, 920, 2240],
+    [660, 1720, 2410],
+  ],
+  formantBandwidth: [90, 130, 200],
+  formantGain: [1, 0.7, 0.35],
+  /** 嗓音基频(Hz)、时长(秒):闲聊 / 喊叫。 */
+  bedPitch: [110, 320],
+  bedDuration: [0.15, 0.6],
+  cheerPitch: [220, 560],
+  cheerDuration: [0.4, 1.2],
+  /** 气声(噪声)占声源的比例。 */
+  breath: 0.6,
+  /** 底下那层"哗"声的频带(Hz)与它相对人声的均方根比例。 */
+  washLow: 350,
+  washHigh: 2400,
+  wash: 0.45,
+  loopRms: 0.16,
+
+  /** 离观众多近算贴着(米),多远完全听不见。 */
+  nearMetres: 18,
+  farMetres: 110,
+  /** 一个 `cell` 米见方的格子里站够这么多人就算"大看台"。 */
+  cellMetres: 24,
+  fullPeople: 45,
+  /** 大看台和弯道看台:沿赛道每隔几米放一个声源点,离路肩外缘多远。 */
+  standStep: 12,
+  standOffset: 6,
+
+  bedGain: 0.17,
+  /** 兴奋时底噪再抬高的比例。 */
+  bedLift: 0.6,
+  cheerGain: 0.32,
+  /** 音量平滑(秒):欢呼起得快、落得慢。 */
+  bedSmoothing: 0.25,
+  attackSmoothing: 0.18,
+  releaseSmoothing: 0.6,
+
+  /** 兴奋值的衰减时间常数(秒)。 */
+  excitementDecay: 2.2,
+  /** 高速掠过大看台:贴近度超过 `passOn` 触发一次,掉到 `passOff` 以下才重新上膛。 */
+  passOn: 0.6,
+  passOff: 0.3,
+  passSpeed: 25,
+  fullSpeed: 60,
+  passBoost: 0.75,
+  /** 一直开在人群前面时的底噪兴奋度。 */
+  sustain: 0.2,
+  /** 在观众面前超车。 */
+  overtakeBoost: 0.8,
+  overtakeCooldown: 3,
+  overtakeCloseness: 0.25,
+  overtakeSpeed: 8,
+  /** 过线。最后一圈给满。 */
+  lapBoost: 0.75,
+} as const;

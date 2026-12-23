@@ -22,6 +22,7 @@ import {
 } from './game/diagnostics';
 import { ALL_STAGES, DEFAULT_STAGES, type PostStage, Postprocess } from './gfx/postprocess';
 import { AudioDirector } from './audio/director';
+import { findCrowdSources } from './gfx/crowdSources';
 import { TouchOverlay, shouldShowTouchControls } from './game/touchOverlay';
 import { type PerfLevel, PerfGovernor } from './core/perfGovernor';
 import { Hud } from './game/hud';
@@ -294,7 +295,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
    * `AudioContext` 起不来,建了也是空跑。`rng.fork()` 排在 World 已经
    * 消耗完的那些 fork 之后,不影响赛道/地形/配色的既有随机数序列。
    */
-  const audio = testMode ? null : new AudioDirector(rng.fork());
+  const audio = testMode ? null : new AudioDirector(rng.fork(), findCrowdSources(stage.trackMesh));
 
   /*
    * 鼠标自由视角。测试模式不构造——`?test=1` 下不该有任何监听器改动相机,
@@ -325,7 +326,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
       }
       world.update(frame, dt);
       hudCar.tripMetres += world.vehicle.groundSpeed * dt;
-      audio?.update(world.vehicle, frame);
+      audio?.update(world.vehicle, frame, world);
     },
     render: (alpha) => {
       if (governor !== null) {
