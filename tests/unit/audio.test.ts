@@ -677,6 +677,33 @@ describe('EngineSound', () => {
     const { pitch } = makeEngine();
     expect(pitch(Math.max(...rpm01), 4, 1) / pitch(Math.min(...rpm01), 4, 1)).toBeGreaterThan(1.15);
   });
+
+  /*
+   * 人类反馈「跑满之后引擎就一个声音不会变了」。极速时轮速钳死,转速一个数都不动,
+   * 所以这时的变化只能由限速器收放油门来给;平时音高必须仍然严格等于转速。
+   */
+  it('跑满被限速时声音一直在变,没限速时音高一点不晃', () => {
+    const { bus } = makeBus();
+    const engine = new EngineSound(bus, new Rng(5));
+    const nodes = engine as unknown as EngineNodes;
+    const listen = (limit: number): { pitch: number; load: number } => {
+      const pitches: number[] = [];
+      const loads: number[] = [];
+      for (let i = 0; i < 600; i++) {
+        engine.update(0.92, 4, 1, bus.context, limit);
+        pitches.push(nodes.onLoad.playbackRate.value);
+        loads.push(nodes.onGain.gain.value);
+      }
+      const spread = (v: number[]): number => Math.max(...v) - Math.min(...v);
+      return { pitch: spread(pitches) / (pitches[0] ?? 1), load: spread(loads) };
+    };
+    expect(listen(0)).toEqual({ pitch: 0, load: 0 });
+    const limited = listen(1);
+    expect(limited.load).toBeGreaterThan(0.3);
+    expect(limited.pitch).toBeGreaterThan(0.01);
+    // 晃过头就成了走音。半音是 6%。
+    expect(limited.pitch).toBeLessThan(0.06);
+  });
 });
 
 describe('WindNoise', () => {

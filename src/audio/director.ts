@@ -1,7 +1,7 @@
 import type { InputFrame } from '../core/input';
 import { normalize01 } from '../core/mathx';
 import type { Rng } from '../core/rng';
-import { GEARBOX, REFERENCE_TOP_SPEED } from '../game/tuning';
+import { ENGINE_SOUND, GEARBOX, LIMITED_TOP_SPEED, REFERENCE_TOP_SPEED } from '../game/tuning';
 import type { Vehicle } from '../game/vehicle';
 import { AudioBus } from './context';
 import { EngineSound } from './engine';
@@ -65,7 +65,12 @@ export class AudioDirector {
      * 气流和地面噪声仍然用 `speed01`:它们本来就该跟车速走,饱和了也无所谓。
      */
     const rpm01 = normalize01(vehicle.gearbox.rpm, GEARBOX.idleRpm, GEARBOX.redlineRpm);
-    this.engine.update(rpm01, vehicle.gearbox.gear, input.throttle, this.bus.context);
+    const limit = normalize01(
+      vehicle.groundSpeed / LIMITED_TOP_SPEED,
+      ENGINE_SOUND.limiterFrom,
+      ENGINE_SOUND.limiterFull,
+    );
+    this.engine.update(rpm01, vehicle.gearbox.gear, input.throttle, this.bus.context, limit);
     this.wind.update(speed01, this.bus.context);
     // 撞击是事件、刮擦是状态,两条独立喂:正面撞进去只有撞击,贴着墙磨过去只有刮擦,
     // 斜着撞两个都有。轮胎墙是橡胶,刮不出金属声。

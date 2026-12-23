@@ -1596,6 +1596,9 @@ export const GEARBOX = {
 
 export const REFERENCE_TOP_SPEED = 60.3;
 
+/** 轮速钳死的那个极速(m/s),≈ 250 km/h。音频拿它判断「限速器在介入」。 */
+export const LIMITED_TOP_SPEED = REFERENCE_TOP_SPEED * 1.15;
+
 /**
  * 对手 AI(M7)。**和 `Autopilot` 是两个东西**:那个是 M2 留下的验收工具,
  * 自己的注释写着「不是游戏内容」,半油门过弯、不甩尾、也不看旁边有没有车,
@@ -1777,8 +1780,8 @@ export const ENGINE_SOUND = {
   /** 循环里有多少个工作循环。太少会听出重复。 */
   loopCycles: 72,
   /** 四个缸固定的强弱与点火时刻偏差(占一个工作循环的比例)。 */
-  cylinderGain: [1, 0.84, 0.95, 0.76],
-  cylinderTiming: [0, 0.007, -0.005, 0.01],
+  cylinderGain: [1, 0.72, 0.93, 0.6],
+  cylinderTiming: [0, 0.011, -0.006, 0.015],
   /** 踩着油:脉冲硬、整齐。角度是曲轴转角。 */
   onLoad: {
     riseDegrees: 2,
@@ -1822,7 +1825,7 @@ export const ENGINE_SOUND = {
   /** 直达声与散射相对共振的比例。 */
   direct: 0.15,
   /** 管口辐射的高通拐点(Hz)。 */
-  radiationCutoff: 1600,
+  radiationCutoff: 700,
   diffuse: 0.006,
   diffuseDecay: 0.02,
 
@@ -1839,6 +1842,21 @@ export const ENGINE_SOUND = {
   cutoffLoad: 9000,
   /** 一挡起步时离合器半联动:踩满油门发动机先冲到这个转速(0..1)等车跟上。 */
   clutchRev: 0.38,
+  /**
+   * 跑满之后的变化。极速时轮速被限死,转速一个数都不动,人类听到的是「就一个声音」。
+   * 真车(A110 也是电子限速)这时是限速器在收放油门:负荷在 `limiterLoad` 上下来回
+   * 游走,转速跟着轻轻晃。`limiterFrom`..`limiterFull` 是极速的几成开始、几成完全介入。
+   */
+  limiterFrom: 0.97,
+  limiterFull: 0.99,
+  limiterLoad: 0.55,
+  limiterSwing: 0.5,
+  limiterDrift: 0.02,
+  /** 平时音量的自然起伏(比例)。音高不晃:它必须等于真实转速。 */
+  levelDrift: 0.09,
+  /** 游走的快慢(秒):一快一慢两层。 */
+  driftFast: 0.09,
+  driftSlow: 0.7,
   /** 换挡断油的时长(秒)与剩余音量。 */
   shiftCutTime: 0.11,
   shiftCutGain: 0.5,
@@ -1862,7 +1880,7 @@ export const ENGINE_SOUND = {
 export const CRASH = {
   /** 撞击没有 12 kHz 以上的东西,用一半采样率渲染,构造时间也省一半。 */
   sampleRate: 24000,
-  seconds: 1.5,
+  seconds: 1.8,
   /** 这个频率(Hz)以下听不见,只会占满峰值,削掉。 */
   subsonicCutoff: 30,
   scrapeSeconds: 2.4,
@@ -1873,75 +1891,99 @@ export const CRASH = {
   /** 每种撞击预先渲染几个变体。 */
   variants: 3,
   /** 压皱时有几块音色不同的板,每块多少个模态。 */
-  panels: 5,
-  panelModes: 9,
+  panels: 3,
+  panelModes: 15,
+  /** 低频模态拖得太长就成了敲油桶,所以高低频衰减得差不多快。 */
+  crumpleTilt: 0.12,
+  /** 场地的早期反射:[延迟(秒), 相对强度];以及尾巴的几条梳状延迟(秒),互相不成比例。 */
+  reflections: [
+    [0.019, 0.6],
+    [0.037, 0.45],
+    [0.061, 0.4],
+    [0.094, 0.28],
+  ],
+  combs: [0.0431, 0.0537, 0.0673, 0.0797],
+  /*
+   * 人类听过上一版:撞墙「像撞到纸壳子」,车撞车「还有个螺丝钉的声音」。量出来是
+   * 200 毫秒之后低频和金属余响全没了,只剩碎件在零星地响。所以这一版闷响更低更长、
+   * 板子响得更久、碎件没有音高,再加上场地回声(HANDOFF 第一百一十二节)。
+   */
   kinds: {
     /** 正对着撞混凝土墙。 */
     wall: {
-      thump: 1.5,
-      thumpPush: 0.022,
+      thump: 2,
+      thumpPush: 0.026,
       thumpModes: [
-        { freq: 58, decay: 0.075, gain: 1 },
-        { freq: 86, decay: 0.065, gain: 1 },
-        { freq: 131, decay: 0.05, gain: 0.7 },
-        { freq: 193, decay: 0.035, gain: 0.4 },
-        { freq: 287, decay: 0.025, gain: 0.3 },
+        { freq: 47, decay: 0.17, gain: 1 },
+        { freq: 68, decay: 0.15, gain: 1 },
+        { freq: 97, decay: 0.12, gain: 0.8 },
+        { freq: 139, decay: 0.08, gain: 0.5 },
+        { freq: 214, decay: 0.05, gain: 0.3 },
       ],
-      contact: 1.1,
-      contactDecay: 0.006,
-      contactCutoff: 5200,
-      crumple: 1.5,
-      crumpleSpan: 0.34,
-      grains: 130,
-      panelLow: 260,
-      panelHigh: 3600,
-      panelDecay: 0.045,
-      fracture: 0.35,
-      debris: 0.32,
-      debrisCount: 30,
-      debrisSpan: 0.8,
-      drive: 2.2,
-    },
-    /** 斜着蹭上去:没什么分量,板子响得多。 */
-    graze: {
-      thump: 0.5,
-      thumpPush: 0.012,
-      thumpModes: [
-        { freq: 88, decay: 0.05, gain: 1 },
-        { freq: 141, decay: 0.04, gain: 0.8 },
-        { freq: 230, decay: 0.03, gain: 0.6 },
-      ],
-      contact: 0.6,
-      contactDecay: 0.004,
+      contact: 1.3,
+      contactDecay: 0.009,
       contactCutoff: 7000,
-      crumple: 1.2,
-      crumpleSpan: 0.22,
-      grains: 90,
-      panelLow: 380,
-      panelHigh: 4800,
-      panelDecay: 0.03,
-      fracture: 0.4,
-      debris: 0.2,
-      debrisCount: 9,
-      debrisSpan: 0.4,
-      drive: 1.6,
+      crumple: 1.7,
+      crumpleSpan: 0.42,
+      grains: 190,
+      tear: 0.55,
+      panelLow: 210,
+      panelHigh: 6200,
+      panelDecay: 0.085,
+      fracture: 0.3,
+      debris: 0.16,
+      debrisCount: 60,
+      debrisSpan: 0.7,
+      debrisCutoff: 3000,
+      space: 0.4,
+      spaceDecay: 0.9,
+      drive: 3,
+    },
+    /** 斜着蹭上去:分量轻一些,撕扯得多。 */
+    graze: {
+      thump: 0.9,
+      thumpPush: 0.016,
+      thumpModes: [
+        { freq: 72, decay: 0.1, gain: 1 },
+        { freq: 118, decay: 0.08, gain: 0.8 },
+        { freq: 196, decay: 0.05, gain: 0.5 },
+      ],
+      contact: 0.7,
+      contactDecay: 0.005,
+      contactCutoff: 7000,
+      crumple: 1.4,
+      crumpleSpan: 0.34,
+      grains: 110,
+      tear: 0.9,
+      panelLow: 300,
+      panelHigh: 6500,
+      panelDecay: 0.06,
+      fracture: 0.3,
+      debris: 0,
+      debrisCount: 0,
+      debrisSpan: 0,
+      debrisCutoff: 3000,
+      space: 0.3,
+      spaceDecay: 0.7,
+      drive: 2,
     },
     /** 轮胎墙:橡胶吃掉了高频,只剩一声闷的,后面是轮胎互相挤。 */
     tires: {
-      thump: 1.6,
+      thump: 1.8,
       thumpPush: 0.045,
       thumpModes: [
-        { freq: 54, decay: 0.08, gain: 0.8 },
-        { freq: 83, decay: 0.07, gain: 1 },
-        { freq: 124, decay: 0.05, gain: 0.9 },
-        { freq: 188, decay: 0.035, gain: 0.6 },
+        { freq: 49, decay: 0.14, gain: 0.9 },
+        { freq: 76, decay: 0.11, gain: 1 },
+        { freq: 116, decay: 0.07, gain: 0.8 },
+        { freq: 178, decay: 0.045, gain: 0.5 },
       ],
       contact: 0.45,
       contactDecay: 0.014,
       contactCutoff: 1100,
-      crumple: 0.7,
+      crumple: 0.6,
       crumpleSpan: 0.4,
       grains: 70,
+      tear: 0.2,
       panelLow: 120,
       panelHigh: 1300,
       panelDecay: 0.02,
@@ -1949,32 +1991,39 @@ export const CRASH = {
       debris: 0,
       debrisCount: 0,
       debrisSpan: 0,
+      debrisCutoff: 3000,
+      space: 0.25,
+      spaceDecay: 0.6,
       drive: 1.8,
     },
-    /** 车撞车:两层薄钣金和塑料保险杠,比撞墙空、短。 */
+    /** 车撞车:两层钣金顶在一起,闷、短,没有东西掉下来。 */
     car: {
-      thump: 1.1,
-      thumpPush: 0.016,
+      thump: 1.7,
+      thumpPush: 0.02,
       thumpModes: [
-        { freq: 63, decay: 0.06, gain: 0.9 },
-        { freq: 104, decay: 0.05, gain: 1 },
-        { freq: 172, decay: 0.04, gain: 0.8 },
-        { freq: 290, decay: 0.028, gain: 0.6 },
+        { freq: 56, decay: 0.13, gain: 0.9 },
+        { freq: 84, decay: 0.12, gain: 1 },
+        { freq: 131, decay: 0.08, gain: 0.8 },
+        { freq: 208, decay: 0.05, gain: 0.5 },
       ],
-      contact: 0.8,
-      contactDecay: 0.005,
+      contact: 0.9,
+      contactDecay: 0.008,
       contactCutoff: 4200,
-      crumple: 1.1,
-      crumpleSpan: 0.2,
-      grains: 80,
-      panelLow: 320,
-      panelHigh: 3000,
-      panelDecay: 0.04,
-      fracture: 0.35,
-      debris: 0.2,
-      debrisCount: 12,
-      debrisSpan: 0.5,
-      drive: 2,
+      crumple: 1.3,
+      crumpleSpan: 0.24,
+      grains: 100,
+      tear: 0.5,
+      panelLow: 190,
+      panelHigh: 3600,
+      panelDecay: 0.055,
+      fracture: 0.25,
+      debris: 0,
+      debrisCount: 0,
+      debrisSpan: 0,
+      debrisCutoff: 3000,
+      space: 0.3,
+      spaceDecay: 0.7,
+      drive: 2.4,
     },
   },
 } as const;
@@ -2014,7 +2063,7 @@ export const AUDIO = {
   impactCutoffMax: 15000,
   /** 播放速度:轻碰偏快(小件在响),重撞偏慢(整车在响);再随机抖一点,免得每次一样。 */
   impactRateLight: 1.18,
-  impactRateHeavy: 0.94,
+  impactRateHeavy: 0.88,
   impactRateJitter: 0.07,
   /**
    * 两次撞击音之间的最短间隔(秒)。贴墙磨的时候法向速度在阈值上下抖,不加这条会
