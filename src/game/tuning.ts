@@ -271,6 +271,30 @@ export const CAMERA = {
   lookFocusAngle: 0.3,
 } as const;
 
+/** 反射光追,实现见 `gfx/rayMirror.ts`。 */
+export const RAYS = {
+  /** 一棵树最多走几步。走不完就当没打中,不能让显卡卡死。 */
+  steps: 256,
+  /** 追多远(米)。再远倒影里就是几个像素。 */
+  reach: 90,
+  /** 离镜头这么远以内的路面才追。 */
+  roadRange: 70,
+  /** 车壳替身合并顶点的格子(米)。 */
+  cell: 0.075,
+  /** 清漆底下那层金属漆跟着倒影变多少。 */
+  baseShare: 0.6,
+  /** 路面颗粒把倒影抖碎多少、每米糊掉多少。 */
+  roadGrain: 0.35,
+  roadBlur: 0.45,
+  /** 水膜:石子把倒影抖碎多少、没打中车时最亮取到多少、水膜盖住几成路面的反光、灯上下拉多长。 */
+  filmGrain: 0.12,
+  filmPeak: 12,
+  filmShare: 0.8,
+  filmSmear: 0.035,
+  /** 夜里灯在倒影里亮几倍。直接看灯会过曝成白,照着画面里的亮度去反射就几乎没有了。 */
+  nightLamps: 6,
+} as const;
+
 /** 车身倒影,实现见 `gfx/carReflections.ts`。 */
 export const REFLECTIONS = {
   /** 立方体每面的像素。滤波会再糊一层,再大也看不出来。 */
@@ -819,7 +843,9 @@ export const TOUCH = {
  */
 export const PERF = {
   /*
-   * 画质档位。**先降分辨率,后处理留到最后一档才关**,顺序不能反:
+   * 画质档位。最先关的是反射光追:它最贵,关了只是倒影粗一点。
+   *
+   * 之后**先降分辨率,后处理留到最后一档才关**,顺序不能反:
    *
    * - 分辨率是唯一对每一个 pass 都生效的杠杆,降一档全链一起省。
    * - 关 SMAA 之后低分辨率的锯齿会直接暴露出来,画面比"糊一点"难看得多;
@@ -830,6 +856,7 @@ export const PERF = {
    * 是让人自己关效果,而不是继续替他降。
    */
   levels: [
+    { scale: 1, post: true, rays: true },
     { scale: 1, post: true },
     { scale: 0.85, post: true },
     { scale: 0.72, post: true },

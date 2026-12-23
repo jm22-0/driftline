@@ -1308,6 +1308,10 @@ body {
   gap: 1.8em;
 }
 
+.menu-setting[hidden] {
+  display: none;
+}
+
 .menu-label {
   font-weight: 500;
 }

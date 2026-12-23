@@ -84,6 +84,8 @@ export interface Craft {
   setNight(on: boolean): void;
   /** 大灯照得出多少光 0..1。 */
   readonly headlight: number;
+  /** 左尾灯这一帧有多亮(乘在尾灯基色上)。 */
+  readonly tailGlow: number;
   /** 刹车盘烧红的程度 0..1。 */
   setBrakeGlow(level: number): void;
   /** 隔着玻璃看的那套内饰。第一人称换成精细座舱时要藏掉。 */
@@ -265,6 +267,9 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       night = on;
       lightLamps();
     },
+    get tailGlow(): number {
+      return tailLamp.color.r / CAR_COLORS.tailLamp.r;
+    },
     get headlight(): number {
       return night ? (frontBroken ? 0.12 : 1) : 0;
     },
@@ -347,6 +352,14 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
  * 幽灵)各切一遍,开局就多等将近一秒。拿到的是拷贝:每辆车要单独变形、单独释放。
  */
 const shellMasters = new WeakMap<CarStyle, readonly BufferGeometry[]>();
+
+/** 这种车型的车壳和座舱,没变形的那一份。**只读**,别的车在共用。 */
+export function shellsOf(style: CarStyle): readonly BufferGeometry[] {
+  const known = shellMasters.get(style);
+  if (known !== undefined) return known;
+  shells(new BodyShape(style)).forEach((copy) => copy.dispose());
+  return shellMasters.get(style) ?? [];
+}
 
 /** 切好的 [车壳其余部分, 前保险杠],同样按车型存。 */
 const splitMasters = new WeakMap<CarStyle, [BufferGeometry, BufferGeometry]>();

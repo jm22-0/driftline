@@ -18,6 +18,7 @@ import {
   type WebGLRenderTarget,
 } from 'three';
 import { REFLECTIONS } from '../game/tuning';
+import type { RayMirror } from './rayMirror';
 
 const FACES = 6;
 
@@ -41,7 +42,8 @@ export class CarReflections {
   private readonly hidden: Mesh[] = [];
   private readonly takenAt = new Vector3(Infinity, 0, 0);
 
-  constructor(private readonly cars: readonly Object3D[]) {
+  /** @param rays 开着光追时别的车由它画,倒影里就不拍车了,免得一辆车出现两次。 */
+  constructor(private readonly cars: readonly Object3D[], private readonly rays: RayMirror | null = null) {
     this.cube = new WebGLCubeRenderTarget(REFLECTIONS.size, { type: HalfFloatType });
     this.probe = new CubeCamera(REFLECTIONS.near, REFLECTIONS.far, this.cube);
     const seen = new Set<Material>();
@@ -82,9 +84,12 @@ export class CarReflections {
     // 第一次拍的时候阴影图可能还没画过,照常更新;之后沿用主画面的。
     renderer.shadowMap.autoUpdate = first;
     // 车自己不进倒影:探头就在车里,拍到的会是自己的内壁。
-    const own = this.cars[0] as Object3D;
-    const shown = own.visible;
-    own.visible = false;
+    const traced = this.rays?.on === true;
+    const away = traced ? this.cars : this.cars.slice(0, 1);
+    const shown = away.map((car) => car.visible);
+    for (const car of away) car.visible = false;
+    this.rays?.setProbe(null, null);
+    if (this.rays !== null) this.rays.on = false;
     const hidden = this.hideFar(scene);
     const count = first || whole ? FACES : REFLECTIONS.facesPerFrame;
     for (let i = 0; i < count; i++) {
@@ -95,7 +100,9 @@ export class CarReflections {
       // 六面看的是同一个太阳,阴影图画一次就够。
       renderer.shadowMap.autoUpdate = false;
     }
-    own.visible = shown;
+    away.forEach((car, i) => (car.visible = shown[i] as boolean));
+    if (this.rays !== null) this.rays.on = traced;
+    this.rays?.setProbe(this.cube.texture, this.probe.position);
     for (const mesh of hidden) mesh.visible = true;
     renderer.shadowMap.autoUpdate = shadows;
     if (this.face === 0) this.filter();

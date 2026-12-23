@@ -1,4 +1,5 @@
 import {
+  Mesh,
   type PerspectiveCamera,
   Quaternion,
   Scene,
@@ -15,7 +16,7 @@ import { CarDebris } from '../gfx/carDebris';
 import { CarEffects, brakeGlow } from '../gfx/carEffects';
 import { CarSmoke } from '../gfx/carSmoke';
 import { FIXED_DT } from '../core/loop';
-import type { Color, Object3D } from 'three';
+import type { BufferGeometry, Color, Group, Object3D } from 'three';
 import { rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
 import { setCarGround } from '../gfx/lightShaping';
@@ -47,6 +48,7 @@ import type { GroundQuery } from './groundQuery';
 import { Physics } from './physics';
 import { Race } from './race';
 import { Blimp } from '../gfx/blimp';
+import { RayMirror } from '../gfx/rayMirror';
 import { CarReflections } from '../gfx/carReflections';
 import { Cockpit, type CockpitModel, wheelAngle } from '../gfx/cockpit';
 import { createCockpitReadings } from '../gfx/cockpitScreens';
@@ -56,7 +58,7 @@ import { SCENE_MOTION } from '../gfx/sceneMotion';
 import { encodeGhostInput, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, RAYS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -225,10 +227,13 @@ export class World {
   private sceneTime = 0;
   private readonly blimp: Blimp | null;
 
+  /** 反射光追。null:这一局没编进着色器(测试默认如此)。 */
+  private rays: RayMirror | null = null;
+
   constructor(
     rng: Rng,
     kind: CourseKind = 'race',
-    options: { skipCountdown?: boolean } = {},
+    options: { skipCountdown?: boolean; rays?: boolean } = {},
     stage: Stage = new Stage(rng, kind),
   ) {
     if (stage.kind !== kind) {
@@ -291,7 +296,8 @@ export class World {
       this.rivalCrafts.push(craft);
       this.scene.add(craft.group);
     }
-    this.reflections = new CarReflections([this.craft, ...this.rivalCrafts].map((c) => c.group));
+    if (options.rays === true) this.rays = this.createRays(trackMesh);
+    this.reflections = new CarReflections([this.craft, ...this.rivalCrafts].map((c) => c.group), this.rays);
     for (let i = 0; i <= this.rivals.length; i++) {
       const smoke = new CarSmoke();
       this.smokes.push(smoke);
@@ -341,6 +347,7 @@ export class World {
     this.startLamps = findStartLamps(trackMesh);
     if (trackMesh !== null) {
       applyTrackDamp(trackMesh, this.weather.damp);
+      this.rays?.setWet(this.weather.damp);
     }
 
     this.prevPosition.copy(this.vehicle.position);
@@ -657,6 +664,41 @@ export class World {
     this.reflections.update(renderer, this.scene, this.craft.group.position, whole);
   }
 
+  get rayTracing(): boolean | null {
+    return this.rays === null ? null : this.rays.on;
+  }
+
+  setRayTracing(on: boolean): void {
+    if (this.rays !== null) this.rays.on = on;
+  }
+
+  private createRays(trackMesh: Group | null): RayMirror {
+    const roads: Mesh[] = [];
+    let walls: BufferGeometry | null = null;
+    trackMesh?.traverse((child) => {
+      if (!(child instanceof Mesh)) return;
+      if (child.userData['roadSurface'] === true) roads.push(child);
+      if (child.name === 'guardrail') walls = child.geometry as BufferGeometry;
+    });
+    const cars = [this.craft, ...this.rivalCrafts].map((craft, i) => ({
+      style: i === 0 ? PLAYER_STYLE : rivalStyle(i - 1),
+      color: this.liveries[i] as Color,
+      group: craft.group,
+    }));
+    return new RayMirror(cars, walls, roads);
+  }
+
+  private presentRays(): void {
+    if (this.rays === null || !this.rays.on) return;
+    for (let i = 0; i < this.crafts.length; i++) {
+      const craft = this.crafts[i];
+      if (craft === undefined) continue;
+      const { position, quaternion } = craft.group;
+      this.rays.place(i, position, quaternion, craft.tailGlow * (this.night ? RAYS.nightLamps : 1), this.night ? craft.headlight * RAYS.nightLamps : 1);
+    }
+    this.rays.followShadow(this.atmosphere.sunLight);
+  }
+
   private presentCockpit(): void {
     if (this.cockpit === null) return;
     this.cockpit.steer(wheelAngle(this.vehicle.steerAngle));
@@ -953,6 +995,7 @@ export class World {
     this.presentBeams();
     this.presentGrounding();
     this.atmosphere.followShadow(shownPosition.x, shownPosition.y, shownPosition.z);
+    this.presentRays();
 
     SCENE_MOTION.time.value = this.sceneTime + alpha * FIXED_DT;
     SCENE_MOTION.focus.value.copy(shownPosition);

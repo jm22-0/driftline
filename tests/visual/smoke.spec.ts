@@ -173,6 +173,15 @@ test('夜赛:灯照得亮路面,天是黑的,没有报错', async ({ page }) => 
   expect(problems).toEqual([]);
 });
 
+test('反射光追:潮湿的赛道上编译得过、画得出来,没有报错', async ({ page }) => {
+  const problems = watchForProblems(page);
+  await driveScene(page, BASE_URL, { seed: 107, frames: 30, camera: 'chase', input: { throttle: 1 }, extra: 'rt=1' });
+  const stats = await shoot(page, 'smoke-rays.png');
+  expect(stats.distinctColors).toBeGreaterThan(MIN_DISTINCT_COLORS);
+  expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+  expect(problems).toEqual([]);
+});
+
 test('油门真的能开动车,并且画面跟着变', async ({ page }) => {
   const problems = watchForProblems(page);
   // 发车位在起跑线后面,弧长要减掉起点再比。

@@ -26,6 +26,7 @@ import {
 } from './core/input';
 import { Loop } from './core/loop';
 import { fatalMessage } from './core/fatalMessage';
+import { loadSwitch, saveSwitch } from './core/preferences';
 import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
 import { getCuratedTrack } from './game/curatedTracks';
@@ -113,6 +114,9 @@ const stages: readonly PostStage[] =
  * `?touch=1` 强制打开触屏控件。桌面上调试、以及无头测试都靠它 —— 无头
  * Chromium 默认 `maxTouchPoints` 是 0,不强制的话这层永远出不来。
  */
+// 反射光追。测试默认不编进去:软件渲染追不动,画面基线也不该跟着变。
+const raysParam = params.get('rt');
+const raysWanted = raysParam === null ? !testMode : raysParam === '1';
 const forceTouch = params.get('touch') === '1';
 
 /**
@@ -244,7 +248,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
 
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
-  const world = new World(rng, courseKind, { skipCountdown: testMode }, stage);
+  const world = new World(rng, courseKind, { skipCountdown: testMode, rays: raysWanted }, stage);
   await boot(container, { seed, rng, renderer, stage, post, world }, null);
 }
 
@@ -289,7 +293,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     };
     await breathe();
     if (!alive()) return discard();
-    const world = new World(rng, courseKind, { skipCountdown: false }, stage);
+    const world = new World(rng, courseKind, { skipCountdown: false, rays: raysWanted }, stage);
     await breathe();
     if (!alive()) return discard();
     // 着色器按「画进渲染目标」编译,和后处理链里真正用的那一套才对得上。
@@ -610,9 +614,15 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    */
   const governor = testMode || forcedQuality !== null ? null : new PerfGovernor();
   let lastFrameMs: number | null = null;
+  let raysOn = testMode || loadSwitch('rays', true);
+  let raysAfford = true;
+  const applyRays = (): void => world.setRayTracing(raysOn && raysAfford);
+  applyRays();
   const applyLevel = (level: PerfLevel): void => {
     renderer.setPixelRatio(basePixelRatio() * level.scale);
     post.setEffectsEnabled(level.post);
+    raysAfford = level.rays === true;
+    applyRays();
     // setPixelRatio 只改倍率,不会重建渲染目标 —— 尺寸要再走一遍。
     resize();
   };
@@ -713,7 +723,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     };
     menu = new Menu(
       container,
-      { volume: audio?.masterVolume ?? AUDIO.masterVolume, muted: audio?.muted ?? false, commentary: audio?.commentary ?? true },
+      { volume: audio?.masterVolume ?? AUDIO.masterVolume, muted: audio?.muted ?? false, commentary: audio?.commentary ?? true, rays: world.rayTracing === null ? null : raysOn },
       {
         onResume: () => {
           audio?.triggerUiClick();
@@ -750,6 +760,14 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           if (audio === null) return;
           audio.setCommentary(!audio.commentary);
           menu?.setCommentary(audio.commentary);
+        },
+        onToggleRays: () => {
+          raysOn = !raysOn;
+          saveSwitch('rays', raysOn);
+          // 自动降过档的话,玩家亲手打开就再给一次机会。
+          if (raysOn) raysAfford = true;
+          applyRays();
+          menu?.setRays(raysOn);
         },
         onToggleDrivingLine: () => setLine(!lineOn),
         onToggleView: () => setView(!cockpitView),
