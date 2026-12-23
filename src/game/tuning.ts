@@ -2360,7 +2360,7 @@ export const HUD_TUNING = {
   /** 分段 delta 在界面上高亮显示的保持时间(秒)。 */
   deltaHoldTime: 3.5,
   /** 操作提示,左下角和暂停菜单共用一份。 */
-  controlsHelp: 'W/S Throttle/Reverse · A/D Steer · Space Brake · Click + Mouse Look · Esc Menu',
+  controlsHelp: 'W Throttle · S Brake / Reverse · A/D Steer · Space Brake · Click + Mouse Look · Esc Menu',
   /**
    * 时间差 = 距离 ÷ 车速,车速低于这个值(m/s)按它算。不设的话发车和停车时
    * 差距会显示成几百秒。

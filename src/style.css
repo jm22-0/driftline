@@ -299,7 +299,7 @@ body {
 @keyframes hud-flash-a {
   0%,
   35% {
-    opacity: 0.55;
+    opacity: 0.32;
   }
   100% {
     opacity: 0;
@@ -309,7 +309,7 @@ body {
 @keyframes hud-flash-b {
   0%,
   35% {
-    opacity: 0.55;
+    opacity: 0.32;
   }
   100% {
     opacity: 0;

@@ -349,7 +349,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
         hudCar.brakeHeat = car.condition.brakeHeat;
         hudCar.damageTotal = car.condition.damage;
         hudCar.steerPull = car.condition.steerPull;
-        hudCar.offTrack = !car.onTrack && !car.inPit;
+        hudCar.offTrack = car.looseShare > 0;
         const wheels = car.wheelViews;
         const rearSpin = ((wheels[2]?.spin ?? 0) + (wheels[3]?.spin ?? 0)) / 2;
         hudCar.wheelSlip =

@@ -225,7 +225,7 @@ describe('HUD 与小地图 UI 逻辑', () => {
 
     const help = container.querySelector('.readout-help');
     expect(help).not.toBeNull();
-    expect(help?.textContent).toContain('W/S');
+    expect(help?.textContent).toContain('S Brake');
 
     hud.dispose();
     expect(container.querySelector('#readout')).toBeNull();
