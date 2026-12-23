@@ -1,6 +1,21 @@
 import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { loadSkyPhoto, PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U } from './gfx/skyPhoto';
-import { ACESFilmicToneMapping, type Color, PCFSoftShadowMap, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
+import {
+  ACESFilmicToneMapping,
+  type BufferGeometry,
+  type Color,
+  HalfFloatType,
+  type Material,
+  Mesh,
+  PCFSoftShadowMap,
+  PerspectiveCamera,
+  Points,
+  type Scene,
+  Texture,
+  Vector3,
+  WebGLRenderer,
+  WebGLRenderTarget,
+} from 'three';
 import { decodeGhostInput, loadCockpitView, loadDrivingLine, loadRecord, saveDrivingLine, saveCockpitView, setStorageEnabled } from './game/records';
 import {
   type InputFrame,
@@ -30,10 +45,13 @@ import { loadAero } from './gfx/carAero';
 import { loadCockpit } from './gfx/cockpit';
 import { MouseLook } from './core/mouseLook';
 import { CAMERA } from './game/tuning';
+import { prefersReducedMotion } from './core/reducedMotion';
 import { Menu } from './game/menu';
 import { initPhysics, isPhysicsReady } from './game/physics';
 import { Stage } from './game/stage';
 import { startStagePreview } from './gfx/stagePreview';
+import { dissolve, flyIn } from './start/flyIn';
+import { StartScreen } from './start/startScreen';
 import { type CourseKind, World } from './game/world';
 import './style.css';
 
@@ -52,7 +70,11 @@ const testMode = params.get('test') === '1';
  * 有任何测试变红**。这个项目最贵的几个 bug 都是这个形状:测试因为错误的原因而绿。
  */
 setStorageEnabled(!testMode);
-const seed = parseSeed(params.get('seed'), DEFAULT_SEED);
+/*
+ * 地址里指明了去哪(种子、场地、测试)就直接进,不带参数的才走启动界面。
+ * 调试、截图、存下来的链接都还照旧。
+ */
+const direct = testMode || ['seed', 'course', 'pit'].some((name) => params.has(name));
 // ?course=flat 切回 M1 那块带跳台的平地。调手感时没有赛道干扰更干净。
 const courseKind: CourseKind = params.get('course') === 'flat' ? 'flat' : 'race';
 // ?post=none 关掉整条后处理链,?post=bloom,smaa 只留其中几级。
@@ -113,30 +135,30 @@ if (mount === null) {
   throw new Error('缺少 #app 挂载点');
 }
 
-// 物理引擎的 wasm 要先加载完才能造世界。**这是整个启动路径上唯一的 await** ——
-// 它一失败就什么都别渲染了,直接把错误糊到屏幕上,比留一块黑屏好排查。
-boot(mount).catch((error: unknown) => {
+let assets: Promise<[Texture | null, void, void]> | null = null;
+
+// 物理引擎的 wasm、贴图、场景,哪一步失败都直接把错误糊到屏幕上,比留一块黑屏好排查。
+(direct ? openDirectly(mount) : openStartScreen(mount)).catch((error: unknown) => {
   showFatal(error);
 });
 
-async function boot(container: HTMLDivElement): Promise<void> {
-  /*
-   * 物理引擎**先发起、后等**(B1,HANDOFF 第八十四节)。它占首屏 JS 的 79%,
-   * 现在是单独的块:这里只开始下载,先造 `Stage` 把赛道画出来,真要造车时
-   * 才 await。
-   *
-   * **`?test=1` 仍然在这里等完**:截图回路要求「场景一造好就能逐帧步进」,
-   * 不需要也不应该经过预览画面。
-   */
-  const physicsReady = initPhysics();
-  // 实拍贴图和物理并行下载;造 Stage 之前必须到齐,否则会先用程序化贴图造出来。
-  const photosReady = loadPhotoSurfaces(import.meta.env.BASE_URL);
-  const skyPhotoReady = loadSkyPhoto(import.meta.env.BASE_URL);
-  const aeroReady = loadAero(import.meta.env.BASE_URL);
-  if (testMode) {
-    await physicsReady;
-  }
+/** 造好、还没开始跑的一局。 */
+interface Prepared {
+  readonly seed: number;
+  readonly rng: Rng;
+  readonly renderer: WebGLRenderer;
+  readonly stage: Stage;
+  readonly post: Postprocess;
+  readonly world: World;
+}
 
+/** 从启动界面进来时,开跑之前先把镜头飞过来。 */
+interface Arrival {
+  /** 底下已经画好第一帧,可以把盖在上面的启动界面揭掉了。 */
+  readonly reveal: () => void;
+}
+
+function createRenderer(container: HTMLDivElement): WebGLRenderer {
   const renderer = new WebGLRenderer({
     // 后处理链接上之后,canvas 自己的 MSAA 就是纯浪费:画面渲进 composer 的
     // render target,最后只往 canvas 上贴一个全屏 quad,而 quad 没有内部边缘可抗。
@@ -144,12 +166,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
     antialias: false,
     powerPreference: 'high-performance',
   });
-  /*
-   * 测试模式锁死 DPR,否则不同机器的 devicePixelRatio 会让截图分辨率漂移。
-   * 实时模式下这个值会被动态画质调节继续乘一个倍率,见下面的 `governor`。
-   */
-  const basePixelRatio = testMode ? 1 : Math.min(window.devicePixelRatio, PERF.maxPixelRatio);
-  renderer.setPixelRatio(basePixelRatio);
+  renderer.setPixelRatio(basePixelRatio());
   // ACES:把高动态范围压进屏幕能显示的范围。没有它,亮部会直接切平成一片死白,
   // 那是「电脑画的」最明显的特征之一。
   // 实际做这一步的是链末的 OutputPass,它从 renderer 上读这两个设置。
@@ -159,39 +176,167 @@ async function boot(container: HTMLDivElement): Promise<void> {
   // PCF soft:硬阴影边缘在低仰角太阳下像贴纸,而 VSM 在 SwiftShader 上不稳。
   renderer.shadowMap.type = PCFSoftShadowMap;
   container.append(renderer.domElement);
+  return renderer;
+}
 
-  await Promise.all([photosReady, aeroReady]);
-  const rng = new Rng(seed);
+/**
+ * 测试模式锁死 DPR,否则不同机器的 devicePixelRatio 会让截图分辨率漂移。
+ * 实时模式下这个值会被动态画质调节继续乘一个倍率,见 `boot` 里的 `governor`。
+ */
+function basePixelRatio(): number {
+  return testMode ? 1 : Math.min(window.devicePixelRatio, PERF.maxPixelRatio);
+}
+
+/** 造场景要用的图和模型。换赛道不用重新下载。 */
+function loadAssets(): Promise<[Texture | null, void, void]> {
+  const base = import.meta.env.BASE_URL;
+  assets ??= Promise.all([loadSkyPhoto(base), loadPhotoSurfaces(base), loadAero(base)]);
+  return assets;
+}
+
+/** 赛道、地形、天空:不需要物理引擎的那一半。 */
+async function buildStage(renderer: WebGLRenderer, rng: Rng): Promise<{ stage: Stage; post: Postprocess }> {
+  const [skyPhoto] = await loadAssets();
   const stage = new Stage(rng, courseKind);
   // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
   stage.scene.environment = stage.atmosphere.buildEnvironment(renderer);
   stage.scene.environmentIntensity = SKY.environmentIntensity;
-  const skyPhoto = await skyPhotoReady;
   if (skyPhoto !== null) stage.atmosphere.useSkyPhoto(stage.scene, skyPhoto, PHOTO_SKY_SUN_U, PHOTO_SKY_SCALE);
 
   // 相机每帧由 `render()` 传进来,这里先给一个占位的:加载预览要用同一条后处理链,而
   // 那时 World 还没造出来。
   const post = new Postprocess(renderer, stage.scene, new PerspectiveCamera(), stages);
   post.setBloomStrength(bloomStrength);
+  return { stage, post };
+}
 
+/** 地址里带了种子:不经过启动界面,直接进。 */
+async function openDirectly(container: HTMLDivElement): Promise<void> {
+  const seed = parseSeed(params.get('seed'), DEFAULT_SEED);
+  /*
+   * 物理引擎**先发起、后等**(B1,HANDOFF 第八十四节)。它占首屏 JS 的 79%,
+   * 现在是单独的块:这里只开始下载,先造 `Stage` 把赛道画出来,真要造车时
+   * 才 await。
+   *
+   * **`?test=1` 仍然在这里等完**:截图回路要求「场景一造好就能逐帧步进」,
+   * 不需要也不应该经过预览画面。
+   */
+  const physicsReady = initPhysics();
+  void loadAssets();
+  if (testMode) await physicsReady;
+  const renderer = createRenderer(container);
+  const rng = new Rng(seed);
+  const { stage, post } = await buildStage(renderer, rng);
+
+  // 标记打在第一帧**之前**,和 `data-booted` 同一口径:不含着色器编译和
+  // 第一次渲染(SwiftShader 上那一步就要一秒多,见下面 `data-booted` 的注释)。
+  document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
   if (!isPhysicsReady()) {
     /*
      * 物理还没到:先画赛道。人类在 B1 选的就是这条 ——「先看到空赛道」好过
      * 白屏。`data-staged` 是这一刻,`scripts/loadtime.ts` 拿它当新的首屏指标。
      */
-    // 标记打在第一帧**之前**,和 `data-booted` 同一口径:不含着色器编译和
-    // 第一次渲染(SwiftShader 上那一步就要一秒多,见下面 `data-booted` 的注释)。
-    document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
     const stopPreview = startStagePreview(renderer, post, stage, container);
     await physicsReady;
     stopPreview();
-  } else {
-    document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
   }
 
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
   const world = new World(rng, courseKind, { skipCountdown: testMode }, stage);
+  await boot(container, { seed, rng, renderer, stage, post, world }, null);
+}
+
+/**
+ * 启动界面:选赛场的时候在后面把那条赛道造好,确认之后云一散就是赛道,没有加载画面。
+ *
+ * 玩家停在明细上的那几秒就是造赛道的时间。换了主意就把手上这份扔掉重造。
+ */
+async function openStartScreen(container: HTMLDivElement): Promise<void> {
+  const physicsReady = initPhysics();
+  // 先把下载都发起,免得选好了才开始等网络。
+  void loadAssets();
+  let renderer: WebGLRenderer | null = null;
+  let current: { readonly seed: number; readonly result: Promise<Prepared | null> } | null = null;
+  let queue: Promise<unknown> = Promise.resolve();
+  let timer = 0;
+
+  const prepare = async (seed: number): Promise<Prepared | null> => {
+    const alive = (): boolean => current?.seed === seed;
+    await physicsReady;
+    if (!alive()) return null;
+    renderer ??= createRenderer(container);
+    const rng = new Rng(seed);
+    const { stage, post } = await buildStage(renderer, rng);
+    const discard = (): null => {
+      post.dispose();
+      disposeScene(stage.scene);
+      return null;
+    };
+    await breathe();
+    if (!alive()) return discard();
+    const world = new World(rng, courseKind, { skipCountdown: false }, stage);
+    await breathe();
+    if (!alive()) return discard();
+    // 着色器按「画进渲染目标」编译,和后处理链里真正用的那一套才对得上。
+    const target = new WebGLRenderTarget(4, 4, { type: HalfFloatType });
+    renderer.setRenderTarget(target);
+    const compiled = renderer.compileAsync(stage.scene, world.camera);
+    renderer.setRenderTarget(null);
+    await compiled;
+    target.dispose();
+    if (!alive()) return discard();
+    return { seed, rng, renderer, stage, post, world };
+  };
+  const begin = (seed: number): Promise<Prepared | null> => {
+    window.clearTimeout(timer);
+    if (current?.seed === seed) return current.result;
+    // 一次只造一份:上一份发现自己没人要了会自己收掉,再轮到这份。
+    const result = queue.then(() => prepare(seed));
+    current = { seed, result };
+    queue = result.catch(() => null);
+    return result;
+  };
+
+  const screen = new StartScreen(container, {
+    // 等镜头落稳再动手:造赛道会占住主线程,按钮在那一下点了没反应。
+    onSelect: (seed) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => begin(seed).catch(showFatal), 1500);
+    },
+    onBack: () => window.clearTimeout(timer),
+  });
+  document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
+
+  const seed = await screen.chosen;
+  // 云没盖满之前先别占主线程,界面收场的动画还在走。
+  await screen.covered;
+  const prepared = await begin(seed);
+  if (prepared === null) throw new Error('赛道没有造出来');
+  await boot(container, prepared, { reveal: () => screen.leave() });
+}
+
+/** 让浏览器喘口气:处理积压的点击、画一帧。 */
+function breathe(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** 换赛道时把上一份的显存还回去。共用的贴图被释放也没关系,下次用到 three 会重新上传。 */
+function disposeScene(scene: Scene): void {
+  scene.traverse((object) => {
+    if (!(object instanceof Mesh || object instanceof Points)) return;
+    (object.geometry as BufferGeometry).dispose();
+    for (const material of [object.material].flat() as Material[]) {
+      for (const value of Object.values(material)) if (value instanceof Texture) value.dispose();
+      material.dispose();
+    }
+  });
+  scene.environment?.dispose();
+}
+
+async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arrival | null): Promise<void> {
+  const { seed, rng, renderer, stage, post, world } = prepared;
+  if (arrival !== null) container.classList.add('is-arriving');
   if (spawnAtPit !== null) {
     world.spawnAtPit(spawnAtPit);
   }
@@ -433,7 +578,7 @@ async function boot(container: HTMLDivElement): Promise<void> {
   const governor = testMode || forcedQuality !== null ? null : new PerfGovernor();
   let lastFrameMs: number | null = null;
   const applyLevel = (level: PerfLevel): void => {
-    renderer.setPixelRatio(basePixelRatio * level.scale);
+    renderer.setPixelRatio(basePixelRatio() * level.scale);
     post.setEffectsEnabled(level.post);
     // setPixelRatio 只改倍率,不会重建渲染目标 —— 尺寸要再走一遍。
     resize();
@@ -450,10 +595,10 @@ async function boot(container: HTMLDivElement): Promise<void> {
   readout?.setTrackState(world.weather);
 
   // 倒影和后视镜都是画面里的贴图,要赶在整帧之前画好。
-  const draw = (): void => {
+  const draw = (camera: PerspectiveCamera = world.camera): void => {
     world.renderReflections(renderer, testMode);
     world.renderMirrors(renderer);
-    post.render(world.camera);
+    post.render(camera);
   };
 
   // 速度缓冲只画标记过的子树。
@@ -467,7 +612,8 @@ async function boot(container: HTMLDivElement): Promise<void> {
     .catch((error: unknown) => {
       console.warn('座舱装不上,第一人称用简单内饰:', error);
     });
-  if (testMode) await cockpitReady;
+  // 座舱在飞行途中换上会顿一下,从启动界面进来时趁云还盖着等它到齐。
+  if (testMode || arrival !== null) await cockpitReady;
 
   /*
    * 「能开始画了」这个时刻。**和 `data-painted` 分开量**:后者还包含第一帧的
@@ -479,15 +625,12 @@ async function boot(container: HTMLDivElement): Promise<void> {
   document.documentElement.dataset['seed'] = String(seed);
 
   /*
-   * 暂停/换 seed 菜单。测试模式跳过(和 Hud 一样)——测试接口自己驱动
+   * 暂停菜单。测试模式跳过(和 Hud 一样)——测试接口自己驱动
    * advance(),不该有真实按键能让主循环停下来。
-   *
-   * 换 seed 靠整页跳转:World 只在 boot() 里造一次(赛道+地形+护墙网格要
-   * 2 秒多,见 docs/HANDOFF.md 第四节性能一节),没有必要为了换 seed 去写
-   * 一套原地重建 World 的逻辑,跳转本来就是现在这条「URL 参数决定 seed」
-   * 路径的自然延伸。
    */
   let menu: Menu | null = null;
+  let arriving = arrival !== null;
+  let enterCockpit = (): void => {};
   if (!testMode) {
     let lineOn = loadDrivingLine();
     const setLine = (on: boolean): void => {
@@ -508,7 +651,6 @@ async function boot(container: HTMLDivElement): Promise<void> {
     };
     menu = new Menu(
       container,
-      seed,
       { volume: audio?.masterVolume ?? AUDIO.masterVolume, muted: audio?.muted ?? false },
       {
         onResume: () => {
@@ -528,10 +670,11 @@ async function boot(container: HTMLDivElement): Promise<void> {
           menu?.hide();
           loop.start();
         },
-        onChangeSeed: (newSeed) => {
-          const url = new URL(window.location.href);
-          url.searchParams.set('seed', String(newSeed));
-          window.location.href = url.toString();
+        // 整页重来:World 只在进场时造一次。先淡到太空的底色,启动界面就从那片黑里亮起来。
+        onChangeCircuit: () => {
+          audio?.setMuted(true);
+          container.classList.add('is-leaving');
+          window.setTimeout(() => window.location.assign(window.location.pathname), 650);
         },
         onVolumeChange: (volume) => {
           audio?.setMasterVolume(volume);
@@ -549,9 +692,14 @@ async function boot(container: HTMLDivElement): Promise<void> {
     );
 
     setLine(lineOn);
-    if (cockpitView) setView(true);
+    if (cockpitView && arrival === null) setView(true);
+    enterCockpit = () => {
+      if (cockpitView) setView(true);
+    };
 
     window.addEventListener('keydown', (event) => {
+      // 镜头还在飞:这时按键是「跳过」,不是切机位、开菜单。
+      if (arriving) return;
       if (event.code === 'KeyL' && !event.repeat) {
         setLine(!lineOn);
         return;
@@ -711,6 +859,21 @@ async function boot(container: HTMLDivElement): Promise<void> {
     resolveReady();
   } else {
     loop.advance(0);
+    if (arrival !== null) {
+      // 点过「Race」,浏览器已经准许出声。
+      audio?.resume();
+      const flight = flyIn(world.chase.camera, world.vehicle.position, draw, prefersReducedMotion());
+      draw(flight.camera);
+      arrival.reveal();
+      await flight.done;
+      if (world.cameraPreset !== 'cockpit' && loadCockpitView()) {
+        dissolve(renderer.domElement, container);
+        enterCockpit();
+        draw();
+      }
+      arriving = false;
+      container.classList.remove('is-arriving');
+    }
     loop.start();
   }
 }

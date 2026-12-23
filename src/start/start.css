@@ -1,0 +1,431 @@
+/* 启动界面。底是太空,字直接压在上面;左边的压暗保证地球转过来时字也看得清。 */
+.start {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  background: #03050a;
+  color: #fff;
+  font-size: clamp(14px, 0.55vw + 0.62vh, 20px);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: grab;
+  transition: opacity 1.3s ease-out;
+}
+
+.start.is-dragging {
+  cursor: grabbing;
+}
+
+.start.is-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.start-globe {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.start-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgb(2 4 9 / 78%), rgb(2 4 9 / 46%) 24em, transparent 40em);
+  transition: opacity 0.7s;
+}
+
+.start-brand {
+  position: absolute;
+  top: 2.4em;
+  left: 3.2em;
+}
+
+.start-brand h1 {
+  margin: 0;
+  font-size: 1.7em;
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: 0.01em;
+}
+
+.start-list,
+.start-detail {
+  position: absolute;
+  left: 3.2em;
+  width: 21em;
+  cursor: default;
+}
+
+.start-list {
+  bottom: 3.2em;
+}
+
+.start-list h2 {
+  margin: 0 0 0.7em;
+  font-size: 2.5em;
+  font-weight: 700;
+  line-height: 1.02;
+}
+
+.start-rows {
+  margin: 0 0 0 -0.9em;
+  padding: 0;
+  list-style: none;
+}
+
+.start-row {
+  display: flex;
+  align-items: center;
+  gap: 0.95em;
+  width: 100%;
+  padding: 0.68em 0.9em;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    translate 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.start-row.is-on,
+.start-row:hover,
+.start-row:focus-visible {
+  background: rgb(255 255 255 / 12%);
+  translate: 0.35em 0;
+}
+
+.start-row:active {
+  background: rgb(255 255 255 / 20%);
+}
+
+.start-row-text {
+  display: grid;
+  gap: 0.12em;
+}
+
+.start-row-name {
+  font-size: 1.22em;
+  font-weight: 600;
+}
+
+.start-row-place,
+.start-where {
+  color: rgb(255 255 255 / 74%);
+}
+
+.start-flag {
+  flex: none;
+  width: 2em;
+  height: 1.34em;
+  border-radius: 0.12em;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 16%);
+}
+
+.start button:focus-visible {
+  outline: 2px solid #7db8ff;
+  outline-offset: 2px;
+}
+
+/* 明细 */
+.start-detail {
+  bottom: 3.2em;
+}
+
+.start-back {
+  margin: 0 0 1.5em -0.7em;
+  padding: 0.45em 0.7em;
+  border: 0;
+  background: transparent;
+  color: rgb(255 255 255 / 80%);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.start-back::before {
+  content: '‹';
+  margin-right: 0.45em;
+  font-size: 1.25em;
+  line-height: 0;
+}
+
+.start-back:hover {
+  color: #fff;
+  background: rgb(255 255 255 / 10%);
+}
+
+.start-where {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  margin: 0 0 0.5em;
+}
+
+.start-card h2 {
+  margin: 0;
+  font-size: 3.1em;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.start-map {
+  display: block;
+  width: 100%;
+  height: clamp(5em, 21vh, 11em);
+  margin: 1.3em 0 1.5em;
+  overflow: visible;
+}
+
+.start-map path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.start-map .start-map-line {
+  stroke-dasharray: 1;
+  animation: start-draw 1.9s 0.75s cubic-bezier(0.4, 0, 0.2, 1) backwards;
+}
+
+.start-map .start-map-start {
+  stroke: #ff4a3d;
+  stroke-width: 4px;
+}
+
+@keyframes start-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+.start-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85em 1.6em;
+  margin: 0 0 1.8em;
+}
+
+.start-stats dt {
+  color: rgb(255 255 255 / 70%);
+  font-size: 0.9em;
+}
+
+.start-stats dd {
+  margin: 0.05em 0 0;
+  font-size: 1.32em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.start-actions {
+  display: flex;
+  gap: 0.5em;
+}
+
+.start-race,
+.start-step {
+  height: 3em;
+  border: 0;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.start-race {
+  flex: 1;
+  background: #fff;
+  color: #0a0d14;
+  font-size: 1.15em;
+  height: 2.61em;
+}
+
+.start-race:hover {
+  background: #cfe3ff;
+}
+
+.start-race:active {
+  background: #a9ccff;
+}
+
+.start-step {
+  width: 3em;
+  background: rgb(255 255 255 / 13%);
+  color: #fff;
+  font-size: 1em;
+}
+
+.start-step:hover {
+  background: rgb(255 255 255 / 24%);
+}
+
+/* 地球上的名字。位置由后台线程每帧送来。 */
+.start-pins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.start-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: -1.1em 0 0 0;
+  padding: 0.35em 0.6em 0.35em 1.7em;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  text-shadow:
+    0 0 0.3em rgb(0 0 0 / 90%),
+    0 0 1em rgb(0 0 0 / 70%);
+  cursor: pointer;
+  pointer-events: auto;
+  visibility: hidden;
+}
+
+.start-pin.is-on {
+  color: #a9d0ff;
+}
+
+.start-wait {
+  position: absolute;
+  bottom: 12%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-weight: 600;
+  color: #1d2a3b;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s;
+}
+
+.start.is-waiting .start-wait {
+  opacity: 1;
+}
+
+/* ── 进出场。每一样错开一点,离场比进场快。 ── */
+.start-brand,
+.start-list h2,
+.start-rows li,
+.start-card > * {
+  opacity: 0;
+  translate: -1.4em 0;
+  transition:
+    opacity 0.28s,
+    translate 0.28s ease-in;
+}
+
+.start.is-in .start-brand,
+.start.is-in[data-mode='browse'] .start-list h2,
+.start.is-in[data-mode='browse'] .start-rows li {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 0.7s calc(0.12s + var(--i, 0) * 0.07s),
+    translate 0.9s calc(0.12s + var(--i, 0) * 0.07s) cubic-bezier(0.16, 0.9, 0.3, 1);
+}
+
+/* 明细是每次现建的,没有「之前的样子」可过渡,用动画进场。 */
+.start.is-in[data-mode='focus'] .start-card > * {
+  opacity: 1;
+  translate: 0 0;
+  animation: start-in 0.8s calc(0.3s + var(--i, 0) * 0.07s) cubic-bezier(0.16, 0.9, 0.3, 1) backwards;
+}
+
+@keyframes start-in {
+  from {
+    opacity: 0;
+    translate: -1.4em 0;
+  }
+}
+
+.start[data-mode='dive'] {
+  cursor: default;
+}
+
+.start.is-in[data-mode='dive'] .start-brand,
+.start[data-mode='dive'] .start-shade {
+  opacity: 0;
+}
+
+.start[data-mode='dive'] .start-pins {
+  display: none;
+}
+
+/* 没有地球时底色别是一片死黑。 */
+.start.is-flat {
+  background: linear-gradient(200deg, #16304f, #060a13 60%);
+}
+
+/* ── 竖屏:地球在上,面板贴底。 ── */
+.start.is-tall .start-shade {
+  background: linear-gradient(0deg, rgb(2 4 9 / 88%), rgb(2 4 9 / 60%) 50%, transparent 72%);
+}
+
+.start.is-tall .start-brand {
+  top: 1.3em;
+  left: 1.4em;
+}
+
+.start.is-tall .start-list,
+.start.is-tall .start-detail {
+  left: 1.4em;
+  right: 1.4em;
+  bottom: max(1.4em, env(safe-area-inset-bottom));
+  width: auto;
+}
+
+.start.is-tall .start-list h2,
+.start.is-tall .start-card h2 {
+  font-size: 2em;
+}
+
+.start.is-tall .start-map {
+  display: none;
+}
+
+.start.is-tall .start-back {
+  margin-bottom: 0.4em;
+}
+
+.start.is-tall .start-card h2 {
+  margin-bottom: 0.6em;
+}
+
+/* 矮窗口放不下平面图,地球上已经画着一份了。 */
+@media (max-height: 620px) {
+  .start-map {
+    display: none;
+  }
+
+  .start-card h2 {
+    margin-bottom: 0.5em;
+  }
+
+  .start-back {
+    margin-bottom: 0.5em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .start *,
+  .start {
+    animation: none !important;
+    transition-duration: 0.01s !important;
+    transition-delay: 0s !important;
+  }
+}

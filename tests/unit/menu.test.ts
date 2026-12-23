@@ -1,5 +1,4 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { CURATED_TRACKS } from '../../src/game/curatedTracks';
 import { Menu } from '../../src/game/menu';
 
 /**
@@ -88,18 +87,6 @@ function querySelectorImpl(root: MockNode, selector: string): MockNode | null {
   return null;
 }
 
-/** 收集子树里所有匹配的节点(深度优先),`querySelector` 只返回第一个,测多个按钮时不够用。 */
-function collectAll(root: MockNode, selector: string): MockNode[] {
-  const result: MockNode[] = [];
-  for (const child of root.children) {
-    if (matchesSelector(child, selector)) {
-      result.push(child);
-    }
-    result.push(...collectAll(child, selector));
-  }
-  return result;
-}
-
 function matchesSelector(node: MockNode, selector: string): boolean {
   if (selector.startsWith('#')) {
     return node.id === selector.slice(1);
@@ -125,14 +112,14 @@ beforeAll(() => {
 const NOOP_CALLBACKS = {
   onResume: () => {},
   onRestart: () => {},
-  onChangeSeed: (_seed: number) => {},
+  onChangeCircuit: () => {},
   onVolumeChange: (_volume: number) => {},
   onToggleMute: () => {},
   onToggleDrivingLine: () => {},
       onToggleView: () => {},
 };
 
-describe('Menu 暂停/换 seed 菜单', () => {
+describe('Menu 暂停菜单', () => {
   let container: MockNode;
 
   beforeEach(() => {
@@ -140,7 +127,7 @@ describe('Menu 暂停/换 seed 菜单', () => {
   });
 
   it('初始隐藏,show/hide/toggle 正确切换', () => {
-    const menu = new Menu(container as unknown as HTMLElement, 42, { volume: 0.5, muted: false }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false }, {
       ...NOOP_CALLBACKS,
     });
 
@@ -162,7 +149,7 @@ describe('Menu 暂停/换 seed 菜单', () => {
 
   it('继续按钮触发 onResume', () => {
     let resumed = false;
-    const menu = new Menu(container as unknown as HTMLElement, 1, { volume: 0.5, muted: false }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false }, {
       ...NOOP_CALLBACKS,
       onResume: () => { resumed = true; },
     });
@@ -177,7 +164,7 @@ describe('Menu 暂停/换 seed 菜单', () => {
 
   it('重开按钮触发 onRestart', () => {
     let restarted = false;
-    const menu = new Menu(container as unknown as HTMLElement, 1, { volume: 0.5, muted: false }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false }, {
       ...NOOP_CALLBACKS,
       onRestart: () => { restarted = true; },
     });
@@ -192,66 +179,23 @@ describe('Menu 暂停/换 seed 菜单', () => {
     expect(restarted).toBe(true);
   });
 
-  it('提交 seed 表单触发 onChangeSeed,携带解析出的整数', () => {
-    let receivedSeed: number | null = null;
-    const menu = new Menu(container as unknown as HTMLElement, 7, { volume: 0.5, muted: false }, {
+  it('换赛道按钮触发 onChangeCircuit', () => {
+    let changed = false;
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false }, {
       ...NOOP_CALLBACKS,
-      onChangeSeed: (seed) => { receivedSeed = seed; },
+      onChangeCircuit: () => { changed = true; },
     });
     void menu;
 
-    const input = container.querySelector('.menu-seed-input');
-    expect(input?.value).toBe('7');
-    if (input !== null) {
-      input.value = '99';
-    }
-
-    const form = container.querySelector('.menu-seed-row');
-    form?.dispatch('submit');
-
-    expect(receivedSeed).toBe(99);
-  });
-
-  it('非法 seed 输入不触发 onChangeSeed', () => {
-    let called = false;
-    const menu = new Menu(container as unknown as HTMLElement, 7, { volume: 0.5, muted: false }, {
-      ...NOOP_CALLBACKS,
-      onChangeSeed: () => { called = true; },
-    });
-    void menu;
-
-    const input = container.querySelector('.menu-seed-input');
-    if (input !== null) {
-      input.value = 'not-a-number';
-    }
-    container.querySelector('.menu-seed-row')?.dispatch('submit');
-
-    expect(called).toBe(false);
-  });
-
-  it('精选赛道每条渲染一个按钮,点击触发 onChangeSeed(该 seed)', () => {
-    let received: number | null = null;
-    const menu = new Menu(container as unknown as HTMLElement, 1, { volume: 0.5, muted: false }, {
-      ...NOOP_CALLBACKS,
-      onChangeSeed: (seed) => { received = seed; },
-    });
-    void menu;
-
-    const buttons = collectAll(container, '.menu-curated-button');
-    expect(buttons.length).toBe(CURATED_TRACKS.length);
-
-    const first = CURATED_TRACKS[0];
-    if (first === undefined) {
-      throw new Error('CURATED_TRACKS 不该是空的');
-    }
-    expect(buttons[0]?.textContent).toBe(first.name);
-    buttons[0]?.dispatch('click');
-    expect(received).toBe(first.seed);
+    const button = container.querySelector('.menu-circuit-button');
+    expect(button?.textContent).toBe('Change circuit');
+    button?.dispatch('click');
+    expect(changed).toBe(true);
   });
 
   it('音量滑块预填当前音量,拖动触发 onVolumeChange', () => {
     let received: number | null = null;
-    const menu = new Menu(container as unknown as HTMLElement, 1, { volume: 0.42, muted: false }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.42, muted: false }, {
       ...NOOP_CALLBACKS,
       onVolumeChange: (volume) => { received = volume; },
     });
@@ -269,7 +213,7 @@ describe('Menu 暂停/换 seed 菜单', () => {
 
   it('静音按钮文案随初始状态与外部 setMuted 同步', () => {
     let toggled = false;
-    const menu = new Menu(container as unknown as HTMLElement, 1, { volume: 0.5, muted: true }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: true }, {
       ...NOOP_CALLBACKS,
       onToggleMute: () => { toggled = true; },
     });
@@ -286,7 +230,7 @@ describe('Menu 暂停/换 seed 菜单', () => {
   });
 
   it('dispose 移除挂载的节点', () => {
-    const menu = new Menu(container as unknown as HTMLElement, 1, { volume: 0.5, muted: false }, {
+    const menu = new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false }, {
       ...NOOP_CALLBACKS,
     });
     expect(container.querySelector('#menu-overlay')).not.toBeNull();

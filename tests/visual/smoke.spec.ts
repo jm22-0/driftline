@@ -403,32 +403,48 @@ test('advance(60) 精确推进 60 帧', async ({ page }) => {
   expect(after['elapsed']).toBeCloseTo(90 / 60, 10);
 });
 
-test('同 seed 同输入跑两次,数值完全一致', async ({ page }) => {
+/*
+ * 下面几条都要载入两三次整个赛场。每次载入光编译着色器就要半分钟上下,CI 分到慢机器时
+ * 凑在一条测试里会撞上 120 秒超时。所以拆成一次载入一条,各用各的时限,判据一个没动;
+ * `serial`:后一条要用前一条的读数。
+ */
+test.describe.serial('同 seed 同输入跑两次,数值完全一致', () => {
   const options = { seed: SEED, frames: 150, camera: 'chase', input: { throttle: 1, steer: 0.6 } };
+  let first: Record<string, number> = {};
 
-  const first = await driveScene(page, BASE_URL, options);
-  const second = await driveScene(page, BASE_URL, options);
+  test('第一次', async ({ page }) => {
+    first = await driveScene(page, BASE_URL, options);
+    expect(first['frame']).toBeGreaterThan(0);
+  });
 
-  expect(second).toEqual(first);
+  test('第二次和第一次一样', async ({ page }) => {
+    expect(await driveScene(page, BASE_URL, options)).toEqual(first);
+  });
 });
 
-test('换 seed 会换掉地形与配色', async ({ page }) => {
+test.describe.serial('换 seed 会换掉地形与配色', () => {
   // 跑够远才有意义:出生点周围是强制压平的,120 帧还没出那片平地,
   // 两个 seed 的高度当然一模一样 —— 那不能说明地形没变。
   const options = { frames: 300, camera: 'chase', input: { throttle: 1 } } as const;
+  let a: Record<string, number> = {};
+  let aStats: FrameStats | null = null;
 
-  const a = await driveScene(page, BASE_URL, { seed: SEED, ...options });
-  const aStats = await shoot(page, `smoke-chase-seed${SEED}-a.png`);
+  test(`seed ${SEED}`, async ({ page }) => {
+    a = await driveScene(page, BASE_URL, { seed: SEED, ...options });
+    aStats = await shoot(page, `smoke-chase-seed${SEED}-a.png`);
+  });
 
-  const b = await driveScene(page, BASE_URL, { seed: OTHER_SEED, ...options });
-  const bStats = await shoot(page, `smoke-chase-seed${OTHER_SEED}.png`);
+  test(`seed ${OTHER_SEED} 和它不一样`, async ({ page }) => {
+    const b = await driveScene(page, BASE_URL, { seed: OTHER_SEED, ...options });
+    const bStats = await shoot(page, `smoke-chase-seed${OTHER_SEED}.png`);
 
-  const delta = Math.max(
-    ...aStats.meanColor.map((channel, index) => Math.abs(channel - (bStats.meanColor[index] ?? 0))),
-  );
-  expect(delta).toBeGreaterThan(MIN_SEED_COLOR_DELTA);
-  // 同样的输入在不同地形上必然跑出不同结果。
-  expect(b).not.toEqual(a);
+    const delta = Math.max(
+      ...(aStats as FrameStats).meanColor.map((channel, index) => Math.abs(channel - (bStats.meanColor[index] ?? 0))),
+    );
+    expect(delta).toBeGreaterThan(MIN_SEED_COLOR_DELTA);
+    // 同样的输入在不同地形上必然跑出不同结果。
+    expect(b).not.toEqual(a);
+  });
 });
 
 /*
@@ -444,18 +460,18 @@ test('换 seed 会换掉地形与配色', async ({ page }) => {
  *
  * 每个 seed 都跑到赛道深处再拍:起跑线那一段朝向固定,背光路段根本走不到。
  */
-test('每个 seed 在赛道各处都渲染出有内容的画面', async ({ page }) => {
-  const problems = watchForProblems(page);
+for (const seed of [1337, 7, 1]) {
+  test(`seed ${seed} 在赛道各处都渲染出有内容的画面`, async ({ page }) => {
+    const problems = watchForProblems(page);
 
-  const check = (stats: FrameStats, where: string): void => {
-    expect(stats.luminanceVariance, `${where} 的画面方差`).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
-    expect(stats.distinctColors, `${where} 的颜色数`).toBeGreaterThan(MIN_DISTINCT_COLORS);
-    expect(stats.lowerMeanLuminance, `${where} 的地面亮度`).toBeGreaterThan(MIN_GROUND_LUMINANCE);
-    // 过曝的另一头也要拦:逆光 seed 上 bloom 阈值取低了会把画面冲成一片白。
-    expect(stats.lowerMeanLuminance, `${where} 的地面亮度`).toBeLessThan(MAX_GROUND_LUMINANCE);
-  };
+    const check = (stats: FrameStats, where: string): void => {
+      expect(stats.luminanceVariance, `${where} 的画面方差`).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+      expect(stats.distinctColors, `${where} 的颜色数`).toBeGreaterThan(MIN_DISTINCT_COLORS);
+      expect(stats.lowerMeanLuminance, `${where} 的地面亮度`).toBeGreaterThan(MIN_GROUND_LUMINANCE);
+      // 过曝的另一头也要拦:逆光 seed 上 bloom 阈值取低了会把画面冲成一片白。
+      expect(stats.lowerMeanLuminance, `${where} 的地面亮度`).toBeLessThan(MAX_GROUND_LUMINANCE);
+    };
 
-  for (const seed of [1337, 7, 1]) {
     // 一个 seed 只加载一次页面,起步和深处两个点在同一次加载里连着推。
     //
     // 这么写的初衷是省 shader 编译(SwiftShader 上首帧要 7 秒),但**实测收益在
@@ -473,10 +489,10 @@ test('每个 seed 在赛道各处都渲染出有内容的画面', async ({ page 
       api.advance(390);
     });
     check(await shoot(page, `smoke-seed${seed}-f420.png`), `seed ${seed} 第 420 帧`);
-  }
 
-  expect(problems).toEqual([]);
-});
+    expect(problems).toEqual([]);
+  });
+}
 
 test('固定机位可用,且未知机位会明确报错', async ({ page }) => {
   await driveScene(page, BASE_URL, {
@@ -506,8 +522,8 @@ test('固定机位可用,且未知机位会明确报错', async ({ page }) => {
 test('不带 test=1 时自行跑主循环,且不暴露测试接口', async ({ page }) => {
   const problems = watchForProblems(page);
 
-  // 这条路径就是 Pages 上线后真实用户看到的那条:它挂了页面就是黑屏。
-  await page.goto(BASE_URL, { waitUntil: 'load' });
+  // 带种子直接进比赛;不带参数的入口现在是启动界面,见下一组测试。
+  await page.goto(`${BASE_URL}?seed=1337`, { waitUntil: 'load' });
   await page.waitForSelector('#app canvas');
   // canvas 元素出现 ≠ 画面上有东西。等主循环自己报告首帧已画完,
   // 否则在慢机器上拍到的是一张空白,而失败信息只会说「方差不够」。
@@ -521,6 +537,65 @@ test('不带 test=1 时自行跑主循环,且不暴露测试接口', async ({ pa
   expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
   expect(exposed).toBe(false);
   expect(readout).toContain('km/h');
+  expect(problems).toEqual([]);
+});
+
+test('启动界面:地球画得出来,选赛场看得到明细,退得回去', async ({ page }) => {
+  const problems = watchForProblems(page);
+
+  // 这条路径就是 Pages 上线后真实用户看到的那条:它挂了页面就是黑屏。
+  await page.goto(BASE_URL, { waitUntil: 'load' });
+  await expect(page.locator('.start-row')).toHaveCount(5);
+  // 名字要等地球转到正面、亮起来之后才出现:它出现了,就说明后台线程真的在画。
+  await expect(page.locator('.start-pin:visible').first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.start.is-flat')).toHaveCount(0);
+  const stats = await shoot(page, 'smoke-start.png');
+  expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+  // 玩家不该看见种子。
+  expect(await page.locator('.start').innerText()).not.toMatch(/seed|#\d/i);
+
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.start-card h2')).toHaveText('Hohenwald Ring');
+  await expect(page.locator('.start-stats')).toContainText(/\d\.\d\d km/);
+  await expect(page.locator('.start-map-line')).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.start-row').first()).toBeFocused();
+  expect(problems).toEqual([]);
+});
+
+test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page }) => {
+  // 选赛场、造赛道、编译着色器、进比赛全在一条里,软件渲染上要一分多钟。
+  test.setTimeout(240_000);
+  const problems = watchForProblems(page);
+  // 「减少动态效果」会跳过飞行,这里要的是流程走得通,不是动画。
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await stopLoopAfter(page, 2);
+  await page.goto(BASE_URL, { waitUntil: 'load' });
+  // CI 上超时的时候,光看「等不到」分不出是慢还是卡住了,所以把走到哪一步、花了多久印出来。
+  await page.evaluate(() => {
+    let before = '';
+    setInterval(() => {
+      const now = JSON.stringify({ ...document.documentElement.dataset, start: document.querySelector('.start')?.className });
+      if (now !== before) console.log(`进场 ${(performance.now() / 1000).toFixed(1)}s ${now}`);
+      before = now;
+    }, 200);
+  });
+  page.on('console', (message) => {
+    if (message.text().startsWith('进场')) console.log(message.text());
+  });
+  await page.locator('.start-row').nth(2).click();
+  await page.locator('.start-race').click();
+  await page.waitForFunction(() => document.documentElement.dataset['stopped'] === '1', null, {
+    timeout: 200_000,
+    // 默认按 rAF 轮询,而 rAF 正是要停掉的东西:循环停在前面的话就永远等不到了。
+    polling: 100,
+  });
+  await expect(page.locator('.start')).toHaveCount(0);
+  await expect(page.locator('#app.is-arriving')).toHaveCount(0);
+  await expect(page.locator('#readout')).toContainText('km/h');
+  const stats = await shoot(page, 'smoke-start-race.png');
+  expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
   expect(problems).toEqual([]);
 });
 
@@ -622,9 +697,7 @@ test.describe.serial('逐物体运动模糊真的把轮辐糊平了', () => {
   });
 });
 
-test('advance(n) 拍出来的车和逐帧渲染时一样清楚 —— 截图不再把高速的车糊成一片', async ({ page }) => {
-  const problems = watchForProblems(page);
-
+test.describe.serial('advance(n) 拍出来的车和逐帧渲染时一样清楚 —— 截图不再把高速的车糊成一片', () => {
   /*
    * 逐物体运动模糊要「上一帧」才算得出速度。真人每帧都渲染,上一帧永远是
    * 1/60 秒前;测试模式的 `advance(n)` 走 n 步只渲染一次,原来最后那一帧拿到的
@@ -635,7 +708,7 @@ test('advance(n) 拍出来的车和逐帧渲染时一样清楚 —— 截图不�
    * 所以断言:一口气 `advance(200)` 和 `advance(199)` + `advance(1)` 拍出来的车
    * 那一块应该一样。后者最后一帧的历史就是前一步,和真人看到的一致。
    */
-  const carRegion = async (split: boolean): Promise<number[]> => {
+  const carRegion = async (page: Page, split: boolean): Promise<number[]> => {
     await page.goto(`${BASE_URL}?test=1&seed=5`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__DRIFTLINE_TEST__ !== undefined);
     await page.evaluate(async () => {
@@ -666,18 +739,28 @@ test('advance(n) 拍出来的车和逐帧渲染时一样清楚 —— 截图不�
     }, split);
   };
 
-  const single = await carRegion(false);
-  const stepped = await carRegion(true);
-  let diff = 0;
-  for (let i = 0; i < single.length; i += 4) {
-    diff +=
-      Math.abs((single[i] ?? 0) - (stepped[i] ?? 0)) +
-      Math.abs((single[i + 1] ?? 0) - (stepped[i + 1] ?? 0)) +
-      Math.abs((single[i + 2] ?? 0) - (stepped[i + 2] ?? 0));
-  }
-  const meanDiff = diff / ((single.length / 4) * 3);
-  expect(meanDiff, `车身那一块平均每通道差 ${meanDiff.toFixed(2)}/255`).toBeLessThan(1);
-  expect(problems).toEqual([]);
+  let single: number[] = [];
+
+  test('一口气 advance(200)', async ({ page }) => {
+    const problems = watchForProblems(page);
+    single = await carRegion(page, false);
+    expect(problems).toEqual([]);
+  });
+
+  test('advance(199) + advance(1) 拍出来一样', async ({ page }) => {
+    const problems = watchForProblems(page);
+    const stepped = await carRegion(page, true);
+    let diff = 0;
+    for (let i = 0; i < single.length; i += 4) {
+      diff +=
+        Math.abs((single[i] ?? 0) - (stepped[i] ?? 0)) +
+        Math.abs((single[i + 1] ?? 0) - (stepped[i + 1] ?? 0)) +
+        Math.abs((single[i + 2] ?? 0) - (stepped[i + 2] ?? 0));
+    }
+    const meanDiff = diff / ((single.length / 4) * 3);
+    expect(meanDiff, `车身那一块平均每通道差 ${meanDiff.toFixed(2)}/255`).toBeLessThan(1);
+    expect(problems).toEqual([]);
+  });
 });
 
 test.describe('触屏控件', () => {
@@ -839,8 +922,10 @@ test('实时模式下 Esc 打开/关闭暂停菜单,且暂停时物理不推进'
   expect(await isMenuOpen()).toBe(true);
   await shoot(page, 'smoke-pause-menu.png');
 
-  const seedInput = await page.inputValue('.menu-seed-input');
-  expect(seedInput).toBe(String(SEED));
+  // 换赛道走启动界面(人类要求界面上不出现种子),菜单里是一个按钮,不再是种子输入框。
+  const menu = page.locator('#menu-overlay');
+  await expect(menu.getByRole('button', { name: 'Change circuit' })).toBeVisible();
+  expect(await menu.innerText()).not.toMatch(/seed/i);
 
   await page.keyboard.press('Escape');
   expect(await isMenuOpen()).toBe(false);

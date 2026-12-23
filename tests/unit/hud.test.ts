@@ -275,7 +275,12 @@ describe('HUD 与小地图 UI 逻辑', () => {
 
     const hudWith = new Hud(container, 135, layout, race, {
       seed: 135,
-      name: 'Desert #135',
+      name: 'Atlas Circuit',
+      place: 'High Atlas',
+      country: 'Morocco',
+      flag: 'ma',
+      at: [31.3, -6.2],
+      terrain: 'Desert',
       theme: '荒漠',
       targetLapTime: 67.06,
     });

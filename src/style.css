@@ -33,7 +33,7 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #05060a;
+  background: #03050a;
   font-family: 'Saira Semi Condensed', 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
   /* Saira 自带的行高接近 1.6,不压住的话菜单和排名牌会被撑高。 */
   line-height: 1.2;
@@ -256,6 +256,22 @@ body {
   background:
     conic-gradient(from 56deg at 48% 50%, transparent 0 68deg, transparent 68deg 180deg, #11457e 180deg 248deg, transparent 248deg),
     linear-gradient(#fff 50%, #d7141a 50%);
+}
+
+.flag-sct {
+  background:
+    linear-gradient(33.8deg, transparent 44%, #fff 44% 56%, transparent 56%),
+    linear-gradient(-33.8deg, transparent 44%, #fff 44% 56%, transparent 56%), #005eb8;
+}
+
+.flag-ma {
+  background: radial-gradient(circle, transparent 0 0.16em, #006233 0.18em 0.27em, transparent 0.3em), #c1272d;
+}
+
+.flag-us {
+  background:
+    linear-gradient(#3c3b6e, #3c3b6e) 0 0 / 42% 54% no-repeat,
+    repeating-linear-gradient(#b22234 0 7.7%, #fff 7.7% 15.4%);
 }
 
 .flag-fr {
@@ -1099,7 +1115,7 @@ body {
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
- * 暂停/换 seed 菜单
+ * 暂停菜单
  * ══════════════════════════════════════════════════════════════════════════ */
 /*
  * `.menu-overlay[hidden]` 必须显式盖掉下面 `display: grid`。
@@ -1170,53 +1186,15 @@ body {
   background: #d9dde4;
 }
 
-.menu-seed-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.35rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.menu-seed-label {
+.menu-label {
   font-size: 0.7rem;
   color: rgb(255 255 255 / 68%);
   letter-spacing: 0.06em;
 }
 
-.menu-seed-input {
-  flex: 1;
-  min-width: 0;
-  padding: 0.4rem 0.5rem;
-  font: inherit;
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-}
-
 .menu-button-small {
   padding: 0.4rem 0.7rem;
   font-size: 0.82rem;
-}
-
-.menu-curated-label {
-  margin: 0.5rem 0 0;
-  font-size: 0.65rem;
-  color: rgb(255 255 255 / 62%);
-  letter-spacing: 0.05em;
-  font-weight: 600;
-}
-
-.menu-curated-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.menu-curated-button {
-  flex: 1 1 auto;
-  white-space: nowrap;
 }
 
 .menu-volume-row {
@@ -1300,4 +1278,44 @@ body {
 .is-cockpit .hud-cluster > :not(.cl-wing, .cl-lamps-left, .cl-lamps-right),
 .is-cockpit .hud-lamp:not(.is-on) {
   display: none;
+}
+
+/* ── 从启动界面进来:镜头在飞的时候不放仪表,到位了再滑进来。 ── */
+.is-arriving #readout,
+.is-arriving .touch {
+  display: none;
+}
+
+/* 换机位时把上一帧留在上面淡掉。 */
+.view-dissolve {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  z-index: 5;
+  pointer-events: none;
+  animation: view-dissolve 0.7s ease-in-out forwards;
+}
+
+@keyframes view-dissolve {
+  to {
+    opacity: 0;
+    scale: 1.06;
+  }
+}
+
+/* 回启动界面:沉进太空的底色里,那边从同一个颜色亮起来。 */
+#app::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: #03050a;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease-in;
+}
+
+#app.is-leaving::after {
+  opacity: 1;
 }

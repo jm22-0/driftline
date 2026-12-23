@@ -1,16 +1,9 @@
 /**
- * 暂停/设置菜单(M4)。DOM overlay,和 `Hud` 一样不往 canvas 里排文字。
+ * 暂停/设置菜单。DOM overlay,和 `Hud` 一样不往 canvas 里排文字。
  *
- * 按 Esc 打开/关闭,提供继续、重开本圈、换 seed 三个操作。**没有做成开局
- * 必须先点掉的启动画面**:实时模式的冒烟测试(`不带 test=1 时自行跑主循环`
- * 等,见 `tests/visual/smoke.spec.ts`)在页面 `painted` 之后立刻断言 `#readout`
- * 里能读到 `km/h`,零交互——加一块开局必须点掉的挡板会直接把这些测试和
- * 已经被人类看过、确认过的实时截图基准一起改掉。所以“开始/暂停/重开/seed
- * 输入框”这四件事在这一版里合成同一个 Esc 菜单:游戏照旧立刻可开,菜单只在
- * 玩家主动要暂停或换 seed 时才出现。**这是一个需要和人类核对的产品判断**,
- * 写在 docs/HANDOFF.md 里留给人类确认。
+ * 选赛道不在这里:「Change circuit」回到启动界面(`start/startScreen.ts`),那边有地球和明细。
+ * 原来的种子输入框和精选赛道按钮由人类要求去掉(「不需要写什么 seed 多少多少」)。
  */
-import { CURATED_TRACKS } from './curatedTracks';
 import { HUD_TUNING } from './tuning';
 
 export interface MenuAudioState {
@@ -20,7 +13,6 @@ export interface MenuAudioState {
 
 export class Menu {
   private readonly root: HTMLDivElement;
-  private readonly seedInput: HTMLInputElement;
   private readonly volumeInput: HTMLInputElement;
   private readonly lineButton: HTMLButtonElement;
   private readonly muteButton: HTMLButtonElement;
@@ -29,12 +21,11 @@ export class Menu {
 
   constructor(
     parent: HTMLElement,
-    currentSeed: number,
     audio: MenuAudioState,
     callbacks: {
       onResume: () => void;
       onRestart: () => void;
-      onChangeSeed: (seed: number) => void;
+      onChangeCircuit: () => void;
       onVolumeChange: (volume: number) => void;
       onToggleMute: () => void;
       onToggleDrivingLine: () => void;
@@ -65,53 +56,17 @@ export class Menu {
     restartButton.textContent = 'Restart race';
     restartButton.addEventListener('click', () => callbacks.onRestart());
 
-    const seedRow = document.createElement('form');
-    seedRow.className = 'menu-seed-row';
-
-    const seedLabel = document.createElement('label');
-    seedLabel.className = 'menu-seed-label';
-    seedLabel.textContent = 'TRACK SEED';
-    seedLabel.htmlFor = 'menu-seed-input';
-
-    this.seedInput = document.createElement('input');
-    this.seedInput.id = 'menu-seed-input';
-    this.seedInput.type = 'number';
-    this.seedInput.className = 'menu-seed-input';
-    this.seedInput.value = String(currentSeed);
-    this.seedInput.min = '0';
-    this.seedInput.step = '1';
-
-    const seedButton = document.createElement('button');
-    seedButton.type = 'submit';
-    seedButton.className = 'menu-button menu-button-small';
-    seedButton.textContent = 'Load';
-
-    seedRow.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const seed = Number.parseInt(this.seedInput.value, 10);
-      if (Number.isFinite(seed) && seed >= 0) {
-        callbacks.onChangeSeed(seed);
-      }
-    });
-
-    seedRow.append(seedLabel, this.seedInput, seedButton);
-
-    const curatedRow = document.createElement('div');
-    curatedRow.className = 'menu-curated-row';
-    for (const track of CURATED_TRACKS) {
-      const trackButton = document.createElement('button');
-      trackButton.type = 'button';
-      trackButton.className = 'menu-button menu-button-small menu-curated-button';
-      trackButton.textContent = track.name;
-      trackButton.addEventListener('click', () => callbacks.onChangeSeed(track.seed));
-      curatedRow.append(trackButton);
-    }
+    const circuitButton = document.createElement('button');
+    circuitButton.type = 'button';
+    circuitButton.className = 'menu-button menu-circuit-button';
+    circuitButton.textContent = 'Change circuit';
+    circuitButton.addEventListener('click', () => callbacks.onChangeCircuit());
 
     const volumeRow = document.createElement('div');
     volumeRow.className = 'menu-volume-row';
 
     const volumeLabel = document.createElement('label');
-    volumeLabel.className = 'menu-seed-label';
+    volumeLabel.className = 'menu-label';
     volumeLabel.textContent = 'VOLUME';
     volumeLabel.htmlFor = 'menu-volume-input';
 
@@ -154,11 +109,7 @@ export class Menu {
     help.className = 'menu-help';
     help.textContent = HUD_TUNING.controlsHelp;
 
-    const curatedLabel = document.createElement('p');
-    curatedLabel.className = 'menu-curated-label';
-    curatedLabel.textContent = 'FEATURED TRACKS';
-
-    card.append(title, resumeButton, restartButton, seedRow, curatedLabel, curatedRow, volumeRow, this.viewButton, this.lineButton, help);
+    card.append(title, resumeButton, restartButton, circuitButton, volumeRow, this.viewButton, this.lineButton, help);
     this.root.append(card);
     parent.append(this.root);
   }
