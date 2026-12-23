@@ -1,3 +1,4 @@
+import { buildingHash } from '../core/hash';
 import {
   BoxGeometry,
   BufferAttribute,
@@ -79,14 +80,6 @@ const GARAGE_HEIGHT = 5.6;
 /** 一个车库开间的宽度(米)。贴图按它平铺。 */
 const GARAGE_BAY = 6;
 
-/** 32 位整数哈希 → [0, 1)。给人群上色用,和世界生成的随机序列无关。 */
-function hash01(a: number, b: number, c: number): number {
-  let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
 export const CROWD_TEX_WIDTH = 1024;
 export const CROWD_TEX_HEIGHT = 512;
 /** 贴图横向几个座位(一个 0.5 米)、纵向几排。横向 16 米才重复一次。 */
@@ -121,15 +114,15 @@ export function crowdPixels(): Uint8Array {
   const rowHeight = CROWD_TEX_HEIGHT / CROWD_ROWS;
   for (let row = 0; row < CROWD_ROWS; row++) {
     for (let seat = 0; seat < CROWD_SEATS; seat++) {
-      const occupied = hash01(seat, row, 1) < 0.82;
-      const tone = hash01(seat, row, 2);
-      const light = 0.62 + hash01(seat, row, 4) * 0.45;
-      const shirt = CROWD_SHIRTS[Math.floor(hash01(seat, row, 3) * CROWD_SHIRTS.length)] ?? [120, 120, 120];
-      const dark = hash01(seat, row, 5);
-      const capped = hash01(seat, row, 6) < 0.25;
+      const occupied = buildingHash(seat, row, 1) < 0.82;
+      const tone = buildingHash(seat, row, 2);
+      const light = 0.62 + buildingHash(seat, row, 4) * 0.45;
+      const shirt = CROWD_SHIRTS[Math.floor(buildingHash(seat, row, 3) * CROWD_SHIRTS.length)] ?? [120, 120, 120];
+      const dark = buildingHash(seat, row, 5);
+      const capped = buildingHash(seat, row, 6) < 0.25;
       // 坐姿各不相同:左右歪一点、高矮差一点。
-      const lean = (hash01(seat, row, 7) - 0.5) * 0.16;
-      const tall = (hash01(seat, row, 8) - 0.5) * 0.06;
+      const lean = (buildingHash(seat, row, 7) - 0.5) * 0.16;
+      const tall = (buildingHash(seat, row, 8) - 0.5) * 0.06;
       for (let py = 0; py < rowHeight; py++) {
         for (let px = 0; px < seatWidth; px++) {
           const fx = (px + 0.5) / seatWidth - 0.5;

@@ -1614,7 +1614,7 @@ export const TIRE = {
  * / wheelRadius` 直接钳死轮速,车不是靠驱动力/阻力自然平衡出极速的。
  *
  * 60.3 让实测极速落在 248 km/h,参照 Alpine A110(2017 基础版)官方电子
- * 限速 250 km/h——2026-08 由人类要求做的现实校准,详见 `docs/CLAUDE.md`
+ * 限速 250 km/h——2026-08 由人类要求做的现实校准,详见 `CLAUDE.md`
  * 「现实参照」一节。**这是这一轮唯一零副作用的旋钮**:只钳轮速上限,不进
  * 任何抓地力/滑移率计算路径,drift-probe 的甩尾/打转数字改前改后逐位不变
  * (对照 `CAR.driveTorque` 的注释——那个旋钮就没这么干净)。
@@ -2745,17 +2745,6 @@ export const RIVAL_FLAGS: readonly string[] = ['de', 'jp', 'it', 'se', 'pt', 'cz
 export const GHOST = {
   /** 幽灵车身的不透明度。低到能一眼认出是幽灵,高到还能看清姿态。 */
   opacity: 0.35,
-} as const;
-
-/** 开始/暂停菜单(M4)的配色,和 `HUD_TUNING.colors` 同一套但单独放,菜单不依赖 HUD 存不存在。 */
-export const MENU_TUNING = {
-  colors: {
-    textPrimary: '#e8ecff',
-    textSecondary: '#94a3b8',
-    accent: '#38bdf8',
-    backgroundPanel: 'rgba(5, 8, 18, 0.86)',
-    borderPanel: 'rgba(255, 255, 255, 0.12)',
-  },
 } as const;
 
 export const MINIMAP_TUNING = {

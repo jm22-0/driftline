@@ -1,3 +1,4 @@
+import { plantHash } from '../core/hash';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -41,13 +42,6 @@ import { CORNER_STAND_DEPTH, CORNER_STAND_SETBACK, planTrackside } from './track
  * 树用 InstancedMesh,按区域分块;围栏整圈合并成两个网格。
  */
 
-function hash01(a: number, b: number, c: number): number {
-  let h = (a * 374761393 + b * 668265263 + c * 1442695041) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
 /** 平滑值噪声(0..1),格距 `cell` 米。用来把树聚成林子而不是均匀撒胡椒面。 */
 function groveNoise(x: number, z: number, cell: number): number {
   const gx = x / cell;
@@ -58,10 +52,10 @@ function groveNoise(x: number, z: number, cell: number): number {
   const fz = gz - iz;
   const sx = fx * fx * (3 - 2 * fx);
   const sz = fz * fz * (3 - 2 * fz);
-  const a = hash01(ix, iz, 3);
-  const b = hash01(ix + 1, iz, 3);
-  const c = hash01(ix, iz + 1, 3);
-  const d = hash01(ix + 1, iz + 1, 3);
+  const a = plantHash(ix, iz, 3);
+  const b = plantHash(ix + 1, iz, 3);
+  const c = plantHash(ix, iz + 1, 3);
+  const d = plantHash(ix + 1, iz + 1, 3);
   return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
 }
 
@@ -175,8 +169,8 @@ export function planTrees(
   const trees: TreeSpot[] = [];
   for (let gx = Math.floor((minX - TREE_MARGIN) / TREE_STEP); gx * TREE_STEP < maxX + TREE_MARGIN; gx++) {
     for (let gz = Math.floor((minZ - TREE_MARGIN) / TREE_STEP); gz * TREE_STEP < maxZ + TREE_MARGIN; gz++) {
-      const x = (gx + hash01(gx, gz, 1)) * TREE_STEP;
-      const z = (gz + hash01(gx, gz, 2)) * TREE_STEP;
+      const x = (gx + plantHash(gx, gz, 1)) * TREE_STEP;
+      const z = (gz + plantHash(gx, gz, 2)) * TREE_STEP;
       const d = track.at(x, z);
       const inBelt = d < wall + BELT_WIDTH;
       let keep: number;
@@ -187,8 +181,8 @@ export function planTrees(
         const grove = groveNoise(x, z, 90) * 0.75 + groveNoise(x, z, 23) * 0.25;
         keep = Math.min(0.75, (grove - flora.grove) * 3.2);
       }
-      if (hash01(gx, gz, 4) > keep) continue;
-      const scale = flora.scale * (0.7 + 0.6 * hash01(gx, gz, 5));
+      if (plantHash(gx, gz, 4) > keep) continue;
+      const scale = flora.scale * (0.7 + 0.6 * plantHash(gx, gz, 5));
       const crown = CROWN_RADIUS * scale;
       // 量的是到路面(含维修道)外缘的距离:维修道比中心线远得多,树冠会伸到上面去。
       if (d < wall + 40 && course.surfaceEdgeDistance(x, z) < crown + CROWN_CLEARANCE) continue;
@@ -201,7 +195,7 @@ export function planTrees(
         }
       }
       if (blocked) continue;
-      trees.push({ x, z, scale, conifer: hash01(gx, gz, 6) < flora.conifer, far: d > TrackDistance.REACH });
+      trees.push({ x, z, scale, conifer: plantHash(gx, gz, 6) < flora.conifer, far: d > TrackDistance.REACH });
     }
   }
   return trees;
@@ -222,16 +216,16 @@ export function leafClusterPixels(): Uint8Array {
   const c = LEAF_TEX / 2;
   for (let i = 0; i < 70; i++) {
     // 叶子越靠卡片中心越密,边缘稀疏,卡片本身的方形轮廓就看不出来。
-    const ang = hash01(i, 1, 21) * Math.PI * 2;
-    const rad = Math.sqrt(hash01(i, 2, 21)) * c * 0.82;
+    const ang = plantHash(i, 1, 21) * Math.PI * 2;
+    const rad = Math.sqrt(plantHash(i, 2, 21)) * c * 0.82;
     const lx = c + Math.cos(ang) * rad;
     const ly = c + Math.sin(ang) * rad;
-    const len = 7 + hash01(i, 3, 21) * 6;
+    const len = 7 + plantHash(i, 3, 21) * 6;
     const wid = len * 0.42;
-    const rot = hash01(i, 4, 21) * Math.PI;
+    const rot = plantHash(i, 4, 21) * Math.PI;
     const cr = Math.cos(rot);
     const sr = Math.sin(rot);
-    const tone = 0.7 + 0.5 * hash01(i, 5, 21);
+    const tone = 0.7 + 0.5 * plantHash(i, 5, 21);
     const r0 = Math.ceil(len);
     for (let y = Math.floor(ly - r0); y <= ly + r0; y++) {
       for (let x = Math.floor(lx - r0); x <= lx + r0; x++) {
@@ -369,9 +363,9 @@ class TreeBuilder {
 
 /** 随机朝向的一对正交半轴,长 `size`。 */
 function randomAxes(seed: number, size: number): [[number, number, number], [number, number, number]] {
-  const yaw = hash01(seed, 1, 31) * Math.PI * 2;
-  const tilt = (hash01(seed, 2, 31) - 0.5) * 1.6;
-  const roll = hash01(seed, 3, 31) * Math.PI;
+  const yaw = plantHash(seed, 1, 31) * Math.PI * 2;
+  const tilt = (plantHash(seed, 2, 31) - 0.5) * 1.6;
+  const roll = plantHash(seed, 3, 31) * Math.PI;
   const fx = Math.cos(tilt) * Math.sin(yaw);
   const fy = Math.sin(tilt);
   const fz = Math.cos(tilt) * Math.cos(yaw);
@@ -402,8 +396,8 @@ function coniferGeometry(leaf: readonly [number, number, number], far: boolean):
     const f = i / cards;
     const y = 2.4 + f * 8.4;
     const reach = (1 - f) * 2.7 + 0.35;
-    const ang = i * 2.399 + hash01(i, 0, 41);
-    const r = reach * (0.55 + 0.45 * hash01(i, 1, 41));
+    const ang = i * 2.399 + plantHash(i, 0, 41);
+    const r = reach * (0.55 + 0.45 * plantHash(i, 1, 41));
     const cx = Math.sin(ang) * r;
     const cz = Math.cos(ang) * r;
     // 针叶枝向外伸、稍下垂:卡片沿径向铺开,外沿压低。
@@ -437,9 +431,9 @@ function broadleafGeometry(leaf: readonly [number, number, number], far: boolean
     for (let i = 0; i < n; i++) {
       const seed = li * 50 + i;
       // 卡片中心在叶团椭球内,偏向表面:里面多了也看不见,只费三角形。
-      const u = hash01(seed, 4, 51) * Math.PI * 2;
-      const w = Math.acos(2 * hash01(seed, 5, 51) - 1);
-      const rr = lr * (0.55 + 0.45 * hash01(seed, 6, 51));
+      const u = plantHash(seed, 4, 51) * Math.PI * 2;
+      const w = Math.acos(2 * plantHash(seed, 5, 51) - 1);
+      const rr = lr * (0.55 + 0.45 * plantHash(seed, 6, 51));
       const px = lx + Math.sin(w) * Math.cos(u) * rr;
       const py = ly + Math.cos(w) * rr * 0.75;
       const pz = lz + Math.sin(w) * Math.sin(u) * rr;
@@ -534,14 +528,14 @@ function createTrees(
     chosen.forEach((s, i) => {
       // 埋下去 0.4 米:坡地上树根不能悬空。
       pos.set(s.x, course.groundHeightAt(s.x, s.z) - 0.4, s.z);
-      q.setFromAxisAngle(up, hash01(Math.round(s.x), Math.round(s.z), 9) * Math.PI * 2);
-      const squash = 0.85 + 0.3 * hash01(Math.round(s.x), Math.round(s.z), 10);
+      q.setFromAxisAngle(up, plantHash(Math.round(s.x), Math.round(s.z), 9) * Math.PI * 2);
+      const squash = 0.85 + 0.3 * plantHash(Math.round(s.x), Math.round(s.z), 10);
       scl.set(s.scale, s.scale * squash, s.scale);
       matrix.compose(pos, q, scl);
       mesh.setMatrixAt(i, matrix);
       // 每棵树明度和冷暖差一点:一片林子同一个绿是最假的。
-      const v = 0.8 + 0.4 * hash01(Math.round(s.x), Math.round(s.z), 11);
-      const warm = hash01(Math.round(s.x), Math.round(s.z), 12) - 0.5;
+      const v = 0.8 + 0.4 * plantHash(Math.round(s.x), Math.round(s.z), 11);
+      const warm = plantHash(Math.round(s.x), Math.round(s.z), 12) - 0.5;
       mesh.setColorAt(i, tint.setRGB(v * (1 + warm * 0.5), v, v * (0.95 - warm * 0.3)));
     });
     // 远处那圈在阴影贴图的范围之外,投了也看不见。

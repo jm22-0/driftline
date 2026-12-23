@@ -1,3 +1,4 @@
+import { buildingHash } from '../core/hash';
 import { BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, NoColorSpace } from 'three';
 import type { Course } from '../game/course';
 import type { PitLane } from '../game/pitLane';
@@ -19,13 +20,6 @@ import { GARAGE_DEPTH, GARAGE_SETBACK, tiledTexture } from './startFacilities';
  * 造型是方盒子 —— 建筑本来就是方盒子,这一类是程序化做得像的那一半。
  * 真实感靠立面贴图(按米铺,窗户尺寸在哪栋楼上都一样)和阴影。
  */
-
-function hash01(a: number, b: number, c: number): number {
-  let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
 
 /** 立面贴图一格代表的尺寸(米):一个开间宽、一层楼高。 */
 const BAY = 3.6;
@@ -74,7 +68,7 @@ export function officeFacade(): Facade {
   return facade((x, y, out) => {
     const v = y / TEX;
     // 墙:清水混凝土,带一点颗粒。
-    const grain = (hash01(x, y, 3) - 0.5) * 12;
+    const grain = (buildingHash(x, y, 3) - 0.5) * 12;
     out[0] = 168 + grain;
     out[1] = 165 + grain;
     out[2] = 158 + grain;
@@ -96,11 +90,11 @@ export function officeFacade(): Facade {
        * (第一版就是这样,远看黑白相间像斑马);取中灰蓝,天空反射才出得来。
        * 三块玻璃色调与粗糙度各差一点,免得整面墙是同一块镜子。
        */
-      const tint = 0.9 + 0.2 * hash01(pane, 0, 7);
+      const tint = 0.9 + 0.2 * buildingHash(pane, 0, 7);
       out[0] = 96 * tint;
       out[1] = 116 * tint;
       out[2] = 132 * tint;
-      out[3] = 0.05 + hash01(pane, 1, 7) * 0.06;
+      out[3] = 0.05 + buildingHash(pane, 1, 7) * 0.06;
       out[4] = 0.85;
     }
   });
@@ -262,12 +256,12 @@ export function planSurroundings(course: Course, pit: PitLane | null): Surroundi
         [0, back + 9],
         [1, back + 21],
       ] as const) {
-        if (hash01(i, lane, 7) < 0.22) continue;
+        if (buildingHash(i, lane, 7) < 0.22) continue;
         const truck: Box = {
           x: sample.x - sample.tangentZ * out,
           z: sample.z + sample.tangentX * out,
           // 车头朝向随机一半顺一半逆,真实围场就是这么乱停的。
-          yaw: yaw + (hash01(i, lane, 9) < 0.5 ? 0 : Math.PI),
+          yaw: yaw + (buildingHash(i, lane, 9) < 0.5 ? 0 : Math.PI),
           w: 2.5,
           d: 16.5,
           h: 4,
@@ -317,30 +311,30 @@ export function planSurroundings(course: Course, pit: PitLane | null): Surroundi
   for (let r = Math.round(clusterStride / 2); r < count; r += clusterStride) {
     const sample = samples[r];
     if (sample === undefined) continue;
-    const side: -1 | 1 = hash01(r, 0, 21) < 0.5 ? -1 : 1;
-    if (hash01(r, side, 22) < 0.1) continue;
-    const industrial = hash01(r, side, 23) < 0.55;
-    const out = course.outerHalfWidth + MIN_SETBACK + 20 + 50 * hash01(r, side, 24);
+    const side: -1 | 1 = buildingHash(r, 0, 21) < 0.5 ? -1 : 1;
+    if (buildingHash(r, side, 22) < 0.1) continue;
+    const industrial = buildingHash(r, side, 23) < 0.55;
+    const out = course.outerHalfWidth + MIN_SETBACK + 20 + 50 * buildingHash(r, side, 24);
     const cx = sample.x - sample.tangentZ * side * out;
     const cz = sample.z + sample.tangentX * side * out;
-    const yaw = Math.atan2(sample.tangentX, sample.tangentZ) + (hash01(r, side, 25) - 0.5) * 0.6;
+    const yaw = Math.atan2(sample.tangentX, sample.tangentZ) + (buildingHash(r, side, 25) - 0.5) * 0.6;
     const cos = Math.cos(yaw);
     const sin = Math.sin(yaw);
     // lx 沿片区朝向(大致顺着赛道),lz 往远离赛道的方向排。
-    const cols = 3 + Math.floor(3 * hash01(r, side, 26));
-    const rowsN = 1 + Math.floor(3 * hash01(r, side, 27));
+    const cols = 3 + Math.floor(3 * buildingHash(r, side, 26));
+    const rowsN = 1 + Math.floor(3 * buildingHash(r, side, 27));
     const pitch = industrial ? 42 : 30;
     for (let i = 0; i < cols; i++) {
       for (let j = 0; j < rowsN; j++) {
         const k = i * 7 + j;
-        if (hash01(r, k, 28) < 0.25) continue;
-        const office = industrial ? hash01(r, k, 29) < 0.2 : hash01(r, k, 29) < 0.8;
-        const w = office ? 14 + 14 * hash01(r, k, 30) : 22 + 16 * hash01(r, k, 30);
-        const d = office ? 12 + 8 * hash01(r, k, 31) : 16 + 14 * hash01(r, k, 31);
-        const h = office ? STOREY * (2 + Math.floor(5 * hash01(r, k, 32))) : 6 + 5 * hash01(r, k, 32);
+        if (buildingHash(r, k, 28) < 0.25) continue;
+        const office = industrial ? buildingHash(r, k, 29) < 0.2 : buildingHash(r, k, 29) < 0.8;
+        const w = office ? 14 + 14 * buildingHash(r, k, 30) : 22 + 16 * buildingHash(r, k, 30);
+        const d = office ? 12 + 8 * buildingHash(r, k, 31) : 16 + 14 * buildingHash(r, k, 31);
+        const h = office ? STOREY * (2 + Math.floor(5 * buildingHash(r, k, 32))) : 6 + 5 * buildingHash(r, k, 32);
         // 片区内的局部网格:沿赛道方向排列,带一点错位,不是完美棋盘。
-        const lx = (i - (cols - 1) / 2) * pitch + (hash01(r, k, 33) - 0.5) * 6;
-        const lz = j * pitch * side + (hash01(r, k, 34) - 0.5) * 6;
+        const lx = (i - (cols - 1) / 2) * pitch + (buildingHash(r, k, 33) - 0.5) * 6;
+        const lz = j * pitch * side + (buildingHash(r, k, 34) - 0.5) * 6;
         const box: Box = {
           x: cx + lx * sin - lz * sample.tangentZ,
           z: cz + lx * cos + lz * sample.tangentX,
@@ -371,7 +365,7 @@ function pushTruck(course: Course, box: Box, index: number, pos: number[], color
     [0.06, 0.16, 0.42],
     [0.72, 0.62, 0.12],
   ];
-  const livery = liveries[Math.floor(hash01(index, 3, 11) * liveries.length)] as readonly [number, number, number];
+  const livery = liveries[Math.floor(buildingHash(index, 3, 11) * liveries.length)] as readonly [number, number, number];
   const c = Math.cos(box.yaw);
   const s = Math.sin(box.yaw);
   const part = (offset: number, length: number, height: number, lift: number, color: readonly number[]): void => {
