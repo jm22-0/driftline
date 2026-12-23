@@ -1,31 +1,34 @@
 import { BufferAttribute, BufferGeometry, Color, LatheGeometry, Vector2 } from 'three';
 import { CAR } from '../game/tuning';
+import {
+  curve,
+  GROUND_Y,
+  HOLE,
+  type Line,
+  Part,
+  polygonField,
+  type Region,
+  type RingPoint,
+  shellGeometry,
+  type ShellPoint,
+} from './carShell';
+import { type CarStyle, FRONT, type Graphic, HALF_BASE, REAR } from './carStyles';
 
 /*
- * 车身造型(程序化,替代原先的 glTF 车模)。
+ * 车身造型(程序化)。
  *
  * 思路和真车油泥模型一样:**先定几条特征线,再让面从线上长出来**。
  *
- *   - 侧视:底线(含轮拱开口)、腰线 / 翼子板顶线、中线(机盖 → 风挡 → 车顶 → 尾)。
- *   - 俯视:每个 Z 站位的最大半宽。
- *   - 截面:用这几条线在当前站位的值,拼出一条半截面控制折线,再用 Catmull-Rom
- *     细分成平滑曲线;左右镜像成一圈。
+ *   - 车身是一根沿 Z 放样的管子,截面由中线高、肩线高、最大半宽拼出来。
+ *   - 车头车尾不是把管子切平,而是和一张弧面相交:俯视往两侧收圆,侧视照保险杠
+ *     的轮廓凹凸,交线再倒一圈圆角。真车的前脸就是这么一张包过去的面。
+ *   - 灯、格栅、车窗、缝线都是投影到车壳上的轮廓,由 `carShell.ts` 沿线切开。
  *
- * 所有站位共用同一套截面拓扑(同样多的点),所以整个车壳是**一张规则网格**:
- * 法线天然连续,面朝向由网格方向决定,不用逐面判断。
- *
- * 不同材质(车漆 / 黑色饰件 / 灯)不是另造零件,而是**同一张网格按面分组**
- * (`BufferGeometry.addGroup`)。分组边界落在网格线上,所以边缘是干净的,
- * 而且饰件和车漆之间没有缝 —— 外挂零件那种「贴上去」的感觉正是原来那版
- * 像玩具的主要原因之一。
- *
- * 局部坐标:+Z 车头,+X 车左,y = 0 是悬挂安装点,地面在 y = −suspensionRest。
- * 尺寸只借轻量中置跑车那一档的比例,不复制任何具体车型的造型特征或标识。
+ * 局部坐标:+Z 车头,+X 车左,y = 0 是悬挂安装点,地面在 `GROUND_Y`。
  */
 
-/** 地面高度(车身局部坐标)。 */
-export const GROUND_Y = -CAR.suspensionRest;
-/** 静止时的轮心高度。 */
+export { GROUND_Y, Part } from './carShell';
+
 /**
  * 画出来的轮胎半径,**比物理的 `CAR.wheelRadius`(0.34)小**。
  *
@@ -34,697 +37,482 @@ export const GROUND_Y = -CAR.suspensionRest;
  * 235/40R18 后,直径约 0.62–0.65 m。物理半径是验收过的手感参数,不动;只把
  * 画出来的轮子缩到真车尺寸,轮心按「接地点 + 画面半径」摆,轮子照样贴地。
  */
-export const VISUAL_WHEEL_R = 0.315;
+export const VISUAL_WHEEL_R = 0.325;
+/** 静止时的轮心高度。 */
 export const WHEEL_Y = VISUAL_WHEEL_R - CAR.suspensionRest;
-const HALF_BASE = CAR.wheelBase / 2;
 /** 轮拱开口半径:比轮胎大一圈,悬挂压到底时轮胎也不顶进车身。 */
-const ARCH_R = VISUAL_WHEEL_R + 0.045;
+const ARCH_R = VISUAL_WHEEL_R + 0.035;
+/** 轮拱内墙的横向位置。 */
+const ARCH_INNER = 0.62;
 
-/** 材质分组。顺序就是 `addGroup` 的 materialIndex。 */
-export const enum Part {
-  Paint = 0,
-  Trim = 1,
-  Lamp = 2,
-  TailLamp = 3,
-  Glass = 4,
-}
+const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+const smooth = (a: number, b: number, v: number): number => {
+  const t = clamp01((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
 
-/** 单调三次插值(Fritsch–Carlson):过控制点、不过冲。特征线不能有波纹。 */
-function curve(points: readonly (readonly [number, number])[]): (x: number) => number {
-  const n = points.length;
-  const xs = points.map((p) => p[0]);
-  const ys = points.map((p) => p[1]);
-  const d: number[] = [];
-  const m: number[] = [];
-  for (let i = 0; i < n - 1; i++) {
-    d.push(((ys[i + 1] as number) - (ys[i] as number)) / ((xs[i + 1] as number) - (xs[i] as number)));
-  }
-  m.push(d[0] as number);
-  for (let i = 1; i < n - 1; i++) {
-    const a = d[i - 1] as number;
-    const b = d[i] as number;
-    m.push(a * b <= 0 ? 0 : (2 * a * b) / (a + b));
-  }
-  m.push(d[n - 2] as number);
-  return (x: number): number => {
-    if (x <= (xs[0] as number)) return ys[0] as number;
-    if (x >= (xs[n - 1] as number)) return ys[n - 1] as number;
-    let i = 0;
-    while (x > (xs[i + 1] as number)) i++;
-    const x0 = xs[i] as number;
-    const h = (xs[i + 1] as number) - x0;
-    const t = (x - x0) / h;
-    const t2 = t * t;
-    const t3 = t2 * t;
-    return (
-      (2 * t3 - 3 * t2 + 1) * (ys[i] as number) +
-      (t3 - 2 * t2 + t) * h * (m[i] as number) +
-      (-2 * t3 + 3 * t2) * (ys[i + 1] as number) +
-      (t3 - t2) * h * (m[i + 1] as number)
-    );
-  };
-}
-
-const FRONT = CAR.bodyLength / 2;
-const REAR = -CAR.bodyLength / 2;
-
-/** 底板高度(不含轮拱)。离地约 0.13 m,头尾翘起才有接近角/离去角。 */
+/** 底板离地高度。 */
 const floorLine = curve([
-  [REAR, GROUND_Y + 0.26],
-  [REAR + 0.25, GROUND_Y + 0.18],
-  [REAR + 0.7, GROUND_Y + 0.14],
-  [FRONT - 0.6, GROUND_Y + 0.13],
-  [FRONT - 0.15, GROUND_Y + 0.16],
-  [FRONT, GROUND_Y + 0.25],
+  [REAR, 0.24],
+  [REAR + 0.5, 0.16],
+  [REAR + 0.9, 0.13],
+  [FRONT - 0.6, 0.12],
+  [FRONT, 0.13],
 ]);
 
-/** 中线高度:机盖压得很低(中置发动机,前面没东西),风挡根部之后让给座舱。 */
-const crownLine = curve([
-  [REAR, 0.36],
-  [REAR + 0.1, 0.41],
-  [REAR + 0.45, 0.43],
-  [-1.3, 0.43],
-  [0.85, 0.33],
-  [1.5, 0.23],
-  [FRONT - 0.2, 0.12],
-  [FRONT, 0.0],
-]);
+/** 俯视往两侧收圆多少:和物理的撞墙轮廓对得上(`CAR.wallOutline`)。 */
+const FRONT_PLAN = curve([[0, 0], [0.3, 0.01], [0.55, 0.05], [0.7, 0.13], [0.8, 0.25], [0.88, 0.43], [0.95, 0.73]]);
+const REAR_PLAN = curve([[0, 0], [0.45, 0.002], [0.65, 0.01], [0.78, 0.03], [0.85, 0.08], [0.93, 0.27]]);
 
-/** 翼子板顶高度:高过机盖,前后轮上方各鼓一个包 —— 跑车的「肩」。 */
-const shoulderLine = curve([
-  [REAR, 0.36],
-  [REAR + 0.12, 0.43],
-  [-HALF_BASE - 0.1, 0.48],
-  [-HALF_BASE + 0.45, 0.46],
-  [0.1, 0.37],
-  [HALF_BASE - 0.15, 0.39],
-  [HALF_BASE + 0.35, 0.29],
-  [FRONT - 0.15, 0.14],
-  [FRONT, 0.02],
-]);
+/** 一种车型的特征线,插好值的。高度都换算到车身局部坐标。造型函数都拿它当第一个参数。 */
+export class BodyShape {
+  /** 中线(机盖、尾盖)和肩线的高度。 */
+  readonly crown: (z: number) => number;
+  readonly shoulder: (z: number) => number;
+  readonly width: (z: number) => number;
+  /** 车顶线。 */
+  readonly roof: (z: number) => number;
+  readonly cabinWidth: (z: number) => number;
+  /** 座舱前后端。 */
+  readonly cabinFront: number;
+  readonly cabinRear: number;
+  private readonly nose: (h: number) => number;
+  private readonly tail: (h: number) => number;
 
-/** 半宽:轮拱处最宽(和轮胎外沿齐平),门槛处收腰,头尾收圆。 */
-const widthLine = curve([
-  [REAR, 0.82],
-  [REAR + 0.14, 0.92],
-  [-HALF_BASE, CAR.bodyWidth / 2 + 0.03],
-  [-0.55, 0.85],
-  [0.2, 0.84],
-  [HALF_BASE, CAR.bodyWidth / 2 + 0.02],
-  [FRONT - 0.3, 0.8],
-  [FRONT, 0.55],
-]);
-
-/** 轮拱开口在 z 处的上沿高度;不在轮拱范围内返回 −∞。 */
-function archTop(z: number): number {
-  let top = Number.NEGATIVE_INFINITY;
-  for (const wz of [HALF_BASE, -HALF_BASE]) {
-    const dz = z - wz;
-    if (Math.abs(dz) < ARCH_R) {
-      top = Math.max(top, WHEEL_Y + Math.sqrt(ARCH_R * ARCH_R - dz * dz));
-    }
+  constructor(readonly style: CarStyle) {
+    const lift = (line: Line): ((z: number) => number) => {
+      const f = curve(line);
+      return (z) => f(z) + GROUND_Y;
+    };
+    this.crown = lift(style.crown);
+    this.shoulder = lift(style.shoulder);
+    this.roof = lift(style.roof);
+    this.cabinWidth = curve(style.cabin);
+    // 轮拱处最宽(和轮胎外沿齐平),中间按车型收腰。
+    this.width = curve([
+      [REAR, 0.885],
+      [REAR + 0.3, 0.905],
+      [-HALF_BASE, CAR.bodyWidth / 2 + 0.025],
+      [-0.6, style.waist + 0.01],
+      [0.2, style.waist],
+      [HALF_BASE, CAR.bodyWidth / 2 + 0.008],
+      [FRONT - 0.3, 0.89],
+      [FRONT, 0.87],
+    ]);
+    this.nose = curve(style.nose);
+    this.tail = curve(style.tail);
+    this.cabinRear = (style.roof[0] as readonly [number, number])[0];
+    this.cabinFront = (style.roof[style.roof.length - 1] as readonly [number, number])[0];
   }
-  return top;
+
+  /** 车头弧面在 (x, y) 处的 z。 */
+  frontAt(x: number, y: number): number {
+    return FRONT - FRONT_PLAN(Math.abs(x)) - this.nose(y - GROUND_Y);
+  }
+
+  /** 车尾弧面在 (x, y) 处的 z。 */
+  rearAt(x: number, y: number): number {
+    return REAR + REAR_PLAN(Math.abs(x)) + this.tail(y - GROUND_Y);
+  }
 }
 
 /** Catmull-Rom 细分一条折线,每段 `per` 个点(含起点,末段另含终点)。 */
-function smoothPolyline(ctrl: readonly Vector2[], per: number, out: Vector2[]): void {
-  out.length = 0;
+function smoothPolyline(ctrl: readonly Vector2[], per: number): Vector2[] {
+  const out: Vector2[] = [];
   for (let i = 0; i < ctrl.length - 1; i++) {
     const p0 = ctrl[Math.max(0, i - 1)] as Vector2;
     const p1 = ctrl[i] as Vector2;
     const p2 = ctrl[i + 1] as Vector2;
     const p3 = ctrl[Math.min(ctrl.length - 1, i + 2)] as Vector2;
+    // 向心参数化:控制点疏密差得多时,均匀参数化会在拐角处打结。
+    const k1 = Math.sqrt(p0.distanceTo(p1)) || 1e-3;
+    const k2 = Math.sqrt(p1.distanceTo(p2)) || 1e-3;
+    const k3 = Math.sqrt(p2.distanceTo(p3)) || 1e-3;
+    const tangent = (a: number, b: number, c: number, d: number, in1: boolean): number =>
+      in1
+        ? (i === 0 ? c - b : ((b - a) / k1 - (c - a) / (k1 + k2) + (c - b) / k2) * k2)
+        : (i === ctrl.length - 2 ? c - b : ((c - b) / k2 - (d - b) / (k2 + k3) + (d - c) / k3) * k2);
+    const m1x = tangent(p0.x, p1.x, p2.x, p3.x, true);
+    const m1y = tangent(p0.y, p1.y, p2.y, p3.y, true);
+    const m2x = tangent(p0.x, p1.x, p2.x, p3.x, false);
+    const m2y = tangent(p0.y, p1.y, p2.y, p3.y, false);
     for (let s = 0; s < per; s++) {
       const t = s / per;
       const t2 = t * t;
       const t3 = t2 * t;
-      out.push(
-        new Vector2(
-          0.5 *
-            (2 * p1.x +
-              (-p0.x + p2.x) * t +
-              (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
-              (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
-          0.5 *
-            (2 * p1.y +
-              (-p0.y + p2.y) * t +
-              (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
-              (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
-        ),
-      );
+      const a = 2 * t3 - 3 * t2 + 1;
+      const b = t3 - 2 * t2 + t;
+      const c = -2 * t3 + 3 * t2;
+      const d = t3 - t2;
+      out.push(new Vector2(a * p1.x + b * m1x + c * p2.x + d * m2x, a * p1.y + b * m1y + c * p2.y + d * m2y));
     }
   }
   out.push((ctrl[ctrl.length - 1] as Vector2).clone());
+  return out;
 }
 
-/**
- * 规则网格 → 带分组的 BufferGeometry。
- *
- * `rings[i]` 是第 i 个站位(Z 从后到前递增)的一圈点,圈内顺序从底部中线出发、
- * 先走 +X 侧再回来(从 +Z 看逆时针)。这个约定定死了面朝向:三角形
- * (i,k)→(i,k+1)→(i+1,k) 的法线 = 切向 × (+Z) = 朝外。
- *
- * `classify` 按面重心决定材质组。
- */
-function gridGeometry(
-  rings: readonly (readonly [number, number, number])[][],
-  capEnds: boolean,
-  classify: (cell: Cell) => Part,
-): BufferGeometry {
-  const ringSize = (rings[0] as readonly unknown[]).length;
-  const halfLast = ringSize / 2;
-  const positions: number[] = [];
-  for (const ring of rings) {
-    for (const p of ring) positions.push(p[0], p[1], p[2]);
-  }
-  const groups: number[][] = [[], [], [], [], []];
-  const cell: Cell = { x: 0, y: 0, z: 0, ny: 0, h: 0 };
-  const P = (v: number, c: number): number => positions[v * 3 + c] as number;
-  /**
-   * 按**四边形**分组,不按三角形:按三角形分,分组边界会沿对角线走成锯齿。
-   * `h` 是这一格在半截面上的序号(镜像侧折回来),分组边界于是落在网格线上。
-   */
-  const quad = (a: number, b: number, c: number, d: number, h: number): void => {
-    cell.x = (P(a, 0) + P(b, 0) + P(c, 0) + P(d, 0)) / 4;
-    cell.y = (P(a, 1) + P(b, 1) + P(c, 1) + P(d, 1)) / 4;
-    cell.z = (P(a, 2) + P(b, 2) + P(c, 2) + P(d, 2)) / 4;
-    const ux = P(b, 0) - P(a, 0);
-    const uy = P(b, 1) - P(a, 1);
-    const uz = P(b, 2) - P(a, 2);
-    const vx = P(c, 0) - P(a, 0);
-    const vy = P(c, 1) - P(a, 1);
-    const vz = P(c, 2) - P(a, 2);
-    const nx = uy * vz - uz * vy;
-    const ny = uz * vx - ux * vz;
-    const nz = ux * vy - uy * vx;
-    cell.ny = ny / (Math.hypot(nx, ny, nz) || 1);
-    cell.h = h;
-    const g = groups[classify(cell)] as number[];
-    g.push(a, b, c, b, d, c);
-  };
-  for (let i = 0; i + 1 < rings.length; i++) {
-    for (let k = 0; k < ringSize; k++) {
-      const k2 = (k + 1) % ringSize;
-      const h = k < halfLast ? k + 0.5 : ringSize - k - 0.5;
-      quad(i * ringSize + k, i * ringSize + k2, (i + 1) * ringSize + k, (i + 1) * ringSize + k2, h);
-    }
-  }
-  if (capEnds) {
-    for (const [ri, sign] of [
-      [0, -1],
-      [rings.length - 1, 1],
-    ] as const) {
-      const ring = rings[ri] as readonly (readonly [number, number, number])[];
-      let sx = 0;
-      let sy = 0;
-      let sz = 0;
-      for (const p of ring) {
-        sx += p[0];
-        sy += p[1];
-        sz += p[2];
-      }
-      const center = positions.length / 3;
-      positions.push(sx / ringSize, sy / ringSize, sz / ringSize);
-      for (let k = 0; k < ringSize; k++) {
-        const a = ri * ringSize + k;
-        const b = ri * ringSize + ((k + 1) % ringSize);
-        cell.x = P(a, 0);
-        cell.y = (P(a, 1) + P(b, 1) + sy / ringSize) / 3;
-        cell.z = P(a, 2);
-        cell.ny = 0;
-        cell.h = -1;
-        const g = groups[classify(cell)] as number[];
-        if (sign > 0) g.push(center, a, b);
-        else g.push(center, b, a);
-      }
-    }
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-  // uv 按米(沿车长,高度 + 横向):只给车漆颗粒、塑料皮纹这类各向同性的
-  // 细节贴图用,不需要展开得精确。
-  const uvs = new Float32Array((positions.length / 3) * 2);
-  for (let i = 0; i < positions.length / 3; i++) {
-    uvs[i * 2] = positions[i * 3 + 2] ?? 0;
-    uvs[i * 2 + 1] = (positions[i * 3 + 1] ?? 0) + Math.abs(positions[i * 3] ?? 0);
-  }
-  geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
-  const index: number[] = [];
-  groups.forEach((g, material) => {
-    if (g.length > 0) geometry.addGroup(index.length, g.length, material);
-    for (const v of g) index.push(v);
-  });
-  geometry.setIndex(index);
-  geometry.computeVertexNormals();
-  return geometry;
-}
+const SECTION_PER = 4;
 
-/** 分组判定拿到的一格:重心、面法线 y 分量、半截面序号(端盖为 −1)。 */
-interface Cell {
-  x: number;
-  y: number;
-  z: number;
-  ny: number;
-  h: number;
+/** 下车身在 z 处的半截面(+X 一侧),从底部中线到顶部中线。 */
+function bodyHalfSection(shape: BodyShape, z: number): Vector2[] {
+  const { bulge, tuck } = shape.style.side;
+  const w = shape.width(z);
+  const floor = floorLine(z) + GROUND_Y;
+  const crown = shape.crown(z);
+  const belt = shape.shoulder(z);
+  // 最宽处在前后轮之间稍低(门板下半内收),过轮拱时跟着翼子板。
+  const wide = Math.min(bulge + GROUND_Y, belt - 0.12);
+  const rise = belt - wide;
+  return smoothPolyline(
+    [
+      new Vector2(0, floor),
+      new Vector2(w - 0.2, floor),
+      new Vector2(w - 0.085, floor + 0.012),
+      new Vector2(w - 0.05, floor + 0.07),
+      new Vector2(w - 0.022, floor + (wide - floor) * 0.6),
+      new Vector2(w, wide),
+      new Vector2(w - tuck * 0.32, wide + rise * 0.62),
+      new Vector2(w - tuck * 0.75, belt - 0.018),
+      new Vector2(w - tuck - 0.06, belt),
+      new Vector2(w - tuck - 0.2, belt + (crown - belt) * 0.35),
+      new Vector2(w * 0.35, crown - 0.004),
+      new Vector2(0, crown),
+    ],
+    SECTION_PER,
+  );
 }
 
 /** 半截面 → 整圈(镜像),去掉中线上重复的两个点。 */
-function mirrorRing(half: readonly Vector2[], z: number): [number, number, number][] {
-  const ring: [number, number, number][] = [];
-  for (const p of half) ring.push([p.x, p.y, z]);
+function mirrorRing(half: readonly RingPoint[]): RingPoint[] {
+  const ring = [...half];
   for (let i = half.length - 2; i >= 1; i--) {
-    const p = half[i] as Vector2;
-    ring.push([-p.x, p.y, z]);
+    const p = half[i] as RingPoint;
+    ring.push([-p[0], p[1], p[2]]);
   }
   return ring;
 }
 
-// 144 站:96 站时肩棱和车头圆角上的高光会一段段折,近看是多边形。
-const BODY_STATIONS = 144;
-const SECTION_PER = 4;
-
-/**
- * 下车身(腰线以下的整个钣金壳,含轮拱开口)。
- *
- * 轮拱开口的做法:轮拱范围内把截面底线抬到拱顶。于是那几个站位的截面只剩
- * 拱顶以上的一层翼子板,侧视就是一个干净的半圆开口。拱内用 `createArchLiners`
- * 的黑色内衬挡住,不会看穿车身。
- */
-export function createBodyGeometry(): BufferGeometry {
-  const rings: [number, number, number][][] = [];
-  const half: Vector2[] = [];
-  for (let i = 0; i <= BODY_STATIONS; i++) {
-    // 头尾加密:曲率集中在两端。
-    const u = i / BODY_STATIONS;
-    const z = REAR + (FRONT - REAR) * (0.5 - 0.5 * Math.cos(Math.PI * u));
-    bodyHalfSection(z, half);
-    rings.push(mirrorRing(half, z));
-  }
-  return gridGeometry(rings, true, classifyBody);
-}
-
-const sectionCtrl: Vector2[] = [];
-
-/** 下车身在 z 处的半截面(+X 一侧),从底部中线到顶部中线。 */
-function bodyHalfSection(z: number, out: Vector2[]): void {
-  const w = widthLine(z);
-  const floor = floorLine(z);
-  const bottom = Math.max(floor, archTop(z));
-  const crown = crownLine(z);
-  const shoulder = Math.max(shoulderLine(z), bottom + 0.05);
-  const top = Math.min(crown, shoulder);
-  // 门槛内收:真车的侧裙比翼子板窄一截,下半身才有体积感。
-  const sill = w - 0.07;
-  const belly = bottom + (shoulder - bottom) * 0.42;
-  sectionCtrl.length = 0;
-  sectionCtrl.push(
-    new Vector2(0, bottom),
-    new Vector2(sill * 0.55, bottom),
-    new Vector2(sill - 0.02, bottom),
-    new Vector2(sill, bottom + 0.035),
-    new Vector2(w - 0.03, belly),
-    new Vector2(w - 0.012, shoulder - 0.05),
-    new Vector2(w - 0.04, shoulder - 0.01),
-    new Vector2(w - 0.14, shoulder),
-    new Vector2(w * 0.5, top + (shoulder - top) * 0.25),
-    new Vector2(0, top),
-  );
-  smoothPolyline(sectionCtrl, SECTION_PER, out);
-}
-
-const surfHalf: Vector2[] = [];
-
-/** 车身表面上 (z, h) 处的点(+X 一侧);h 是半截面序号,可以是小数。 */
-export function bodySurfacePoint(z: number, h: number, out: [number, number, number]): void {
-  bodyHalfSection(z, surfHalf);
-  const i = Math.max(0, Math.min(surfHalf.length - 2, Math.floor(h)));
-  const t = h - i;
-  const a = surfHalf[i] as Vector2;
-  const b = surfHalf[i + 1] as Vector2;
-  out[0] = a.x + (b.x - a.x) * t;
-  out[1] = a.y + (b.y - a.y) * t;
-  out[2] = z;
-}
-
-/**
- * 贴着车身表面走的一条细带:缝线、日行灯、门把手都用它。
- *
- * 缝线做不成网格分组 —— 车身网格一格五六厘米,真车的缝是几毫米。所以单独
- * 造一条沿表面、离开 `lift` 的细带。`path` 是 (z, h) 点列;`side` 为 −1 时
- * 镜像到车右侧。
- */
-export function bodyStrip(
-  path: readonly (readonly [number, number])[],
-  width: number,
-  lift: number,
-  sides: readonly (1 | -1)[] = [1, -1],
-): BufferGeometry {
-  const positions: number[] = [];
-  const index: number[] = [];
-  const p = [0, 0, 0] as [number, number, number];
-  const pz = [0, 0, 0] as [number, number, number];
-  const ph = [0, 0, 0] as [number, number, number];
-  for (const sx of sides) {
-    const base = positions.length / 3;
-    for (let i = 0; i < path.length; i++) {
-      const [z, h] = path[i] as readonly [number, number];
-      bodySurfacePoint(z, h, p);
-      bodySurfacePoint(z + 0.004, h, pz);
-      bodySurfacePoint(z, h + 0.05, ph);
-      // 表面法线 = 沿截面方向 × 沿 Z 方向(+X 侧朝外)。
-      const ax = ph[0] - p[0];
-      const ay = ph[1] - p[1];
-      const az = ph[2] - p[2];
-      const bx = pz[0] - p[0];
-      const by = pz[1] - p[1];
-      const bz = pz[2] - p[2];
-      let nx = ay * bz - az * by;
-      let ny = az * bx - ax * bz;
-      let nz = ax * by - ay * bx;
-      const nl = Math.hypot(nx, ny, nz) || 1;
-      nx /= nl;
-      ny /= nl;
-      nz /= nl;
-      // 沿路径的切向。
-      const [z0, h0] = path[Math.max(0, i - 1)] as readonly [number, number];
-      const [z1, h1] = path[Math.min(path.length - 1, i + 1)] as readonly [number, number];
-      bodySurfacePoint(z0, h0, pz);
-      bodySurfacePoint(z1, h1, ph);
-      let tx = ph[0] - pz[0];
-      let ty = ph[1] - pz[1];
-      let tz = ph[2] - pz[2];
-      const tl = Math.hypot(tx, ty, tz) || 1;
-      tx /= tl;
-      ty /= tl;
-      tz /= tl;
-      // 带宽方向 = 法线 × 切向。
-      const wx = ny * tz - nz * ty;
-      const wy = nz * tx - nx * tz;
-      const wz = nx * ty - ny * tx;
-      for (const sgn of [-1, 1]) {
-        const x = p[0] + nx * lift + wx * sgn * width * 0.5;
-        positions.push(sx * x, p[1] + ny * lift + wy * sgn * width * 0.5, p[2] + nz * lift + wz * sgn * width * 0.5);
-      }
-    }
-    for (let i = 0; i + 1 < path.length; i++) {
-      const a = base + i * 2;
-      // 两面都画:细带朝向随路径方向变,逐条核绕序不值。
-      index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2, a, a + 2, a + 1, a + 1, a + 2, a + 3);
-    }
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-  g.setIndex(index);
-  g.computeVertexNormals();
-  return g;
-}
-
-/**
- * 贴着车身表面的一块面片:z 从 z0 到 z1,每个 z 上 h 从 `lo(z)` 到 `hi(z)`,
- * 沿法线抬起 `lift`。灯组、进气格栅这类「镶在车身里」的零件用它 —— 和车身
- * 同一个曲面,只是抬高几毫米,没有外挂零件那种平板贴上去的感觉。
- *
- * uv 按米:u = 沿车长,v = 沿截面弧长,格栅贴图可以直接按物理尺寸铺。
- */
-export function bodyPatch(
-  z0: number,
-  z1: number,
-  lo: (z: number) => number,
-  hi: (z: number) => number,
-  lift: number,
-  nz = 24,
-  nh = 8,
-  sides: readonly (1 | -1)[] = [1, -1],
-): BufferGeometry {
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const index: number[] = [];
-  const p = [0, 0, 0] as [number, number, number];
-  const pz = [0, 0, 0] as [number, number, number];
-  const ph = [0, 0, 0] as [number, number, number];
-  for (const sx of sides) {
-    const base = positions.length / 3;
-    for (let i = 0; i <= nz; i++) {
-      const z = z0 + ((z1 - z0) * i) / nz;
-      const a = lo(z);
-      const b = hi(z);
-      let arc = 0;
-      let px = 0;
-      let py = 0;
-      for (let j = 0; j <= nh; j++) {
-        const h = a + ((b - a) * j) / nh;
-        bodySurfacePoint(z, h, p);
-        bodySurfacePoint(z + 0.004, h, pz);
-        bodySurfacePoint(z, h + 0.05, ph);
-        const ax = ph[0] - p[0];
-        const ay = ph[1] - p[1];
-        const az = ph[2] - p[2];
-        const bx = pz[0] - p[0];
-        const by = pz[1] - p[1];
-        const bz = pz[2] - p[2];
-        let nx = ay * bz - az * by;
-        let ny = az * bx - ax * bz;
-        let nzz = ax * by - ay * bx;
-        const nl = Math.hypot(nx, ny, nzz) || 1;
-        nx /= nl;
-        ny /= nl;
-        nzz /= nl;
-        if (j > 0) arc += Math.hypot(p[0] - px, p[1] - py);
-        px = p[0];
-        py = p[1];
-        positions.push(sx * (p[0] + nx * lift), p[1] + ny * lift, p[2] + nzz * lift);
-        uvs.push(z, arc);
-      }
-    }
-    const row = nh + 1;
-    for (let i = 0; i < nz; i++) {
-      for (let j = 0; j < nh; j++) {
-        const a = base + i * row + j;
-        const b = a + row;
-        // +X 一侧 (a, b, a+1) 朝外;镜像到 −X 后绕序翻转。
-        if (sx > 0) index.push(a, a + 1, b, a + 1, b + 1, b);
-        else index.push(a, b, a + 1, a + 1, b, b + 1);
-      }
-    }
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-  g.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
-  g.setIndex(index);
-  g.computeVertexNormals();
-  return g;
-}
-
-/** 前灯组的 h 中线(随 z 斜向上走),和 `headlightPath` 同一条线。 */
-export function headlightCentre(z: number): number {
-  const t = (z - (FRONT - 0.5)) / 0.44;
-  return 21 + t * 4 + 2;
-}
-export const HEADLIGHT_Z: readonly [number, number] = [FRONT - 0.5 + 0.44 * 0.03, FRONT - 0.5 + 0.44 * 0.97];
-
-/** 车头端面的轮廓(整圈,车身局部 x/y),给前格栅板取形。 */
-export function frontCapOutline(): Vector2[] {
-  const half: Vector2[] = [];
-  bodyHalfSection(FRONT, half);
-  const out = half.map((p) => p.clone());
-  for (let i = half.length - 2; i >= 1; i--) {
-    const p = half[i] as Vector2;
-    out.push(new Vector2(-p.x, p.y));
-  }
-  return out;
-}
-
-/**
- * 座舱内部的落位参照:座椅、仪表台都坐在腰线(crown)以下一点。
- * 玻璃改成半透明之后,看进去必须有东西,否则是车壳内壁和地面。
- */
-export function cabinFloorY(z: number): number {
-  // 跑车座舱地板几乎贴地(离地 ~0.2 m),腰线下 0.2 m 会让座椅从车顶戳出去。
-  return Math.min(GROUND_Y + 0.22, crownLine(z) - 0.2);
-}
-
-/** 侧进气口的范围(和 `classifyBody` 的侧进气口分组同一块)。 */
-export const SIDE_INTAKE = {
-  z0: -HALF_BASE + ARCH_R + 0.1,
-  z1: -0.52,
-  hLo: 15.2,
-  hHi: 19.8,
-} as const;
-/** 前进气口(车头下半部)。 */
-export const FRONT_INTAKE = {
-  z0: FRONT - 0.19,
-  z1: FRONT - 0.015,
-  hLo: 12.3,
-  hHi: 18.7,
-} as const;
-
-/** 前灯带下沿的日行灯路径,跟 `classifyBody` 里的前灯分组同一条斜线。 */
-export function daytimeLightPath(): [number, number][] {
-  const out: [number, number][] = [];
-  for (let i = 0; i <= 20; i++) {
-    const t = 0.08 + 0.84 * (i / 20);
-    out.push([FRONT - 0.5 + 0.44 * t, 21 + t * 4 + 0.7]);
-  }
-  return out;
-}
-
-/**
- * 前灯罩路径:车头两角肩棱上一条斜长的灯带。用细带而不是网格分组 ——
- * 分组的边界会沿网格走出台阶,灯是人眼最先看的地方,台阶藏不住。
- */
-export function headlightPath(): [number, number][] {
-  const out: [number, number][] = [];
-  for (let i = 0; i <= 20; i++) {
-    const t = 0.04 + 0.92 * (i / 20);
-    out.push([FRONT - 0.5 + 0.44 * t, 21 + t * 4 + 2]);
-  }
-  return out;
-}
-
-/** 前灯里两颗透镜的位置 (z, h)。 */
-export const HEADLIGHT_LENSES: readonly (readonly [number, number])[] = [
-  [FRONT - 0.36, 21 + (0.14 / 0.44) * 4 + 2.3],
-  [FRONT - 0.24, 21 + (0.26 / 0.44) * 4 + 2.3],
-];
-
-/** 门缝、机盖缝、发动机盖缝:一组 (z, h) 折线,细分后交给 `bodyStrip`。 */
-export function panelSeamPaths(): (readonly [number, number])[][] {
-  const line = (z0: number, h0: number, z1: number, h1: number, n = 24): [number, number][] => {
-    const out: [number, number][] = [];
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      out.push([z0 + (z1 - z0) * t, h0 + (h1 - h0) * t]);
-    }
-    return out;
-  };
-  const doorFront = HALF_BASE - ARCH_R - 0.06;
-  const doorRear = -0.42;
-  return [
-    // 车门前后缝(微微后倾)和下缝。
-    line(doorFront, 13.2, doorFront - 0.05, 27.5),
-    line(doorRear, 13.2, doorRear + 0.04, 27.5),
-    line(doorFront, 13.2, doorRear, 13.2, 32),
-    // 前机盖:两条纵缝沿肩棱内侧,一条横缝在风挡根部前。
-    line(FRONT - 0.12, 30.5, 0.98, 31.2),
-    line(0.98, 31.2, 0.98, 36),
-    // 发动机盖:座舱后、尾板前的一块。
-    line(-1.6, 31.5, -2.0, 31.5),
-    line(-2.0, 31.5, -2.0, 36),
-  ];
-}
-
-/*
- * 下车身半截面的序号段(每段 SECTION_PER = 4 格,对应 createBodyGeometry 的控制点):
- *   0–8 底板,8–12 门槛下角,12–16 侧裙 → 腰,16–20 腰 → 肩下,
- *   20–28 肩棱,28–32 肩 → 机盖,32–36 机盖 / 尾盖中段。
- */
-function classifyBody(c: Cell): Part {
-  const { y, z, h } = c;
-  if (h < 0) {
-    // 端盖:车头那一小块是进气口;车尾是一整块平的尾板(Kamm 尾),
-    // 尾灯和扩散器另做零件贴在上面(`createRearDetails`)。
-    return z > 0 ? Part.Trim : Part.Paint;
-  }
-  // 底板和门槛下角。
-  if (h < 12) return Part.Trim;
-  // 前进气口:车头下半部。
-  if (z > FRONT - 0.2 && h < 19) return Part.Trim;
-  // 侧裙:门槛上一条黑色饰板,把车身视觉上抬高、压低重心感。
-  if (h < 13 && z > -HALF_BASE + ARCH_R && z < HALF_BASE - ARCH_R) return Part.Trim;
-  // 侧进气口:门后、后轮前,中置发动机车的标志。前缘斜、后缘直。
-  if (h > 15 && h < 20 && z < -0.5 && z > -HALF_BASE + ARCH_R + 0.08) return Part.Trim;
-  // 车尾下半部绕到侧面的扩散器边。
-  if (z < REAR + 0.1 && h < 16) return Part.Trim;
-  void y;
-  return Part.Paint;
-}
-
-/** 座舱的站位范围:风挡根部 → 车尾溜背收尾。 */
-const CABIN_FRONT = 0.95;
-const CABIN_REAR = -1.55;
-export const CABIN_SPAN = { front: CABIN_FRONT, rear: CABIN_REAR } as const;
-
-/** 车顶高度:车高约 1.2 m(地面以上),最高点在轴距中点稍后。 */
-const roofLine = curve([
-  [CABIN_REAR, crownLine(CABIN_REAR) + 0.005],
-  [-1.15, 0.65],
-  [-0.65, 0.78],
-  [-0.15, 0.81],
-  [0.25, 0.75],
-  [CABIN_FRONT, crownLine(CABIN_FRONT) + 0.005],
-]);
-
-/**
- * 座舱(玻璃 + 车顶 + 立柱),一张网格按面分组。
- *
- * 侧窗有明显的内倾(tumblehome):车顶比腰线窄 30 cm 以上。直上直下的座舱
- * 是「面包车」的感觉,跑车的座舱是收在肩膀里面的一个水滴。
- */
-export function createCabinGeometry(): BufferGeometry {
-  const rings: [number, number, number][][] = [];
-  const ctrl: Vector2[] = [];
-  const half: Vector2[] = [];
-  const stations = 48;
-  for (let i = 0; i <= stations; i++) {
-    const u = i / stations;
-    const z = CABIN_REAR + (CABIN_FRONT - CABIN_REAR) * u;
-    const base = crownLine(z) - 0.02;
-    const roof = Math.max(base + 0.01, roofLine(z));
-    const h = roof - base;
-    // 座舱半宽:中段最宽,两端收成水滴。
-    const taper = Math.sin(Math.PI * Math.min(1, Math.max(0, u * 1.05)));
-    const wBase = 0.42 + 0.3 * Math.pow(taper, 0.45);
-    const wRoof = wBase - 0.05 - 0.17 * Math.min(1, h / 0.4);
-    ctrl.length = 0;
-    ctrl.push(
-      new Vector2(0, base),
-      new Vector2(wBase * 0.6, base),
-      new Vector2(wBase, base),
-      new Vector2(wBase - 0.05 * h, base + 0.45 * h),
-      new Vector2(wRoof + 0.015, roof - 0.022 * Math.min(1, h * 6)),
-      new Vector2(wRoof * 0.75, roof),
-      new Vector2(0, roof),
-    );
-    smoothPolyline(ctrl, SECTION_PER, half);
-    rings.push(mirrorRing(half, z));
-  }
-  /*
-   * 座舱半截面序号:0–8 底(埋在车身里),8–12 侧窗下半,12–16 侧窗上半,
-   * 16–20 车顶边,20–24 车顶。
-   */
-  return gridGeometry(rings, false, (c) => {
-    const { z, h } = c;
-    if (h < 8) return Part.Trim;
-    /*
-     * 每块玻璃四周留一圈黑色胶条/陶瓷黑边(Trim):真车玻璃和车漆之间从来
-     * 不是直接相接,没有这圈黑边,玻璃读起来像贴在壳子上的一块深色贴纸。
-     */
-    // 风挡:前段整片,两侧留 A 柱。
-    if (z > 0.28) {
-      if (h <= 11.5) return Part.Paint;
-      return h < 12.3 || z < 0.33 ? Part.Trim : Part.Glass;
-    }
-    // 侧窗:前后各留立柱。
-    const sideLow = -1.0 + (h - 8) * 0.02;
-    if (h > 8.5 && h < 16 && z < 0.2 && z > sideLow) {
-      return h < 9.1 || h > 15.3 || z > 0.15 || z < sideLow + 0.05 ? Part.Trim : Part.Glass;
-    }
-    // 后窗:溜背上一块窄的。
-    if (z < -0.95 && z > -1.42 && h > 18) {
-      return z > -0.99 || z < -1.38 || h < 18.7 ? Part.Trim : Part.Glass;
-    }
-    return Part.Paint;
+/** 截面往里缩 `d`(沿截面自己的法线),给两端倒圆角用。 */
+function inset(half: readonly Vector2[], d: number): Vector2[] {
+  return half.map((p, i) => {
+    const a = half[Math.max(0, i - 1)] as Vector2;
+    const b = half[Math.min(half.length - 1, i + 1)] as Vector2;
+    const tx = b.x - a.x;
+    const ty = b.y - a.y;
+    const l = Math.hypot(tx, ty) || 1;
+    // 从底部逆时针走,里侧在行进方向左边。
+    return new Vector2(Math.max(0, p.x - (ty / l) * d), p.y + (tx / l) * d);
   });
 }
 
-/** 尾板(车身后端盖)的范围,尾灯和扩散器贴在上面。 */
-export const REAR_PANEL = {
-  z: REAR,
-  halfWidth: 0.78,
-  yBottom: GROUND_Y + 0.26,
-  yTop: 0.36,
-} as const;
+const BODY_STATIONS = 62;
+/** 两端弧面那一段的站位数。 */
+const END_STATIONS = 22;
+/** 从离端面这么远开始,站位往弧面上靠。翼子板上沿的弧面能退到轮心附近,短了够不着。 */
+const END_REACH = 0.86;
+const FILLET = 0.045;
+const FILLET_RINGS = 5;
+const CAP_RINGS = 11;
+
+/**
+ * 端头一段的站位曲线:第 k 个截面点从 `from` 走到弧面(扣掉倒角)。
+ *
+ * 弧面两侧比中间靠后几十厘米,同一圈上的点 z 不同;高度要按**这个点自己的 z** 取,
+ * 不然翼子板会跟着站位被拽低,轮拱从上面顶出来。`t` 是 0(离开直段)到 1(到弧面)。
+ */
+class EndZone {
+  private static readonly TABLE = 72;
+  private readonly sections: Vector2[][] = [];
+  private readonly from: number;
+  private readonly sign: 1 | -1;
+
+  constructor(
+    private readonly shape: BodyShape,
+    front: boolean,
+  ) {
+    this.sign = front ? 1 : -1;
+    this.from = this.sign * (FRONT - END_REACH);
+    for (let i = 0; i <= EndZone.TABLE; i++) {
+      this.sections.push(bodyHalfSection(shape, this.from + (this.sign * END_REACH * i) / EndZone.TABLE));
+    }
+  }
+
+  surface(x: number, y: number): number {
+    return this.sign > 0 ? this.shape.frontAt(x, y) : this.shape.rearAt(x, y);
+  }
+
+  private point(z: number, k: number): Vector2 {
+    const u = clamp01(((z - this.from) * this.sign) / END_REACH) * EndZone.TABLE;
+    const i = Math.min(EndZone.TABLE - 1, Math.floor(u));
+    const a = (this.sections[i] as Vector2[])[k] as Vector2;
+    const b = (this.sections[i + 1] as Vector2[])[k] as Vector2;
+    return a.clone().lerp(b, u - i);
+  }
+
+  /** 第 k 条纵线碰到弧面的地方。 */
+  private readonly limits: number[] = [];
+
+  private limit(k: number): number {
+    let z = this.limits[k];
+    if (z === undefined) {
+      // 二分:从直段往外走,第一次越过弧面的位置。
+      let lo = 0;
+      let hi = END_REACH;
+      for (let i = 0; i < 24; i++) {
+        const mid = (lo + hi) / 2;
+        const p = this.point(this.from + this.sign * mid, k);
+        if ((this.surface(p.x, p.y) - (this.from + this.sign * mid)) * this.sign - FILLET > 0) lo = mid;
+        else hi = mid;
+      }
+      z = this.from + this.sign * lo;
+      this.limits[k] = z;
+    }
+    return z;
+  }
+
+  get count(): number {
+    return (this.sections[0] as Vector2[]).length;
+  }
+
+  /** 走到 `t` 时的半圈。 */
+  ring(t: number): RingPoint[] {
+    const out: RingPoint[] = [];
+    for (let k = 0; k < this.count; k++) {
+      const z = this.from + (this.limit(k) - this.from) * t;
+      const p = this.point(z, k);
+      out.push([p.x, p.y, z]);
+    }
+    return out;
+  }
+
+  /** 从倒角到端面中心的一串圈,从外往里。 */
+  cap(): RingPoint[][] {
+    const half = this.ring(1).map((p) => new Vector2(p[0], p[1]));
+    const rings: RingPoint[][] = [];
+    for (let j = 1; j <= FILLET_RINGS; j++) {
+      const a = (Math.PI / 2) * (j / FILLET_RINGS);
+      const depth = this.sign * FILLET * (1 - Math.sin(a));
+      rings.push(mirrorRing(inset(half, FILLET * (1 - Math.cos(a))).map((p) => [p.x, p.y, this.surface(p.x, p.y) - depth])));
+    }
+    const face = inset(half, FILLET);
+    const cy = ((face[0] as Vector2).y + (face[face.length - 1] as Vector2).y) / 2;
+    for (let j = 1; j <= CAP_RINGS; j++) {
+      const q = 1 - j / CAP_RINGS;
+      rings.push(mirrorRing(face.map((p) => [p.x * q, cy + (p.y - cy) * q, this.surface(p.x * q, cy + (p.y - cy) * q)])));
+    }
+    return rings;
+  }
+}
+
+/** 下车身(腰线以下的整个钣金壳),切好轮拱、前脸、车尾、门缝。 */
+export function createBodyGeometry(shape: BodyShape): BufferGeometry {
+  const front = new EndZone(shape, true);
+  const back = new EndZone(shape, false);
+  const rings: RingPoint[][] = back.cap().reverse();
+  for (let i = END_STATIONS; i >= 1; i--) rings.push(mirrorRing(back.ring(i / END_STATIONS)));
+  const reach = FRONT - END_REACH;
+  for (let i = 0; i <= BODY_STATIONS; i++) {
+    const z = -reach + (2 * reach * i) / BODY_STATIONS;
+    rings.push(mirrorRing(bodyHalfSection(shape, z).map((p) => [p.x, p.y, z])));
+  }
+  for (let i = 1; i <= END_STATIONS; i++) rings.push(mirrorRing(front.ring(i / END_STATIONS)));
+  rings.push(...front.cap());
+  return shellGeometry(rings, bodyRegions(shape));
+}
+
+const height = (p: ShellPoint): number => p.y - GROUND_Y;
+
+/** 正视图里一半的图形:从中线起画的多边形往对侧多伸一截,中线上才没有边。 */
+const acrossCentre = (line: Line): Line => line.map(([x, y]) => [x === 0 ? -0.4 : x, y]);
+
+function graphicRegions(list: readonly Graphic[], end: 1 | -1): Region[] {
+  return list.flatMap((g) => {
+    const shape = polygonField(acrossCentre(g.shape), g.round ?? 0);
+    const clip = g.clip === undefined ? null : polygonField(g.clip);
+    // 只投到自己那一端:车门前后也有微微朝前朝后的面,不拦的话进气口会印到轮子后面。
+    const facing = (p: ShellPoint): number => Math.max(0.1 - p.nz * end, HALF_BASE - p.z * end);
+    const base = (part: Part, keep: (p: ShellPoint) => number): Region => ({
+      part,
+      field: (p) => {
+        const x = Math.abs(p.x);
+        const y = height(p);
+        const d = shape(x, y);
+        const ring = g.outline === undefined ? d : Math.abs(d + g.outline.inset + g.outline.line / 2) - g.outline.line / 2;
+        return Math.max(ring, facing(p), clip === null ? -1 : clip(x, y), keep(p));
+      },
+      ...(g.on === undefined ? {} : { on: g.on }),
+      ...(g.detail === undefined ? {} : { detail: g.detail }),
+      ...(g.recess === undefined ? {} : { recess: g.recess }),
+    });
+    // 尾灯分左右两种材质,撞坏时能只灭一边。
+    if (g.part === Part.TailLamp) {
+      return [base(Part.TailLamp, (p) => -p.x), base(Part.TailLampRight, (p) => p.x)];
+    }
+    return [base(g.part, () => -1)];
+  });
+}
+
+const SEAM = 0.008;
+
+function bodyRegions(shape: BodyShape): Region[] {
+  const { style } = shape;
+  const regions: Region[] = [
+    {
+      part: HOLE,
+      field: (p) => Math.max(Math.hypot(p.y - WHEEL_Y, Math.abs(p.z) - HALF_BASE) - ARCH_R, ARCH_INNER - 0.03 - Math.abs(p.x)),
+    },
+    // 底板和门槛下沿。
+    { part: Part.Trim, field: (p) => Math.max(p.ny + 0.6, height(p) - 0.3) },
+    { part: Part.Trim, field: (p) => Math.max(height(p) - 0.185, Math.abs(p.z) - HALF_BASE) },
+    ...graphicRegions(style.face, 1),
+    ...graphicRegions(style.back, -1),
+  ];
+  for (const v of style.vents) {
+    const f = polygonField(v.shape, v.round ?? 0);
+    regions.push({ part: v.part, field: (p) => Math.max(f(p.z, height(p)), 0.3 - Math.abs(p.nx)), detail: 0.03 });
+  }
+  for (const door of style.doors) {
+    const f = polygonField(door);
+    regions.push({ part: Part.Trim, field: (p) => f(p.z, height(p)), band: SEAM });
+    // 门把手:靠后沿、肩线下面一点的一道暗槽。
+    const back = Math.min(...door.map((p) => p[0])) + 0.1;
+    const y = shape.shoulder(back) - GROUND_Y - 0.1;
+    const handle = polygonField([[back, y], [back + 0.13, y + 0.004], [back + 0.13, y + 0.018], [back, y + 0.014]], 0.004);
+    regions.push({ part: Part.Trim, field: (p) => Math.max(handle(p.z, height(p)), 0.3 - Math.abs(p.nx)), detail: 0.025 });
+  }
+  // 机盖和尾盖的缝。
+  const cowl = shape.cabinFront;
+  const hood = polygonField([[-1, FRONT - 0.36], [0.4, FRONT - 0.39], [0.56, FRONT - 0.52], [0.66, HALF_BASE], [0.69, cowl + 0.02], [-1, cowl + 0.02]]);
+  regions.push({ part: Part.Trim, field: (p) => (p.ny > 0 ? hood(Math.abs(p.x), p.z) : 1), band: SEAM });
+  const deck = shape.cabinRear;
+  if (deck > REAR + 0.45) {
+    const lid = polygonField([[-1, deck], [0.62, deck], [0.66, REAR + 0.2], [-1, REAR + 0.2]]);
+    regions.push({ part: Part.Trim, field: (p) => (p.ny > 0.2 ? lid(Math.abs(p.x), p.z) : 1), band: SEAM });
+  }
+  return regions;
+}
+
+/** 座舱在 z 处的车顶边(侧窗顶上那道棱)半宽。 */
+function roofEdge(shape: BodyShape, z: number): number {
+  const rise = Math.max(0, shape.roof(z) - Math.min(shape.crown(z), shape.shoulder(z)));
+  return shape.cabinWidth(z) - shape.style.tumblehome * rise;
+}
+
+/** 座舱半截面:底 → 侧窗 → 车顶棱 → 车顶。序号每段 SECTION_PER 格。 */
+function cabinHalfSection(shape: BodyShape, z: number): Vector2[] {
+  const base = Math.min(shape.crown(z), shape.shoulder(z));
+  const roof = Math.max(base + 0.004, shape.roof(z));
+  const w = shape.cabinWidth(z);
+  const top = roofEdge(shape, z);
+  const k = clamp01((roof - base) / 0.24);
+  return smoothPolyline(
+    [
+      new Vector2(0, base - 0.14),
+      new Vector2(w * 0.8, base - 0.14),
+      new Vector2(w + 0.02, base - 0.1),
+      new Vector2(w, base),
+      new Vector2((w + top) / 2 + 0.012 * k, (base + roof - 0.06 * k) / 2),
+      new Vector2(top, roof - 0.085 * k),
+      new Vector2(top - 0.05 * k, roof - 0.034 * k),
+      new Vector2(top * 0.6, roof - 0.01 * k),
+      new Vector2(0, roof),
+    ],
+    SECTION_PER,
+  );
+}
+
+/** 座舱截面序号:侧面从这里到这里,往上是车顶棱和车顶。 */
+const SIDE_TOP = SECTION_PER * 5;
+
+/** 座舱(玻璃 + 车顶 + 立柱)。 */
+export function createCabinGeometry(shape: BodyShape): BufferGeometry {
+  const { cabinFront: front, cabinRear: rear } = shape;
+  const { glass, bow, tumblehome } = shape.style;
+  void tumblehome;
+  // 站位按车顶线的弧长均分:掀背的车尾在二十厘米里落下半米,按 z 均分会折成几段。
+  const fine = 400;
+  const arc = [0];
+  for (let i = 1; i <= fine; i++) {
+    const z0 = rear + ((front - rear) * (i - 1)) / fine;
+    const z1 = rear + ((front - rear) * i) / fine;
+    arc.push((arc[i - 1] as number) + Math.hypot(z1 - z0, shape.roof(z1) - shape.roof(z0)));
+  }
+  const total = arc[fine] as number;
+  const stations = Math.round(total / 0.042);
+  /** 前后风挡中间往外鼓:侧边不动,中线挪出去。 */
+  const bulge = (z: number, x: number): number => {
+    const across = 1 - clamp01((x / shape.cabinWidth(z)) ** 2);
+    const ahead = smooth(glass.screen - 0.35, front, z) * bow[0];
+    const behind = smooth(glass.rear[0] + 0.3, rear, z) * bow[1];
+    return (ahead - behind) * across;
+  };
+  const rings: RingPoint[][] = [];
+  let at = 0;
+  for (let i = 0; i <= stations; i++) {
+    const goal = (total * i) / stations;
+    while (at < fine && (arc[at + 1] as number) < goal) at++;
+    const a = arc[at] as number;
+    const b = arc[Math.min(fine, at + 1)] as number;
+    const t = b > a ? (goal - a) / (b - a) : 0;
+    const z = Math.min(front, rear + ((front - rear) * (at + t)) / fine);
+    rings.push(mirrorRing(cabinHalfSection(shape, z).map((p) => [p.x, p.y, z + bulge(z, p.x)])));
+  }
+
+  /** 从鼓出去的位置还原站位。 */
+  const station = (p: ShellPoint): number => {
+    let z = p.z;
+    for (let i = 0; i < 4; i++) z = p.z - bulge(z, p.x);
+    return z;
+  };
+  const crest = Math.max(...shape.style.roof.map((q) => q[1])) + GROUND_Y;
+  const slant = ([low, high]: readonly [number, number], z: number, y: number): number => {
+    const base = shape.shoulder(z);
+    return low + (high - low) * clamp01((y - base) / (crest - base));
+  };
+  const side = (p: ShellPoint): number => {
+    const slope = (shape.roof(p.z + 0.02) - shape.roof(p.z - 0.02)) / 0.04;
+    return Math.max(
+      (p.y - (shape.roof(p.z) - glass.top)) / Math.hypot(1, slope),
+      Math.max(shape.shoulder(p.z), shape.crown(p.z)) + 0.02 - p.y,
+      p.z - slant(glass.side.front, p.z, p.y),
+      slant(glass.side.rear, p.z, p.y) - p.z,
+      (p.h - SIDE_TOP) * 0.03,
+    );
+  };
+  const screen = (p: ShellPoint): number => {
+    const z = station(p);
+    return Math.max(glass.screen - z, Math.abs(p.x) - (roofEdge(shape, z) - 0.05), (SIDE_TOP - p.h) * 0.03);
+  };
+  const back = (p: ShellPoint): number => {
+    const z = station(p);
+    return Math.max(z - glass.rear[0], glass.rear[1] - z, Math.abs(p.x) - (roofEdge(shape, z) - 0.055), (SIDE_TOP - p.h) * 0.03);
+  };
+  const regions: Region[] = [];
+  /*
+   * 每块玻璃四周留一圈黑色胶条:真车玻璃和车漆之间从来不是直接相接,没有这圈
+   * 黑边,玻璃读起来像贴在壳子上的一块深色贴纸。
+   */
+  for (const [f, border] of [[side, 0.014], [screen, 0.02], [back, 0.022]] as const) {
+    regions.push({ part: Part.Trim, field: f, detail: 0.04 });
+    regions.push({ part: Part.Glass, field: (p) => f(p) + border, on: [Part.Trim] });
+  }
+  for (const z of glass.pillars) {
+    regions.push({ part: Part.Trim, field: (p) => Math.max(Math.abs(p.z - z + (p.y - 0.6) * 0.06) - 0.028, side(p)), on: [Part.Glass], detail: 0.05 });
+  }
+  // 黑顶用亮面(和尾灯腔同一种烟熏黑),哑光黑读起来像没上漆。
+  if (shape.style.blackRoof) {
+    regions.push({ part: Part.TailHousing, field: (p) => Math.max((SIDE_TOP - p.h) * 0.03, glass.rear[0] - p.z, p.z - glass.screen - 0.02) });
+  }
+  return shellGeometry(rings, regions);
+}
+
+/**
+ * 座舱地板的高度:座椅、仪表台都坐在它上面。
+ * 跑车座舱地板几乎贴地(离地 ~0.2 m),腰线下 0.2 m 会让座椅从车顶戳出去。
+ */
+export function cabinFloorY(shape: BodyShape, z: number): number {
+  return Math.min(GROUND_Y + 0.2, shape.crown(z) - 0.2);
+}
 
 /** 轮胎宽度(米)。 */
 export const TIRE_WIDTH = 0.225;
@@ -827,7 +615,7 @@ export function createRimBarrelGeometry(): BufferGeometry {
  * 轮辐:5 根宽辐条 + 轮毂,外侧面略向内凹(真轮毂的「碗深」)。
  * 一个四棱柱一根辐条,手写顶点;外侧朝 +X。
  */
-export function createSpokesGeometry(): BufferGeometry {
+export function createSpokesGeometry(style: CarStyle['wheel']): BufferGeometry {
   const rOuter = VISUAL_WHEEL_R * 0.72;
   const rHub = 0.055;
   const positions: number[] = [];
@@ -848,15 +636,17 @@ export function createSpokesGeometry(): BufferGeometry {
       index.push(base + q[0]!, base + q[1]!, base + q[2]!, base + q[0]!, base + q[2]!, base + q[3]!);
     }
   };
-  // 五根宽辐条:远处看双辐条会糊成一片,宽辐条和辐条间的暗缝才读得出「轮毂」。
-  const spokes = 5;
-  for (let s = 0; s < spokes; s++) {
-    const angle = (s / spokes) * Math.PI * 2;
+  const angles: number[] = [];
+  for (let s = 0; s < style.spokes; s++) {
+    const angle = (s / style.spokes) * Math.PI * 2;
+    if (style.twin) angles.push(angle - 0.2, angle + 0.2);
+    else angles.push(angle);
+  }
+  const [tIn, tOut] = style.width;
+  for (const angle of angles) {
     const ca = Math.cos(angle);
     const sa = Math.sin(angle);
     const pt = (r: number, t: number, x: number): [number, number, number] => [x, ca * r - sa * t, sa * r + ca * t];
-    const tIn = 0.03;
-    const tOut = 0.045;
     const xHubOut = 0.085;
     const xRimOut = 0.06;
     const depth = 0.03;
@@ -931,24 +721,30 @@ function fixOutward(g: BufferGeometry): void {
   }
 }
 
-/** 轮拱内衬:半个开口圆柱,黑色,挡住从轮拱里看穿车身。 */
+/**
+ * 轮拱内衬:半圆筒加一面内墙,黑色,挡住从轮拱开口看穿车身。+X 一侧;镜像用 `scale.x`。
+ */
 export function createArchLinerGeometry(): BufferGeometry {
-  const r = ARCH_R - 0.005;
-  const w = 0.19;
-  const steps = 16;
+  const r = ARCH_R + 0.004;
+  const inner = ARCH_INNER;
+  // 车身下半截往里收,内衬的下摆也要跟着窄,不然从门槛外面戳出来。
+  const outer = (a: number): number => (Math.sin(a) > 0.25 ? CAR.bodyWidth / 2 - 0.012 : 0.79);
+  const steps = 20;
   const positions: number[] = [];
   const index: number[] = [];
+  // 从水平线再往下延一点,接住门槛。
+  const from = -0.5;
   for (let i = 0; i <= steps; i++) {
-    const a = Math.PI * (i / steps);
-    const y = Math.sin(a) * r;
-    const z = Math.cos(a) * r;
-    positions.push(-w, y, z, w, y, z);
+    const a = from + (Math.PI - 2 * from) * (i / steps);
+    positions.push(inner, Math.sin(a) * r, Math.cos(a) * r, outer(a), Math.sin(a) * r, Math.cos(a) * r);
   }
   for (let i = 0; i < steps; i++) {
     const a = i * 2;
-    // 法线朝内(朝轮子):从轮拱外看进去看到的是内表面。
-    index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2, a, a + 2, a + 1, a + 1, a + 2, a + 3);
   }
+  const hub = positions.length / 3;
+  positions.push(inner, 0, 0);
+  for (let i = 0; i < steps; i++) index.push(hub, i * 2, i * 2 + 2, hub, i * 2 + 2, i * 2);
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   g.setIndex(index);
@@ -959,10 +755,11 @@ export function createArchLinerGeometry(): BufferGeometry {
 /** 车身漆以外各部件的固定颜色(不随主题变)。 */
 export const CAR_COLORS = {
   trim: new Color(0.018, 0.019, 0.021),
-  lamp: new Color(0.55, 0.58, 0.62),
+  lamp: new Color(0.05, 0.054, 0.062),
+  housing: new Color(0.014, 0.007, 0.007),
+  reflector: new Color(0.62, 0.64, 0.68),
   glass: new Color(0.05, 0.06, 0.07),
   tire: new Color(0.04, 0.04, 0.045),
-  seam: new Color(0.01, 0.01, 0.012),
   /** 日行灯(线性 HDR):压在 bloom 阈值下,白天读作亮白而不是发光棒。 */
   daytimeLight: new Color(2.2, 2.3, 2.5),
   rim: new Color(0.2, 0.205, 0.215),
