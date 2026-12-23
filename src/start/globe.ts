@@ -21,6 +21,8 @@ export type GlobeCommand =
   | { readonly type: 'browse' }
   /** 确认了:镜头开始往下推,等 `land`。 */
   | { readonly type: 'dive' }
+  /** 夜赛:太阳绕到背后,看到的是夜面和城市灯火。 */
+  | { readonly type: 'night'; readonly on: boolean }
   /** 真赛道画好了。把现在的机位报回来(`pose`),之后每帧由主线程发机位。 */
   | { readonly type: 'land' }
   | { readonly type: 'pose'; readonly pose: Pose }
@@ -152,6 +154,7 @@ export class Globe {
   private readonly shiftY = new Spring(0);
   private readonly near = new Spring(0);
   private readonly sunLon = new Spring(62 * RAD);
+  private night = false;
   private readonly highlight: Spring[];
   private goalLat = 14 * RAD;
   private goalLon = -8 * RAD;
@@ -259,6 +262,9 @@ export class Globe {
         break;
       case 'dive':
         this.mode = 'dive';
+        break;
+      case 'night':
+        this.night = message.on;
         break;
       case 'land': {
         const size = this.places[this.focused]?.size ?? 1;
@@ -390,7 +396,7 @@ export class Globe {
     this.shiftX.to(layoutX, 0.8, dt);
     this.shiftY.to(layoutY, 0.8, dt);
     this.near.to(focus ? 1 : 0, 0.8, dt);
-    this.sunLon.to(focus ? 38 * RAD : 64 * RAD, 1.4, dt);
+    this.sunLon.to((focus ? (this.night ? 128 : 38) : 64) * RAD, 1.4, dt);
     // 镜头快到了才开始画赛道。
     if (focus && this.near.value > 0.8) this.reveal = Math.min(1, this.reveal + dt / (this.options.still ? 0.01 : 1.9));
     if (this.driven !== null) {

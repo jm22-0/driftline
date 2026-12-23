@@ -161,6 +161,18 @@ test('渲染出有内容的画面,且页面没有报错', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('夜赛:灯照得亮路面,天是黑的,没有报错', async ({ page }) => {
+  const problems = watchForProblems(page);
+  await driveScene(page, BASE_URL, { seed: SEED, frames: 60, camera: 'chase', input: { throttle: 1 }, extra: 'night=1' });
+  const stats = await shoot(page, 'smoke-night.png');
+  expect(stats.distinctColors).toBeGreaterThan(MIN_DISTINCT_COLORS);
+  expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+  // 下半幅是路和车(赛道灯照亮),上半幅大半是夜空。
+  const [r, g, b] = stats.meanColor;
+  expect(stats.lowerMeanLuminance).toBeGreaterThan((0.2126 * r + 0.7152 * g + 0.0722 * b) * 1.05);
+  expect(problems).toEqual([]);
+});
+
 test('油门真的能开动车,并且画面跟着变', async ({ page }) => {
   const problems = watchForProblems(page);
   // 发车位在起跑线后面,弧长要减掉起点再比。

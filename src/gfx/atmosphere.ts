@@ -10,7 +10,9 @@ import {
 } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import type { Rng } from '../core/rng';
-import { SKY } from '../game/tuning';
+import { NIGHT, SKY } from '../game/tuning';
+import type { FloodMap } from './nightLight';
+import { buildNightEnvironment, createNightSky } from './nightSky';
 
 /**
  * 大气散射天空 + 由它生成的环境贴图(IBL)。
@@ -33,9 +35,12 @@ export class Atmosphere {
   readonly sunElevation: number;
   readonly sunLight: DirectionalLight;
 
+  /** 夜赛:赛道灯定影子的方向;白天是 null。 */
+  private lamps: FloodMap | null = null;
+  private readonly lightFrom = new Vector3();
   private environmentTexture: Texture | null = null;
 
-  constructor(rng: Rng) {
+  constructor(rng: Rng, private readonly night = false) {
     const elevation = rng.range(SKY.elevationMin, SKY.elevationMax);
     this.sunElevation = elevation;
     const azimuth = rng.range(SKY.azimuthMin, SKY.azimuthMax);
@@ -61,10 +66,12 @@ export class Atmosphere {
     }
 
     clampSkyRadiance(sky);
-    this.sky = sky;
+    // 太阳的方向照旧算:起点靠它定,白天和夜里得是同一条赛道、同一个起点。夜里它就是月亮。
+    this.sky = night ? createNightSky(this.moon()) : sky;
+    if (night) sky.geometry.dispose();
 
     // 平行光要和天空里那颗太阳指向一致,否则影子方向和天空对不上,一眼假。
-    this.sunLight = new DirectionalLight(0xffffff, SKY.sunIntensity);
+    this.sunLight = night ? new DirectionalLight(NIGHT.moonColor, NIGHT.moonIntensity) : new DirectionalLight(0xffffff, SKY.sunIntensity);
     this.sunLight.name = 'sun';
     this.sunLight.position.copy(this.sunDirection).multiplyScalar(600);
 
@@ -90,12 +97,26 @@ export class Atmosphere {
     this.sunLight.shadow.bias = -0.0004;
   }
 
+  /** 夜赛开灯。 */
+  useLamps(lamps: FloodMap): void {
+    this.lamps = lamps;
+  }
+
+  /** 月亮挂得比太阳高,正对着的时候不会贴在地平线上。 */
+  private moon(): Vector3 {
+    return new Vector3(this.sunDirection.x, 0.42, this.sunDirection.z).normalize();
+  }
+
   /**
    * 把天空烘成环境贴图。**必须在渲染器就绪后调用。**
    *
    * 只烘一次:天空是静态的,每帧重烘会直接吃掉几十毫秒。
    */
   buildEnvironment(renderer: WebGLRenderer): Texture {
+    if (this.night) {
+      this.environmentTexture = buildNightEnvironment(renderer, this.moon());
+      return this.environmentTexture;
+    }
     const generator = new PMREMGenerator(renderer);
     // 单独用一个只装天空的场景,免得把赛道和车也烘进反射里。
     const scene = new Scene();
@@ -138,18 +159,21 @@ export class Atmosphere {
 
   /** 让阴影相机跟着载具走。每帧调用,不分配对象。 */
   followShadow(x: number, y: number, z: number): void {
+    const from = this.lightFrom.copy(this.sunDirection);
+    this.lamps?.shadowFrom(x, y, z, from);
     this.sunLight.target.position.set(x, y, z);
     this.sunLight.target.updateMatrixWorld();
     this.sunLight.position.set(
-      x + this.sunDirection.x * 600,
-      y + this.sunDirection.y * 600,
-      z + this.sunDirection.z * 600,
+      x + from.x * 600,
+      y + from.y * 600,
+      z + from.z * 600,
     );
     this.sunLight.updateMatrixWorld();
   }
 
   dispose(): void {
     this.environmentTexture?.dispose();
+    this.lamps?.dispose();
     this.sky.geometry.dispose();
   }
 }

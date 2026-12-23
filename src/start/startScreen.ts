@@ -10,9 +10,15 @@ import { placeOf } from './places';
 import { type TrackInfo, trackInfo } from './trackInfo';
 import './start.css';
 
+/** 选好的一场。 */
+export interface Choice {
+  readonly seed: number;
+  readonly night: boolean;
+}
+
 export interface StartCallbacks {
   /** 停在某个赛场的明细上了。可以开始在后面悄悄造这条赛道。 */
-  readonly onSelect: (seed: number) => void;
+  readonly onSelect: (choice: Choice) => void;
   /** 从明细退回列表。 */
   readonly onBack: () => void;
 }
@@ -34,7 +40,7 @@ const SHIFT_TALL = 0.36;
  */
 export class StartScreen {
   /** 玩家确认了哪条赛道。 */
-  readonly chosen: Promise<number>;
+  readonly chosen: Promise<Choice>;
 
   private readonly root = element('div', 'start');
   private readonly rows: HTMLButtonElement[] = [];
@@ -45,10 +51,11 @@ export class StartScreen {
   private readonly wait = element('div', 'start-wait', 'Preparing the circuit');
   private race!: HTMLButtonElement;
   private send: (command: GlobeCommand) => void = () => {};
-  private choose!: (seed: number) => void;
+  private choose!: (choice: Choice) => void;
   private landed: ((from: Landing | null) => void) | null = null;
   private flat = prefersReducedMotion();
   private mode: 'browse' | 'focus' | 'dive' = 'browse';
+  private night = false;
   private gone = false;
   private index = 0;
   private pointed = -1;
@@ -280,7 +287,7 @@ export class StartScreen {
     this.setMode('focus');
     this.send({ type: 'focus', index: i });
     this.race.focus({ preventScroll: true });
-    this.callbacks.onSelect(track.seed);
+    this.callbacks.onSelect({ seed: track.seed, night: this.night });
   }
 
   private back(): void {
@@ -298,7 +305,7 @@ export class StartScreen {
     this.send({ type: 'dive' });
     // 赛道通常这时已经造好了。真没好才说一声,镜头一直在往前推,画面不会停。
     this.waitTimer = window.setTimeout(() => this.root.classList.add('is-waiting'), 2200);
-    this.choose(track.seed);
+    this.choose({ seed: track.seed, night: this.night });
   }
 
   private fillDetail(i: number): void {
@@ -341,12 +348,37 @@ export class StartScreen {
     };
     actions.append(this.race, step(-1, 'Previous circuit', '‹'), step(1, 'Next circuit', '›'));
 
-    card.append(back, where, element('h2', '', track.name), ...(info === null ? [] : [outline(info)]), stats, actions);
+    card.append(back, where, element('h2', '', track.name), ...(info === null ? [] : [outline(info)]), stats, this.timeOfDay(), actions);
     // 每一样依次滑进来。
     [...card.children].forEach((child, k) => (child as HTMLElement).style.setProperty('--i', String(k)));
     const hadFocus = this.detail.contains(document.activeElement);
     this.detail.replaceChildren(card);
     if (hadFocus) this.race.focus({ preventScroll: true });
+  }
+
+  /** 白天还是夜里。换赛场时保留上一次的选择。 */
+  private timeOfDay(): HTMLElement {
+    const group = element('div', 'start-time');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Time of day');
+    const buttons = (['Day', 'Night'] as const).map((name) => {
+      const button = element('button', '', name);
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        const night = name === 'Night';
+        if (night === this.night || this.mode !== 'focus') return;
+        this.night = night;
+        mark();
+        this.send({ type: 'night', on: night });
+        const track = CURATED_TRACKS[this.index];
+        if (track !== undefined) this.callbacks.onSelect({ seed: track.seed, night });
+      });
+      return button;
+    });
+    const mark = (): void => buttons.forEach((button, k) => button.setAttribute('aria-pressed', String((k === 1) === this.night)));
+    mark();
+    group.append(...buttons);
+    return group;
   }
 
   private step(delta: number): void {

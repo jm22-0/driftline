@@ -696,6 +696,45 @@ export const SKY = {
 } as const;
 
 /**
+ * 夜赛(`gfx/nightLight.ts`、`gfx/nightSky.ts`)。亮度都和白天同一把尺子(太阳直射是 `SKY.sunIntensity`),
+ * 曝光不变,车灯、尾灯、泛光的数值才不用另配一套。
+ */
+export const NIGHT = {
+  /** 一盏赛道灯正下方的亮度。真实夜赛路面大约是晴天的五十分之一,这里按「眼睛适应之后」给。 */
+  floodPeak: 13,
+  /** 路中间不到这么亮(正下方的几分之几)就在旁边补一根高杆灯。 */
+  fillBelow: 0.62,
+  floodColor: [0.93, 1, 1.06],
+  /** 一盏灯照多远(米)、光照图边长(像素)。 */
+  floodReach: 46,
+  mapSize: 1024,
+  /** 最近那盏灯被挡住之后还剩多少光(别的灯照过来的)。 */
+  shadowFill: 0.22,
+  /** 车厢里接到多少赛道灯光。 */
+  insideShare: 0.16,
+  /** 月光、环境光、天空的亮度。 */
+  moonIntensity: 0.1,
+  moonColor: 0x9fb4e0,
+  environmentIntensity: 0.9,
+  skyGain: 1.5,
+  /** 车身反射里那圈灯具有多亮。 */
+  reflectedLamp: 26,
+  fogColor: 0x0b0e15,
+  fogDensity: 0.0011,
+  /** 烟和尘土接到多少灯光(1 = 白天那么亮所需的倒数)。 */
+  puffShare: 0.09,
+  /** 亮着的窗户、起点龙门架的横幅。 */
+  windowGlow: 1.6,
+  signGlow: 1.1,
+  /** 车灯。 */
+  beamPower: 5200,
+  beamColor: [0.9, 0.97, 1.1],
+  beamReach: 120,
+  /** 灯头本身的亮度(HDR,过泛光阈值)。 */
+  lampGlow: 34,
+} as const;
+
+/**
  * 载具的视觉数值。造型是硬编码在 `gfx/craft.ts` 里的顶点表,这里只放会随
  * 玩法状态变化的量。
  */
@@ -713,6 +752,8 @@ export const CRAFT = {
    */
   thrusterIdleGain: 2.2,
   thrusterFullGain: 17,
+  /** 夜里日行灯和大灯的倍率(线性 HDR)。 */
+  nightLampGain: 13,
 
   /** 尾焰对速度的敏感度:油门占多少、速度占多少。两者都满才到全亮。 */
   thrustThrottleWeight: 0.45,

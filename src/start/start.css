@@ -227,6 +227,33 @@
   font-variant-numeric: tabular-nums;
 }
 
+.start-time {
+  display: flex;
+  margin: 0 0 0.7em;
+  background: rgb(255 255 255 / 9%);
+}
+
+.start-time button {
+  flex: 1;
+  height: 2.5em;
+  border: 0;
+  background: none;
+  color: rgb(255 255 255 / 72%);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.start-time button:hover {
+  color: #fff;
+}
+
+.start-time button[aria-pressed='true'] {
+  background: rgb(255 255 255 / 20%);
+  color: #fff;
+}
+
 .start-actions {
   display: flex;
   gap: 0.5em;

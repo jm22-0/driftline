@@ -21,6 +21,7 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Lamp } from './nightLight';
 import type { Course } from '../game/course';
 import type { PitLane } from '../game/pitLane';
 import type { Palette } from './palette';
@@ -558,6 +559,7 @@ function createGantry(course: Course): Group {
   });
   for (const facing of [0, Math.PI]) {
     const banner = new Mesh(new PlaneGeometry(BANNER_WIDTH, BANNER_WIDTH / 8), bannerMaterial);
+    banner.name = 'start-banner';
     banner.rotation.y = yaw + facing;
     const lift = facing === 0 ? 0.03 : -0.03;
     banner.position.set(
@@ -633,6 +635,34 @@ export function setStartLamps(lamps: readonly MeshStandardMaterial[], lit: numbe
       lamp.emissiveIntensity = i < lit ? 4 : 0;
     }
   }
+}
+
+/** 夜赛:看台顶棚前沿一排投光灯、顶棚底下照观众的灯、维修楼檐口的灯。 */
+export function startLamps(course: Course, pit: PitLane | null): Lamp[] {
+  const lamps: Lamp[] = [];
+  const samples = course.layout.samples;
+  const add = (row: number, lateral: number, up: number, power: number): void => {
+    const s = samples[((row % samples.length) + samples.length) % samples.length];
+    if (s === undefined) return;
+    const x = s.x - s.tangentZ * lateral;
+    const z = s.z + s.tangentX * lateral;
+    lamps.push({ x, y: course.groundHeightAt(x, z) + up, z, power });
+  };
+  const every = Math.max(1, Math.round(11 / course.layout.spacing));
+  const roof = STAND_FRONT_HEIGHT + STAND_TIERS * STAND_TIER_RISE + 3.2;
+  const base = course.outerHalfWidth + STAND_SETBACK;
+  const last = Math.round(STAND_AFTER / course.layout.spacing);
+  for (let row = -Math.round(STAND_BEFORE / course.layout.spacing) + 1; row < last; row += every) {
+    add(row, -(base - 1.4), roof + 0.95, 4);
+    add(row, -(base + STAND_DEPTH * 0.45), roof + 0.3, 0.9);
+  }
+  if (pit !== null) {
+    const span = (((pit.boxEndRow - pit.boxStartRow) % pit.rowCount) + pit.rowCount) % pit.rowCount;
+    for (let i = -1; i <= span + 2; i += every) {
+      add(pit.boxStartRow + i, pit.lateralMax + GARAGE_SETBACK - 0.15, GARAGE_HEIGHT - 0.1, 1.6);
+    }
+  }
+  return lamps;
 }
 
 export function createStartFacilities(course: Course, palette: Palette, pit: PitLane | null): Group {

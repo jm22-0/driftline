@@ -79,6 +79,10 @@ export interface Craft {
    * @param rollAngle 累计滚转角(弧度)
    */
   setWheel(index: number, suspensionLength: number, steerAngle: number, rollAngle: number): void;
+  /** 夜里开大灯。返回的亮度由 `headlight` 读,撞碎了是 0。 */
+  setNight(on: boolean): void;
+  /** 大灯照得出多少光 0..1。 */
+  readonly headlight: number;
   /** 刹车盘烧红的程度 0..1。 */
   setBrakeGlow(level: number): void;
   /** 隔着玻璃看的那套内饰。第一人称换成精细座舱时要藏掉。 */
@@ -229,6 +233,12 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   const clearCover = headCover?.material as Material | undefined;
   let frontBroken = false;
   let rearBroken = false;
+  let night = false;
+  const lightLamps = (): void => {
+    const drive = frontBroken ? 0.02 : night ? CRAFT.nightLampGain : 1;
+    drl.color.copy(CAR_COLORS.daytimeLight).multiplyScalar(drive);
+    reflector.color.copy(CAR_COLORS.reflector).multiplyScalar(frontBroken ? 0.2 : 1);
+  };
 
   const glow = new Color();
   const wheels = createWheels(group, style.wheel);
@@ -248,6 +258,13 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       tailLampRight.color.copy(glow);
     },
     fallen,
+    setNight(on: boolean): void {
+      night = on;
+      lightLamps();
+    },
+    get headlight(): number {
+      return night ? (frontBroken ? 0.12 : 1) : 0;
+    },
     mirrorFirm: (side) => !parts.some((part) => part.name === side && (part.gone || part.node.position.lengthSq() > 0)),
     setDamage(zones: DamageZones, spots: DamageZones = NO_SPOTS): boolean {
       const changed = rig.update(zones, spots);
@@ -272,8 +289,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       if (front !== frontBroken) {
         frontBroken = front;
         if (headCover !== null && clearCover !== undefined) headCover.material = front ? cracked : clearCover;
-        drl.color.copy(CAR_COLORS.daytimeLight).multiplyScalar(front ? 0.02 : 1);
-        reflector.color.copy(CAR_COLORS.reflector).multiplyScalar(front ? 0.2 : 1);
+        lightLamps();
       }
       return changed;
     },

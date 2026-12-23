@@ -10,7 +10,10 @@ import type { GroundQuery } from './groundQuery';
 import { Heightfield } from './heightfield';
 import { type PitLane, createPitLane } from './pitLane';
 import { type TrackLayout, alignStartAwayFromSun, generateTrack } from './trackLayout';
-import { SKY, TRACK } from './tuning';
+import { NIGHT, SKY, TRACK } from './tuning';
+import { FloodMap, useNight } from '../gfx/nightLight';
+import { lightBuildings } from '../gfx/nightBuildings';
+import { createLampGlow, createMasts, trackLamps } from '../gfx/trackside';
 
 export type CourseKind = 'race' | 'flat';
 
@@ -45,13 +48,18 @@ export class Stage {
   readonly course: Course | null;
   readonly kind: CourseKind;
 
-  constructor(rng: Rng, kind: CourseKind = 'race') {
+  /** 夜赛。**不影响随机数**:同一个 seed 白天和夜里是同一条赛道。 */
+  readonly night: boolean;
+
+  constructor(rng: Rng, kind: CourseKind = 'race', night = false) {
     this.kind = kind;
+    this.night = night && kind === 'race';
+    useNight(null);
     const palette = createPalette(rng.fork());
     this.palette = palette;
 
-    this.atmosphere = new Atmosphere(rng.fork());
-    this.scene.fog = new FogExp2(SKY.fogColor, SKY.fogDensity);
+    this.atmosphere = new Atmosphere(rng.fork(), this.night);
+    this.scene.fog = this.night ? new FogExp2(NIGHT.fogColor, NIGHT.fogDensity) : new FogExp2(SKY.fogColor, SKY.fogDensity);
     this.scene.add(this.atmosphere.sky);
     this.scene.add(this.atmosphere.sunLight);
 
@@ -77,6 +85,15 @@ export class Stage {
       this.scene.add(createTerrainMesh(course, rng.fork(), palette));
       this.trackMesh = createTrackMesh(course, rng.fork(), palette, pitLane);
       this.scene.add(this.trackMesh);
+      if (this.night) {
+        const lamps = trackLamps(course, pitLane);
+        const map = new FloodMap(lamps, (x, z) => course.groundHeightAt(x, z));
+        useNight(map);
+        this.atmosphere.useLamps(map);
+        this.scene.add(createLampGlow(lamps));
+        this.scene.add(createMasts(lamps));
+        lightBuildings(this.trackMesh);
+      }
     } else {
       const field = new Heightfield(rng.fork());
       this.track = null;
