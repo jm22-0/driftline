@@ -27,6 +27,8 @@ import type { SurroundingsPlan } from './surroundings';
 import { createCrowd, planCrowd } from './crowd';
 import { crowdSources } from './crowdSources';
 import { createGrass } from './grass';
+import { STAND_AFTER, STAND_BEFORE, STAND_DEPTH, STAND_SETBACK } from './startFacilities';
+import { CORNER_STAND_DEPTH, CORNER_STAND_SETBACK, planTrackside } from './trackside';
 
 /**
  * 树木和围栏。
@@ -36,7 +38,7 @@ import { createGrass } from './grass';
  * 近处飞过去的这些竖向的东西。
  *
  * 和建筑同一套规矩:不碰撞(都在护墙外)、**不消耗随机数**(整数哈希)。
- * 树用 InstancedMesh,几千棵两次绘制;围栏整圈合并成两个网格。
+ * 树用 InstancedMesh,按区域分块;围栏整圈合并成两个网格。
  */
 
 function hash01(a: number, b: number, c: number): number {
@@ -65,7 +67,10 @@ function groveNoise(x: number, z: number, cell: number): number {
 
 /** 每套主题的植被:密度、针叶树占比、树冠颜色(线性)。 */
 interface Flora {
-  density: number;
+  /** 赛道两侧林带有多密(0..1)。 */
+  belt: number;
+  /** 再往外的林子:噪声高过它才长树,越小林子越大。 */
+  grove: number;
   conifer: number;
   leaf: readonly [number, number, number];
   scale: number;
@@ -73,58 +78,45 @@ interface Flora {
 
 function floraFor(theme: string): Flora {
   if (theme === '荒漠') {
-    // 干旱地区:稀疏、矮、偏黄绿的阔叶灌木和小乔木。
-    return {
-      density: 0.55,
-      conifer: 0.15,
-      leaf: [0.09, 0.1, 0.035],
-      scale: 0.75,
-    };
+    // 干旱地区:矮一些、偏黄绿,阔叶为主;赛道边那一圈按「种出来、浇着水的」算,所以并不稀。
+    return { belt: 0.6, grove: 0.46, conifer: 0.2, leaf: [0.1, 0.115, 0.04], scale: 1.0 };
   }
   if (theme === '火山') {
-    return {
-      density: 0.75,
-      conifer: 0.7,
-      leaf: [0.03, 0.05, 0.025],
-      scale: 0.9,
-    };
+    return { belt: 0.75, grove: 0.4, conifer: 0.7, leaf: [0.04, 0.068, 0.032], scale: 1.25 };
   }
-  return { density: 1, conifer: 0.6, leaf: [0.035, 0.07, 0.03], scale: 1 };
+  return { belt: 0.85, grove: 0.36, conifer: 0.6, leaf: [0.046, 0.09, 0.036], scale: 1.4 };
 }
 
-/** 赛道采样点的格子索引:几千棵树逐一和上千个采样点比距离太慢。 */
-class SampleGrid {
-  private readonly cells = new Map<string, number[]>();
-  constructor(
-    private readonly course: Course,
-    private readonly cell: number,
-  ) {
-    course.layout.samples.forEach((p, i) => {
-      const key = `${Math.floor(p.x / cell)},${Math.floor(p.z / cell)}`;
-      const list = this.cells.get(key);
-      if (list === undefined) this.cells.set(key, [i]);
-      else list.push(i);
-    });
-  }
-  /** 到最近采样点的距离;超过 `cap` 就直接返回 `cap`。 */
-  distance(x: number, z: number, cap: number): number {
-    const reach = Math.ceil(cap / this.cell);
-    const cx = Math.floor(x / this.cell);
-    const cz = Math.floor(z / this.cell);
-    let best = cap * cap;
-    for (let dx = -reach; dx <= reach; dx++) {
-      for (let dz = -reach; dz <= reach; dz++) {
-        const list = this.cells.get(`${cx + dx},${cz + dz}`);
-        if (list === undefined) continue;
-        for (const i of list) {
-          const p = this.course.layout.samples[i];
-          if (p === undefined) continue;
-          const d = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z);
-          if (d < best) best = d;
+/**
+ * 到赛道中心线的距离,先按 10 米一格盖章存成一张图:几万个候选点逐一去找最近的
+ * 采样点太慢。值取格子里最近的可能距离,只用来分远近,贴边那一圈另外精确算。
+ */
+class TrackDistance {
+  static readonly CELL = 10;
+  static readonly REACH = 90;
+  private readonly cells = new Map<number, number>();
+  constructor(course: Course) {
+    const { CELL, REACH } = TrackDistance;
+    const span = Math.ceil(REACH / CELL);
+    for (const p of course.layout.samples) {
+      const cx = Math.floor(p.x / CELL);
+      const cz = Math.floor(p.z / CELL);
+      for (let i = cx - span; i <= cx + span; i++) {
+        for (let k = cz - span; k <= cz + span; k++) {
+          const d = Math.hypot((i + 0.5) * CELL - p.x, (k + 0.5) * CELL - p.z);
+          if (d > REACH) continue;
+          const key = TrackDistance.key(i, k);
+          if (d < (this.cells.get(key) ?? Infinity)) this.cells.set(key, d);
         }
       }
     }
-    return Math.sqrt(best);
+  }
+  private static key(i: number, k: number): number {
+    return (i + 4096) * 8192 + k + 4096;
+  }
+  /** 超过 `REACH` 就是 Infinity。 */
+  at(x: number, z: number): number {
+    return this.cells.get(TrackDistance.key(Math.floor(x / TrackDistance.CELL), Math.floor(z / TrackDistance.CELL))) ?? Infinity;
   }
 }
 
@@ -133,14 +125,26 @@ export interface TreeSpot {
   z: number;
   scale: number;
   conifer: boolean;
+  /** 离赛道远,用卡片少的那一版。 */
+  far: boolean;
 }
 
-/** 树离护墙外缘至少这么远:让开灯柱、广告牌、小看台。 */
-const TREE_SETBACK = 9;
+/** 树冠外沿离护墙至少这么远:让开灯柱、广告牌、围栏。 */
+const CROWN_CLEARANCE = 4;
+/** 两种树放大前的树冠半径(米)。 */
+const CROWN_RADIUS = 3.6;
 const TREE_STEP = 7;
-const MAX_TREES = 6000;
+/** 赛道两侧林带多宽(米,从护墙往外)。三四排树,开过去看不穿就够。 */
+const BELT_WIDTH = 34;
+/** 林子往赛道外铺多远。开车时地平线就在这一圈,太近的话树后面又是空的。 */
+const TREE_MARGIN = 420;
 
-/** 树的位置。导出给单测。 */
+/**
+ * 树的位置。导出给单测。
+ *
+ * 两部分:沿护墙外一圈**连续的林带**,偶尔留个豁口;再往外是**成片的林子**,一直铺到
+ * 地平线。只有后一种的时候,赛道边经常一棵树都没有,画面大半是天。
+ */
 export function planTrees(
   course: Course,
   theme: string,
@@ -148,7 +152,7 @@ export function planTrees(
   zones: readonly { x: number; z: number; r: number }[] = [],
 ): TreeSpot[] {
   const flora = floraFor(theme);
-  const grid = new SampleGrid(course, 40);
+  const track = new TrackDistance(course);
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
@@ -159,41 +163,45 @@ export function planTrees(
     minZ = Math.min(minZ, p.z);
     maxZ = Math.max(maxZ, p.z);
   }
-  const margin = 160;
-  const blockers = [...buildings.offices, ...buildings.sheds, ...buildings.paddock, ...buildings.trucks];
-  const near = course.outerHalfWidth + TREE_SETBACK;
+  const blockers = [
+    ...[...buildings.offices, ...buildings.sheds, ...buildings.paddock, ...buildings.trucks].map((b) => ({
+      x: b.x,
+      z: b.z,
+      r: Math.hypot(b.w, b.d) / 2 + 1,
+    })),
+    ...zones,
+  ];
+  const wall = course.outerHalfWidth;
   const trees: TreeSpot[] = [];
-  for (let gx = Math.floor((minX - margin) / TREE_STEP); gx * TREE_STEP < maxX + margin; gx++) {
-    for (let gz = Math.floor((minZ - margin) / TREE_STEP); gz * TREE_STEP < maxZ + margin; gz++) {
+  for (let gx = Math.floor((minX - TREE_MARGIN) / TREE_STEP); gx * TREE_STEP < maxX + TREE_MARGIN; gx++) {
+    for (let gz = Math.floor((minZ - TREE_MARGIN) / TREE_STEP); gz * TREE_STEP < maxZ + TREE_MARGIN; gz++) {
       const x = (gx + hash01(gx, gz, 1)) * TREE_STEP;
       const z = (gz + hash01(gx, gz, 2)) * TREE_STEP;
-      // 林子:大尺度噪声决定这片有没有林子,小尺度决定林子边缘的参差。
-      const grove = groveNoise(x, z, 90) * 0.75 + groveNoise(x, z, 23) * 0.25;
-      const keep = (grove - 0.42) * 2.6 * flora.density;
+      const d = track.at(x, z);
+      const inBelt = d < wall + BELT_WIDTH;
+      let keep: number;
+      if (inBelt) {
+        keep = groveNoise(x + 911, z - 377, 38) < 0.24 ? 0.12 : flora.belt;
+      } else {
+        // 林子:大尺度噪声决定这片有没有林子,小尺度决定林子边缘的参差。
+        const grove = groveNoise(x, z, 90) * 0.75 + groveNoise(x, z, 23) * 0.25;
+        keep = Math.min(0.75, (grove - flora.grove) * 3.2);
+      }
       if (hash01(gx, gz, 4) > keep) continue;
-      const d = grid.distance(x, z, near + 2);
-      if (d < near) continue;
-      // 维修道比中心线远得多,单看离中心线的距离,树冠会伸到维修道上面。
-      if (course.surfaceEdgeDistance(x, z) < 6) continue;
+      const scale = flora.scale * (0.7 + 0.6 * hash01(gx, gz, 5));
+      const crown = CROWN_RADIUS * scale;
+      // 量的是到路面(含维修道)外缘的距离:维修道比中心线远得多,树冠会伸到上面去。
+      if (d < wall + 40 && course.surfaceEdgeDistance(x, z) < crown + CROWN_CLEARANCE) continue;
       let blocked = false;
       for (const b of blockers) {
-        if (Math.hypot(b.x - x, b.z - z) < Math.hypot(b.w, b.d) / 2 + 5) {
+        const reach = b.r + crown;
+        if (Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach && Math.hypot(b.x - x, b.z - z) < reach) {
           blocked = true;
           break;
         }
       }
-      for (const zn of zones) {
-        if (blocked) break;
-        if (Math.hypot(zn.x - x, zn.z - z) < zn.r + 2) blocked = true;
-      }
       if (blocked) continue;
-      trees.push({
-        x,
-        z,
-        scale: flora.scale * (0.7 + 0.6 * hash01(gx, gz, 5)),
-        conifer: hash01(gx, gz, 6) < flora.conifer,
-      });
-      if (trees.length >= MAX_TREES) return trees;
+      trees.push({ x, z, scale, conifer: hash01(gx, gz, 6) < flora.conifer, far: d > TrackDistance.REACH });
     }
   }
   return trees;
@@ -384,10 +392,12 @@ function randomAxes(seed: number, size: number): [[number, number, number], [num
 }
 
 /** 针叶树:主干贯穿,四周一层层下垂的叶簇卡,越往上越窄,高约 11 米。 */
-function coniferGeometry(leaf: readonly [number, number, number]): BufferGeometry {
+function coniferGeometry(leaf: readonly [number, number, number], far: boolean): BufferGeometry {
   const t = new TreeBuilder();
-  t.limb(0, -0.4, 0, 0, 10.5, 0, 0.26, 0.05);
-  const cards = 44;
+  if (!far) t.limb(0, -0.4, 0, 0, 10.5, 0, 0.26, 0.05);
+  // 远处的树只有几个像素宽,卡片少而大,轮廓一样。
+  const cards = far ? 11 : 44;
+  const grow = far ? 1.7 : 1;
   for (let i = 0; i < cards; i++) {
     const f = i / cards;
     const y = 2.4 + f * 8.4;
@@ -397,20 +407,20 @@ function coniferGeometry(leaf: readonly [number, number, number]): BufferGeometr
     const cx = Math.sin(ang) * r;
     const cz = Math.cos(ang) * r;
     // 针叶枝向外伸、稍下垂:卡片沿径向铺开,外沿压低。
-    const size = 0.9 + reach * 0.35;
+    const size = (0.9 + reach * 0.35) * grow;
     const e1: [number, number, number] = [Math.sin(ang) * size, -0.35 * size, Math.cos(ang) * size];
     const e2: [number, number, number] = [Math.cos(ang) * size * 0.8, 0, -Math.sin(ang) * size * 0.8];
     const shade = 0.55 + 0.45 * (r / (reach + 0.01)) * (0.8 + 0.2 * f);
-    t.card(cx, y, cz, e1, e2, 0, y + 0.6, 0, leaf, shade);
+    if (!far) t.card(cx, y, cz, e1, e2, 0, y + 0.6, 0, leaf, shade);
     t.card(cx, y, cz, e1, [0, size * 0.7, 0], 0, y + 0.6, 0, leaf, shade * 0.95);
   }
   return t.build();
 }
 
 /** 阔叶树:主干分出几根斜枝,枝端各托一团叶簇卡,高约 8 米。 */
-function broadleafGeometry(leaf: readonly [number, number, number]): BufferGeometry {
+function broadleafGeometry(leaf: readonly [number, number, number], far: boolean): BufferGeometry {
   const t = new TreeBuilder();
-  t.limb(0, -0.4, 0, 0, 3.4, 0, 0.3, 0.2);
+  if (!far) t.limb(0, -0.4, 0, 0, 3.4, 0, 0.3, 0.2);
   const lobes: [number, number, number, number][] = [
     [0, 6.0, 0, 2.6],
     [1.7, 5.2, 0.6, 2.0],
@@ -422,8 +432,8 @@ function broadleafGeometry(leaf: readonly [number, number, number]): BufferGeome
   const cy = 5.8;
   const cz = 0;
   lobes.forEach(([lx, ly, lz, lr], li) => {
-    t.limb(0, 3.2, 0, lx * 0.7, ly - lr * 0.4, lz * 0.7, 0.16, 0.06);
-    const n = 9;
+    if (!far) t.limb(0, 3.2, 0, lx * 0.7, ly - lr * 0.4, lz * 0.7, 0.16, 0.06);
+    const n = far ? 3 : 9;
     for (let i = 0; i < n; i++) {
       const seed = li * 50 + i;
       // 卡片中心在叶团椭球内,偏向表面:里面多了也看不见,只费三角形。
@@ -433,7 +443,7 @@ function broadleafGeometry(leaf: readonly [number, number, number]): BufferGeome
       const px = lx + Math.sin(w) * Math.cos(u) * rr;
       const py = ly + Math.cos(w) * rr * 0.75;
       const pz = lz + Math.sin(w) * Math.sin(u) * rr;
-      const [e1, e2] = randomAxes(seed, 1.25);
+      const [e1, e2] = randomAxes(seed, far ? 2.1 : 1.25);
       const outward = Math.hypot(px - cx, (py - cy) * 1.3, pz - cz) / 3.4;
       const shade = Math.min(1.1, 0.5 + 0.6 * outward) * (py > cy ? 1.05 : 0.9);
       t.card(px, py, pz, e1, e2, cx, cy, cz, leaf, shade);
@@ -441,6 +451,9 @@ function broadleafGeometry(leaf: readonly [number, number, number]): BufferGeome
   });
   return t.build();
 }
+
+/** 树按多大的方块(米)分开剔除。 */
+const TREE_CHUNK = 220;
 
 function createTrees(
   course: Course,
@@ -464,24 +477,60 @@ function createTrees(
     vertexColors: true,
     alphaTest: 0.5,
     side: DoubleSide,
-    roughness: 0.85,
+    roughness: 0.95,
     metalness: 0,
   });
+  /*
+   * 双面材质会把背面卡片的法线翻过去。树冠的法线是「从树心往外」摆好的,翻了之后
+   * 朝着人的卡片有一半按背光算,整棵树一块黑一块白,像剪纸。所以翻完再翻回来。
+   */
+  material.onBeforeCompile = (shader): void => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      `#include <normal_fragment_begin>
+      normal *= faceDirection;
+      nonPerturbedNormal = normal;`,
+    ).replace(
+      '#include <lights_physical_fragment>',
+      // 叶片贴着掠射角时菲涅耳反射会把整片叶子刷白;成团的叶子互相遮挡,没有那种镜面。
+      `#include <lights_physical_fragment>
+      material.specularColor *= 0.35;
+      material.specularColorBlended *= 0.35;
+      material.specularF90 = 0.1;`,
+    ).replace(
+      '#include <lights_fragment_end>',
+      // 叶子透光:背着太阳的一侧也有从另一面透过来的光,不补的话逆光的树是一团黑。
+      `#include <lights_fragment_end>
+      reflectedLight.indirectDiffuse *= 1.8;`,
+    );
+  };
   const matrix = new Matrix4();
   const q = new Quaternion();
   const up = new Vector3(0, 1, 0);
   const pos = new Vector3();
   const scl = new Vector3();
   const tint = new Color();
-  for (const conifer of [true, false]) {
-    const chosen = spots.filter((s) => s.conifer === conifer);
-    if (chosen.length === 0) continue;
-    const mesh = new InstancedMesh(
-      conifer ? coniferGeometry(flora.leaf) : broadleafGeometry(flora.leaf),
-      material,
-      chosen.length,
-    );
-    mesh.name = conifer ? 'trees-conifer' : 'trees-broadleaf';
+  /*
+   * 按区域分块,一块一个 InstancedMesh:InstancedMesh 只能整个剔除,全图一个的话
+   * 背后和远处的树每帧也照画。
+   */
+  const chunks = new Map<string, TreeSpot[]>();
+  for (const s of spots) {
+    const key = `${Math.floor(s.x / TREE_CHUNK)},${Math.floor(s.z / TREE_CHUNK)},${s.conifer},${s.far}`;
+    const list = chunks.get(key);
+    if (list === undefined) chunks.set(key, [s]);
+    else list.push(s);
+  }
+  const shapes = new Map<string, BufferGeometry>();
+  for (const chosen of chunks.values()) {
+    const first = chosen[0];
+    if (first === undefined) continue;
+    const { conifer, far } = first;
+    const kind = `trees-${conifer ? 'conifer' : 'broadleaf'}${far ? '-far' : ''}`;
+    const shape = shapes.get(kind) ?? (conifer ? coniferGeometry : broadleafGeometry)(flora.leaf, far);
+    shapes.set(kind, shape);
+    const mesh = new InstancedMesh(shape, material, chosen.length);
+    mesh.name = kind;
     chosen.forEach((s, i) => {
       // 埋下去 0.4 米:坡地上树根不能悬空。
       pos.set(s.x, course.groundHeightAt(s.x, s.z) - 0.4, s.z);
@@ -490,12 +539,14 @@ function createTrees(
       scl.set(s.scale, s.scale * squash, s.scale);
       matrix.compose(pos, q, scl);
       mesh.setMatrixAt(i, matrix);
-      // 每棵树明度差一点:一片林子同一个绿是最假的。
+      // 每棵树明度和冷暖差一点:一片林子同一个绿是最假的。
       const v = 0.8 + 0.4 * hash01(Math.round(s.x), Math.round(s.z), 11);
-      mesh.setColorAt(i, tint.setRGB(v, v, v * 0.95));
+      const warm = hash01(Math.round(s.x), Math.round(s.z), 12) - 0.5;
+      mesh.setColorAt(i, tint.setRGB(v * (1 + warm * 0.5), v, v * (0.95 - warm * 0.3)));
     });
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    // 远处那圈在阴影贴图的范围之外,投了也看不见。
+    mesh.castShadow = !far;
+    mesh.receiveShadow = !far;
     mesh.computeBoundingSphere();
     group.add(mesh);
   }
@@ -594,6 +645,8 @@ function createFences(course: Course, pit: PitLane | null): Group {
       g,
       new MeshStandardMaterial({
         map: tex,
+        // 背后是深色的树,铁丝本色太亮,远处会散成一片白点。
+        color: 0x9ba0a3,
         /*
          * alphaHash 而不是 alphaTest:远处 mip 把细铁丝的 alpha 平均到 ~0.2,
          * 低于阈值就整片消失、在阈值附近就逐帧闪。哈希按平均 alpha 抖动保留覆盖率,
@@ -627,6 +680,31 @@ function createFences(course: Course, pit: PitLane | null): Group {
   return group;
 }
 
+/** 主看台和弯道看台的占位:树冠不能长进看台里。 */
+export function standZones(course: Course, pit: PitLane | null): { x: number; z: number; r: number }[] {
+  const samples = course.layout.samples;
+  const n = samples.length;
+  const spacing = course.layout.spacing;
+  const zones: { x: number; z: number; r: number }[] = [];
+  const add = (from: number, to: number, side: number, setback: number, depth: number): void => {
+    const step = Math.max(1, Math.round(depth / 2 / spacing));
+    const put = (row: number): void => {
+      const s = samples[((row % n) + n) % n];
+      if (s === undefined) return;
+      const out = side * (course.outerHalfWidth + setback + depth / 2);
+      zones.push({ x: s.x - s.tangentZ * out, z: s.z + s.tangentX * out, r: depth * 0.75 });
+    };
+    for (let row = from; row < to; row += step) put(row);
+    put(to);
+  };
+  // 主看台在维修区对面。
+  add(-Math.ceil(STAND_BEFORE / spacing), Math.ceil(STAND_AFTER / spacing), -1, STAND_SETBACK, STAND_DEPTH);
+  for (const run of planTrackside(course, pit).stands) {
+    add(run.from, run.to, run.side, CORNER_STAND_SETBACK, CORNER_STAND_DEPTH);
+  }
+  return zones;
+}
+
 export function createLandscape(
   course: Course,
   palette: Palette,
@@ -638,7 +716,7 @@ export function createLandscape(
   const crowd = planCrowd(course, pit, buildings);
   // 给声音用(`findCrowdSources`),省得再规划一遍。
   group.userData['crowdSources'] = crowdSources(course, pit, crowd);
-  group.add(createTrees(course, palette, buildings, crowd.zones));
+  group.add(createTrees(course, palette, buildings, [...crowd.zones, ...standZones(course, pit)]));
   group.add(createFences(course, pit));
   group.add(createCrowd(course, crowd));
   group.add(createGrass(course, palette.themeName, pit, crowd.zones));

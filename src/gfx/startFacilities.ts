@@ -65,6 +65,7 @@ export const STAND_SETBACK = 3;
 const STAND_TIERS = 10;
 const STAND_TIER_RUN = 0.85;
 const STAND_TIER_RISE = 0.5;
+export const STAND_DEPTH = STAND_TIERS * STAND_TIER_RUN;
 /** 第一排座位离地多高(米):要高过护墙(1.08 米),不然第一排看的是墙。 */
 const STAND_FRONT_HEIGHT = 1.4;
 /** 地形不平:结构往地面以下多埋这么深,免得悬空露缝。 */
