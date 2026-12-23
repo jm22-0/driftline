@@ -10,6 +10,7 @@ import {
   Mesh,
   MeshStandardMaterial,
   TubeGeometry,
+  Vector2,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -575,17 +576,39 @@ const MIRRORS: Record<Kind['mirror'], MirrorSpec> = {
   box: { half: [0.085, 0.056, 0.05], power: 5.5, arm: 0.019 },
 };
 
-function mirrorAssembly(shape: BodyShape, probes: Probes, bits: Bits): void {
+/** 左后视镜壳的中心。 */
+function mirrorCentre(shape: BodyShape, b: number): Vector3 {
   const { style } = shape;
-  const spec = MIRRORS[kindOf(style).mirror];
-  const [a, b, d] = spec.half;
   // 三角窗的前角:车窗上沿和腰线在这里并拢。
   let corner = style.glass.side.front[0];
   while (corner > 0 && shape.roof(corner) - style.glass.top < shape.shoulder(corner) + 0.04) corner -= 0.01;
   const z = corner - 0.05;
-  const centre = new Vector3(0.885, shape.shoulder(z) + b + 0.045, z);
+  return new Vector3(0.885, shape.shoulder(z) + b + 0.045, z);
+}
 
-  const signed = (v: number, e: number): number => Math.sign(v) * Math.abs(v) ** e;
+const signed = (v: number, e: number): number => Math.sign(v) * Math.abs(v) ** e;
+
+/** 左后视镜的镜片:第一人称在它上面贴真的后视画面。 */
+export function mirrorGlass(shape: BodyShape): { centre: Vector3; points: Vector2[]; halfWidth: number; halfHeight: number } {
+  const spec = MIRRORS[kindOf(shape.style).mirror];
+  const [a, b, d] = spec.half;
+  const centre = mirrorCentre(shape, b);
+  // 比镜片靠外 2 毫米,盖在它上面。
+  centre.z += -d + 0.006;
+  const [w, h] = [a * 0.8, b * 0.8];
+  const points = Array.from({ length: 40 }, (_, i) => {
+    const q = (i / 40) * Math.PI * 2;
+    return new Vector2(w * signed(Math.cos(q), 2 / spec.power), h * signed(Math.sin(q), 2 / spec.power));
+  });
+  return { centre, points, halfWidth: w, halfHeight: h };
+}
+
+function mirrorAssembly(shape: BodyShape, probes: Probes, bits: Bits): void {
+  const { style } = shape;
+  const spec = MIRRORS[kindOf(style).mirror];
+  const [a, b, d] = spec.half;
+  const centre = mirrorCentre(shape, b);
+  const { z } = centre;
   /** 壳上一点:t 从后端面(0)到鼻尖(1),angle 绕纵轴。 */
   const point = (t: number, angle: number, grow = 1, dz = 0): Vector3 => {
     const u = Math.max(0, (t - 0.3) / 0.7);

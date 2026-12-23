@@ -129,6 +129,7 @@ const NOOP_CALLBACKS = {
   onVolumeChange: (_volume: number) => {},
   onToggleMute: () => {},
   onToggleDrivingLine: () => {},
+      onToggleView: () => {},
 };
 
 describe('Menu 暂停/换 seed 菜单', () => {

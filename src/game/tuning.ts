@@ -271,6 +271,42 @@ export const CAMERA = {
   lookFocusAngle: 0.3,
 } as const;
 
+/** 第一人称视角。实现见 `cockpitCamera.ts` 和 `gfx/cockpit.ts`。 */
+export const COCKPIT = {
+  /** 驾驶员眼睛,车体坐标(米):左舵,头枕前面、车顶下 20 厘米。 */
+  eyeX: 0.3,
+  eyeHeight: 0.575,
+  eyeZ: -0.36,
+  /** 平时视线略微朝下(弧度),仪表和路面都进画面。 */
+  pitch: 0.075,
+  fov: 55,
+  /** 极速时多张开的度数。比追尾视角小:座舱就在眼前,拉伸太多仪表台会变形。 */
+  fovGain: 4,
+  near: 0.05,
+  /** 转头的范围(弧度):能看到两侧车窗和后窗边,转不到脑后。 */
+  lookYawLimit: 2,
+  lookPitchMin: -0.35,
+  lookPitchMax: 0.6,
+  /** 头随加速度偏多少:米 / (米/秒²),1g 约 1.5 厘米;封顶 2.5 厘米。 */
+  headPerAccel: 0.0015,
+  headLimit: 0.025,
+  headLambda: 7,
+  /** 方向盘转角 / 前轮转角,和两边的最大转角(弧度)。真车 13 左右,游戏里小一点才看得清。 */
+  wheelRatio: 9,
+  wheelMax: 1.9,
+  /** 座舱反射图的亮度。眼睛会适应车里的暗,按实际亮度画会黑成一片。 */
+  envLight: 7,
+  occlusion: 0.7,
+  /** 车内镜的位置,同建模脚本;镜面吃掉一点光。 */
+  mirrorHeight: 0.634,
+  mirrorZ: 0.4,
+  mirrorTint: 0.85,
+  /** 屏幕自发光亮度。 */
+  screenGlow: 1.1,
+  /** 转速变化多少才重画一次仪表(转/分)。 */
+  gaugeRpmStep: 20,
+} as const;
+
 /**
  * 轮胎墙(HANDOFF 第八十五节):弯道外侧、混凝土护墙**里面**码的一排旧轮胎。
  *
@@ -2430,7 +2466,7 @@ export const HUD_TUNING = {
   /** 分段 delta 在界面上高亮显示的保持时间(秒)。 */
   deltaHoldTime: 3.5,
   /** 操作提示,左下角和暂停菜单共用一份。 */
-  controlsHelp: 'W Throttle · S Brake / Reverse · A/D Steer · Space Brake · L Driving Line · Click + Mouse Look · Esc Menu',
+  controlsHelp: 'W Throttle · S Brake / Reverse · A/D Steer · Space Brake · C Camera · L Driving Line · Click + Mouse Look · Esc Menu',
   /**
    * 时间差 = 距离 ÷ 车速,车速低于这个值(m/s)按它算。不设的话发车和停车时
    * 差距会显示成几百秒。

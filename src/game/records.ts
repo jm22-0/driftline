@@ -141,6 +141,25 @@ export function saveDrivingLine(on: boolean): void {
   }
 }
 
+const COCKPIT_VIEW_KEY = 'driftline:cockpit-view';
+
+/** 上次用的是不是第一人称。没设过是追尾视角。 */
+export function loadCockpitView(): boolean {
+  try {
+    return getStorage()?.getItem(COCKPIT_VIEW_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveCockpitView(on: boolean): void {
+  try {
+    getStorage()?.setItem(COCKPIT_VIEW_KEY, on ? '1' : '0');
+  } catch {
+    // 存不下就只在这一局里生效。
+  }
+}
+
 /** 读取指定 seed 赛道的最佳成绩。不存在或解析失败时返回 null。 */
 export function loadRecord(seed: number): LapRecord | null {
   const storage = getStorage();

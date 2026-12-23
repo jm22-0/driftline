@@ -3,6 +3,7 @@ import {
   Quaternion,
   Scene,
   Vector3,
+  type WebGLRenderer,
 } from 'three';
 import { type InputFrame, InputRecorder, createInputFrame } from '../core/input';
 import { rollAt } from './wheelView';
@@ -40,7 +41,10 @@ import type { GroundQuery } from './groundQuery';
 import { Physics } from './physics';
 import { Race } from './race';
 import { Blimp } from '../gfx/blimp';
+import { Cockpit, type CockpitModel, wheelAngle } from '../gfx/cockpit';
+import { createCockpitReadings } from '../gfx/cockpitScreens';
 import { DrivingLine } from '../gfx/drivingLine';
+import { CockpitCamera } from './cockpitCamera';
 import { SCENE_MOTION } from '../gfx/sceneMotion';
 import { encodeGhostInput, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
@@ -87,10 +91,13 @@ const FIXED_PRESETS: Readonly<Record<string, { back: number; side: number; up: n
   top: { back: 0.01, side: 0, up: 22 },
 };
 
+/** 第一人称。和追尾视角一样是玩家真正在用的机位。 */
+const COCKPIT_PRESET = 'cockpit';
+
 /** 俯瞰整条赛道的调试机位。M2 的构图和自交问题,只有从这个高度才看得出来。 */
 const MAP_PRESET = 'map';
 
-export const CAMERA_PRESET_NAMES = ['chase', ...Object.keys(FIXED_PRESETS), MAP_PRESET];
+export const CAMERA_PRESET_NAMES = ['chase', COCKPIT_PRESET, ...Object.keys(FIXED_PRESETS), MAP_PRESET];
 
 /**
  * M1 的世界:一块带跳台和起伏的大平地 + 一辆悬浮载具 + 跟随相机。
@@ -147,6 +154,9 @@ export class World {
   readonly pit = new PitStop();
 
   private readonly craft: Craft;
+  private readonly cockpitCamera = new CockpitCamera();
+  private cockpit: Cockpit | null = null;
+  private readonly cockpitReadings = createCockpitReadings();
   private readonly rivalPilots: RacingPilot[] = [];
   /**
    * 对手车的出界回收。**没有它对手被撞出赛道就再也回不来了**——出界重置本来
@@ -417,7 +427,8 @@ export class World {
   }
 
   get camera(): PerspectiveCamera {
-    return this.preset === 'chase' ? this.chase.camera : this.fixedCamera;
+    if (this.preset === 'chase') return this.chase.camera;
+    return this.preset === COCKPIT_PRESET ? this.cockpitCamera.camera : this.fixedCamera;
   }
 
   /**
@@ -558,6 +569,7 @@ export class World {
       this.ghost?.update(dt);
     }
     this.chase.update(this.vehicle, dt);
+    this.cockpitCamera.update(this.vehicle, dt);
     this.updateSmoke(dt);
   }
 
@@ -565,6 +577,46 @@ export class World {
   private forwardSpeed(): number {
     const v = this.vehicle.velocity;
     return v.x * Math.sin(this.vehicle.yaw) + v.z * Math.cos(this.vehicle.yaw);
+  }
+
+  /** 精细座舱是异步加载的,到了再装。返回新加的子树,后处理要把它标成会动的。 */
+  installCockpit(model: CockpitModel): Object3D {
+    this.cockpit = new Cockpit(model, [this.craft.interior], this.craft.liner, this.liveries[0] as Color, this.track?.samples ?? [], this.craft.mirrorGlass);
+    this.craft.group.add(this.cockpit.group);
+    this.cockpit.show(this.preset === COCKPIT_PRESET);
+    return this.cockpit.group;
+  }
+
+  /** 第一人称时重画后视镜;别的机位什么也不做。 */
+  renderMirrors(renderer: WebGLRenderer): void {
+    this.cockpit?.renderMirrors(renderer, this.scene, this.craft.group);
+  }
+
+  /** 鼠标环视,两个玩家机位共用一份角度。 */
+  setLookAngles(yaw: number, pitch: number, dt: number): void {
+    this.chase.setLookAngles(yaw, pitch, dt);
+    this.cockpitCamera.setLookAngles(yaw, pitch, dt);
+  }
+
+  private presentCockpit(): void {
+    if (this.cockpit === null) return;
+    this.cockpit.steer(wheelAngle(this.vehicle.steerAngle));
+    const r = this.cockpitReadings;
+    const { gearbox, position } = this.vehicle;
+    const row = this.standings?.rowOf('player') ?? null;
+    r.speed = this.vehicle.groundSpeed;
+    r.rpm = gearbox.rpm;
+    r.gear = this.input.reverse > 0 && this.forwardSpeed() < VEHICLE.reverseBelow ? -1 : gearbox.gear;
+    r.fuel = this.vehicle.fuel.fraction;
+    r.laps = this.session?.totalLaps ?? 0;
+    r.lap = Math.min(r.laps, (row?.laps ?? 0) + 1);
+    r.position = row?.position ?? 1;
+    r.racers = this.rivals.length + 1;
+    r.lapTime = this.race?.lapTime ?? 0;
+    r.trackTemp = this.weather.trackTempC;
+    r.x = position.x;
+    r.z = position.z;
+    this.cockpit.screens.update(r);
   }
 
   /** 开关地上的行车线。第一次打开才建网格:测试和截图用不到,不白花那份时间。 */
@@ -792,13 +844,16 @@ export class World {
 
     if (this.preset === 'chase') {
       this.chase.present(alpha);
+    } else if (this.preset === COCKPIT_PRESET) {
+      this.cockpitCamera.present(shownPosition, shownOrientation, alpha);
+      this.presentCockpit();
     } else {
       this.updateFixedCamera(shownPosition);
     }
   }
 
   setCameraPreset(preset: string): void {
-    if (preset !== 'chase' && preset !== MAP_PRESET && FIXED_PRESETS[preset] === undefined) {
+    if (preset !== 'chase' && preset !== COCKPIT_PRESET && preset !== MAP_PRESET && FIXED_PRESETS[preset] === undefined) {
       throw new RangeError(`未知机位 "${preset}",可用:${CAMERA_PRESET_NAMES.join(', ')}`);
     }
     this.preset = preset;
@@ -811,8 +866,11 @@ export class World {
       this.savedFog ??= this.scene.fog;
     }
     this.scene.fog = preset === MAP_PRESET ? null : this.savedFog;
+    this.cockpit?.show(preset === COCKPIT_PRESET);
     if (preset === 'chase') {
       this.chase.snapTo(this.vehicle);
+    } else if (preset === COCKPIT_PRESET) {
+      this.cockpitCamera.snapTo(this.vehicle);
     } else {
       this.updateFixedCamera(this.vehicle.position);
     }
@@ -825,6 +883,7 @@ export class World {
   resize(width: number, height: number): void {
     const aspect = width / Math.max(1, height);
     this.chase.setAspect(aspect);
+    this.cockpitCamera.setAspect(aspect);
     this.fixedCamera.aspect = aspect;
     this.fixedCamera.updateProjectionMatrix();
   }

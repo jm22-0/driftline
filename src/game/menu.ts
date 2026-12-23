@@ -24,6 +24,7 @@ export class Menu {
   private readonly volumeInput: HTMLInputElement;
   private readonly lineButton: HTMLButtonElement;
   private readonly muteButton: HTMLButtonElement;
+  private readonly viewButton: HTMLButtonElement;
   private open = false;
 
   constructor(
@@ -37,6 +38,7 @@ export class Menu {
       onVolumeChange: (volume: number) => void;
       onToggleMute: () => void;
       onToggleDrivingLine: () => void;
+      onToggleView: () => void;
     },
   ) {
     this.root = document.createElement('div');
@@ -140,6 +142,12 @@ export class Menu {
     this.lineButton.addEventListener('click', () => callbacks.onToggleDrivingLine());
     this.setDrivingLine(true);
 
+    this.viewButton = document.createElement('button');
+    this.viewButton.type = 'button';
+    this.viewButton.className = 'menu-button menu-button-small menu-line-button';
+    this.viewButton.addEventListener('click', () => callbacks.onToggleView());
+    this.setCockpitView(false);
+
     volumeRow.append(volumeLabel, this.volumeInput, this.muteButton);
 
     const help = document.createElement('p');
@@ -150,7 +158,7 @@ export class Menu {
     curatedLabel.className = 'menu-curated-label';
     curatedLabel.textContent = 'FEATURED TRACKS';
 
-    card.append(title, resumeButton, restartButton, seedRow, curatedLabel, curatedRow, volumeRow, this.lineButton, help);
+    card.append(title, resumeButton, restartButton, seedRow, curatedLabel, curatedRow, volumeRow, this.viewButton, this.lineButton, help);
     this.root.append(card);
     parent.append(this.root);
   }
@@ -184,6 +192,10 @@ export class Menu {
 
   setDrivingLine(on: boolean): void {
     this.lineButton.textContent = `Driving Line: ${on ? 'On' : 'Off'}`;
+  }
+
+  setCockpitView(on: boolean): void {
+    this.viewButton.textContent = `Camera: ${on ? 'Cockpit' : 'Chase'}`;
   }
 
   dispose(): void {
