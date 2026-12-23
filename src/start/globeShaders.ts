@@ -71,9 +71,12 @@ uniform vec3 eye, right, up, fwd, sun, spot;
 uniform vec2 lens, shift, resolution;
 uniform float time, focusAmount, dawn, patchAmount, clearing;
 uniform vec4 patchBox;
-uniform sampler2D dayMap, dataMap, cloudMap, patchMap, glowMap;
+/* 当地的卫星照片:半边长(弧度)、淡进来几成。以 spot 为中心,朝北。 */
+uniform float closeHalf, closeAmount;
+uniform sampler2D dayMap, dataMap, cloudMap, patchMap, glowMap, closeMap;
 /* 选中的赛道:中心就是 spot;亮度、多大(弧度)。 */
 uniform float glowAmount, glowSize;
+/* 选中的地方的东和北。 */
 uniform vec3 glowEast, glowNorth;
 /* 沿着赛道跑圈的亮点。 */
 uniform vec2 runner;
@@ -201,10 +204,20 @@ void main() {
     vec3 albedo = pow(mix(wrapped(dayMap, uv).rgb, near.rgb, near.a), vec3(2.2));
     vec3 data = wrapped(dataMap, uv).rgb;
     float land = mix(smoothstep(.35, .65, data.r), smoothstep(.3, .7, nearLand), near.a);
+    // 当地的卫星照片。边上淡掉,接得上外面那一层;亮度按外面那层压一压,不然是一块补丁。
+    vec2 local = vec2(dot(n - spot, glowEast), -dot(n - spot, glowNorth)) / closeHalf * .5 + .5;
+    vec2 localEdge = smoothstep(vec2(0.), vec2(.24), local) * smoothstep(vec2(0.), vec2(.24), 1. - local);
+    vec2 ldx = dFdx(local), ldy = dFdy(local);
+    float close = localEdge.x * localEdge.y * closeAmount * step(0., dot(n, spot));
+    if (close > 0.) {
+      vec3 photo = pow(textureGrad(closeMap, local, ldx, ldy).rgb, vec3(2.2)) * .62;
+      albedo = mix(albedo, photo, close);
+      land = mix(land, 1., close);
+    }
     // 贴图一个像素五公里,凑近了用噪声补地面的颗粒。
     float grain = fbm(n * 420., 5) - .47;
-    albedo *= 1. + grain * .8 * land * focusAmount;
-    albedo = mix(albedo * vec3(.3, .4, .55), pow(albedo, vec3(1.22)) * .95, land);
+    albedo *= 1. + grain * .8 * land * focusAmount * (1. - close);
+    albedo = mix(albedo * vec3(.3, .4, .55), mix(pow(albedo, vec3(1.22)) * .95, albedo, close), land);
 
     vec3 beam = sunlight(n * 1.0005);
     // 地形起伏:拿地表亮度当高度,向着太阳的坡亮。
@@ -219,7 +232,7 @@ void main() {
       dy.x -= floor(dy.x + .5);
       relief = (dot(textureGrad(dayMap, uv, dx, dy).rgb, vec3(.33)) - dot(textureGrad(dayMap, ahead, dx, dy).rgb, vec3(.33))) * land * min(1., .004 / texel);
     }
-    float direct = max(mu, 0.) * (1. + clamp(relief * mix(3.2, 1.5, focusAmount), -.5, .6));
+    float direct = max(mu, 0.) * (1. + clamp(relief * mix(3.2, 1.5, focusAmount) * (1. - close), -.5, .6));
     float shade = cloudAt(normalize(n + (sun - n * mu) * .012)).x;
     vec3 lit = albedo * (beam * direct * 2.1 * (1. - .72 * shade) + vec3(.02, .035, .065) * smoothstep(-.12, .35, mu));
 
@@ -232,7 +245,25 @@ void main() {
 
     float night = 1. - smoothstep(-.14, .06, mu);
     float lamp = data.g * data.g * 1.3 + data.g * .16;
-    lit += land * night * lamp * vec3(1., .60, .24) * 1.9 * (.85 + .3 * vnoise(n * 900. + time * .6)) * (1. - .7 * shade);
+    // 灯光图一个像素五公里,凑近了是一团雾:换成一盏一盏的灯,撒在照片里开阔的地方(村镇、田边路旁)。
+    float sparks = 0.;
+    if (close > 0.) {
+      for (int k = 0; k < 2; k++) {
+        vec2 cell = local * (k == 0 ? 260. : 620.);
+        vec2 id = floor(cell);
+        vec3 h = hash33(vec3(id, 3. + float(k) * 9.));
+        vec2 at = (id + .2 + .6 * h.xy) / (k == 0 ? 260. : 620.);
+        float open = smoothstep(.16, .5, dot(textureLod(closeMap, at, 4.).rgb, vec3(.33)));
+        // 聚成一片一片的,不是均匀撒。
+        float town = smoothstep(.5, .78, vnoise(vec3(at * 15., 5.)));
+        float on = step(h.z, (.03 + .36 * town) * open * (.35 + lamp));
+        float r = length(cell - id - .2 - .6 * h.xy);
+        sparks += on * (exp(-r * r * 55.) * 2.6 + exp(-r * r * 7.) * .16) * (k == 0 ? 1. : .5);
+      }
+    }
+    lit += land * night * mix(lamp * 1.9 * (.85 + .3 * vnoise(n * 900. + time * .6)), sparks * .55, close) * vec3(1., .60, .24) * (1. - .7 * shade);
+    // 月光:近处的山谷和林子还看得出轮廓。
+    lit += night * close * albedo * vec3(.10, .15, .27);
     lit += night * vec3(.0016, .0026, .005) * (1. + 4. * albedo);
     col = lit;
 

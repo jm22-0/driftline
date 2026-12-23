@@ -1,0 +1,92 @@
+{
+  "start": [
+    ["Lights out! And away we go!", 1.1, 0.9],
+    ["Green light! And they are off! Eight cars, charging down to turn one!", 1.12, 0.9],
+    ["And we are racing! Who will be brave into the first corner?", 1.1, 0.8]
+  ],
+  "place1": [
+    ["Into the lead! Oh, that is sensational! The sixty four car hits the front!", 1.12, 1],
+    ["We have a new leader! What a move that was!", 1.12, 1]
+  ],
+  "place2": [
+    ["Up into second! Only one car left to catch now!", 1.12, 0.9],
+    ["Second place! And the leader will be checking the mirrors!", 1.1, 0.8]
+  ],
+  "place3": [
+    ["Up into third! That is a podium position!", 1.12, 0.9],
+    ["Third place now! What a drive this is turning into!", 1.1, 0.8]
+  ],
+  "gain": [
+    ["Oh, lovely move! That is another place gained!", 1.1, 0.8],
+    ["Through goes the sixty four! Brilliantly done!", 1.12, 0.9],
+    ["Up the inside, and through! Fantastic driving!", 1.12, 0.9],
+    ["And that is a position! The crowd loved that one!", 1.1, 0.8]
+  ],
+  "lostLead": [
+    ["The lead changes hands! This is not over!", 1.1, 0.9],
+    ["And the leader has been passed! Wow!", 1.1, 0.9]
+  ],
+  "lost": [
+    ["Oh, a place goes the other way there.", 1.02, 0.4],
+    ["The sixty four is passed! Can the driver fight back?", 1.08, 0.7],
+    ["That is a position lost. There is work to do now.", 1.02, 0.4]
+  ],
+  "crash": [
+    ["Oh! Into the wall! That is a huge hit!", 1.15, 1],
+    ["Contact! Big contact! There are bits of car everywhere!", 1.15, 1],
+    ["Oh no! The sixty four is in the barriers!", 1.12, 1]
+  ],
+  "knock": [
+    ["And there is a bit of contact there!", 1.08, 0.7],
+    ["That is a scrape! It will have left a mark!", 1.08, 0.6],
+    ["Elbows out! Nobody is giving an inch!", 1.1, 0.8]
+  ],
+  "rival0": [["Keller is in trouble! That is a big hit!", 1.12, 0.9]],
+  "rival1": [["A big hit for Sato! Ouch, that looked expensive!", 1.12, 0.9]],
+  "rival2": [["And Moretti is in the wall! Oh, what a shame!", 1.12, 0.9]],
+  "rival3": [["Trouble for Lindqvist! That is a heavy knock!", 1.12, 0.9]],
+  "rival4": [["Duarte has had a moment there! A big one!", 1.12, 0.9]],
+  "rival5": [["A heavy hit for Novak! That will need more than a bit of tape!", 1.12, 0.9]],
+  "rival6": [["Bellamy has hit the barrier! The car is still running!", 1.12, 0.9]],
+  "chasing": [
+    ["This is close! Look at the gap to the car in front! There is nothing in it!", 1.08, 0.7],
+    ["The sixty four is right on the tail here. Waiting for a mistake.", 1.04, 0.5],
+    ["You can feel a move coming. It is only a matter of time.", 1.02, 0.4]
+  ],
+  "chased": [
+    ["There is a car all over the back of the sixty four!", 1.08, 0.7],
+    ["The pressure is on now. One mistake, and that place is gone.", 1.02, 0.4]
+  ],
+  "lap": [
+    ["Across the line, and another lap in the books.", 1.02, 0.4],
+    ["One lap down. And the pace has been relentless.", 1.02, 0.4]
+  ],
+  "last": [
+    ["This is it! The final lap! It all comes down to this!", 1.08, 0.9],
+    ["Last lap! Everything they have got left, they need to use it now!", 1.08, 0.8]
+  ],
+  "finish1": [
+    ["Across the line! The sixty four wins it! What a race! What a drive!", 1.1, 1],
+    ["And that is the win! Absolutely magnificent!", 1.1, 1]
+  ],
+  "finish2": [["Second place at the finish! So close! What a performance!", 1.08, 0.9]],
+  "finish3": [["It is third place, and a spot on the podium! Well deserved!", 1.08, 0.8]],
+  "finish": [
+    ["And the sixty four takes the flag. Not the result they wanted, but a proper fight.", 1.02, 0.4],
+    ["Home safely, just off the podium pace. There is always next time.", 1.0, 0.3]
+  ],
+  "leading": [
+    ["Out in front, and looking very comfortable indeed.", 1.0, 0.2],
+    ["Lap after lap, inch perfect. This is a lesson in how to lead a race.", 1.0, 0.3]
+  ],
+  "idle": [
+    ["Watch how early the brakes go on here. Grip is everything on this circuit.", 1.0, 0.2],
+    ["The stands are packed today, and you can see why.", 1.0, 0.2],
+    ["It is all about the exit. Get on the power early, and the straight comes to you.", 1.0, 0.2],
+    ["These cars are moving around underneath their drivers. It is not easy out there.", 1.0, 0.2]
+  ],
+  "night": [
+    ["Racing under the lights. There is nothing quite like it.", 1.0, 0.2],
+    ["Just look at those headlights cutting through the dark. What a sight.", 1.0, 0.2]
+  ]
+}

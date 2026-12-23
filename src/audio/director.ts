@@ -2,10 +2,13 @@ import type { InputFrame } from '../core/input';
 import { FIXED_DT } from '../core/loop';
 import { normalize01 } from '../core/mathx';
 import type { Rng } from '../core/rng';
-import { ENGINE_SOUND, GEARBOX, LIMITED_TOP_SPEED, REFERENCE_TOP_SPEED } from '../game/tuning';
+import { CROWD_SOUND, ENGINE_SOUND, GEARBOX, LIMITED_TOP_SPEED, RACE_CALL, REFERENCE_TOP_SPEED } from '../game/tuning';
 import type { Vehicle } from '../game/vehicle';
-import { AudioBus } from './context';
-import { CrowdMood, CrowdSound, type CrowdSource } from './crowd';
+import { Commentator, RecordedVoice } from './commentator';
+import { AudioBus, loadCommentary, saveCommentary } from './context';
+import { CrowdMood, CrowdSound, type CrowdSource, loopRecording } from './crowd';
+import { type Moment, type MomentCar, type MomentScene, RaceMoments } from './raceMoments';
+import { Samples } from './samples';
 import { EngineSound } from './engine';
 import { ImpactPlayer } from './impact';
 import { type Pedals, type RivalCar, RivalEngines } from './rivals';
@@ -17,11 +20,11 @@ import { WindNoise } from './wind';
 
 /** 玩家这辆车以外、声音需要知道的东西。`World` 直接满足。 */
 export interface SoundScene {
-  readonly rivals: readonly RivalCar[];
+  readonly rivals: readonly (RivalCar & MomentCar)[];
   readonly rivalControls: readonly Pedals[];
   /** 0 号是玩家。 */
-  readonly standings: { readonly rows: readonly { position: number; laps: number }[] } | null;
-  readonly session: { readonly totalLaps: number } | null;
+  readonly standings: MomentScene['standings'];
+  readonly session: MomentScene['session'];
 }
 
 /**
@@ -47,10 +50,18 @@ export class AudioDirector {
   private readonly rivals: RivalEngines;
   private readonly crowd: CrowdSound;
   private readonly mood: CrowdMood;
+  private phase = '';
   /** 上一帧是否接地,用来抓「落地」这个瞬间。 */
   private wasGrounded = true;
+  private readonly dice: Rng;
+  private readonly voice: RecordedVoice;
+  private readonly commentator: Commentator;
+  private readonly moments = new RaceMoments((moment) => this.onMoment(moment));
+  private readonly ambience: GainNode;
+  private commentaryOn = loadCommentary();
+  private gone = false;
 
-  constructor(rng: Rng, crowdSources: readonly CrowdSource[] = []) {
+  constructor(rng: Rng, crowdSources: readonly CrowdSource[] = [], options: { readonly night: boolean; readonly base: string }) {
     this.bus = new AudioBus();
     this.engine = new EngineSound(this.bus, rng.fork());
     this.wind = new WindNoise(this.bus, rng.fork());
@@ -62,6 +73,29 @@ export class AudioDirector {
     this.rivals = new RivalEngines(this.bus, rng.fork());
     this.crowd = new CrowdSound(this.bus, rng.fork());
     this.mood = new CrowdMood(crowdSources);
+    this.dice = rng.fork();
+    const samples = new Samples(this.bus.context, options.base);
+    void this.crowd.useRecordings(samples);
+    this.voice = new RecordedVoice(this.bus.context, this.bus.master, samples);
+    this.commentator = new Commentator(this.voice, this.dice, options.night);
+    this.ambience = this.bus.context.createGain();
+    this.ambience.gain.value = 0;
+    this.ambience.connect(this.bus.master);
+    void samples.load(options.night ? 'night' : 'birds').then((buffer) => {
+      if (buffer === null || this.gone) return;
+      const source = loopRecording(this.bus.context, buffer);
+      source.connect(this.ambience);
+      source.start(0, source.loopStart);
+    });
+  }
+
+  private onMoment(moment: Moment): void {
+    if (this.commentaryOn) this.commentator.hear(moment);
+    const pick = this.dice.next();
+    if (moment.kind === 'crash' && moment.hard >= RACE_CALL.bigCrash) this.crowd.react('gasp', 0.6 + 0.4 * moment.hard, pick);
+    else if (moment.kind === 'start' || moment.kind === 'finish') this.crowd.react('cheer', 1, pick * 0.2);
+    else if (moment.kind === 'place' && moment.by > 0) this.crowd.react('cheer', moment.position <= 3 ? 1 : 0.7, pick);
+    else if (moment.kind === 'lap' && moment.last) this.crowd.react('cheer', 0.8, pick);
   }
 
   /** 浏览器自动播放策略要求先有一次用户手势才能出声,`main.ts` 在每次手势时调用直到真的跑起来。 */
@@ -125,8 +159,30 @@ export class AudioDirector {
         scene.session?.totalLaps ?? 0,
         FIXED_DT,
       );
-      this.crowd.update(this.mood.closeness, this.mood.excitement, this.bus.context);
+      this.moments.update(scene, vehicle, scene.rivals, FIXED_DT);
+      const { phase } = scene.session ?? { phase: '' };
+      if (phase === 'countdown' && this.phase !== 'countdown') this.commentator.hush();
+      this.phase = phase;
+      if (this.commentaryOn) this.commentator.update(player?.position ?? 0, phase === 'running', FIXED_DT);
+      this.crowd.update(this.mood.closeness, this.mood.excitement, this.bus.context, this.commentator.speaking ? 1 : 0);
+      const calm = Math.exp(-vehicle.groundSpeed / CROWD_SOUND.ambienceSpeed);
+      this.ambience.gain.setTargetAtTime(CROWD_SOUND.ambienceGain * calm, this.bus.context.currentTime, 0.4);
     }
+  }
+
+  /** 暂停:解说别对着菜单说下去。 */
+  pause(): void {
+    this.commentator.hush();
+  }
+
+  get commentary(): boolean {
+    return this.commentaryOn;
+  }
+
+  setCommentary(on: boolean): void {
+    this.commentaryOn = on;
+    if (!on) this.commentator.hush();
+    saveCommentary(on);
   }
 
   triggerUiClick(): void {
@@ -145,6 +201,11 @@ export class AudioDirector {
     return this.bus.isMuted;
   }
 
+  fadeOut(): void {
+    this.commentator.hush();
+    this.bus.fadeOut();
+  }
+
   setMuted(muted: boolean): void {
     this.bus.setMuted(muted);
   }
@@ -157,6 +218,9 @@ export class AudioDirector {
     this.surface.dispose();
     this.rivals.dispose();
     this.crowd.dispose();
+    this.gone = true;
+    this.voice.stop();
+    this.ambience.disconnect();
     this.bus.dispose();
   }
 }

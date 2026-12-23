@@ -231,8 +231,9 @@ function installFakeStorage(): Map<string, string> {
 }
 
 /** 把假 AudioContext 塞进一个 `AudioBus`,绕开真实构造函数里的 `new AudioContext()`。 */
-function makeBus(sampleRate?: number): { bus: AudioBus; context: FakeAudioContext } {
-  installFakeStorage();
+/** `keepStorage`:接着用上一次的存档,相当于整页重开。 */
+function makeBus(sampleRate?: number, keepStorage = false): { bus: AudioBus; context: FakeAudioContext } {
+  if (!keepStorage) installFakeStorage();
   const context = new FakeAudioContext(sampleRate);
   const OriginalAudioContext = globalThis.AudioContext;
   (globalThis as unknown as { AudioContext: unknown }).AudioContext = function AudioContextStub() {
@@ -339,6 +340,19 @@ describe('AudioBus', () => {
 
     expect(bus2.currentVolume).toBeCloseTo(0.3, 5);
     expect(bus2.isMuted).toBe(true);
+  });
+
+  it('换场地时收声不算玩家静音:下一次打开还有声音;旧版本误存的静音不认', () => {
+    const store = installFakeStorage();
+    const { bus } = makeBus(undefined, true);
+    bus.setVolume(0.4);
+    bus.fadeOut();
+    expect(bus.isMuted).toBe(false);
+    expect(makeBus(undefined, true).bus.isMuted).toBe(false);
+    store.set('driftline:audio', JSON.stringify({ volume: 0.4, muted: true }));
+    const { bus: next } = makeBus(undefined, true);
+    expect(next.isMuted).toBe(false);
+    expect(next.currentVolume).toBeCloseTo(0.4, 5);
   });
 
   it('setVolume 钳到 0..1', () => {

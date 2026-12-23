@@ -12,6 +12,7 @@ import { element } from './hudDom';
 export interface MenuAudioState {
   volume: number;
   muted: boolean;
+  commentary: boolean;
 }
 
 /** 抬头那几行。没有对应赛场(自己填的种子)就不显示名字。 */
@@ -76,6 +77,7 @@ export class Menu {
   private readonly muteButton: HTMLButtonElement;
   private readonly line: Choice;
   private readonly view: Choice;
+  private readonly commentary: Choice;
   private readonly statusValues = new Map<string, HTMLElement>();
   private readonly statusList = element('dl', 'menu-status');
   private open = false;
@@ -89,6 +91,7 @@ export class Menu {
       onChangeCircuit: () => void;
       onVolumeChange: (volume: number) => void;
       onToggleMute: () => void;
+      onToggleCommentary: () => void;
       onToggleDrivingLine: () => void;
       onToggleView: () => void;
     },
@@ -122,6 +125,8 @@ export class Menu {
     }
     main.append(element('h1', 'menu-title', 'Paused'), ...this.actions);
 
+    this.commentary = new Choice('Commentary', ['Off', 'On'], () => callbacks.onToggleCommentary());
+    this.commentary.set(audio.commentary ? 1 : 0);
     this.view = new Choice('Camera', ['Chase', 'Cockpit'], () => callbacks.onToggleView());
     this.line = new Choice('Driving line', ['Off', 'On'], () => callbacks.onToggleDrivingLine());
 
@@ -154,7 +159,7 @@ export class Menu {
     if (circuit !== null && circuit.map !== null) race.append(circuit.map);
     race.append(this.statusList);
     const settings = element('div', 'menu-settings');
-    settings.append(this.view.root, this.line.root, volumeRow);
+    settings.append(this.view.root, this.line.root, this.commentary.root, volumeRow);
     const keys = element('div', 'menu-keys');
     for (const [caps, what] of KEYS) {
       const item = element('span', 'menu-key');
@@ -209,6 +214,10 @@ export class Menu {
   /** 静音按钮的文案是「取消静音」还是「静音」由外部状态决定,主循环切换后同步一次。 */
   setMuted(muted: boolean): void {
     this.muteButton.textContent = muted ? 'Unmute' : 'Mute';
+  }
+
+  setCommentary(on: boolean): void {
+    this.commentary.set(on ? 1 : 0);
   }
 
   setDrivingLine(on: boolean): void {

@@ -8,7 +8,7 @@ import {
   PIN_VERTEX,
   SCREEN_VERTEX,
 } from './globeShaders';
-import type { Place } from './places';
+import { CLOSE_KM, type Place } from './places';
 import { type TrackInfo, trackInfo } from './trackInfo';
 
 /** 主线程 → 地球。 */
@@ -69,11 +69,11 @@ export const LENS = Math.tan(17 * RAD);
 export const widenFor = (aspect: number): number => Math.max(1, 1.05 / aspect);
 const FAR = 4.15;
 /** 看明细时离赛道中心多远(赛道半径的倍数)。每条画的大小不一样,这样在画面上才一样大。 */
-const NEAR = 13;
+const NEAR = 10.5;
 /** 确认之后推到多近停着等。再近,真赛道那边地形的边就露出来了。 */
 const HOLD = 5.2;
-/** 线离地面多高(地球半径)。高了会浮起来,太低又会和球面打架。 */
-const TRACK_LIFT = 0.00012;
+/** 赛场上空的云散开多大一片(弧度)。 */
+const CLEARING = 0.12;
 
 const add = (a: Vec, b: Vec, k: number): Vec => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -154,6 +154,7 @@ export class Globe {
   private readonly shiftY = new Spring(0);
   private readonly near = new Spring(0);
   private readonly sunLon = new Spring(62 * RAD);
+  private readonly sunLat = new Spring(16 * RAD);
   private night = false;
   private readonly highlight: Spring[];
   private goalLat = 14 * RAD;
@@ -170,6 +171,10 @@ export class Globe {
   private patchOf = -1;
   private patchShown = 0;
   private readonly patchMap: WebGLTexture;
+  /** 当地的卫星照片,同上。 */
+  private closeOf = -1;
+  private closeShown = 0;
+  private readonly closeMap: WebGLTexture;
   private dawn = 0;
   private time = 0;
   private last = 0;
@@ -214,6 +219,7 @@ export class Globe {
     this.dataMap = this.blank([0, 0, 0, 255]);
     this.cloudMap = this.blank([0, 0, 0, 255]);
     this.patchMap = this.blank([0, 0, 0, 255]);
+    this.closeMap = this.blank([0, 0, 0, 255]);
     this.paintClouds();
     if (options.still) this.dawn = 1;
     void this.load();
@@ -254,6 +260,7 @@ export class Globe {
         this.focused = message.index;
         this.heading = -0.5;
         void this.loadPatch(message.index);
+        void this.loadClose(message.index);
         break;
       case 'browse':
         this.mode = 'browse';
@@ -397,6 +404,8 @@ export class Globe {
     this.shiftY.to(layoutY, 0.8, dt);
     this.near.to(focus ? 1 : 0, 0.8, dt);
     this.sunLon.to((focus ? (this.night ? 128 : 38) : 64) * RAD, 1.4, dt);
+    // 夏天高纬度的地方半夜太阳也不落;选了 Night 就得是黑的。
+    this.sunLat.to((focus && this.night ? -40 : 16) * RAD, 1.4, dt);
     // 镜头快到了才开始画赛道。
     if (focus && this.near.value > 0.8) this.reveal = Math.min(1, this.reveal + dt / (this.options.still ? 0.01 : 1.9));
     if (this.driven !== null) {
@@ -409,6 +418,7 @@ export class Globe {
       this.shiftY.snap(y);
     }
     if (this.patchOf === this.focused && focus) this.patchShown = Math.min(1, this.patchShown + dt / 0.7);
+    if (this.closeOf === this.focused && focus) this.closeShown = Math.min(1, this.closeShown + dt / 0.7);
     this.highlight.forEach((spring, i) => spring.to(i === this.hovered || (focus && i === this.focused) ? 1 : 0, 0.25, dt));
   }
 
@@ -431,7 +441,7 @@ export class Globe {
     const widen = widenFor(aspect) ** (1 - 0.5 * this.near.value);
     const lens: [number, number] = [LENS * aspect * widen, LENS * widen];
     const shift: [number, number] = [this.shiftX.value, this.shiftY.value];
-    const sun = onGlobe(lat * 0.4 + 16 * RAD, lon + this.sunLon.value);
+    const sun = onGlobe(lat * 0.4 + this.sunLat.value, lon + this.sunLon.value);
 
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     const view = (p: Program): void => {
@@ -452,8 +462,9 @@ export class Globe {
     const patch = this.places[this.patchOf]?.patch ?? [0, 1, 0, 1];
     gl.uniform4f(at['patchBox'] ?? null, patch[0] / 360 + 0.5, 0.5 - patch[3] / 180, 360 / (patch[1] - patch[0]), 180 / (patch[3] - patch[2]));
     gl.uniform1f(at['patchAmount'] ?? null, this.patchShown);
-    // 云散开多大一片(弧度):跟着赛道的大小走。
-    gl.uniform1f(at['clearing'] ?? null, (this.places[this.focused]?.size ?? 0.0085) * 14);
+    gl.uniform1f(at['clearing'] ?? null, CLEARING);
+    gl.uniform1f(at['closeHalf'] ?? null, CLOSE_KM / 2 / 6371);
+    gl.uniform1f(at['closeAmount'] ?? null, this.closeOf === this.focused ? this.closeShown : 0);
     gl.uniform1f(at['focusAmount'] ?? null, Math.max(0, Math.min(1, this.near.value)));
     gl.uniform1f(at['dawn'] ?? null, this.dawn * this.dawn * (3 - 2 * this.dawn));
     gl.uniform1f(at['cloudReady'] ?? null, 1);
@@ -466,13 +477,18 @@ export class Globe {
     gl.uniform1i(at['cloudMap'] ?? null, 2);
     gl.uniform1i(at['patchMap'] ?? null, 3);
     const chosen = this.places[this.focused];
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, this.closeMap);
+    gl.uniform1i(at['closeMap'] ?? null, 5);
+    if (chosen !== undefined) {
+      gl.uniform3fv(at['glowEast'] ?? null, eastAt(chosen.lon));
+      gl.uniform3fv(at['glowNorth'] ?? null, northAt(chosen.lat, chosen.lon));
+    }
     const track = this.tracks[this.focused] ?? null;
     if (chosen !== undefined && track !== null) {
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, track.glow);
       gl.activeTexture(gl.TEXTURE0);
-      gl.uniform3fv(at['glowEast'] ?? null, eastAt(chosen.lon));
-      gl.uniform3fv(at['glowNorth'] ?? null, northAt(chosen.lat, chosen.lon));
       gl.uniform1f(at['glowSize'] ?? null, chosen.size);
       const lap = ((this.time * 0.09) % 1) * (track.outline.length / 3);
       const [row, part] = [Math.floor(lap), lap % 1];
@@ -548,7 +564,7 @@ export class Globe {
     for (let i = 0; i < count; i++) {
       const [x, y] = [info.outline[i * 3] ?? 0, info.outline[i * 3 + 1] ?? 0];
       const down = unit(add(add(place.point, east, x * place.size), north, y * place.size));
-      points.push(add([0, 0, 0], down, 1 + TRACK_LIFT));
+      points.push(add([0, 0, 0], down, 1));
     }
     const ribbon: number[] = [];
     for (let i = 0; i <= count; i++) {
@@ -647,6 +663,26 @@ export class Globe {
     image.close();
     this.patchOf = index;
     this.patchShown = this.options.still ? 1 : 0;
+  }
+
+  /** 当地的卫星照片。没拿到就停在上一级的清晰度。 */
+  private async loadClose(index: number): Promise<void> {
+    const place = this.places[index];
+    if (place === undefined || this.closeOf === index) return;
+    const image = await this.fetchImage(`close-${place.seed}.jpg`);
+    if (image === null) return;
+    if (this.stopped || this.focused !== index || this.closeOf === index) {
+      image.close();
+      return;
+    }
+    const { gl } = this;
+    gl.bindTexture(gl.TEXTURE_2D, this.closeMap);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    this.smooth(this.closeMap);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    image.close();
+    this.closeOf = index;
+    this.closeShown = this.options.still ? 1 : 0;
   }
 
   private async fetchImage(name: string): Promise<ImageBitmap | null> {
