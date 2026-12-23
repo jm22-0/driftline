@@ -169,8 +169,31 @@ describe('两个人一起解说', () => {
       if (box.caption !== null) captions++;
     }
     expect(cut).toEqual([]);
-    // 大半时间都在说话,字幕跟着。
-    expect(captions).toBeGreaterThan(60 * 300 * 0.6);
+    expect(captions).toBeGreaterThan(60 * 300 * 0.4);
+  });
+
+  it('会喘气:没出事的时候,说话的时间占一半上下,一段聊完至少安静三秒半', () => {
+    const mouth: Mouth = { talking: false, say: () => 2.6, stop: () => {} };
+    const box = new Commentator(mouth, new Rng(5), false, mouth, 110);
+    let talking = 0;
+    let quiet = 0;
+    let longest = 0;
+    const pauses: number[] = [];
+    for (let i = 0; i < 60 * 600; i++) {
+      box.update(3, true, 1 / 60);
+      if (box.speaking) {
+        talking++;
+        if (quiet > 0) pauses.push(quiet / 60);
+        quiet = 0;
+      } else quiet++;
+      longest = Math.max(longest, quiet / 60);
+    }
+    const share = talking / (60 * 600);
+    expect(share).toBeGreaterThan(0.35);
+    expect(share).toBeLessThan(0.65);
+    expect(pauses.every((p) => p >= RACE_CALL.beat[0] - 0.02)).toBe(true);
+    expect(pauses.filter((p) => p >= RACE_CALL.chatAfter[0]).length).toBeGreaterThan(20);
+    expect(longest).toBeLessThan(RACE_CALL.chatAfter[1] + 2);
   });
 
   it('每一句都有字幕', () => {
