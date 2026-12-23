@@ -38,7 +38,9 @@ import type { PitStatus } from './hud';
 import type { GroundQuery } from './groundQuery';
 import { Physics } from './physics';
 import { Race } from './race';
+import { Blimp } from '../gfx/blimp';
 import { DrivingLine } from '../gfx/drivingLine';
+import { SCENE_MOTION } from '../gfx/sceneMotion';
 import { encodeGhostInput, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
@@ -190,6 +192,9 @@ export class World {
   private readonly course: Course | null;
   private drivingLine: DrivingLine | null = null;
   private lineShown = false;
+  /** 物理步累计的秒数,给观众和旗子的动作用。 */
+  private sceneTime = 0;
+  private readonly blimp: Blimp | null;
 
   constructor(
     rng: Rng,
@@ -208,6 +213,10 @@ export class World {
     this.track = stage.track;
     this.field = stage.field;
     this.course = stage.course;
+    this.blimp = stage.course === null ? null : new Blimp(stage.course);
+    if (this.blimp !== null) {
+      this.scene.add(this.blimp.group);
+    }
     this.pitLane = stage.pitLane;
 
     this.race = this.track === null ? null : new Race(this.track);
@@ -440,6 +449,7 @@ export class World {
   }
 
   update(input: InputFrame, dt: number): void {
+    this.sceneTime += dt;
     this.prevPosition.copy(this.vehicle.position);
     this.prevOrientation.copy(this.vehicle.orientation);
     this.saveRivalPrevious();
@@ -781,6 +791,10 @@ export class World {
 
     // 阴影相机只罩住车周围一小块,必须跟着车走。
     this.atmosphere.followShadow(shownPosition.x, shownPosition.y, shownPosition.z);
+
+    SCENE_MOTION.time.value = this.sceneTime + alpha * FIXED_DT;
+    SCENE_MOTION.focus.value.copy(shownPosition);
+    this.blimp?.update(SCENE_MOTION.time.value);
 
     if (this.preset === 'chase') {
       this.chase.present(alpha);

@@ -15,6 +15,7 @@ import {
   Matrix4,
   Mesh,
   MeshStandardMaterial,
+  PlaneGeometry,
   Quaternion,
   SRGBColorSpace,
   SphereGeometry,
@@ -24,9 +25,10 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course } from '../game/course';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
+import { CROWD_MOTION_GLSL, SCENE_MOTION } from './sceneMotion';
 import { SignCanvas, textWidth } from './signText';
 import type { SurroundingsPlan } from './surroundings';
-import { type SideRun, planTrackside } from './trackside';
+import { MARSHAL_FLOOR, MARSHAL_OFFSET, type SideRun, planTrackside } from './trackside';
 
 /*
  * 赛道边的人气:弯道外侧的观众、围栏上的广告围挡、观众区的帐篷和旗杆。
@@ -85,6 +87,8 @@ export interface CrowdPlan {
   flags: { x: number; z: number; tint: number }[];
   /** 观众区的圆形占位,给树让路。 */
   zones: { x: number; z: number; r: number }[];
+  /** 岗亭里的裁判:每个岗亭一到两个人,站在平台上。 */
+  marshals: CrowdSpot[];
 }
 
 /** 每个采样点的有符号曲率(左转为正)。 */
@@ -108,7 +112,7 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
   const samples = course.layout.samples;
   const n = samples.length;
   const kappa = curvatures(course);
-  const plan: CrowdPlan = { people: [], stands: [], boards: [], tents: [], flags: [], zones: [] };
+  const plan: CrowdPlan = { people: [], stands: [], boards: [], tents: [], flags: [], zones: [], marshals: [] };
   const blockers = [...buildings.offices, ...buildings.sheds, ...buildings.paddock, ...buildings.trucks];
   const blocked = (x: number, z: number): boolean => {
     for (const b of blockers) if (Math.hypot(b.x - x, b.z - z) < Math.hypot(b.w, b.d) / 2 + 3) return true;
@@ -204,6 +208,23 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
         yaw: yaw + (hash01(row, i, 3) - 0.5) * 1.2,
         tint: hash01(row, i, 4),
         height: 0.92 + 0.16 * hash01(row, i, 5),
+      });
+    }
+  }
+  for (const post of fixed.marshals) {
+    const s = samples[post.row];
+    if (s === undefined) continue;
+    const d = post.side * (edge + MARSHAL_OFFSET);
+    const facing = Math.atan2(post.side * s.tangentZ, -post.side * s.tangentX);
+    for (let i = 0; i < 2; i++) {
+      const along = (i - 0.5) * 0.8;
+      plan.marshals.push({
+        x: s.x - s.tangentZ * d + s.tangentX * along,
+        z: s.z + s.tangentX * d + s.tangentZ * along,
+        lift: MARSHAL_FLOOR,
+        yaw: facing + (hash01(post.row, i, 91) - 0.5) * 1.4,
+        tint: 0,
+        height: 0.98 + 0.08 * hash01(post.row, i, 92),
       });
     }
   }
@@ -321,10 +342,17 @@ export function personGeometry(cheer: boolean): BufferGeometry {
  * three 默认把实例色乘到所有顶点上 —— 穿黑衣服的人连脸都是黑的,看台上一片黑球。
  * 肤色、裤子、发色按实例编号另取,不多占实例属性。
  */
-function applyPersonColors(material: MeshStandardMaterial): void {
+function applyPersonColors(material: MeshStandardMaterial, wave: number): void {
   material.onBeforeCompile = (shader) => {
+    shader.uniforms['uCrowdTime'] = SCENE_MOTION.time;
+    shader.uniforms['uCrowdFocus'] = SCENE_MOTION.focus;
+    shader.uniforms['uCrowdWave'] = { value: wave };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float zone;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute float zone;\nuniform float uCrowdTime;\nuniform float uCrowdWave;\nuniform vec3 uCrowdFocus;',
+      )
+      .replace('#include <begin_vertex>', `#include <begin_vertex>${CROWD_MOTION_GLSL}`)
       .replace(
         '#include <color_vertex>',
         `#include <color_vertex>
@@ -444,12 +472,12 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
   const col = new Color();
 
   if (plan.people.length > 0) {
-    const material = new MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
-    applyPersonColors(material);
-    const cheering = plan.people.map((_, i) => hash01(i, 5, 77) < 0.18);
+    const cheering = plan.people.map((_, i) => hash01(i, 5, 77) < 0.3);
     for (const cheer of [false, true]) {
       const spots = plan.people.filter((_, i) => cheering[i] === cheer);
       if (spots.length === 0) continue;
+      const material = new MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
+      applyPersonColors(material, cheer ? 1 : 0.35);
       const people = new InstancedMesh(personGeometry(cheer), material, spots.length);
       people.name = cheer ? 'crowd-people-cheer' : 'crowd-people';
       spots.forEach((s, i) => {
@@ -469,6 +497,24 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
       people.computeBoundingSphere();
       group.add(people);
     }
+  }
+
+  if (plan.marshals.length > 0) {
+    const material = new MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
+    applyPersonColors(material, 0);
+    const marshals = new InstancedMesh(personGeometry(false), material, plan.marshals.length);
+    marshals.name = 'marshals';
+    plan.marshals.forEach((s, i) => {
+      p.set(s.x, course.groundHeightAt(s.x, s.z) + s.lift, s.z);
+      q.setFromAxisAngle(up, s.yaw);
+      m.compose(p, q, sc.set(1, s.height, 1));
+      marshals.setMatrixAt(i, m);
+      // 裁判服的橙色。
+      marshals.setColorAt(i, col.setRGB(0.85, 0.2, 0.02));
+    });
+    marshals.castShadow = true;
+    marshals.computeBoundingSphere();
+    group.add(marshals);
   }
 
   if (plan.stands.length > 0) {
@@ -576,24 +622,40 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
   if (plan.flags.length > 0) {
     const pole = new CylinderGeometry(0.03, 0.03, 4.5, 5);
     pole.translate(0, 2.25, 0);
-    // 旗面略带弧度(两段折),不是一张硬纸片。
-    const cloth = new BufferGeometry();
-    const fp = [
-      0, 4.4, 0, 0.7, 4.35, 0.12, 0, 3.6, 0, 0.7, 4.35, 0.12, 0.7, 3.55, 0.12, 0, 3.6, 0, 0.7, 4.35, 0.12, 1.4, 4.3, 0,
-      0.7, 3.55, 0.12, 1.4, 4.3, 0, 1.4, 3.5, 0, 0.7, 3.55, 0.12,
-    ];
-    cloth.setAttribute('position', new BufferAttribute(new Float32Array(fp), 3));
-    cloth.computeVertexNormals();
+    // 旗面在着色器里飘:离旗杆越远摆得越开。
+    const cloth = new PlaneGeometry(1.5, 0.85, 8, 2).toNonIndexed();
+    cloth.translate(0.75, 3.95, 0);
+    cloth.deleteAttribute('uv');
     const flagGeo = mergeGeometries([paint(pole, [0.12, 0.12, 0.13]), paint(cloth, [1, 1, 1])]) ?? new BufferGeometry();
+    const flagMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, side: DoubleSide });
+    flagMaterial.onBeforeCompile = (shader) => {
+      shader.uniforms['uCrowdTime'] = SCENE_MOTION.time;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uCrowdTime;')
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+#ifdef USE_INSTANCING
+{
+  float out01 = max(transformed.x - 0.04, 0.0) / 1.5;
+  float phase = uCrowdTime * 7.0 - transformed.x * 4.2 + instanceMatrix[3].x;
+  transformed.z += sin(phase) * 0.2 * out01;
+  transformed.y -= 0.16 * out01 * out01 + cos(phase * 0.7) * 0.05 * out01;
+}
+#endif`,
+        );
+    };
+    flagMaterial.customProgramCacheKey = () => 'driftline-crowd-flag';
     const flags = new InstancedMesh(
       flagGeo,
-      new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, side: DoubleSide }),
+      flagMaterial,
       plan.flags.length,
     );
     flags.name = 'crowd-flags';
     plan.flags.forEach((f, i) => {
       p.set(f.x, course.groundHeightAt(f.x, f.z), f.z);
-      q.setFromAxisAngle(up, f.tint * Math.PI * 2);
+      // 同一阵风:朝向差不多,不会各飘各的。
+      q.setFromAxisAngle(up, 0.7 + (f.tint - 0.5) * 0.5);
       m.compose(p, q, sc.set(1, 1, 1));
       flags.setMatrixAt(i, m);
       const c = pick(FLAG_COLORS, f.tint);

@@ -74,7 +74,7 @@ const LAMP_ARM = 2.6;
 export const MARSHAL_OFFSET = 2;
 const MARSHAL_SIZE = 1.6;
 /** 岗亭地板离地(米):裁判要能越过护墙看到路面。 */
-const MARSHAL_FLOOR = 1.2;
+export const MARSHAL_FLOOR = 1.2;
 
 /** 沿赛道隔了这么远(米)以上算「别的路段」,离它的条带外缘至少要 `FAR_CLEARANCE`。 */
 const FAR_ARC = 120;
