@@ -288,6 +288,36 @@ export const REWIND = {
   resumeEase: 1.1,
 } as const;
 
+/** 大弯提示,实现见 `game/cornerHints.ts` 和 `game/hudCorner.ts`。 */
+export const CORNER_HINT = {
+  /** 曲率(1/米)过这条线算在拐;同方向的两段隔这么近(米)算一个弯;转过这么多度才提示。 */
+  curvature: 0.005,
+  joinGap: 24,
+  minDegrees: 45,
+  /** 转过这么多度算急弯,换成琥珀色。 */
+  tightDegrees: 110,
+  /** 提前几秒的路程出现,最近、最远多少米;弯里拐过几成就收起来。 */
+  seconds: 3.6,
+  minAhead: 70,
+  maxAhead: 230,
+  hideAfter: 0.8,
+  /** 图案里弯的前后各带多长一段直路(米),整个画进多大的框。 */
+  lead: 26,
+  box: [96, 74] as readonly [number, number],
+} as const;
+
+/** 车内提示音,实现见 `audio/cabin.ts`。什么时候响用的是仪表灯那套门槛。 */
+export const CABIN_SOUND = {
+  gain: 0.2,
+  /** 车外视角只剩这么多。 */
+  outside: 0.5,
+  /** 换挡提示提前到升挡转速的几成。 */
+  shiftAt: 0.965,
+  /** 车损每多这么多响一次;维修道限速隔多久嘀一下(秒)。 */
+  damageEvery: 0.15,
+  pitEvery: 0.8,
+} as const;
+
 /** 倒带的声音,实现见 `audio/rewind.ts`。 */
 export const REWIND_SOUND = {
   gain: 0.5,
@@ -2938,6 +2968,35 @@ export const RACE_CALL = {
   crashEvery: 6,
   /** `hard` 到这么大才算大事故(解说喊的词不一样,观众惊呼)。 */
   bigCrash: 0.45,
+
+  /** 开出来的场面:冲出赛道、甩尾(侧向米/秒)、油门到底(占极速)、并排(米)、散架、缺油。 */
+  wideSpeed: 12,
+  slideSpeed: 14,
+  slideSideways: 4.5,
+  flatShare: 0.9,
+  sideGap: 3.4,
+  wreck: 0.5,
+  lowFuel: 0.15,
+  /** 发车后这么久(秒)才算这些,起步那一堆车全是并排的。 */
+  settle: 9,
+  /** 这么多秒里连过几台算一路猛追;最后一圈跑过多少喊冲刺;倒带多久才再打趣一次。 */
+  chargeSeconds: 24,
+  chargePlaces: 3,
+  stretch: 0.6,
+  rewindEvery: 45,
+
+  /** 搭档:多大机会接一句、再被回一句、当场叫出声;叫声晚多少秒;接话前停多久。 */
+  reply: 0.75,
+  answer: 0.4,
+  shout: 0.6,
+  shoutDelay: 0.45,
+  beat: 0.12,
+  /** 有搭档时,安静多久(秒,从…到…)就开始聊天。 */
+  chatAfter: [1.5, 5],
+  /** 这时多大机会是两个人对聊(不然解说员自己说一句)。 */
+  chat: 0.85,
+  /** 两个人坐在左右两边一点点。 */
+  pan: 0.16,
 
   /** 解说:排队的话超过这么久(秒)就过气了,按急的程度 0..4 排;两句之间喘口气;多久没话说就聊两句。 */
   stale: [0, 3.5, 6, 10, 30],

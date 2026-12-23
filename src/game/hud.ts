@@ -3,6 +3,7 @@ import { prefersReducedMotion } from '../core/reducedMotion';
 import { HudBoard, racerName } from './hudBoard';
 import { type ClusterReadings, HudCluster } from './hudCluster';
 import { element } from './hudDom';
+import { HudCorner } from './hudCorner';
 import { GlyphText, svg } from './hudGlyphs';
 import { Minimap } from './hudMap';
 import { type HudTag, HudTags } from './hudTags';
@@ -47,6 +48,8 @@ export interface HudFrame {
   readonly pit: PitStatus | null;
   /** 车在屏幕上的位置,给名牌用。与 `cars` 同序。 */
   readonly tags?: readonly HudTag[];
+  /** 自己的车在赛道上的位置(弧长,米)。 */
+  readonly arc: number;
 }
 
 /** 圈时列表留几行(含正在跑的这一圈)。 */
@@ -90,6 +93,7 @@ export class Hud {
   private readonly resultsEl: HTMLDivElement;
   private readonly resultsBody: HTMLDivElement;
 
+  private readonly corner: HudCorner;
   private readonly map: Minimap | null;
   private readonly speedOf: (index: number) => number;
   private readonly placeOf: (index: number) => number;
@@ -183,6 +187,7 @@ export class Hud {
 
     // ── 正中 ──
     // 分段差:过计时点时闪几秒,放在视线正前方偏上。
+    this.corner = new HudCorner(track);
     this.deltaBadge = element('div', 'hud-delta-badge');
     this.deltaBadge.hidden = true;
     this.lapPanel = element('div', 'hud-lap-panel');
@@ -213,6 +218,7 @@ export class Hud {
       right,
       info,
       this.cluster.element,
+      this.corner.element,
       this.deltaBadge,
       this.lapPanel,
       this.pitBanner,
@@ -244,6 +250,8 @@ export class Hud {
     if (frame.race !== null) {
       this.updateTiming(frame.race, frame.session?.totalLaps ?? 0);
     }
+    const racing = frame.session === null || frame.session.phase === 'running';
+    this.corner.update(frame.arc, frame.car.speed, racing && frame.pit?.inLane !== true);
     this.board.update(frame.standings, this.speedOf);
     if (frame.tags !== undefined) {
       this.tags.update(frame.tags, this.placeOf);

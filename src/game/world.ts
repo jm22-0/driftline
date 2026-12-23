@@ -666,6 +666,12 @@ export class World {
     return this.rewind?.seconds ?? 0;
   }
 
+  /** 玩家在这一圈里跑到了哪儿,0..1。 */
+  get lapFraction(): number {
+    const row = this.standings?.rows[0];
+    return row === undefined || this.track === null ? 0 : row.distance / this.track.totalLength - row.laps;
+  }
+
   get rewindSpeed(): number {
     return this.rewind?.speed ?? 0;
   }

@@ -453,6 +453,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     session: world.session,
     pit: world.pitStatus,
     tags: hudTags,
+    arc: 0,
   };
   const projectTags = (): void => {
     world.camera.updateMatrixWorld();
@@ -481,7 +482,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    * `AudioContext` 起不来,建了也是空跑。`rng.fork()` 排在 World 已经
    * 消耗完的那些 fork 之后,不影响赛道/地形/配色的既有随机数序列。
    */
-  const audio = testMode ? null : new AudioDirector(rng.fork(), findCrowdSources(stage.trackMesh), { night: stage.night, base: import.meta.env.BASE_URL });
+  const audio = testMode ? null : new AudioDirector(rng.fork(), findCrowdSources(stage.trackMesh), { night: stage.night, base: import.meta.env.BASE_URL, place: seed });
 
   /*
    * 鼠标自由视角。测试模式不构造——`?test=1` 下不该有任何监听器改动相机,
@@ -581,6 +582,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           car.groundSpeed > 3 ? (rearSpin * CAR.wheelRadius) / car.groundSpeed - 1 : 0;
         projectTags();
         hudFrame.pit = world.pitStatus;
+        hudFrame.arc = car.arc;
         readout.update(hudFrame);
       }
       /*
@@ -1003,6 +1005,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       if (from === null || world.track === null) {
         arrival.leave();
       } else {
+        audio?.welcome();
         await flyIn({
           renderer,
           scene: world.scene,
@@ -1010,7 +1013,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           car: world.vehicle.position,
           where: placement(world.track, arrival.outline),
           from,
-          draw,
+          draw: (camera) => {
+            audio?.arriving();
+            draw(camera);
+          },
           globe: (pose, opacity) => arrival.follow(pose, opacity),
         });
       }

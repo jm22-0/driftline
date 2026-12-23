@@ -1019,7 +1019,7 @@ body {
 }
 
 .hud-delta-badge {
-  top: 22%;
+  top: 27%;
   padding: 0.1em 0.6em;
   font-size: 1.5em;
   font-weight: 700;
@@ -1038,6 +1038,74 @@ body {
 
 .hud-delta-equal {
   background: var(--hud-white);
+}
+
+/* ── 大弯提示 ── */
+.hud-corner {
+  position: absolute;
+  top: 8%;
+  left: 50%;
+  width: 8.4em;
+  margin-left: -4.2em;
+  text-align: center;
+  color: var(--hud-white);
+  opacity: 0;
+  translate: 0 -0.5em;
+  transition:
+    opacity 0.25s ease,
+    translate 0.25s ease;
+}
+
+.hud-corner.is-on {
+  opacity: 1;
+  translate: none;
+}
+
+.hud-corner-art {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+/* 底下垫一层宽的深色,天空再亮也看得清。 */
+.hud-corner-road,
+.hud-corner-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hud-corner-road {
+  stroke: rgb(8 11 17 / 55%);
+  stroke-width: 15;
+}
+
+.hud-corner-line {
+  stroke: currentcolor;
+  stroke-width: 7;
+}
+
+.hud-corner-head {
+  fill: currentcolor;
+  stroke: rgb(8 11 17 / 55%);
+  stroke-width: 3;
+  paint-order: stroke;
+}
+
+.hud-corner.is-tight {
+  color: var(--hud-amber);
+}
+
+.hud-corner-text {
+  margin-top: 0.1em;
+  font-size: 1.5em;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-shadow:
+    0 0 0.12em #080b11,
+    0 0 0.35em rgb(8 11 17 / 85%);
 }
 
 /* ── 倒带 ── */
