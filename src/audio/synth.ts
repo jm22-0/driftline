@@ -20,6 +20,10 @@ export interface Mode {
 
 /** 让激励信号穿过一排并联的共振器,累加进 `out`。 */
 export function resonate(input: Float32Array, modes: readonly Mode[], sampleRate: number, out: Float32Array): void {
+  let last = input.length - 1;
+  while (last > 0 && input[last] === 0) {
+    last--;
+  }
   for (const mode of modes) {
     if (mode.freq >= sampleRate * 0.45) {
       continue;
@@ -31,7 +35,9 @@ export function resonate(input: Float32Array, modes: readonly Mode[], sampleRate
     const gain = mode.gain * (1 - r) * 2;
     let y1 = 0;
     let y2 = 0;
-    for (let i = 0; i < input.length; i++) {
+    // 激励停了之后衰减到 -120 dB 就不用再算:尾巴会掉进非规格化浮点数,慢几十倍。
+    const end = Math.min(input.length, last + Math.ceil(mode.decay * sampleRate * 14));
+    for (let i = 0; i < end; i++) {
       const y = (input[i] ?? 0) * gain + a1 * y1 + a2 * y2;
       y2 = y1;
       y1 = y;
@@ -178,12 +184,15 @@ export function renderExhaustResponse(sampleRate: number, rng: Rng): Float32Arra
 export type CrashKind = keyof typeof CRASH.kinds;
 
 /**
- * 一次撞击。四样东西按真实的先后叠起来:
+ * 一次撞击。五样东西按真实的先后叠起来:
  *
  * 1. **闷响** —— 整台车的结构被砸了一下:几十到两百赫兹,零点几秒,没有音高。
  * 2. **接触的一瞬** —— 几毫秒的宽频冲击,「硬」就硬在这里。
- * 3. **钣金压皱** —— 几十上百个小断裂,开头密、后面稀,每一个都敲响一块板。
- * 4. **碎件** —— 塑料和小零件弹开、落地,稀稀拉拉响到最后。
+ * 3. **钣金压皱** —— 几十上百个小断裂,开头密、后面稀,每一个都敲响一块板;底下
+ *    垫着一层连续的撕扯。只有断裂没有撕扯,就是一把豆子撒在板上。
+ * 4. **碎件** —— 玻璃和塑料渣,只有「沙」没有音高。原来每片都有自己的共振,人类听到的
+ *    是「螺丝钉」。
+ * 5. **场地** —— 护墙和看台弹回来的声音。一点回声都没有的撞击,听起来只有纸盒那么大。
  */
 export function renderCrash(sampleRate: number, rng: Rng, kind: CrashKind): Float32Array {
   const spec = CRASH.kinds[kind];
@@ -221,7 +230,8 @@ export function renderCrash(sampleRate: number, rng: Rng, kind: CrashKind): Floa
       const amp = rng.range(0.15, 1) ** 2 * (1 - 0.75 * (at / spec.crumpleSpan));
       addBurst(excite, rng, sampleRate, at, amp, rng.range(0.0004, 0.004));
     }
-    resonate(excite, panelModes(rng, spec.panelLow, spec.panelHigh, spec.panelDecay), sampleRate, crumple);
+    addTearing(excite, rng, sampleRate, spec.tear, spec.crumpleSpan);
+    resonate(excite, panelModes(rng, spec.panelLow, spec.panelHigh, spec.panelDecay, CRASH.crumpleTilt), sampleRate, crumple);
     // 板子敲响之外还有断裂本身的声音,不过共振器。
     for (let i = 0; i < length; i++) {
       crumple[i] = (crumple[i] ?? 0) + (excite[i] ?? 0) * spec.fracture;
@@ -232,30 +242,17 @@ export function renderCrash(sampleRate: number, rng: Rng, kind: CrashKind): Floa
   // ── 4. 碎件 ──
   if (spec.debris > 0) {
     const bits = new Float32Array(length);
-    const span = Math.round(sampleRate * 0.12);
-    // 每一片都有自己的共振。共用一组的话,一串碎片会敲出同一排音,像木琴。
     for (let g = 0; g < spec.debrisCount; g++) {
-      const at = rng.range(0, 1) ** 1.3 * spec.debrisSpan;
-      const start = Math.round((0.1 + at) * sampleRate);
-      if (start + span > length) {
-        continue;
-      }
-      const excite = new Float32Array(span);
-      const amp = rng.range(0.2, 1) ** 2 * (1 - 0.7 * (at / spec.debrisSpan));
-      addBurst(excite, rng, sampleRate, 0, amp, rng.range(0.0004, 0.003));
-      const base = rng.range(500, 3200);
-      const modes: Mode[] = [];
-      for (let m = 0; m < 4; m++) {
-        modes.push({
-          freq: base * rng.range(1, 3.2),
-          decay: rng.range(0.003, 0.012),
-          gain: rng.range(0.4, 1),
-        });
-      }
-      resonate(excite, modes, sampleRate, bits.subarray(start, start + span));
+      const at = rng.next() ** 1.6 * spec.debrisSpan;
+      const amp = rng.range(0.2, 1) ** 2 * (1 - 0.8 * (at / spec.debrisSpan));
+      addBurst(bits, rng, sampleRate, 0.06 + at, amp, rng.range(0.002, 0.012));
     }
+    highpass(bits, spec.debrisCutoff, sampleRate);
     addPeak(out, bits, spec.debris);
   }
+
+  // ── 5. 场地 ──
+  addSpace(out, sampleRate, spec.space, spec.spaceDecay);
 
   // 推力是单向的,会在共振之外留下一个几十毫秒的次声鼓包:听不见,却占满峰值。
   highpass(out, CRASH.subsonicCutoff, sampleRate);
@@ -286,7 +283,7 @@ export function renderScrapeLoop(sampleRate: number, rng: Rng): Float32Array {
     excite[i] = rng.range(-1, 1) * (0.15 + env);
   }
   const wet = new Float32Array(excite.length);
-  resonate(excite, panelModes(rng, CRASH.scrapePanelLow, CRASH.scrapePanelHigh, 0.006), sampleRate, wet);
+  resonate(excite, panelModes(rng, CRASH.scrapePanelLow, CRASH.scrapePanelHigh, 0.006, 0.38), sampleRate, wet);
   // 板子只给音色,「沙」的那一层是碎屑本身。
   for (let i = 0; i < wet.length; i++) {
     wet[i] = (wet[i] ?? 0) + (excite[i] ?? 0) * CRASH.scrapeGrit;
@@ -301,15 +298,67 @@ export function renderScrapeLoop(sampleRate: number, rng: Rng): Float32Array {
   return squash(out, 1.6);
 }
 
-/** 一块板的共振模态:频率不成倍数关系,所以听不出音高,只听得出「是金属」。 */
-function panelModes(rng: Rng, low: number, high: number, decay: number): Mode[] {
+/**
+ * 一块板的共振模态:频率不成倍数关系,所以听不出音高,只听得出「是金属」。
+ * `tilt` 越大,高频相对低频衰减得越快。
+ */
+function panelModes(rng: Rng, low: number, high: number, decay: number, tilt: number): Mode[] {
   const modes: Mode[] = [];
   for (let m = 0; m < CRASH.panelModes; m++) {
     const freq = low * (high / low) ** ((m + rng.range(0.1, 0.9)) / CRASH.panelModes);
-    const drop = (low / freq) ** 0.38;
+    const drop = (low / freq) ** tilt;
     modes.push({ freq, decay: decay * drop * rng.range(0.5, 1.4), gain: rng.range(0.4, 1) });
   }
   return modes;
+}
+
+/** 连续的撕扯:粘住—滑脱,越往后越弱。和断裂敲的是同一块板。 */
+function addTearing(target: Float32Array, rng: Rng, sampleRate: number, amount: number, span: number): void {
+  if (amount === 0) {
+    return;
+  }
+  const length = Math.min(target.length, Math.round(sampleRate * span * 1.4));
+  let env = 0;
+  let goal = 0;
+  let hold = 0;
+  for (let i = 0; i < length; i++) {
+    if (hold-- <= 0) {
+      goal = rng.next() ** 2;
+      hold = Math.round(sampleRate * rng.range(0.003, 0.02));
+    }
+    env += 0.02 * (goal - env);
+    target[i] = (target[i] ?? 0) + amount * env * (1 - i / length) ** 1.5 * rng.range(-1, 1);
+  }
+}
+
+/**
+ * 露天赛道的回声:几下早期反射,接一段越来越闷的尾巴(四个带低通的梳状滤波器)。
+ * `decay` 是尾巴掉 60 dB 要多少秒。
+ */
+function addSpace(data: Float32Array, sampleRate: number, wet: number, decay: number): void {
+  if (wet === 0) {
+    return;
+  }
+  const dry = data.slice();
+  for (const [delay, gain] of CRASH.reflections) {
+    const offset = Math.round(delay * sampleRate);
+    let smooth = 0;
+    for (let i = offset; i < data.length; i++) {
+      smooth += 0.45 * ((dry[i - offset] ?? 0) - smooth);
+      data[i] = (data[i] ?? 0) + wet * gain * smooth;
+    }
+  }
+  for (const delay of CRASH.combs) {
+    const offset = Math.round(delay * sampleRate);
+    const line = new Float32Array(data.length);
+    const feedback = 10 ** ((-3 * delay) / decay);
+    let smooth = 0;
+    for (let i = offset; i < data.length; i++) {
+      smooth += 0.35 * ((line[i - offset] ?? 0) - smooth);
+      line[i] = (dry[i - offset] ?? 0) + feedback * smooth;
+      data[i] = (data[i] ?? 0) + (wet / CRASH.combs.length) * (line[i] ?? 0);
+    }
+  }
 }
 
 function addBurst(

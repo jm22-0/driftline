@@ -1,3 +1,4 @@
+import { FIXED_DT } from '../core/loop';
 import { clamp, lerp } from '../core/mathx';
 import type { Rng } from '../core/rng';
 import { ENGINE_SOUND, GEARBOX } from '../game/tuning';
@@ -20,6 +21,12 @@ import { renderEngineLoop, renderExhaustResponse } from './synth';
  * 现在有两段脉冲循环,一段踩着油、一段收着油,按油门交叉淡化,播放速度就是转速;
  * 后面接一个固定的卷积响应。两段循环从同一时刻开始、同速播放,点火始终对齐,
  * 混在一起不会有拍频(那是更早一版的毛病)。
+ *
+ * ## 跑满之后为什么还要有变化
+ *
+ * 极速时轮速是钳死的,转速一个数都不动,人类听到的是「就一个声音不会变了」。真车这时
+ * 是电子限速器在收放油门,所以 `limit` 让负荷来回游走、转速轻轻晃。平时音高严格等于
+ * 真实转速,只有音量带一点起伏 —— 路面、风、燃烧没有一样是恒定的。
  */
 export class EngineSound {
   private readonly onLoad: AudioBufferSourceNode;
@@ -29,6 +36,8 @@ export class EngineSound {
   private readonly filter: BiquadFilterNode;
   private readonly body: ConvolverNode;
   private readonly gain: GainNode;
+  /** 自然起伏单独一级:`gain` 只由转速、油门、换挡决定,读数才可预测。 */
+  private readonly flutter: GainNode;
   private readonly intake: AudioBufferSourceNode;
   private readonly intakeFilter: BiquadFilterNode;
   private readonly intakeGain: GainNode;
@@ -36,10 +45,14 @@ export class EngineSound {
   private lastGear = -1;
   /** 换挡断油持续到的绝对时间(`context.currentTime` 同一时基),没在换挡就是 0。 */
   private shiftCutUntil = 0;
+  private readonly rng: Rng;
+  private driftFast = 0;
+  private driftSlow = 0;
 
   constructor(bus: AudioBus, rng: Rng) {
     const context = bus.context;
     const rate = context.sampleRate;
+    this.rng = rng;
 
     this.filter = context.createBiquadFilter();
     this.filter.type = 'lowpass';
@@ -67,7 +80,9 @@ export class EngineSound {
     this.offGain.connect(this.filter);
     this.filter.connect(this.body);
     this.body.connect(this.gain);
-    this.gain.connect(bus.master);
+    this.flutter = context.createGain();
+    this.gain.connect(this.flutter);
+    this.flutter.connect(bus.master);
     this.onLoad.start();
     this.offLoad.start();
 
@@ -88,9 +103,10 @@ export class EngineSound {
 
   /**
    * `rpm01` 是物理变速箱的转速归一化到怠速..红线(0..1),`gear` 是它的挡位
-   * 下标,`throttle` 是 0..1。每个固定步调一次,和物理同频率。
+   * 下标,`throttle` 是 0..1,`limit` 是限速器介入了多少(0..1)。每个固定步调一次,
+   * 和物理同频率。
    */
-  update(rpm01: number, gear: number, throttle: number, context: AudioContext): void {
+  update(rpm01: number, gear: number, throttle: number, context: AudioContext, limit = 0): void {
     const E = ENGINE_SOUND;
     const now = context.currentTime;
     // 升挡才断油;降挡在真车上是补油,这里不做,免得听起来像卡顿。
@@ -107,8 +123,14 @@ export class EngineSound {
     const revs = Math.max(wheels, clutch);
 
     const cut = now < this.shiftCutUntil;
-    const load = cut ? 0 : clamp(throttle, 0, 1);
-    const rpm = lerp(GEARBOX.idleRpm, GEARBOX.redlineRpm, revs);
+    this.driftFast = wander(this.driftFast, E.driftFast, this.rng);
+    this.driftSlow = wander(this.driftSlow, E.driftSlow, this.rng);
+    const drift = clamp(this.driftSlow + 0.5 * this.driftFast, -1.5, 1.5);
+    const held = lerp(1, clamp(E.limiterLoad + E.limiterSwing * drift, 0, 1), limit);
+    const load = cut ? 0 : clamp(throttle, 0, 1) * held;
+    const rpm =
+      lerp(GEARBOX.idleRpm, GEARBOX.redlineRpm, revs) *
+      (1 + this.driftSlow * E.limiterDrift * limit);
     const level =
       lerp(E.idleGain, E.maxGain, revs) * lerp(E.coastGain, 1, load) * (cut ? E.shiftCutGain : 1);
 
@@ -124,6 +146,7 @@ export class EngineSound {
       E.loadSmoothing,
     );
     this.gain.gain.setTargetAtTime(level, now, E.loadSmoothing);
+    this.flutter.gain.setTargetAtTime(1 + E.levelDrift * drift, now, E.loadSmoothing);
     this.intakeFilter.frequency.setTargetAtTime(
       lerp(E.intakeFreqIdle, E.intakeFreqMax, revs),
       now,
@@ -143,12 +166,20 @@ export class EngineSound {
       this.filter,
       this.body,
       this.gain,
+      this.flutter,
       this.intakeFilter,
       this.intakeGain,
     ]) {
       node.disconnect();
     }
   }
+}
+
+/** 一阶随机游走,均方根恒为约 0.5,时间常数 `tau` 秒。 */
+function wander(value: number, tau: number, rng: Rng): number {
+  const keep = Math.exp(-FIXED_DT / tau);
+  // 均匀分布的均方根是 1/√3,乘 √3/2 折到 0.5。
+  return value * keep + Math.sqrt(1 - keep * keep) * rng.range(-1, 1) * 0.866;
 }
 
 /** 合成好的波形装进单声道缓冲。 */

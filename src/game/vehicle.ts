@@ -13,7 +13,7 @@ import {
   frameSlot,
   wheelSlot,
 } from './diagnostics';
-import { CAR, REFERENCE_TOP_SPEED, TIRE, TIRE_WALL, TRACTION, VEHICLE } from './tuning';
+import { CAR, LIMITED_TOP_SPEED, TIRE, TIRE_WALL, TRACTION, VEHICLE } from './tuning';
 import { FuelTank } from './fuel';
 import { pitLimiterScale } from './pitLane';
 import {
@@ -759,7 +759,7 @@ export class Vehicle {
         w3_final > 0 ? Math.max(0, w3_final - deltaBrake) : Math.min(0, w3_final + deltaBrake);
     }
 
-    const maxSpin = (REFERENCE_TOP_SPEED * 1.15) / CAR.wheelRadius;
+    const maxSpin = LIMITED_TOP_SPEED / CAR.wheelRadius;
     const airborneSpinLimit = (this.groundSpeed + 3) / R;
     if (!ctx2.grounded) {
       w2_final = Math.min(w2_final, airborneSpinLimit);

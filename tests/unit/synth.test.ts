@@ -169,6 +169,29 @@ describe('renderCrash(撞击)', () => {
     }
   });
 
+  /** 从第 `from` 毫秒到第 `to` 毫秒那一段。 */
+  const part = (data: Float32Array, from: number, to: number): Float32Array =>
+    data.slice(Math.round((from / 1000) * CRASH.sampleRate), Math.round((to / 1000) * CRASH.sampleRate));
+
+  it('撞墙有余响 —— 人类说上一版「像撞到纸壳子」,200 毫秒后就什么都不剩了', () => {
+    const lows = SEEDS.map((seed) => {
+      const data = crash('wall', seed);
+      const level = (d: Float32Array): number =>
+        rms(d) * Math.sqrt(share(d, 30, 120, CRASH.sampleRate));
+      return 20 * Math.log10(level(part(data, 200, 500)) / level(part(data, 0, 60)));
+    });
+    // 上一版的低频这时掉了 26 dB。
+    expect(mean(lows)).toBeGreaterThan(-18);
+  });
+
+  it('车撞车没有东西掉在地上 —— 人类说上一版「还有个螺丝钉的声音」', () => {
+    for (const seed of SEEDS) {
+      const tail = part(crash('car', seed), 400, 1200);
+      const bright = rms(tail) * Math.sqrt(share(tail, 1500, 8000, CRASH.sampleRate));
+      expect(20 * Math.log10(bright + 1e-9)).toBeLessThan(-58);
+    }
+  });
+
   it('轮胎墙比混凝土墙闷:橡胶吃掉了高频', () => {
     const brightness = (kind: CrashKind): number =>
       mean(
