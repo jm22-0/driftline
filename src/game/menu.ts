@@ -22,6 +22,7 @@ export class Menu {
   private readonly root: HTMLDivElement;
   private readonly seedInput: HTMLInputElement;
   private readonly volumeInput: HTMLInputElement;
+  private readonly lineButton: HTMLButtonElement;
   private readonly muteButton: HTMLButtonElement;
   private open = false;
 
@@ -35,6 +36,7 @@ export class Menu {
       onChangeSeed: (seed: number) => void;
       onVolumeChange: (volume: number) => void;
       onToggleMute: () => void;
+      onToggleDrivingLine: () => void;
     },
   ) {
     this.root = document.createElement('div');
@@ -132,6 +134,12 @@ export class Menu {
     this.muteButton.textContent = audio.muted ? 'Unmute' : 'Mute';
     this.muteButton.addEventListener('click', () => callbacks.onToggleMute());
 
+    this.lineButton = document.createElement('button');
+    this.lineButton.type = 'button';
+    this.lineButton.className = 'menu-button menu-button-small menu-line-button';
+    this.lineButton.addEventListener('click', () => callbacks.onToggleDrivingLine());
+    this.setDrivingLine(true);
+
     volumeRow.append(volumeLabel, this.volumeInput, this.muteButton);
 
     const help = document.createElement('p');
@@ -142,7 +150,7 @@ export class Menu {
     curatedLabel.className = 'menu-curated-label';
     curatedLabel.textContent = 'FEATURED TRACKS';
 
-    card.append(title, resumeButton, restartButton, seedRow, curatedLabel, curatedRow, volumeRow, help);
+    card.append(title, resumeButton, restartButton, seedRow, curatedLabel, curatedRow, volumeRow, this.lineButton, help);
     this.root.append(card);
     parent.append(this.root);
   }
@@ -172,6 +180,10 @@ export class Menu {
   /** 静音按钮的文案是「取消静音」还是「静音」由外部状态决定,主循环切换后同步一次。 */
   setMuted(muted: boolean): void {
     this.muteButton.textContent = muted ? 'Unmute' : 'Mute';
+  }
+
+  setDrivingLine(on: boolean): void {
+    this.lineButton.textContent = `Driving Line: ${on ? 'On' : 'Off'}`;
   }
 
   dispose(): void {

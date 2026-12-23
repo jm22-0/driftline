@@ -114,6 +114,25 @@ export function getStorageEnabled(): boolean {
   return storageEnabled;
 }
 
+const DRIVING_LINE_KEY = 'driftline:driving-line';
+
+/** 行车线开没开。没设过算开:第一次玩的人最需要它。 */
+export function loadDrivingLine(): boolean {
+  try {
+    return getStorage()?.getItem(DRIVING_LINE_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function saveDrivingLine(on: boolean): void {
+  try {
+    getStorage()?.setItem(DRIVING_LINE_KEY, on ? '1' : '0');
+  } catch {
+    // 存不下就只在这一局里生效。
+  }
+}
+
 /** 读取指定 seed 赛道的最佳成绩。不存在或解析失败时返回 null。 */
 export function loadRecord(seed: number): LapRecord | null {
   const storage = getStorage();

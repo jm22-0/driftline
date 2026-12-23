@@ -419,7 +419,8 @@ export const TRACK = {
    */
   pavedMargin: 0.45,
   kerbWidth: 1,
-  kerbMargin: 0.35,
+  /** 红白条外面那条刷绿漆的硬边(米)。真赛道的弯道出口都有,车可以稍微用宽一点。 */
+  kerbMargin: 1.3,
   /** 赛道外地形的噪声特征尺度与幅度(米)。 */
   terrainScale: 190,
   terrainAmplitude: 44,
@@ -2360,7 +2361,7 @@ export const HUD_TUNING = {
   /** 分段 delta 在界面上高亮显示的保持时间(秒)。 */
   deltaHoldTime: 3.5,
   /** 操作提示,左下角和暂停菜单共用一份。 */
-  controlsHelp: 'W Throttle · S Brake / Reverse · A/D Steer · Space Brake · Click + Mouse Look · Esc Menu',
+  controlsHelp: 'W Throttle · S Brake / Reverse · A/D Steer · Space Brake · L Driving Line · Click + Mouse Look · Esc Menu',
   /**
    * 时间差 = 距离 ÷ 车速,车速低于这个值(m/s)按它算。不设的话发车和停车时
    * 差距会显示成几百秒。
@@ -2505,4 +2506,35 @@ export const DAMAGE_LOOK = {
   smokeRate: [9, 28],
   /** 一团烟活多久(秒)。 */
   smokeLife: 1.4,
+} as const;
+
+/**
+ * 地上的行车线(`gfx/drivingLine.ts`)。
+ *
+ * `pace` 是按多熟练的驾驶算刹车点(同 `RACING_AI` 的 aggression):1.0 留了余量,跟着线刹
+ * 肯定进得去弯;最快的对手是 1.4,想赢得比线上提示的刹得更晚。
+ */
+export const DRIVING_LINE = {
+  pace: 1,
+  /** 每节虚线的长、间隔(头到头)、宽(米),和离地高度。 */
+  dash: 2.2,
+  pitch: 4,
+  width: 0.42,
+  lift: 0.03,
+  steps: 2,
+  /** 车前多少米开始出现、到多远淡没。 */
+  nearFrom: 5,
+  nearTo: 11,
+  farFrom: 110,
+  farTo: 170,
+  alpha: 0.85,
+  /** 现在车速 ÷ 那儿该有的车速:过了 `lift*` 变黄,过了 `brake*` 变红。 */
+  liftFrom: 0.86,
+  liftTo: 0.93,
+  brakeFrom: 0.99,
+  brakeTo: 1.05,
+  /** 三种颜色(线性空间)。 */
+  go: [0.05, 0.42, 0.95],
+  coast: [0.95, 0.6, 0.03],
+  brake: [0.95, 0.04, 0.02],
 } as const;

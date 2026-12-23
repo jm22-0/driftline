@@ -32,11 +32,13 @@ import { TrackRecovery } from './trackRecovery';
 import { RaceSession } from './raceSession';
 import { Standings } from './standings';
 import { ChaseCamera } from './chaseCamera';
+import type { Course } from './course';
 import { Ghost } from './ghost';
 import type { PitStatus } from './hud';
 import type { GroundQuery } from './groundQuery';
 import { Physics } from './physics';
 import { Race } from './race';
+import { DrivingLine } from '../gfx/drivingLine';
 import { encodeGhostInput, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
@@ -185,6 +187,10 @@ export class World {
    * 传进来的 Stage 必须是**用同一个 rng** 造的,否则后面车壳、幽灵、天气的
    * 随机数会接错位置。见 `stage.ts` 的类注释。
    */
+  private readonly course: Course | null;
+  private drivingLine: DrivingLine | null = null;
+  private lineShown = false;
+
   constructor(
     rng: Rng,
     kind: CourseKind = 'race',
@@ -201,6 +207,7 @@ export class World {
     this.atmosphere = stage.atmosphere;
     this.track = stage.track;
     this.field = stage.field;
+    this.course = stage.course;
     this.pitLane = stage.pitLane;
 
     this.race = this.track === null ? null : new Race(this.track);
@@ -561,6 +568,15 @@ export class World {
     return v.x * Math.sin(this.vehicle.yaw) + v.z * Math.cos(this.vehicle.yaw);
   }
 
+  /** 开关地上的行车线。第一次打开才建网格:测试和截图用不到,不白花那份时间。 */
+  showDrivingLine(on: boolean): void {
+    this.lineShown = on;
+    if (on && this.drivingLine === null && this.course !== null) {
+      this.drivingLine = new DrivingLine(this.course);
+      this.scene.add(this.drivingLine.mesh);
+    }
+  }
+
   /** 真正送进物理的那份输入(S 已经换算成刹车或倒车)。仪表画的是它。 */
   get drivenInput(): Readonly<InputFrame> {
     return this.input;
@@ -696,6 +712,10 @@ export class World {
   }
 
   present(alpha: number): void {
+    if (this.drivingLine !== null) {
+      this.drivingLine.update(this.vehicle.arc, this.vehicle.groundSpeed, this.vehicle.gripScale);
+      this.drivingLine.mesh.visible = this.lineShown && !this.vehicle.inPit;
+    }
     shownPosition.lerpVectors(this.prevPosition, this.vehicle.position, alpha);
     shownOrientation.copy(this.prevOrientation).slerp(this.vehicle.orientation, alpha);
 
