@@ -294,8 +294,6 @@ export const CORNER_HINT = {
   curvature: 0.005,
   joinGap: 24,
   minDegrees: 45,
-  /** 转过这么多度算急弯,换成琥珀色。 */
-  tightDegrees: 110,
   /** 提前几秒的路程出现,最近、最远多少米;弯里拐过几成就收起来。 */
   seconds: 3.6,
   minAhead: 70,

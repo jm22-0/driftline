@@ -48,6 +48,5 @@ export class HudCorner {
     this.head.setAttribute('d', 'M-5 -8 L9 0 L-5 8 Z');
     this.head.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angle.toFixed(1)})`);
     this.text.textContent = `${degrees}° ${right ? 'Right' : 'Left'}`;
-    this.element.classList.toggle('is-tight', degrees >= CORNER_HINT.tightDegrees);
   }
 }
