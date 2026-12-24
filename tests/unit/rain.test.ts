@@ -10,16 +10,14 @@ import { World } from '../../src/game/world';
 beforeAll(initPhysics);
 
 describe('下雨', () => {
-  it('提前算的雨和世界里真正的湿度是同一场', () => {
-    const seeds = [107, 110, 135];
-    for (const seed of seeds) {
-      const rng = new Rng(seed);
-      const stage = new Stage(rng, 'race', false, forecastRain(seed));
-      const world = new World(rng, 'race', {}, stage);
-      expect(world.rainfall).toBeCloseTo(rainOf(world.weather.damp), 10);
-      expect(world.rainfall > 0).toBe(seed !== 110);
-      expect(world.scene.getObjectByName('windscreen') !== undefined).toBe(seed !== 110);
-    }
+  // 一条造一个世界:三个塞在一条里,慢的机器上会撞 30 秒上限。
+  it.each([107, 110, 135])('seed %i:提前算的雨和世界里真正的湿度是同一场', (seed) => {
+    const rng = new Rng(seed);
+    const stage = new Stage(rng, 'race', false, forecastRain(seed));
+    const world = new World(rng, 'race', {}, stage);
+    expect(world.rainfall).toBeCloseTo(rainOf(world.weather.damp), 10);
+    expect(world.rainfall > 0).toBe(seed !== 110);
+    expect(world.scene.getObjectByName('windscreen') !== undefined).toBe(seed !== 110);
   });
 
   it('潮湿不等于下雨;再湿也不超过 1', () => {

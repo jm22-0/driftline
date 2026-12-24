@@ -40,6 +40,7 @@
 
 .start-brand {
   position: absolute;
+  z-index: 3;
   top: 2.4em;
   left: 3.2em;
 }
@@ -178,8 +179,8 @@
 .start-map {
   display: block;
   width: 100%;
-  height: clamp(5em, 21vh, 11em);
-  margin: 1.3em 0 1.5em;
+  height: clamp(5em, 23vh, 12em);
+  margin: 1em 0 1.3em;
   overflow: visible;
 }
 
@@ -200,6 +201,15 @@
 .start-map .start-map-start {
   stroke: #ff4a3d;
   stroke-width: 4px;
+}
+
+.start-map .start-map-sector {
+  stroke-width: 2px;
+}
+
+.start-map-turn {
+  fill: rgb(255 255 255 / 82%);
+  font-weight: 600;
 }
 
 @keyframes start-draw {
@@ -350,6 +360,7 @@
 /* ── 进出场。每一样错开一点,离场比进场快。 ── */
 .start-brand,
 .start-list h2,
+.start-car,
 .start-rows li,
 .start-card > * {
   opacity: 0;
@@ -361,6 +372,7 @@
 
 .start.is-in .start-brand,
 .start.is-in[data-mode='browse'] .start-list h2,
+.start.is-in[data-mode='browse'] .start-car,
 .start.is-in[data-mode='browse'] .start-rows li {
   opacity: 1;
   translate: 0 0;
@@ -442,6 +454,12 @@
     display: none;
   }
 
+  /* 横着的手机:数据排成四列,不然标题被顶出画面。 */
+  .start:not(.is-tall) .start-stats {
+    grid-template-columns: repeat(4, max-content);
+    margin-bottom: 1.2em;
+  }
+
   .start-card h2 {
     margin-bottom: 0.5em;
   }
@@ -464,5 +482,343 @@
 @media (max-height: 460px) {
   .start.is-in[data-mode='focus'] .start-brand {
     opacity: 0;
+  }
+}
+
+/* ── 车库:第一步,挑车。 ── */
+.garage {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: #05070b;
+  touch-action: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.55s,
+    visibility 0s 0.55s;
+}
+
+.start[data-mode='garage'] .garage {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.4s;
+}
+
+.garage-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.9s;
+}
+
+.garage-canvas.is-in {
+  opacity: 1;
+}
+
+.garage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgb(4 6 10 / 80%), rgb(4 6 10 / 40%) 24em, transparent 36em);
+}
+
+.garage-panel {
+  position: absolute;
+  z-index: 1;
+  top: 6.4em;
+  left: 3.2em;
+  bottom: 8.6em;
+  display: flex;
+  flex-direction: column;
+  width: 21em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-y;
+  cursor: default;
+}
+
+.garage-panel h2 {
+  margin: 0.05em 0 0.1em;
+  font-size: 3.1em;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.garage-panel p {
+  margin: 0;
+}
+
+.garage-step,
+.garage-note {
+  color: rgb(255 255 255 / 70%);
+}
+
+.garage-body {
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
+.garage-stats {
+  margin: 1.2em 0 0.7em;
+}
+
+.garage-field {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 1.1em;
+  padding-bottom: 0.5em;
+  font-weight: 600;
+}
+
+.garage-value {
+  color: rgb(255 255 255 / 74%);
+  font-weight: 500;
+}
+
+.garage-paints {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 0.4em;
+  padding: 4px;
+}
+
+.garage-chip {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%);
+  cursor: pointer;
+}
+
+.garage-chip[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px #05070b,
+    0 0 0 4px #fff;
+}
+
+.garage-designs {
+  flex: none;
+  margin: 0;
+}
+
+.garage-numbers {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.garage-number {
+  flex: 1;
+  padding: 0.06em 0;
+  background: rgb(255 255 255 / 9%);
+  font-size: 2em;
+  font-weight: 700;
+  line-height: 1.38;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 再矮的窗口按钮也要整个看得见,上面的内容去滚。 */
+.garage-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex: none;
+  margin-top: auto;
+  padding-top: 1.4em;
+}
+
+.garage-cars {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  gap: 0.3em;
+  padding: 1.6em 3.2em 2em 2.3em;
+  overflow-x: auto;
+  scrollbar-width: none;
+  touch-action: pan-x;
+  background: linear-gradient(0deg, rgb(4 6 10 / 80%), transparent);
+}
+
+.garage-car {
+  display: grid;
+  flex: 1 0 8.6em;
+  gap: 0.1em;
+  padding: 0.7em 0.9em;
+  border: 0;
+  border-top: 2px solid rgb(255 255 255 / 18%);
+  background: transparent;
+  color: rgb(255 255 255 / 76%);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.garage-car:hover {
+  background: rgb(255 255 255 / 8%);
+}
+
+.garage-car[aria-pressed='true'] {
+  border-top-color: #fff;
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+}
+
+.garage-car-name {
+  font-size: 1.15em;
+  font-weight: 700;
+}
+
+.garage-car-body {
+  font-size: 0.92em;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+/* 赛场列表底下那一行:现在开哪台。 */
+.start-car {
+  display: flex;
+  gap: 0.7em;
+  width: calc(100% + 0.9em);
+  margin: 0.9em 0 0 -0.9em;
+  padding: 0.85em 0.9em;
+  border: 0;
+  border-top: 1px solid rgb(255 255 255 / 18%);
+  background: transparent;
+  color: rgb(255 255 255 / 74%);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.start-car:hover {
+  background: rgb(255 255 255 / 8%);
+}
+
+.start-car-name {
+  color: #fff;
+  font-weight: 600;
+}
+
+.start-car-change {
+  margin-left: auto;
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.start.is-tall .garage::after {
+  background: linear-gradient(0deg, rgb(4 6 10 / 92%), rgb(4 6 10 / 70%) 48%, transparent 66%);
+}
+
+.start.is-tall .garage-panel {
+  top: 38%;
+  right: 1.4em;
+  bottom: 6.6em;
+  left: 1.4em;
+  width: auto;
+}
+
+.start.is-tall .garage-cars {
+  padding: 0.6em 1.4em max(1em, env(safe-area-inset-bottom));
+}
+
+/* 笔记本浏览器去掉工具栏大约就这么高。 */
+@media (min-height: 681px) and (max-height: 800px) {
+  .start:not(.is-tall) .garage-panel {
+    top: 5.2em;
+    bottom: 7.4em;
+  }
+
+  .garage-foot {
+    padding-top: 1em;
+  }
+}
+
+/* 矮窗口和横着拿的手机:说明和参数收掉,能调的都留着。 */
+@media (max-height: 680px) {
+  .garage-panel {
+    top: 3.6em;
+    bottom: 5.4em;
+  }
+
+  .garage-panel h2 {
+    font-size: 2em;
+  }
+
+  .garage-stats,
+  .garage-note {
+    display: none;
+  }
+
+  .garage-cars {
+    padding-top: 0.4em;
+    padding-bottom: max(0.5em, env(safe-area-inset-bottom));
+  }
+
+  .garage-field {
+    padding-top: 0.5em;
+    padding-bottom: 0.3em;
+  }
+}
+
+@media (max-height: 460px) {
+  .garage-panel {
+    top: 0.8em;
+  }
+
+  .start[data-mode='garage'] .start-brand,
+  .garage-step {
+    display: none;
+  }
+
+  .garage-foot {
+    padding-top: 0.6em;
+  }
+}
+
+/* 竖屏的手机放不下参数,确认键得一直看得见。 */
+.start.is-tall .garage-stats,
+.start.is-tall .garage-note {
+  display: none;
+}
+
+.start.is-tall .garage-field {
+  padding-top: 0.7em;
+}
+
+.start.is-tall .garage-foot {
+  position: sticky;
+  bottom: 0;
+}
+
+/* 横着拿的手机:五条赛道加底下那行车要一屏放完。 */
+@media (max-height: 460px) {
+  .start.is-in[data-mode='browse'] .start-brand,
+  .start-list h2 {
+    display: none;
+  }
+
+  .start-list {
+    bottom: max(0.6em, env(safe-area-inset-bottom));
+  }
+
+  .start-row {
+    padding-block: 0.36em;
+  }
+
+  .start-car {
+    margin-top: 0.3em;
+    padding-block: 0.6em;
   }
 }

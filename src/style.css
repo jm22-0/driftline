@@ -485,6 +485,34 @@ body {
   stroke-width: 2.4;
 }
 
+.hud-map-sector {
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+
+.hud-map-turn {
+  font-size: 9px;
+  font-weight: 600;
+  fill: #ffffff;
+  paint-order: stroke;
+  stroke: rgb(8 11 17 / 70%);
+  stroke-width: 2.4px;
+}
+
+.hud-map-trouble {
+  animation: hud-trouble 0.9s steps(2, jump-none) infinite;
+}
+
+@keyframes hud-trouble {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.35;
+  }
+}
+
 .hud-map-pit-letter {
   font-size: 10px;
   font-weight: 700;
@@ -565,6 +593,49 @@ body {
   bottom: 0.7em;
   left: 2.2em;
   max-width: 11.2em;
+}
+
+/* 三个计时段。紫 / 绿 / 黄是转播里的通用记号,旁边总有秒数,不只靠颜色。 */
+.hud-sectors {
+  display: flex;
+  gap: 0.25em;
+  width: 8em;
+  margin-bottom: 0.45em;
+}
+
+.hud-sector {
+  flex: 1;
+  border-top: 0.2em solid rgb(255 255 255 / 34%);
+  padding-top: 0.14em;
+  font-size: 0.72em;
+  line-height: 1.25;
+}
+
+.hud-sector-no,
+.hud-sector-time {
+  display: block;
+}
+
+.hud-sector-no {
+  color: var(--hud-dim);
+}
+
+.hud-sector-time {
+  min-height: 1.25em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-sector.is-purple {
+  border-color: #c25bff;
+}
+
+.hud-sector.is-green {
+  border-color: #35dd6c;
+}
+
+.hud-sector.is-yellow {
+  border-color: #ffcf1f;
 }
 
 .hud-current-time {
@@ -1053,6 +1124,63 @@ body {
 
   .hud-info-card {
     left: 1em;
+  }
+}
+
+/* 旗语:正上方一条,旗子加一句话。 */
+.hud-flagline {
+  position: absolute;
+  top: 2.2%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  font-size: 1.05em;
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 0;
+  translate: -50% -0.6em;
+  transition:
+    opacity 0.25s ease,
+    translate 0.25s ease;
+}
+
+.hud-flagline.is-on {
+  opacity: 1;
+  translate: -50% 0;
+}
+
+.hud-flagcloth {
+  width: 1.9em;
+  height: 1.25em;
+  box-shadow: 0 0 0.5em rgb(0 0 0 / 45%);
+}
+
+.hud-flagcloth.is-green {
+  background: #1fc15a;
+}
+
+.hud-flagcloth.is-yellow {
+  background: #ffcf1f;
+  animation: hud-trouble 0.9s steps(2, jump-none) infinite;
+}
+
+.hud-flagcloth.is-blue {
+  background: #2467ff;
+}
+
+.hud-flagcloth.is-final {
+  background: #ffffff;
+}
+
+.hud-flagcloth.is-chequered {
+  background: conic-gradient(#ffffff 25%, #101216 0 50%, #ffffff 0 75%, #101216 0) 0 0 / 0.62em 0.62em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-flagcloth,
+  .hud-map-trouble {
+    animation: none !important;
   }
 }
 

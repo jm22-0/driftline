@@ -33,6 +33,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { COCKPIT } from '../game/tuning';
+import type { CabinShift } from './carStyles';
 import { CockpitScreens } from './cockpitScreens';
 import { hash2 } from './craft';
 
@@ -333,6 +334,8 @@ export class Cockpit {
   private readonly materials: MeshPhysicalMaterial[] = [];
   private readonly surroundings = new Quaternion();
   private readonly turned = new Quaternion();
+  /** 拍车内反射图的位置,车体坐标。 */
+  private readonly inner = new Vector3();
   private reflection: WebGLRenderTarget | null = null;
   private posed = Number.NaN;
   private turnTaken = 1;
@@ -350,8 +353,12 @@ export class Cockpit {
     paint: Color,
     track: readonly { readonly x: number; readonly z: number }[],
     outline: MirrorOutline,
+    shift: CabinShift = { y: 0, z: 0, width: 1 },
   ) {
     this.group.name = 'cockpit';
+    this.group.position.set(0, shift.y, shift.z);
+    this.group.scale.x = shift.width;
+    this.inner.set(0, 0.6 + shift.y, -0.12 + shift.z);
     this.dress(model, paint);
     this.upholster(liner);
 
@@ -447,7 +454,7 @@ export class Cockpit {
     this.mirrors.push(this.addMirror(inner, w, h, lean.multiply(new Matrix4().makeTranslation(0, 0, -0.0016)), 768, new Vector3(0, 0.72, -2.3), 0, 8.5));
     for (const side of [1, -1]) {
       const oval = new Shape(outline.points.map((p) => new Vector2(p.x * side, p.y)));
-      const at = new Matrix4().makeTranslation(outline.centre.x * side, outline.centre.y, outline.centre.z);
+      const at = new Matrix4().makeTranslation((outline.centre.x * side) / this.group.scale.x, outline.centre.y - this.group.position.y, outline.centre.z - this.group.position.z);
       this.mirrors.push(this.addMirror(oval, outline.halfWidth, outline.halfHeight, at, 384, new Vector3(1.05 * side, 0.55, -0.9), side * 0.13, 17));
     }
   }
@@ -583,7 +590,7 @@ export class Cockpit {
    */
   private captureSurroundings(renderer: WebGLRenderer, scene: Scene, car: Object3D): void {
     const maker = new PMREMGenerator(renderer);
-    this.reflection = maker.fromScene(scene, 0, 0.03, 3000, { position: new Vector3(0, 0.6, -0.12).applyQuaternion(car.quaternion).add(car.position) });
+    this.reflection = maker.fromScene(scene, 0, 0.03, 3000, { position: this.inner.applyQuaternion(car.quaternion).add(car.position) });
     maker.dispose();
     this.surroundings.copy(car.quaternion).invert();
     for (const m of this.materials) {

@@ -1,3 +1,4 @@
+import type { CarId } from '../game/garage';
 import { CAR } from '../game/tuning';
 import { type Line, Part } from './carShell';
 
@@ -412,8 +413,28 @@ export const PLAYER_STYLE = MID;
  */
 const RIVAL_STYLES: readonly CarStyle[] = [WEDGE, GT, MID_TRACK, CLASSIC, SALOON, GT, HATCH];
 
-export function rivalStyle(index: number): CarStyle {
-  return RIVAL_STYLES[index % RIVAL_STYLES.length] ?? MID;
+/** 玩家挑了对手的车型,对手就换成空出来的那台。 */
+export function rivalStyle(index: number, player: CarStyle = MID): CarStyle {
+  const style = RIVAL_STYLES[index % RIVAL_STYLES.length] ?? MID;
+  return style === player ? MID : style;
 }
 
-export const ALL_STYLES: Readonly<Record<string, CarStyle>> = { MID, MID_TRACK, GT, CLASSIC, WEDGE, HATCH, SALOON };
+export interface CabinShift {
+  readonly y: number;
+  readonly z: number;
+  /** 左右收窄几成:座舱比 `MID` 窄的车,门板会戳出车身。 */
+  readonly width: number;
+}
+
+/**
+ * 精细座舱是照 `MID` 做的,坐进别的车要挪多少(米):前后跟座椅走,高低取车顶和风挡根部两处
+ * 高度差的平均 —— 只跟车顶,仪表台会陷进机舱;只跟风挡根部,头会顶到车顶。往前不能越过车顶前沿,
+ * 不然遮阳板和顶灯会伸到风挡外面。
+ */
+export function cabinShift(style: CarStyle): CabinShift {
+  const cowl = ({ roof }: CarStyle): number => roof[roof.length - 1]?.[1] ?? 0;
+  const beam = ({ cabin }: CarStyle): number => Math.max(...cabin.map(([, x]) => x));
+  return { width: Math.min(1, (beam(style) / beam(MID)) ** 2), y: (style.reference.height - MID.reference.height + cowl(style) - cowl(MID)) / 2, z: Math.min(style.seat, style.glass.screen - MID.glass.screen + 0.03) };
+}
+
+export const ALL_STYLES: Readonly<Record<string, CarStyle>> & Readonly<Record<CarId, CarStyle>> = { MID, MID_TRACK, GT, CLASSIC, WEDGE, HATCH, SALOON };

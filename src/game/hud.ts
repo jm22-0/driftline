@@ -3,8 +3,11 @@ import { prefersReducedMotion } from '../core/reducedMotion';
 import { HudBoard, racerName } from './hudBoard';
 import { type ClusterReadings, HudCluster } from './hudCluster';
 import { element } from './hudDom';
+import { HudFlag, HudSectors } from './hudControl';
 import { HudCorner } from './hudCorner';
 import { GlyphText, svg } from './hudGlyphs';
+import type { RaceControl } from './raceControl';
+import { findTurns } from './turns';
 import { Minimap } from './hudMap';
 import { type HudTag, HudTags } from './hudTags';
 import type { PitLane } from './pitLane';
@@ -48,6 +51,7 @@ export interface HudFrame {
   readonly pit: PitStatus | null;
   /** 车在屏幕上的位置,给名牌用。与 `cars` 同序。 */
   readonly tags?: readonly HudTag[];
+  readonly control: RaceControl | null;
   /** 自己的车在赛道上的位置(弧长,米)。 */
   readonly arc: number;
 }
@@ -93,6 +97,8 @@ export class Hud {
   private readonly resultsEl: HTMLDivElement;
   private readonly resultsBody: HTMLDivElement;
 
+  private readonly flag: HudFlag | null;
+  private readonly sectors = new HudSectors();
   private readonly corner: HudCorner;
   private readonly map: Minimap | null;
   private readonly speedOf: (index: number) => number;
@@ -143,7 +149,7 @@ export class Hud {
     const right = element('div', 'hud-right');
     const mapBox = element('div', 'hud-minimap-card');
     if (track !== null && track.samples.length > 0) {
-      this.map = new Minimap(track.samples, pitLane, colors);
+      this.map = new Minimap(track, pitLane, colors);
       mapBox.append(this.map.element);
     } else {
       this.map = null;
@@ -180,6 +186,7 @@ export class Hud {
     this.help = element('p', 'readout-help', HUD_TUNING.controlsHelp);
     info.append(
       this.help,
+      ...(track === null ? [] : [this.sectors.element]),
       clock,
       // 试玩反馈靠构建号识别版本,必须保留在左下角
       element('p', 'readout-build', __BUILD_ID__),
@@ -187,7 +194,9 @@ export class Hud {
 
     // ── 正中 ──
     // 分段差:过计时点时闪几秒,放在视线正前方偏上。
-    this.corner = new HudCorner(track);
+    const turns = track === null ? [] : findTurns(track.samples, track.spacing).turns;
+    this.flag = track === null ? null : new HudFlag(turns, track.spacing, track.totalLength);
+    this.corner = new HudCorner(track, turns);
     this.deltaBadge = element('div', 'hud-delta-badge');
     this.deltaBadge.hidden = true;
     this.lapPanel = element('div', 'hud-lap-panel');
@@ -219,6 +228,7 @@ export class Hud {
       info,
       this.cluster.element,
       this.corner.element,
+      ...(this.flag === null ? [] : [this.flag.element]),
       this.deltaBadge,
       this.lapPanel,
       this.pitBanner,
@@ -252,6 +262,11 @@ export class Hud {
     }
     const racing = frame.session === null || frame.session.phase === 'running';
     this.corner.update(frame.arc, frame.car.speed, racing && frame.pit?.inLane !== true);
+    if (frame.control !== null) {
+      this.flag?.update(frame.control);
+      this.sectors.update(frame.control);
+      this.map?.showTrouble(frame.control.trouble);
+    }
     this.board.update(frame.standings, this.speedOf);
     if (frame.tags !== undefined) {
       this.tags.update(frame.tags, this.placeOf);

@@ -21,6 +21,8 @@ export class CockpitCamera {
   readonly camera: PerspectiveCamera;
 
   private readonly reducedMotion: boolean;
+  private eyeY: number = COCKPIT.eyeHeight;
+  private eyeZ: number = COCKPIT.eyeZ;
   private lookYaw = 0;
   private lookPitch = 0;
   private sway = 0;
@@ -34,6 +36,12 @@ export class CockpitCamera {
   constructor(aspect = 16 / 9, reducedMotion = prefersReducedMotion()) {
     this.reducedMotion = reducedMotion;
     this.camera = new PerspectiveCamera(COCKPIT.fov, aspect, COCKPIT.near, 3000);
+  }
+
+  /** 换了车,座舱挪了多少眼睛就跟着挪多少。 */
+  sitAt(shift: { readonly y: number; readonly z: number }): void {
+    this.eyeY = COCKPIT.eyeHeight + shift.y;
+    this.eyeZ = COCKPIT.eyeZ + shift.z;
   }
 
   setLookAngles(yaw: number, pitch: number, dt: number): void {
@@ -71,8 +79,8 @@ export class CockpitCamera {
   present(position: Vector3, orientation: Quaternion, alpha: number): void {
     local.set(
       COCKPIT.eyeX + lerp(this.prevSway, this.sway, alpha),
-      COCKPIT.eyeHeight,
-      COCKPIT.eyeZ + lerp(this.prevSurge, this.surge, alpha),
+      this.eyeY,
+      this.eyeZ + lerp(this.prevSurge, this.surge, alpha),
     );
     this.camera.position.copy(local.applyQuaternion(orientation)).add(position);
     this.camera.quaternion.copy(orientation);

@@ -13,20 +13,18 @@ beforeAll(() => initPhysics());
 const DT = 1 / 60;
 
 describe('场面', () => {
-  it('发车格上每台车都在路面上,谁也不压着谁', () => {
-    for (const seed of [1, 42, 135]) {
-      const world = new World(new Rng(seed));
-      const cars = [world.vehicle, ...world.rivals];
-      expect(cars.length).toBe(RACE_FORMAT.rivalCount + 1);
-      for (let i = 0; i < cars.length; i++) {
-        const a = cars[i];
-        if (a === undefined) continue;
-        expect(a.looseShare, `seed ${seed} 第 ${i} 台`).toBe(0);
-        for (let j = i + 1; j < cars.length; j++) {
-          const b = cars[j];
-          if (b === undefined) continue;
-          expect(a.position.distanceTo(b.position), `seed ${seed} ${i}-${j}`).toBeGreaterThan(5);
-        }
+  it.each([1, 42, 135])('seed %i:发车格上每台车都在路面上,谁也不压着谁', (seed) => {
+    const world = new World(new Rng(seed));
+    const cars = [world.vehicle, ...world.rivals];
+    expect(cars.length).toBe(RACE_FORMAT.rivalCount + 1);
+    for (let i = 0; i < cars.length; i++) {
+      const a = cars[i];
+      if (a === undefined) continue;
+      expect(a.looseShare, `seed ${seed} 第 ${i} 台`).toBe(0);
+      for (let j = i + 1; j < cars.length; j++) {
+        const b = cars[j];
+        if (b === undefined) continue;
+        expect(a.position.distanceTo(b.position), `seed ${seed} ${i}-${j}`).toBeGreaterThan(5);
       }
     }
   });

@@ -12,7 +12,7 @@ import {
 import { type InputFrame, InputRecorder, createInputFrame } from '../core/input';
 import { rollAt } from './wheelView';
 import { Rng } from '../core/rng';
-import { PLAYER_STYLE, rivalStyle } from '../gfx/carStyles';
+import { ALL_STYLES, cabinShift, type CarStyle, rivalStyle } from '../gfx/carStyles';
 import { type Craft, createCraft } from '../gfx/craft';
 import { CarDebris } from '../gfx/carDebris';
 import { LooseTires } from '../gfx/looseTires';
@@ -20,13 +20,15 @@ import { CarEffects, brakeGlow } from '../gfx/carEffects';
 import { CarSmoke } from '../gfx/carSmoke';
 import { FIXED_DT } from '../core/loop';
 import type { BufferGeometry, Group, Object3D } from 'three';
-import { rivalCraftColors } from '../gfx/palette';
+import { repaint, rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
 import { setCarGround } from '../gfx/lightShaping';
 import { markInside, setBeam } from '../gfx/nightLight';
 import { seatDriver } from '../gfx/carInterior';
 import { applyTrackDamp } from '../gfx/trackMesh';
 import { gridPose } from './startGrid';
+import { MarshalLights, type PostLight } from '../gfx/marshalLights';
+import { RaceControl } from './raceControl';
 import { findStartLamps, setStartLamps, startLampsLit } from '../gfx/startFacilities';
 import type { MeshStandardMaterial } from 'three';
 import { normalize01 } from '../core/mathx';
@@ -45,7 +47,8 @@ import { RaceSession } from './raceSession';
 import { Standings } from './standings';
 import { ChaseCamera } from './chaseCamera';
 import type { Course } from './course';
-import { FIRST_LINEUP } from './drivers';
+import { carNumber, FIRST_LINEUP } from './drivers';
+import { type CarChoice, DEFAULT_CAR, type Design, DESIGNS, type Paint, PAINTS } from './garage';
 import { Ghost } from './ghost';
 import type { PitStatus } from './hud';
 import type { DamageZones } from './condition';
@@ -214,6 +217,9 @@ export class World {
   private readonly controls: InputFrame[] = [];
   /** 每辆车的漆色,玩家在第 0 个。HUD 用它让排名表、小地图和画面上的车对得上。 */
   readonly liveries: Color[] = [];
+  /** 玩家在车库里选的车。 */
+  readonly car: CarChoice;
+  private readonly style: CarStyle;
   private readonly rivalInputs: InputFrame[] = [];
   private readonly rivalPrevPositions: Vector3[] = [];
   private readonly rivalPrevOrientations: Quaternion[] = [];
@@ -240,6 +246,10 @@ export class World {
   private readonly skipCountdown: boolean;
   /** 起跑灯。平地场没有龙门架,是空数组。 */
   private readonly startLamps: MeshStandardMaterial[];
+  /** 计时段和旗语。平地场景没有。 */
+  readonly control: RaceControl | null;
+  private readonly postLights: MarshalLights | null;
+  private readonly lightAt = (arc: number): PostLight => this.control?.lightAt(arc, this.session?.elapsed ?? 0) ?? 'none';
 
   /**
    * `stage` 传了就用它(`main.ts` 先造 Stage 画首屏,物理到货再造 World);
@@ -278,7 +288,7 @@ export class World {
   constructor(
     rng: Rng,
     kind: CourseKind = 'race',
-    options: { lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean } = {},
+    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean } = {},
     stage: Stage = new Stage(rng, kind),
   ) {
     if (stage.kind !== kind) {
@@ -287,7 +297,9 @@ export class World {
     this.lineup = options.lineup ?? FIRST_LINEUP;
     this.skipCountdown = options.skipCountdown === true;
     this.scene = stage.scene;
-    const palette = stage.palette;
+    this.car = options.car ?? DEFAULT_CAR;
+    this.style = ALL_STYLES[this.car.car];
+    const palette = repaint(stage.palette, (PAINTS[this.car.paint] as Paint).hsl);
     const trackMesh = stage.trackMesh;
     this.atmosphere = stage.atmosphere;
     this.night = stage.night;
@@ -332,6 +344,7 @@ export class World {
     this.session = track === null ? null : new RaceSession();
     this.standings =
       track === null ? null : new Standings(racerIds(rivalCount), track.totalLength);
+    this.control = track === null ? null : new RaceControl(rivalCount + 1, track.totalLength);
     this.chase = new ChaseCamera(this.field);
     this.fixedCamera = this.chase.camera.clone();
     this.showCamera = this.chase.camera.clone();
@@ -339,12 +352,15 @@ export class World {
 
     // 构造时模型就绪的话,造出来的已经是模型版,没有"升级"可做(见字段注释)。
     const soaked = stage.rain > 0 ? { strength: stage.rain, sky: this.sprayTint(1.3), road: this.sprayTint(0.16) } : null;
-    this.craft = createCraft(rng.fork(), palette, PLAYER_STYLE, soaked);
+    this.craft = createCraft(rng.fork(), palette, this.style, soaked, this.car);
     this.liveries.push(palette.craftHull);
     this.scene.add(this.craft.group);
     for (let i = 0; i < this.rivals.length; i++) {
       const colors = rivalCraftColors(palette, i, this.rivals.length);
-      const craft = createCraft(rng.fork(), colors, rivalStyle(i), soaked);
+      const craft = createCraft(rng.fork(), colors, rivalStyle(i, this.style), soaked, {
+        number: carNumber(this.lineup[i] ?? i, this.car.number),
+        design: DESIGNS[i % DESIGNS.length] as Design,
+      });
       this.liveries.push(colors.craftHull);
       this.rivalCrafts.push(craft);
       this.scene.add(craft.group);
@@ -388,7 +404,7 @@ export class World {
     this.controls.push(this.input, ...this.rivalInputs);
     const [r, g, b] = palette.terrainSurface.base;
     this.effects = new CarEffects(
-      [PLAYER_STYLE, ...this.rivals.map((_, i) => rivalStyle(i))],
+      [this.style, ...this.rivals.map((_, i) => rivalStyle(i, this.style))],
       // 扬在空中的是最细最干的那层土,比地面亮。
       [r * 0.8 + 0.16, g * 0.8 + 0.14, b * 0.8 + 0.11],
       this.weather.damp,
@@ -407,6 +423,7 @@ export class World {
       this.scene.add(this.rain.group);
     }
     this.startLamps = findStartLamps(trackMesh);
+    this.postLights = MarshalLights.find(trackMesh);
     if (trackMesh !== null) {
       applyTrackDamp(trackMesh, this.weather.damp);
       this.rays?.setWet(this.rainfall > 0 ? RAIN.filmWet : this.weather.damp);
@@ -459,6 +476,7 @@ export class World {
     this.effects?.clear();
     this.rewind?.clear();
     this.race?.reset();
+    this.control?.reset();
     this.recorder.clear();
     this.trace.clear();
     this.ghost?.restartLap();
@@ -785,6 +803,10 @@ export class World {
     // 赛制在名次算完之后推进:完赛判定读的是 Standings.laps(每辆车都有,
     // 而 Race 只伺候玩家),见 raceSession.ts 的类注释。
     this.session?.update(dt, this.standings);
+    if (this.control !== null && this.standings !== null && this.session !== null) {
+      this.control.update(dt, this.cars, this.standings, this.session, this.vehicle.inPit);
+    }
+    this.postLights?.update(this.sceneTime, this.lightAt);
 
     const lapsBefore = this.race?.laps ?? 0;
     if (!countingDown) {
@@ -873,6 +895,7 @@ export class World {
     if (this.race !== null) fine.add(this.race, ['layout', 'bestLapTime', 'bestSectorTimes', 'seed', 'rewound']);
     if (this.session !== null) fine.add(this.session);
     if (this.standings !== null) fine.add(this.standings);
+    if (this.control !== null) fine.add(this.control);
     fine.add(this.pit).add(this.chase, camera).add(this.cockpitCamera, camera);
     this.ghost?.recordOn(fine);
 
@@ -928,7 +951,8 @@ export class World {
 
   /** 精细座舱是异步加载的,到了再装。返回新加的子树,后处理要把它标成会动的。 */
   installCockpit(model: CockpitModel): Object3D {
-    this.cockpit = new Cockpit(model, [this.craft.interior], this.craft.liner, this.liveries[0] as Color, this.track?.samples ?? [], this.craft.mirrorGlass);
+    this.cockpit = new Cockpit(model, [this.craft.interior], this.craft.liner, this.liveries[0] as Color, this.track?.samples ?? [], this.craft.mirrorGlass, cabinShift(this.style));
+    this.cockpitCamera.sitAt(cabinShift(this.style));
     this.craft.group.add(this.cockpit.group);
     if (this.night) markInside(this.cockpit.group);
     this.cockpit.show(this.preset === COCKPIT_PRESET);
@@ -969,7 +993,7 @@ export class World {
       if (child.name === 'guardrail') walls = child.geometry as BufferGeometry;
     });
     const cars = [this.craft, ...this.rivalCrafts].map((craft, i) => ({
-      style: i === 0 ? PLAYER_STYLE : rivalStyle(i - 1),
+      style: i === 0 ? this.style : rivalStyle(i - 1, this.style),
       color: this.liveries[i] as Color,
       group: craft.group,
       parts: craft.parts,
