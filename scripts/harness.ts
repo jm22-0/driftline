@@ -44,6 +44,8 @@ export interface SceneOptions {
   camera: string;
   /** 步进期间一直保持的操作输入。不给就是松手滑行。 */
   input?: Partial<InputFrame>;
+  /** 给 false 就只就位、不画。后面还要接着跑的测试用,省一帧。 */
+  draw?: boolean;
   /** 追加到 URL 上的查询串,例如 `post=ao`。用来单独看某一级后处理的效果。 */
   extra?: string;
 }
@@ -77,11 +79,12 @@ export async function driveScene(
       throw new Error('__DRIFTLINE_TEST__ 未挂载');
     }
     // 步进完自己会画一帧。
-    api.setCamera(opts.camera, opts.frames === 0);
+    api.setCamera(opts.camera, false);
     if (opts.input !== undefined) {
       api.setInput(opts.input);
     }
-    api.advance(opts.frames);
+    if (opts.draw === false) api.skim(opts.frames);
+    else api.advance(opts.frames);
     return api.snapshot();
   }, options);
 }

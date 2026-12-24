@@ -1072,7 +1072,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       }),
     });
 
-    loop.advance(0);
+    // 不先画一帧:第一次 `advance()` 自己会画,软件渲染上白画一帧要好几秒。
     resolveReady();
   } else {
     loop.advance(0);
