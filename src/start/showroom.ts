@@ -49,6 +49,8 @@ export class Showroom {
   private handle = 0;
   private last = 0;
   private lit = false;
+  /** 画面和上一次画的不一样了。 */
+  private stale = true;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -108,6 +110,7 @@ export class Showroom {
     craft.group.position.y = -GROUND_Y;
     this.stand.add(craft.group);
     this.craft = craft;
+    this.stale = true;
   }
 
   /** `x`、`y` 是车往右、往上让多少(半屏),给面板腾地方。 */
@@ -119,6 +122,8 @@ export class Showroom {
     this.camera.fov = Math.min(64, 26 * Math.max(1, 1.55 / (this.camera.aspect * (1 - Math.abs(x) * 0.6))));
     this.camera.setViewOffset(width, height, (-x * width) / 2, (y * height) / 2, width, height);
     this.camera.updateProjectionMatrix();
+    // 改尺寸会清空画布。
+    this.stale = true;
   }
 
   start(): void {
@@ -140,6 +145,7 @@ export class Showroom {
     this.angle += x * 0.008;
     this.spin = x * 0.4;
     this.height = Math.min(0.75, Math.max(0.04, this.height + y * 0.003));
+    this.stale = true;
   }
 
   dispose(): void {
@@ -162,6 +168,9 @@ export class Showroom {
       this.spin = damp(this.spin, this.still ? 0 : TURN, 2.5, dt);
       this.angle += this.spin * dt;
     }
+    // 转台停着(系统要求少动)就不重画。
+    if (!this.stale && Math.abs(this.spin) < 1e-4) return;
+    this.stale = false;
     this.draw();
   };
 

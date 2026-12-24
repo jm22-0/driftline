@@ -146,6 +146,8 @@ export class Garage {
     this.open = false;
     const { room } = this;
     this.room = null;
+    // 淡出时留着最后一帧就够了:地球这时要开始动,别和它抢显卡。
+    room?.stop();
     window.setTimeout(() => room?.dispose(), 650);
   }
 
