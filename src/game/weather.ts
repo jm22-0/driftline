@@ -1,6 +1,6 @@
 import { clamp } from '../core/mathx';
-import type { Rng } from '../core/rng';
-import { WEATHER } from './tuning';
+import { Rng } from '../core/rng';
+import { RACE_FORMAT, RAIN, WEATHER } from './tuning';
 
 /**
  * 赛道状态(B3,人类 2026-09 批准):气温、**路面温度**、路面湿度。
@@ -71,6 +71,21 @@ export function createWeather(rng: Rng, sunElevation: number): Weather {
     rng.next() < WEATHER.dampChance ? rng.range(WEATHER.dampMin, WEATHER.dampMax) : 0;
   const solarGain = WEATHER.trackGainMaxC * solar * (1 - damp * WEATHER.dampCoolingShare);
   return { airTempC, trackTempC: airTempC + solarGain, damp };
+}
+
+/** 这么湿的路面上雨有多大,0..1。 */
+export function rainOf(damp: number): number {
+  return damp < RAIN.fromDamp ? 0 : clamp(0.55 + (0.45 * (damp - RAIN.fromDamp)) / (WEATHER.dampMax - RAIN.fromDamp), 0, 1);
+}
+
+/**
+ * 天气那一次取数排在最后(理由见 `World`),而天空最先造。这里照着取数顺序数过去,提前知道下不下雨:
+ * `Stage` 取 6 次,然后每辆车一次、幽灵一次。`tests/unit/rain.test.ts` 守着两边不走样。
+ */
+export function forecastRain(seed: number): number {
+  const rng = new Rng(seed);
+  for (let i = 0; i < 6 + 1 + RACE_FORMAT.rivalCount + 1; i++) rng.fork();
+  return rainOf(createWeather(rng.fork(), 0).damp);
 }
 
 /**

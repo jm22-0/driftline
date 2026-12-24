@@ -10,9 +10,10 @@ import type { GroundQuery } from './groundQuery';
 import { Heightfield } from './heightfield';
 import { type PitLane, createPitLane } from './pitLane';
 import { type TrackLayout, alignStartAwayFromSun, generateTrack } from './trackLayout';
-import { NIGHT, SKY, TRACK } from './tuning';
+import { NIGHT, RAIN, SKY, TRACK } from './tuning';
 import { clearCarGround } from '../gfx/lightShaping';
 import { FloodMap, nightMark, useNight } from '../gfx/nightLight';
+import { setRain, soak } from '../gfx/rainSurface';
 import { lightBuildings } from '../gfx/nightBuildings';
 import { createLampGlow, createMasts, trackLamps } from '../gfx/trackside';
 
@@ -53,7 +54,11 @@ export class Stage {
   readonly night: boolean;
   private flood: FloodMap | null = null;
 
-  constructor(rng: Rng, kind: CourseKind = 'race', night = false) {
+  /** 雨有多大,0 = 不下(见 `forecastRain()`)。**同样不影响随机数。** */
+  readonly rain: number;
+
+  constructor(rng: Rng, kind: CourseKind = 'race', night = false, rain = 0) {
+    this.rain = kind === 'race' ? rain : 0;
     this.kind = kind;
     this.night = night && kind === 'race';
     // 材质第一次画的时候抄走当时的夜间设定,所以造之前先摆成白天。
@@ -62,8 +67,8 @@ export class Stage {
     const palette = createPalette(rng.fork());
     this.palette = palette;
 
-    this.atmosphere = new Atmosphere(rng.fork(), this.night);
-    this.scene.fog = this.night ? new FogExp2(NIGHT.fogColor, NIGHT.fogDensity) : new FogExp2(SKY.fogColor, SKY.fogDensity);
+    this.atmosphere = new Atmosphere(rng.fork(), this.night, this.rain);
+    this.scene.fog = this.night ? new FogExp2(NIGHT.fogColor, NIGHT.fogDensity * (this.rain > 0 ? 1.5 : 1)) : this.rain > 0 ? new FogExp2(RAIN.fogColor, RAIN.fogDensity) : new FogExp2(SKY.fogColor, SKY.fogDensity);
     this.scene.add(this.atmosphere.sky);
     this.scene.add(this.atmosphere.sunLight);
 
@@ -108,6 +113,7 @@ export class Stage {
       this.trackMesh = null;
       this.scene.add(createGround(field, rng.fork(), palette));
     }
+    if (this.rain > 0) soak(this.scene);
     this.activate();
   }
 
@@ -119,5 +125,6 @@ export class Stage {
     useNight(this.flood);
     clearCarGround();
     this.atmosphere.applyHaze();
+    setRain(this.rain, 0);
   }
 }

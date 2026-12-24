@@ -53,6 +53,8 @@ export class CarEffects {
     private readonly dust: readonly [number, number, number],
     private readonly damp: number,
     sun: Vector3,
+    /** 下着雨,水雾翻几倍。 */
+    private readonly spray = 1,
   ) {
     this.smoke.lightFrom(sun);
     this.marks = new SkidMarks(styles.length * 4, CAR_EFFECTS.marks);
@@ -111,7 +113,7 @@ export class CarEffects {
 
       const burn = paved * smoothstep(smokeFrom, smokeFull, slide);
       const dirt = speed > CAR_EFFECTS.dustSpeed || slide > 4 ? wheel.loose : 0;
-      const wet = this.damp > CAR_EFFECTS.sprayDamp ? this.damp * paved * smoothstep(14, 45, speed) : 0;
+      const wet = this.damp > CAR_EFFECTS.sprayDamp ? this.damp * this.spray * paved * smoothstep(14, 45, speed) : 0;
       const rate =
         CAR_EFFECTS.smokeRate * burn + CAR_EFFECTS.dustRate * dirt * Math.min(1.6, Math.max(speed, slide) / 30) + CAR_EFFECTS.sprayRate * wet;
       memory.budget[w] = Math.min(3, (memory.budget[w] as number) + rate * dt);

@@ -1,4 +1,5 @@
 import { loadPhotoSurfaces } from './gfx/photoTextures';
+import { forecastRain } from './game/weather';
 import { loadSkyPhoto, PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U } from './gfx/skyPhoto';
 import {
   ACESFilmicToneMapping,
@@ -32,7 +33,7 @@ import { loadSwitch, saveSwitch } from './core/preferences';
 import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, HUD_TUNING, NIGHT, PERF, POST, REFERENCE_TOP_SPEED, REWIND, SKY } from './game/tuning';
+import { AUDIO, CAR, HUD_TUNING, NIGHT, PERF, POST, RAIN, REFERENCE_TOP_SPEED, REWIND, SKY } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -118,6 +119,8 @@ const stages: readonly PostStage[] =
  */
 // 反射光追。测试默认不编进去:软件渲染追不动,画面基线也不该跟着变。
 const raysParam = params.get('rt');
+// 雨由种子定;`?rain=0..1` 硬改,截图用。
+const rainParam = params.get('rain');
 const rewindWanted = !testMode || params.get('rewind') === '1';
 const forceTouch = params.get('touch') === '1';
 
@@ -212,13 +215,16 @@ function loadAssets(): Promise<[Texture | null, void, void]> {
 }
 
 /** 赛道、地形、天空:不需要物理引擎的那一半。 */
-async function buildStage(renderer: WebGLRenderer, rng: Rng, night: boolean): Promise<{ stage: Stage; post: Postprocess }> {
+async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean): Promise<{ stage: Stage; post: Postprocess }> {
+  const rain = rainParam === null ? forecastRain(seed) : clamp(Number(rainParam) || 0, 0, 1);
   const [skyPhoto] = await loadAssets();
-  const stage = new Stage(rng, courseKind, night);
+  const clouds = rain > 0 && !night ? await loadSkyPhoto(import.meta.env.BASE_URL, 'overcast_soil_puresky') : null;
+  const stage = new Stage(rng, courseKind, night, rain);
   // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
-  stage.scene.environment = stage.atmosphere.buildEnvironment(renderer);
-  stage.scene.environmentIntensity = stage.night ? NIGHT.environmentIntensity : SKY.environmentIntensity;
-  if (skyPhoto !== null && !stage.night) stage.atmosphere.useSkyPhoto(stage.scene, skyPhoto, PHOTO_SKY_SUN_U, PHOTO_SKY_SCALE);
+  stage.scene.environment = stage.atmosphere.buildEnvironment(renderer, clouds);
+  stage.scene.environmentIntensity = stage.night ? NIGHT.environmentIntensity : clouds !== null ? RAIN.environmentIntensity : SKY.environmentIntensity;
+  if (clouds !== null) stage.atmosphere.useClouds(stage.scene, clouds);
+  else if (skyPhoto !== null && !stage.night) stage.atmosphere.useSkyPhoto(stage.scene, skyPhoto, PHOTO_SKY_SUN_U, PHOTO_SKY_SCALE);
 
   // 相机每帧由 `render()` 传进来,这里先给一个占位的:加载预览要用同一条后处理链,而
   // 那时 World 还没造出来。
@@ -243,7 +249,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
   if (testMode) await physicsReady;
   const renderer = createRenderer(container);
   const rng = new Rng(seed);
-  const { stage, post } = await buildStage(renderer, rng, nightParam);
+  const { stage, post } = await buildStage(renderer, seed, rng, nightParam);
 
   // 标记打在第一帧**之前**,和 `data-booted` 同一口径:不含着色器编译和
   // 第一次渲染(SwiftShader 上那一步就要一秒多,见下面 `data-booted` 的注释)。
@@ -298,7 +304,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     }
     renderer ??= createRenderer(container);
     const rng = new Rng(seed);
-    const { stage, post } = await buildStage(renderer, rng, night);
+    const { stage, post } = await buildStage(renderer, seed, rng, night);
     const discard = (): null => {
       release({ post, stage });
       return null;

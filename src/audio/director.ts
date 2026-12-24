@@ -8,6 +8,7 @@ import { type Caption, Commentator, RecordedVoice, prepareVoices } from './comme
 import { AudioBus, loadCommentary, saveCommentary } from './context';
 import { CrowdMood, CrowdSound, type CrowdSource, loopRecording } from './crowd';
 import { CabinAlerts, type CabinReadings, CabinSound } from './cabin';
+import { RainSound } from './rain';
 import { RewindSound } from './rewind';
 import { type Moment, type MomentCar, type MomentScene, RaceMoments } from './raceMoments';
 import { Samples } from './samples';
@@ -31,6 +32,9 @@ export interface SoundScene {
   readonly lapFraction: number;
   readonly pit: { readonly phase: string };
   readonly cameraPreset: string;
+  /** 雨有多大(0 不下)、画面上的钟(秒)。 */
+  readonly rainfall: number;
+  readonly seconds: number;
 }
 
 /**
@@ -68,6 +72,7 @@ export class AudioDirector {
   private readonly alerts = new CabinAlerts((alert) => this.cabin.play(alert));
   private stale = false;
   private readonly rewindSound: RewindSound;
+  private readonly rain: RainSound;
   private readonly ambience: GainNode;
   private commentaryOn = loadCommentary();
   private gone = false;
@@ -98,6 +103,7 @@ export class AudioDirector {
     this.commentator = new Commentator(this.voice, this.dice, options.night, this.partner, options.place);
     this.cabin = new CabinSound(this.bus);
     this.rewindSound = new RewindSound(this.bus, rng.fork());
+    this.rain = new RainSound(this.bus, rng.fork());
     this.ambience = this.bus.context.createGain();
     this.ambience.gain.value = 0;
     this.ambience.connect(this.bus.master);
@@ -181,6 +187,7 @@ export class AudioDirector {
       );
       this.moments.update(scene, vehicle, scene.rivals, FIXED_DT);
       this.dashboard(vehicle, input, scene, player?.laps ?? 0);
+      this.rain.update(scene.rainfall, scene.seconds, scene.cameraPreset === 'cockpit', this.bus.context);
       const { phase } = scene.session ?? { phase: '' };
       // 第一次倒计时接着飞进来时的招呼说,重开才换话。
       if (phase === 'countdown' && this.phase !== 'countdown' && this.phase !== '') {
@@ -299,6 +306,7 @@ export class AudioDirector {
     this.partner.stop();
     this.cabin.dispose();
     this.rewindSound.dispose();
+    this.rain.dispose();
     this.ambience.disconnect();
     this.bus.dispose();
   }

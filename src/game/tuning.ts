@@ -356,6 +356,82 @@ export const RAYS = {
   nightLamps: 6,
 } as const;
 
+/**
+ * 下雨,只管看和听(人类要求不动抓地力):抓地仍然只由 `WEATHER` 的湿度决定。
+ * 实现见 `gfx/rain.ts`、`gfx/rainSurface.ts`、`gfx/windscreen.ts`、`audio/rain.ts`。
+ */
+export const RAIN = {
+  /** 湿度从多少起算在下雨;湿透时是满的。再低就只是路面还没干。 */
+  fromDamp: 0.4,
+  /** 雨点落下的速度、被风带着走的速度(东西、南北),米/秒。 */
+  speed: 8.5,
+  wind: [1.6, -0.9],
+  /** 雨丝循环的两个盒子:宽、高、深(米)。 */
+  nearBox: [15, 9, 15],
+  farBox: [52, 22, 52],
+  streaks: 20000,
+  /** 快门开多久(秒)决定雨丝多长;跑快了不能长成一根针。 */
+  shutter: 0.014,
+  longest: 0.5,
+  dropWidth: 0.003,
+  /** 按这么高的画面算一个像素多粗。 */
+  pixels: 1080,
+  brightness: 2.6,
+  alpha: 0.36,
+  splashes: 1100,
+  splashLife: 0.24,
+  splashSize: 0.034,
+  splashRange: 26,
+  /** 淋湿的东西暗多少、滑到什么程度。 */
+  soakDarken: 0.3,
+  soakRoughness: 0.45,
+  /** 涟漪有多陡,多远之内看得见。 */
+  ripple: 0.5,
+  rippleRange: 30,
+  /** 光追的水膜按这么湿来铺。 */
+  filmWet: 1,
+  /** 阴天:太阳还剩多少、天空和环境光的亮度、雾。 */
+  sunIntensity: 1.1,
+  skyIntensity: 1.2,
+  environmentIntensity: 1.15,
+  fogColor: 0xc0c7ce,
+  fogDensity: 0.0032,
+  /** 车速过了 `creepFrom`(米/秒),风把玻璃上的水珠往上推:每多 1 米/秒每秒推多少米。 */
+  creepFrom: 14,
+  creep: 0.0011,
+  /** 轮胎扬起的水雾比只是潮湿时多几倍。 */
+  spray: 6,
+} as const;
+
+export const RAIN_SOUND = {
+  /** 底噪的低通截止(赫兹):车外敞亮,车里发闷。 */
+  outside: 7500,
+  inside: 1300,
+  hiss: 0.05,
+  hissInside: 0.05,
+  /** 雨点打车顶:每秒多少颗、车里车外各多响。 */
+  drops: 170,
+  roof: 0.16,
+  roofOutside: 0.03,
+  wiper: 0.09,
+} as const;
+
+/** 雨刮,挡风玻璃上的平面坐标(米):x 朝车左,y 顺着玻璃往上,原点在玻璃下沿正中。 */
+export const WIPERS = {
+  /** 一去一回多少秒。 */
+  period: 1.5,
+  pivots: [
+    [0.44, -0.03],
+    [-0.06, -0.03],
+  ],
+  /** 胶条从离转轴多远开始、两根各多长:驾驶这边长,要扫到正前方的视野。 */
+  inner: 0.13,
+  blades: [0.6, 0.38],
+  /** 停着和扫到底的角度(弧度):平躺在玻璃下沿,扫到快要竖直。 */
+  rest: 3.06,
+  swept: 1.42,
+} as const;
+
 /** 车身倒影,实现见 `gfx/carReflections.ts`。 */
 export const REFLECTIONS = {
   /** 立方体每面的像素。滤波会再糊一层,再大也看不出来。 */

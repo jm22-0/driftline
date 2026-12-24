@@ -43,6 +43,7 @@ const f = (v: number): string => v.toFixed(4);
 const rgb = (c: Color): string => `vec3( ${f(c.r)}, ${f(c.g)}, ${f(c.b)} )`;
 
 const DECLARE = /* glsl */ `
+#define RAYS_HERE
 uniform highp sampler2D rayTree;
 uniform samplerCube rayProbe;
 uniform vec4 rayProbeAt;
@@ -208,7 +209,7 @@ if ( rayState.x > 0.0 ) {
       // 潮湿的路面盖着一层水膜,低洼处厚、凸起处露出石子。水膜是平的,所以倒影比沥青自己的清楚得多。
       float patchy = rayGrid( rayAt.xz * 0.35 ) * 0.65 + rayGrid( rayAt.xz * 1.7 ) * 0.35;
       float film = smoothstep( 0.75 - rayWet * 0.6, 1.0 - rayWet * 0.45, patchy );
-      vec3 rayDir = normalize( reflect( - geometryViewDir, normalize( mix( nonPerturbedNormal, geometryNormal, ${f(RAYS.filmGrain)} ) ) ) * mat3( viewMatrix ) );
+      vec3 rayDir = normalize( reflect( - geometryViewDir, normalize( mix( nonPerturbedNormal, geometryNormal, ${f(RAYS.filmGrain)} ) + rainRipple ) ) * mat3( viewMatrix ) );
       rayDir.y = abs( rayDir.y );
       vec4 traced = rayTrace( rayAt + vec3( 0.0, 0.01, 0.0 ), rayDir, true, rayRange );
       if ( traced.a < 1.0 ) {

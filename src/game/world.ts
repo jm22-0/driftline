@@ -1,4 +1,5 @@
 import {
+  Color,
   Mesh,
   type PerspectiveCamera,
   Quaternion,
@@ -16,7 +17,7 @@ import { CarDebris } from '../gfx/carDebris';
 import { CarEffects, brakeGlow } from '../gfx/carEffects';
 import { CarSmoke } from '../gfx/carSmoke';
 import { FIXED_DT } from '../core/loop';
-import type { BufferGeometry, Color, Group, Object3D } from 'three';
+import type { BufferGeometry, Group, Object3D } from 'three';
 import { rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
 import { setCarGround } from '../gfx/lightShaping';
@@ -49,6 +50,7 @@ import { Physics } from './physics';
 import { Race } from './race';
 import { Blimp } from '../gfx/blimp';
 import { StateTape } from '../core/stateTape';
+import { Rain } from '../gfx/rain';
 import { Rewind } from './rewind';
 import { RayMirror } from '../gfx/rayMirror';
 import { CarReflections } from '../gfx/carReflections';
@@ -60,12 +62,13 @@ import { SCENE_MOTION } from '../gfx/sceneMotion';
 import { encodeGhostInput, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, RAYS, REWIND, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
 const ZONES = ['front', 'rear', 'left', 'right'] as const;
 const shownPosition = new Vector3();
+const STILL = new Vector3();
 const shownOrientation = new Quaternion();
 const rivalShownPosition = new Vector3();
 const rivalShownOrientation = new Quaternion();
@@ -229,6 +232,12 @@ export class World {
   private lineShown = false;
   /** 物理步累计的秒数,给观众和旗子的动作用。 */
   private sceneTime = 0;
+  /** 玩家挡风玻璃上的水珠被风推了多远(米)。 */
+  private airflow = 0;
+  /** 不下雨是 null。 */
+  private readonly rain: Rain | null = null;
+  /** 雨有多大,0 = 不下。 */
+  readonly rainfall: number;
   private readonly blimp: Blimp | null;
 
   /** 倒带。null:这一局不录(测试默认如此,磁带要几十兆内存)。 */
@@ -255,6 +264,7 @@ export class World {
     const trackMesh = stage.trackMesh;
     this.atmosphere = stage.atmosphere;
     this.night = stage.night;
+    this.rainfall = stage.rain;
     this.track = stage.track;
     this.field = stage.field;
     this.course = stage.course;
@@ -296,12 +306,13 @@ export class World {
     this.spawnAtStart();
 
     // 构造时模型就绪的话,造出来的已经是模型版,没有"升级"可做(见字段注释)。
-    this.craft = createCraft(rng.fork(), palette);
+    const soaked = stage.rain > 0 ? { strength: stage.rain, sky: this.sprayTint(1.3), road: this.sprayTint(0.16) } : null;
+    this.craft = createCraft(rng.fork(), palette, PLAYER_STYLE, soaked);
     this.liveries.push(palette.craftHull);
     this.scene.add(this.craft.group);
     for (let i = 0; i < this.rivals.length; i++) {
       const colors = rivalCraftColors(palette, i, this.rivals.length);
-      const craft = createCraft(rng.fork(), colors, rivalStyle(i));
+      const craft = createCraft(rng.fork(), colors, rivalStyle(i), soaked);
       this.liveries.push(colors.craftHull);
       this.rivalCrafts.push(craft);
       this.scene.add(craft.group);
@@ -337,7 +348,7 @@ export class World {
     this.cars.push(this.vehicle, ...this.rivals);
     this.crafts.push(this.craft, ...this.rivalCrafts);
     for (const craft of this.crafts) {
-      craft.setNight(this.night);
+      craft.setNight(this.night || this.rainfall > 0);
       if (!this.night) continue;
       markInside(craft.interior);
       markInside(craft.liner);
@@ -350,16 +361,21 @@ export class World {
       [r * 0.8 + 0.16, g * 0.8 + 0.14, b * 0.8 + 0.11],
       this.weather.damp,
       this.atmosphere.sunDirection,
+      this.rainfall > 0 ? RAIN.spray : 1,
     );
     this.scene.add(this.effects.group);
     const history = options.rewind === true ? Math.round(REWIND.seconds / FIXED_DT) + REWIND.particleEvery + 1 : 0;
     this.debris = new CarDebris(this.field, history);
     this.scene.add(this.debris.group);
     this.rewind = history > 0 ? this.createRewind(history) : null;
+    if (this.rainfall > 0) {
+      this.rain = new Rain(this.rainfall, this.field, this.sprayTint(1));
+      this.scene.add(this.rain.group);
+    }
     this.startLamps = findStartLamps(trackMesh);
     if (trackMesh !== null) {
       applyTrackDamp(trackMesh, this.weather.damp);
-      this.rays?.setWet(this.weather.damp);
+      this.rays?.setWet(this.rainfall > 0 ? RAIN.filmWet : this.weather.damp);
     }
 
     this.prevPosition.copy(this.vehicle.position);
@@ -367,6 +383,24 @@ export class World {
     this.saveRivalPrevious();
     this.chase.snapTo(this.vehicle);
     this.present(1);
+  }
+
+  /** 雨、水花、玻璃上的水珠都是阴天那片灰白:跟着雾走。 */
+  private sprayTint(share: number): Color {
+    return new Color(RAIN.fogColor).multiplyScalar(share);
+  }
+
+  /** 画面上的钟(秒),倒带时跟着往回走。 */
+  get seconds(): number {
+    return this.sceneTime;
+  }
+
+  private presentRain(seconds: number): void {
+    if (this.rain === null) return;
+    const moving = this.preset === 'chase' || this.preset === COCKPIT_PRESET;
+    this.rain.update(seconds, this.camera, moving ? this.vehicle.velocity : STILL);
+    this.rain.group.visible = this.preset !== MAP_PRESET;
+    for (const craft of this.crafts) craft.windscreen?.update(seconds, this.airflow);
   }
 
   /** 记下所有对手车上一帧的位姿,给渲染插值用。 */
@@ -519,6 +553,7 @@ export class World {
       return;
     }
     this.sceneTime += dt;
+    this.airflow += Math.max(0, this.vehicle.groundSpeed - RAIN.creepFrom) * RAIN.creep * dt;
     this.prevPosition.copy(this.vehicle.position);
     this.prevOrientation.copy(this.vehicle.orientation);
     this.saveRivalPrevious();
@@ -683,7 +718,7 @@ export class World {
     const camera = ['camera', 'field', 'lookYaw', 'lookPitch'];
     const fine = new StateTape(history);
     fine.pick(this, [
-      'sceneTime', 'ghostCursor', 'recordedLength', 'input', 'rivalInputs',
+      'sceneTime', 'airflow', 'ghostCursor', 'recordedLength', 'input', 'rivalInputs',
       'prevPosition', 'prevOrientation', 'rivalPrevPositions', 'rivalPrevOrientations',
     ]);
     for (const car of this.cars) fine.add(car, vehicle);
@@ -1129,6 +1164,7 @@ export class World {
     } else {
       this.updateFixedCamera(shownPosition);
     }
+    this.presentRain(SCENE_MOTION.time.value);
   }
 
   setCameraPreset(preset: string): void {

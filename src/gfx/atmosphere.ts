@@ -12,8 +12,9 @@ import {
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { clamp } from '../core/mathx';
 import type { Rng } from '../core/rng';
-import { NIGHT, SKY } from '../game/tuning';
+import { NIGHT, RAIN, SKY } from '../game/tuning';
 import type { FloodMap } from './nightLight';
+import { RAIN_SKY_SCALE } from './skyPhoto';
 import { setSunHaze } from './lightShaping';
 import { buildNightEnvironment, createNightSky } from './nightSky';
 
@@ -51,7 +52,7 @@ export class Atmosphere {
   private readonly along = new Vector3();
   private environmentTexture: Texture | null = null;
 
-  constructor(rng: Rng, private readonly night = false) {
+  constructor(rng: Rng, private readonly night = false, private readonly rain = 0) {
     const elevation = rng.range(SKY.elevationMin, SKY.elevationMax);
     this.sunElevation = elevation;
     const azimuth = rng.range(SKY.azimuthMin, SKY.azimuthMax);
@@ -78,11 +79,11 @@ export class Atmosphere {
 
     clampSkyRadiance(sky);
     // 太阳的方向照旧算:起点靠它定,白天和夜里得是同一条赛道、同一个起点。夜里它就是月亮。
-    this.sky = night ? createNightSky(this.moon()) : sky;
+    this.sky = night ? createNightSky(this.moon(), rain > 0) : sky;
     if (night) sky.geometry.dispose();
 
     // 平行光要和天空里那颗太阳指向一致,否则影子方向和天空对不上,一眼假。
-    this.sunLight = night ? new DirectionalLight(NIGHT.moonColor, NIGHT.moonIntensity) : new DirectionalLight(sunColor(elevation), SKY.sunIntensity);
+    this.sunLight = night ? new DirectionalLight(NIGHT.moonColor, NIGHT.moonIntensity) : rain > 0 ? new DirectionalLight(0xdfe6ee, RAIN.sunIntensity) : new DirectionalLight(sunColor(elevation), SKY.sunIntensity);
     this.sunLight.name = 'sun';
     this.sunLight.position.copy(this.sunDirection).multiplyScalar(600);
 
@@ -120,7 +121,7 @@ export class Atmosphere {
 
   /** 朝太阳那边的雾带暖色;夜里没有。着色器全局共用一份,见 `Stage.activate`。 */
   applyHaze(): void {
-    setSunHaze(this.sunDirection, this.night ? 0 : 1);
+    setSunHaze(this.sunDirection, this.night || this.rain > 0 ? 0 : 1);
   }
 
   /**
@@ -128,9 +129,19 @@ export class Atmosphere {
    *
    * 只烘一次:天空是静态的,每帧重烘会直接吃掉几十毫秒。
    */
-  buildEnvironment(renderer: WebGLRenderer): Texture {
+  buildEnvironment(renderer: WebGLRenderer, clouds: Texture | null = null): Texture {
     if (this.night) {
       this.environmentTexture = buildNightEnvironment(renderer, this.moon());
+      return this.environmentTexture;
+    }
+    if (clouds !== null) {
+      // 阴天的光就是整片云的光,照片里没有太阳那一点,不会过曝成 NaN。
+      const overcast = new Scene();
+      overcast.background = clouds;
+      overcast.backgroundIntensity = RAIN_SKY_SCALE * RAIN.skyIntensity;
+      const maker = new PMREMGenerator(renderer);
+      this.environmentTexture = maker.fromScene(overcast).texture;
+      maker.dispose();
       return this.environmentTexture;
     }
     const generator = new PMREMGenerator(renderer);
@@ -170,6 +181,13 @@ export class Atmosphere {
     scene.background = texture;
     scene.backgroundRotation.set(0, target - source, 0);
     scene.backgroundIntensity = scale * SKY.photoSkyIntensity;
+    this.sky.visible = false;
+  }
+
+  /** 换成阴天的云。 */
+  useClouds(scene: Scene, clouds: Texture): void {
+    scene.background = clouds;
+    scene.backgroundIntensity = RAIN_SKY_SCALE * RAIN.skyIntensity;
     this.sky.visible = false;
   }
 
