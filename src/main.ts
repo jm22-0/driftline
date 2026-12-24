@@ -1,3 +1,4 @@
+import { LightShafts } from './gfx/lightShafts';
 import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { forecastRain } from './game/weather';
 import { loadSkyPhoto, PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U } from './gfx/skyPhoto';
@@ -120,6 +121,7 @@ const stages: readonly PostStage[] =
 // 反射光追。测试默认不编进去:软件渲染追不动,画面基线也不该跟着变。
 const raysParam = params.get('rt');
 const shadowsParam = params.get('shadows');
+const shaftsParam = params.get('shafts');
 const temporalParam = params.get('taa');
 // 雨由种子定;`?rain=0..1` 硬改,截图用。
 const rainParam = params.get('rain');
@@ -245,6 +247,7 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
   // 那时 World 还没造出来。
   const post = new Postprocess(renderer, stage.scene, new PerspectiveCamera(), stages, wantsTemporal(renderer));
   post.setBloomStrength(bloomStrength);
+  if (shaftsParam !== '0' && wantsTemporal(renderer) && wantsRichShadows(renderer)) post.useShafts(new LightShafts(stage.atmosphere.sunLight, stage.night, rain));
   return { stage, post };
 }
 

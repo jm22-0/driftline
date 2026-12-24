@@ -23,6 +23,7 @@ import {
 } from './objectMotionBlur';
 import { GradeShader } from './grade';
 import { HeatHazeShader } from './heatHaze';
+import type { LightShafts } from './lightShafts';
 import { TemporalPass } from './temporal';
 import { prefersReducedMotion } from '../core/reducedMotion';
 
@@ -401,6 +402,11 @@ export class Postprocess {
   /** 烟、火花、雨:叠帧叠完再画(见 `gfx/temporal.ts`)。 */
   drawLate(roots: readonly Object3D[]): void {
     this.temporal?.drawLate(roots);
+  }
+
+  /** 空气里的光柱。要靠叠帧抹平颗粒,没有叠帧时不起作用。 */
+  useShafts(shafts: LightShafts): void {
+    this.temporal?.useShafts(shafts);
   }
 
   /** 隔了好几步才画下一帧,前面攒的画面不能用了。 */

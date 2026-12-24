@@ -12,6 +12,7 @@ import {
   type WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
+import type { LightShafts } from './lightShafts';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { TEMPORAL } from '../game/tuning';
 
@@ -44,6 +45,7 @@ export class TemporalPass extends Pass {
   private camera: PerspectiveCamera | null = null;
   private lastCamera: PerspectiveCamera | null = null;
   private stale = true;
+  private shafts: LightShafts | null = null;
   private index = 0;
 
   constructor(private readonly scene: Scene, velocity: Texture) {
@@ -69,6 +71,8 @@ export class TemporalPass extends Pass {
         back: { value: new Matrix4() },
         texel: { value: this.texel },
         keep: { value: 0 },
+        tAir: { value: null },
+        air: { value: 0 },
       },
       vertexShader,
       fragmentShader: RESOLVE,
@@ -97,6 +101,12 @@ export class TemporalPass extends Pass {
     }
   }
 
+  /** 空气里的光柱加在这一帧上,一起叠平。 */
+  useShafts(shafts: LightShafts): void {
+    this.shafts = shafts;
+    shafts.setSize(this.read.width, this.read.height);
+  }
+
   /** 前面攒的画面作废:隔了很多步才画下一帧时,旧画面对不上。 */
   forget(): void {
     this.stale = true;
@@ -108,6 +118,7 @@ export class TemporalPass extends Pass {
     if (w === this.read.width && h === this.read.height) return;
     this.read.setSize(w, h);
     this.write.setSize(w, h);
+    this.shafts?.setSize(w, h);
     this.texel.set(1 / w, 1 / h);
     this.stale = true;
   }
@@ -139,7 +150,7 @@ export class TemporalPass extends Pass {
 
     // 两个矩阵先在这边乘好:世界坐标上千米,拿到着色器里用单精度乘,远处的东西会抖。
     this.inverse.copy(camera.projectionMatrixInverse).premultiply(camera.matrixWorld);
-    const u = this.resolve.uniforms as Record<'tNow' | 'tDepth' | 'tOld' | 'back' | 'keep', { value: unknown }>;
+    const u = this.resolve.uniforms as Record<'tNow' | 'tDepth' | 'tOld' | 'back' | 'keep' | 'tAir' | 'air', { value: unknown }>;
     (u.back.value as Matrix4).multiplyMatrices(this.previous, this.inverse);
     u.tNow.value = readBuffer.texture;
     u.tDepth.value = readBuffer.depthTexture;
@@ -151,6 +162,10 @@ export class TemporalPass extends Pass {
     // 每画一个全屏面片默认会先清一遍,连主画面的深度一起清掉,补画的烟就挡不住了。
     const autoClear = renderer.autoClear;
     renderer.autoClear = false;
+    const depth = readBuffer.depthTexture;
+    const air = this.shafts === null || depth === null ? null : this.shafts.render(renderer, camera, depth);
+    u.tAir.value = air;
+    u.air.value = air === null ? 0 : 1;
     renderer.setRenderTarget(this.write);
     this.quad.material = this.resolve;
     this.quad.render(renderer);
@@ -176,6 +191,7 @@ export class TemporalPass extends Pass {
   }
 
   override dispose(): void {
+    this.shafts?.dispose();
     this.read.dispose();
     this.write.dispose();
     this.resolve.dispose();
@@ -203,6 +219,8 @@ const RESOLVE = /* glsl */ `
   uniform mat4 back;
   uniform vec2 texel;
   uniform float keep;
+  uniform sampler2D tAir;
+  uniform float air;
   varying vec2 vUv;
 
   // 先压暗部以外的亮度再叠,不然一个很亮的点会把整圈边都染亮。NaN 和无穷也在这里挡掉。
@@ -216,6 +234,7 @@ const RESOLVE = /* glsl */ `
     c = max(vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z), 0.0);
     return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-4);
   }
+  vec3 seen(vec2 uv) { return pack(max(texture2D(tNow, uv).rgb + texture2D(tAir, uv).rgb * air, texture2D(tNow, uv).rgb * 0.35)); }
   // 双三次取样:旧画面每帧都要重采一次,用普通的双线性会越叠越糊。
   vec3 old(vec2 uv) {
     vec2 at = uv / texel;
@@ -236,7 +255,7 @@ const RESOLVE = /* glsl */ `
   }
 
   void main() {
-    vec3 now = pack(texture2D(tNow, vUv).rgb);
+    vec3 now = seen(vUv);
     vec3 mean = now, square = now * now;
     // 周围一圈里离镜头最近的那一点说了算:物体的边要跟着物体走,不跟着背景走。
     float depth = texture2D(tDepth, vUv).r;
@@ -244,7 +263,7 @@ const RESOLVE = /* glsl */ `
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
       if (x == 0 && y == 0) continue;
       vec2 uv = vUv + vec2(float(x), float(y)) * texel;
-      vec3 c = pack(texture2D(tNow, uv).rgb);
+      vec3 c = seen(uv);
       mean += c; square += c * c;
       float d = texture2D(tDepth, uv).r;
       if (d < depth) { depth = d; near = uv; }

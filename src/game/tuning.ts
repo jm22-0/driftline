@@ -879,6 +879,26 @@ export const SHADOWS = {
   beamWithin: 110,
 } as const;
 
+/** 空气里的光柱(`gfx/lightShafts.ts`)。 */
+export const SHAFTS = {
+  /** 一条视线上问几次、最远问到多少米。 */
+  steps: 24,
+  reach: 220,
+  nightReach: 80,
+  /** 空气有多浑(每米散出多少)。夜里那个乘的是大灯。 */
+  day: 0.019,
+  /** 白天的雾里已经算进去几成阳光。 */
+  already: 0.9,
+  night: 0.0045,
+  /** 下雨时夜里再加几倍。 */
+  rainy: 2,
+  /** 每高多少米、每远多少米淡到三分之一。 */
+  height: 28,
+  fade: 140,
+  /** 往前散的程度,0 是各个方向一样。 */
+  forward: 0.62,
+} as const;
+
 /** 车底挡住的天光(`gfx/lightShaping.ts`)。 */
 export const GROUNDING = {
   strength: 0.92,
