@@ -23,14 +23,36 @@ const BEAMS = 8;
 /** 每辆车两个 vec4:(灯的位置, 强度)、(朝向, 0)。所有材质引用同一个数组,每帧就地改。 */
 export const nightBeams = new Float32Array(BEAMS * 8);
 
+const vec = (c: readonly number[]): string => `vec3( ${c.map((v) => v.toFixed(3)).join(', ')} )`;
+
+/** 一辆车的大灯在离灯 `away` 的地方有多亮。路面和空气里的光柱用同一份。 */
+export const BEAM_GLSL = /* glsl */ `
+uniform vec4 nightBeams[ ${BEAMS * 2} ];
+const vec3 beamColour = ${vec(NIGHT.beamColor)};
+float beamPower( vec4 lamp, vec3 aim, vec3 away, out float ahead ) {
+  ahead = dot( away, aim );
+  if ( lamp.w <= 0.0 || ahead < 0.05 || ahead > ${NIGHT.beamReach.toFixed(1)} ) return 0.0;
+  vec3 aside = normalize( cross( vec3( 0.0, 1.0, 0.0 ), aim ) );
+  vec3 above = cross( aim, aside );
+  float a = dot( away, aside );
+  float e = dot( away, above ) / ahead;
+  // 近光:截止线以上几乎没有光,以下是一片宽光,正前方贴着截止线最亮。两个灯在近处各是各的。
+  float cut = 1.0 - smoothstep( -0.018, 0.012, e );
+  float near = 0.62;
+  float l = ( a - near ) / ahead;
+  float r = ( a + near ) / ahead;
+  float wide = exp( - l * l * 9.0 ) + exp( - r * r * 9.0 );
+  float hot = exp( - l * l * 70.0 ) + exp( - r * r * 70.0 );
+  float shape = cut * ( wide * exp( - e * e * 26.0 ) * 0.34 + hot * exp( - ( e + 0.03 ) * ( e + 0.03 ) * 420.0 ) * 1.6 ) + 0.012 * wide;
+  return lamp.w * shape / ( dot( away, away ) + 45.0 ) * ( 1.0 - smoothstep( ${(NIGHT.beamReach * 0.6).toFixed(1)}, ${NIGHT.beamReach.toFixed(1)}, ahead ) );
+}
+`;
+
 const DECLARE = /* glsl */ `
 uniform float nightOn;
 uniform sampler2D nightMap;
 uniform vec4 nightArea;
-uniform vec4 nightBeams[ ${BEAMS * 2} ];
-`;
-
-const vec = (c: readonly number[]): string => `vec3( ${c.map((v) => v.toFixed(3)).join(', ')} )`;
+${BEAM_GLSL}`;
 
 const LIGHT = /* glsl */ `
 #if defined( RE_Direct ) && NUM_HEMI_LIGHTS > 0
@@ -64,22 +86,10 @@ if ( nightOn > 0.0 ) {
     vec4 lamp = nightBeams[ i * 2 ];
     vec3 aim = nightBeams[ i * 2 + 1 ].xyz;
     vec3 away = nightPos - lamp.xyz;
-    float ahead = dot( away, aim );
-    if ( lamp.w <= 0.0 || ahead < 0.05 || ahead > ${NIGHT.beamReach.toFixed(1)} ) continue;
-    vec3 aside = normalize( cross( vec3( 0.0, 1.0, 0.0 ), aim ) );
-    vec3 above = cross( aim, aside );
-    float a = dot( away, aside );
-    float e = dot( away, above ) / ahead;
-    // 近光:截止线以上几乎没有光,以下是一片宽光,正前方贴着截止线最亮。两个灯在近处各是各的。
-    float cut = 1.0 - smoothstep( -0.018, 0.012, e );
-    float near = 0.62;
-    float l = ( a - near ) / ahead;
-    float r = ( a + near ) / ahead;
-    float wide = exp( - l * l * 9.0 ) + exp( - r * r * 9.0 );
-    float hot = exp( - l * l * 70.0 ) + exp( - r * r * 70.0 );
-    float shape = cut * ( wide * exp( - e * e * 26.0 ) * 0.34 + hot * exp( - ( e + 0.03 ) * ( e + 0.03 ) * 420.0 ) * 1.6 ) + 0.012 * wide;
-    float d2 = dot( away, away );
-    nightLight.color = ${vec(NIGHT.beamColor)} * ( lamp.w * shape / ( d2 + 45.0 ) * ( 1.0 - smoothstep( ${(NIGHT.beamReach * 0.6).toFixed(1)}, ${NIGHT.beamReach.toFixed(1)}, ahead ) ) );
+    float ahead;
+    float power = beamPower( lamp, aim, away, ahead );
+    if ( power <= 0.0 ) continue;
+    nightLight.color = beamColour * power;
     #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
       if ( receiveShadow ) nightLight.color *= beamShade( i, ${SHADED_AT}, ahead );
     #endif

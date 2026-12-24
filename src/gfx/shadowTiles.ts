@@ -26,13 +26,26 @@ const state = new Float32Array(4);
 /** 第几辆车的大灯用哪一块,-1 是没有影子。 */
 const beamTiles = new Float32Array(BEAMS).fill(-1);
 
-ShaderChunk.shadowmap_pars_fragment += /* glsl */ `
-#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+/** 别的着色器要查这张图时用。 */
+export const TILE_UNIFORMS = /* glsl */ `
   uniform mat4 shadowTiles[ ${MAX} ];
   uniform vec4 shadowRects[ ${MAX} ];
   uniform vec4 shadowSoftness[ ${MAX} ];
   uniform vec4 shadowState;
   uniform float beamTiles[ ${BEAMS} ];
+`;
+// 类型化数组:three 克隆材质的 uniform 时按引用留着。
+export const tileUniforms = {
+  shadowTiles: { value: matrices },
+  shadowRects: { value: rects },
+  shadowSoftness: { value: softness },
+  shadowState: { value: state },
+  beamTiles: { value: beamTiles },
+};
+
+ShaderChunk.shadowmap_pars_fragment += /* glsl */ `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+  ${TILE_UNIFORMS}
   // 在第 i 块里查。inside 是离这块的边多远:边上 0,往里到 1。
   float tileShade( int i, vec3 at, out float inside ) {
     vec4 c = shadowTiles[ i ] * vec4( at, 1.0 );
@@ -75,16 +88,7 @@ if (!ShaderChunk.lights_fragment_begin.includes(stock)) throw new Error('three �
 export const SHADED_AT = 'cameraPosition - vViewPosition * mat3( viewMatrix ), nonPerturbedNormal * mat3( viewMatrix )';
 ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(stock, `sunShade( ${SHADED_AT} )`);
 
-// 用类型化数组:three 克隆材质的 uniform 时按引用留着。
-for (const lib of [ShaderLib.standard, ShaderLib.physical]) {
-  Object.assign(lib.uniforms, {
-    shadowTiles: { value: matrices },
-    shadowRects: { value: rects },
-    shadowSoftness: { value: softness },
-    shadowState: { value: state },
-    beamTiles: { value: beamTiles },
-  });
-}
+for (const lib of [ShaderLib.standard, ShaderLib.physical]) Object.assign(lib.uniforms, tileUniforms);
 
 type ShadowPass = (lights: Light[], scene: Scene, camera: Camera) => void;
 
