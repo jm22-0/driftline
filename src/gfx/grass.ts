@@ -1,3 +1,4 @@
+import { plantHash } from '../core/hash';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -52,25 +53,18 @@ function styleFor(theme: string): GrassStyle {
   return { density: 0.9, color: [0.085, 0.11, 0.045], height: 0.6 };
 }
 
-function hash01(a: number, b: number, c: number): number {
-  let h = (a * 374761393 + b * 668265263 + c * 1442695041) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
 /** 草叶贴图:一丛从底部中间长出、向两侧散开的细叶,根部暗、叶尖亮。 */
 export function grassBladePixels(): Uint8Array {
   const data = new Uint8Array(TEX * TEX * 4);
   for (let i = 0; i < 46; i++) {
     // 根部收拢、叶尖往外散:一丛草是从一小块地里长出来的。根铺满整条底边的话,
     // 三张交叉卡片的底边会在地上露出一个星形的尖角。
-    const spread = hash01(i, 1, 31) - 0.5;
+    const spread = plantHash(i, 1, 31) - 0.5;
     const root = TEX / 2 + spread * 26;
-    const tall = (0.45 + 0.55 * hash01(i, 2, 31)) * (1 - 0.55 * Math.abs(spread)) * (TEX - 2);
-    const lean = spread * 34 + (hash01(i, 3, 31) - 0.5) * 16;
-    const width = 1.2 + hash01(i, 4, 31) * 1.3;
-    const tone = 0.75 + 0.45 * hash01(i, 5, 31);
+    const tall = (0.45 + 0.55 * plantHash(i, 2, 31)) * (1 - 0.55 * Math.abs(spread)) * (TEX - 2);
+    const lean = spread * 34 + (plantHash(i, 3, 31) - 0.5) * 16;
+    const width = 1.2 + plantHash(i, 4, 31) * 1.3;
+    const tone = 0.75 + 0.45 * plantHash(i, 5, 31);
     for (let y = 0; y < tall; y++) {
       const t = y / tall;
       const cx = root + lean * t * t;
@@ -137,18 +131,18 @@ export function planGrass(
       for (let k = 0; k < perRow; k++) {
         const seed = row * 64 + (side + 1) * 16 + k;
         // 平方让草往护墙根下集中,远处渐稀 —— 那里本来就被地形和树挡住。
-        const t = hash01(seed, 1, 41);
-        if (hash01(seed, 2, 41) > style.density * (1 - 0.6 * t)) continue;
+        const t = plantHash(seed, 1, 41);
+        if (plantHash(seed, 2, 41) > style.density * (1 - 0.6 * t)) continue;
         const out = BAND_START + t * t * BAND_WIDTH;
-        if (out < GRAVEL_WIDTH && hash01(seed, 9, 41) > WEED_KEEP) continue;
+        if (out < GRAVEL_WIDTH && plantHash(seed, 9, 41) > WEED_KEEP) continue;
         const d = side * (course.outerHalfWidth + out);
-        const along = (hash01(seed, 3, 41) - 0.5) * course.layout.spacing;
+        const along = (plantHash(seed, 3, 41) - 0.5) * course.layout.spacing;
         const x = s.x - s.tangentZ * d + s.tangentX * along;
         const z = s.z + s.tangentX * d + s.tangentZ * along;
         // 发卡弯内侧很窄,撒出去的草会落到对面那段路上。
         if (course.surfaceEdgeDistance(x, z) < BAND_START) continue;
         if (zones.some((zone) => (zone.x - x) ** 2 + (zone.z - z) ** 2 < zone.r * zone.r)) continue;
-        spots.push({ x, z, scale: style.height * (0.6 + 0.8 * hash01(seed, 4, 41)), seed });
+        spots.push({ x, z, scale: style.height * (0.6 + 0.8 * plantHash(seed, 4, 41)), seed });
       }
     }
   });
@@ -176,17 +170,17 @@ export function planVerge(course: Course, theme: string, pit: PitLane | null): G
       for (let k = 0; k < perRow; k++) {
         const seed = row * 32 + (side + 1) * 8 + k;
         // 成片地长、成片地秃,而不是均匀一排:密度按二十来米一段变化。
-        const patch = hash01(Math.floor((row * course.layout.spacing) / 24), side, 57);
-        if (hash01(seed, 1, 57) > style.density * (0.25 + 0.75 * patch)) continue;
-        const t = hash01(seed, 2, 57);
+        const patch = plantHash(Math.floor((row * course.layout.spacing) / 24), side, 57);
+        if (plantHash(seed, 1, 57) > style.density * (0.25 + 0.75 * patch)) continue;
+        const t = plantHash(seed, 2, 57);
         const d = side * (course.outerHalfWidth - 0.15 - t * t * VERGE_BAND);
-        const along = (hash01(seed, 3, 57) - 0.5) * course.layout.spacing;
+        const along = (plantHash(seed, 3, 57) - 0.5) * course.layout.spacing;
         const x = s.x - s.tangentZ * d + s.tangentX * along;
         const z = s.z + s.tangentX * d + s.tangentZ * along;
         course.sample(x, z, hit);
         if (!hit.onTrack || hit.inPit || hit.softLeft || hit.softRight) continue;
         if (Math.abs(hit.lateral) < course.outerHalfWidth - VERGE_BAND - 0.3) continue;
-        spots.push({ x, z, scale: style.height * (0.35 + 0.45 * hash01(seed, 4, 57)), seed, y: hit.height });
+        spots.push({ x, z, scale: style.height * (0.35 + 0.45 * plantHash(seed, 4, 57)), seed, y: hit.height });
       }
     }
   });
@@ -226,13 +220,13 @@ export function createGrass(
   const tint = new Color();
   spots.forEach((s, i) => {
     pos.set(s.x, (s.y ?? course.groundHeightAt(s.x, s.z)) - 0.03, s.z);
-    q.setFromAxisAngle(up, hash01(s.seed, 5, 41) * Math.PI * 2);
-    const w = s.scale * (1.4 + hash01(s.seed, 6, 41));
+    q.setFromAxisAngle(up, plantHash(s.seed, 5, 41) * Math.PI * 2);
+    const w = s.scale * (1.4 + plantHash(s.seed, 6, 41));
     scl.set(w, s.scale, w);
     matrix.compose(pos, q, scl);
     mesh.setMatrixAt(i, matrix);
-    const v = 0.75 + 0.5 * hash01(s.seed, 7, 41);
-    mesh.setColorAt(i, tint.setRGB(v, v * (0.95 + 0.1 * hash01(s.seed, 8, 41)), v * 0.9));
+    const v = 0.75 + 0.5 * plantHash(s.seed, 7, 41);
+    mesh.setColorAt(i, tint.setRGB(v, v * (0.95 + 0.1 * plantHash(s.seed, 8, 41)), v * 0.9));
   });
   mesh.count = spots.length;
   mesh.receiveShadow = true;

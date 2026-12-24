@@ -3,7 +3,7 @@
  *
  * 为什么不用 `Math.random`:截图回归和幽灵回放都要求同一个 seed 必须逐帧复现,
  * 而 `Math.random` 的种子不可控。整个 `src/` 禁止直接调用它
- * (由 tests/unit/no-math-random.test.ts 强制)。
+ * (由 tests/unit/noMathRandom.test.ts 强制)。
  */
 export class Rng {
   private state: number;

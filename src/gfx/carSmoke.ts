@@ -1,3 +1,4 @@
+import { hash } from '../core/hash';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -29,12 +30,6 @@ import { DAMAGE_LOOK } from '../game/tuning';
 
 const COUNT = DAMAGE_LOOK.smokeParticles;
 const MAX_POINT_SIZE = 900;
-
-export function hash(i: number, k: number): number {
-  let h = (Math.imul(i, 374761393) + Math.imul(k, 668265263)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
 
 let shared: DataTexture | null = null;
 

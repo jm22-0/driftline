@@ -1,5 +1,5 @@
 import { clamp, lerp } from '../core/mathx';
-import { CAR, GEARBOX } from './tuning';
+import { GEARBOX } from './tuning';
 
 /**
  * 变速箱(物理层)。
@@ -108,11 +108,3 @@ export function torqueAt(rpm: number): number {
   const t = (rpm - GEARBOX.peakRpm) / Math.max(1, GEARBOX.redlineRpm - GEARBOX.peakRpm);
   return lerp(1, GEARBOX.redlineTorque, clamp(t, 0, 1));
 }
-
-/** 六挡全开时的轮上力矩上限,给调参时对照用。 */
-export function peakWheelTorqueScale(): number {
-  return (GEARBOX.ratios[0] ?? 1) * GEARBOX.finalDrive * GEARBOX.torqueScale;
-}
-
-/** 让 `CAR.driveTorque` 在类型上被用到,避免误删这条耦合的注释。 */
-export const REFERENCE_DRIVE_TORQUE = CAR.driveTorque;

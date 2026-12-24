@@ -1,3 +1,4 @@
+import { lerp } from '../core/mathx';
 import type { Rng } from '../core/rng';
 
 /**
@@ -88,10 +89,6 @@ export class TerrainNoise {
 function fade(t: number): number {
   // 6t⁵-15t⁴+10t³:一阶和二阶导数在格点处都为 0,所以格点上看不出接缝。
   return t * t * t * (t * (t * 6 - 15) + 10);
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
 }
 
 function gradient(hash: number, x: number, z: number): number {

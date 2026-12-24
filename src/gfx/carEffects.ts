@@ -3,7 +3,7 @@ import { clamp, smoothstep } from '../core/mathx';
 import type { InputFrame } from '../core/input';
 import { CAR, CAR_EFFECTS, GEARBOX, REFERENCE_TOP_SPEED } from '../game/tuning';
 import type { Vehicle } from '../game/vehicle';
-import { hash } from './carSmoke';
+import { hash } from '../core/hash';
 import { GROUND_Y } from './carShell';
 import { type CarStyle, REAR } from './carStyles';
 import { PuffField, SkidMarks, SparkField, createPuff } from './effectParticles';

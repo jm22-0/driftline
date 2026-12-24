@@ -1,3 +1,4 @@
+import { hash } from '../core/hash';
 import { clamp, lerp } from '../core/mathx';
 import type { TrackLayout } from './trackLayout';
 import { RACING_AI } from './tuning';
@@ -107,12 +108,6 @@ function describe(layout: TrackLayout, offset: Float32Array, x: Float64Array, z:
     spacing,
   );
   return { offset, curvature, centre };
-}
-
-function hash(a: number, b: number): number {
-  let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 /**

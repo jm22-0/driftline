@@ -1,3 +1,4 @@
+import { hash } from '../core/hash';
 import { BufferAttribute, type BufferGeometry, Matrix3, Matrix4, type Mesh, Quaternion, Vector3 } from 'three';
 import { clamp } from '../core/mathx';
 import type { DamageZones } from '../game/condition';
@@ -25,12 +26,6 @@ const ARCH_FREE = 0.52;
 function smooth(a: number, b: number, v: number): number {
   const t = clamp((v - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
-}
-
-function hash(x: number, y: number): number {
-  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 /**
