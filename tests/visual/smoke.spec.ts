@@ -125,7 +125,11 @@ async function stopLoopAfter(page: Page, extraFrames: number): Promise<void> {
     window.requestAnimationFrame = (callback) => {
       const data = document.documentElement.dataset;
       if (data['painted'] === '1' && left-- <= 0) {
-        data['stopped'] = '1';
+        // 主循环是先约下一帧、再画这一帧的,所以这时最后一帧还没画(软件渲染要好几秒)。
+        // 等这一帧画完再说「停了」,不然后面的断言一上来就把时限耗在等它上。
+        window.setTimeout(() => {
+          data['stopped'] = '1';
+        }, 0);
         return 0;
       }
       return request(callback);
