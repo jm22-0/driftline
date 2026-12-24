@@ -129,6 +129,11 @@ export class Race {
     this.handleOutOfBounds(vehicle, dt);
   }
 
+  /** 暖胎圈不计时,但冲出去了照样要拉回来。 */
+  rescue(vehicle: Vehicle, dt: number): void {
+    this.recovery.update(vehicle, dt, vehicle.arc);
+  }
+
   private trackCheckpoints(vehicle: Vehicle): void {
     if (!vehicle.onTrack) {
       return;

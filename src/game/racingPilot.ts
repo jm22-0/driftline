@@ -2,7 +2,7 @@ import { FIXED_DT } from '../core/loop';
 import { clamp, lerp, normalize01 } from '../core/mathx';
 import type { InputFrame } from '../core/input';
 import { type Temperament, lapseChance, temperamentOf, toss } from './temperament';
-import { CAR, RACING_AI, TEMPERAMENT } from './tuning';
+import { CAR, RACING_AI, SAFETY_CAR, TEMPERAMENT } from './tuning';
 import { type RacingLine, cornerSpeed, habitLine, parallelCurvature, racingLine } from './racingLine';
 import type { TrackLayout } from './trackLayout';
 import type { Vehicle } from './vehicle';
@@ -92,6 +92,12 @@ export class RacingPilot {
   /** 正在超哪辆、从它哪一侧(瞄点偏移的正负,0 = 没在超)。 */
   private passing: Vehicle | null = null;
   private passSide = 0;
+  /**
+   * 排着队走(安全车、暖胎圈):最多开多快、瞄哪条横线(NaN = 照走线)。null = 正常比赛。
+   * 排队时不超车、不守线、不犯错,只有前车停在路上才绕过去。
+   */
+  escort: { cap: number; offset: number } | null = null;
+
   /** 起步守的那条道(瞄点偏移,米),和还守几步。 */
   private launchOffset = 0;
   private launchSteps = 0;
@@ -185,7 +191,8 @@ export class RacingPilot {
     this.passing = committed ? blocker : null;
 
     const chaser = this.temper === null || launching ? null : this.chaser(vehicle, rivals);
-    if (!committed) offset = this.leaveRoom(vehicle, rivals, this.guard(vehicle, chaser, here, offset));
+    if (this.escort !== null && !committed) offset = this.leaveRoom(vehicle, rivals, Number.isNaN(this.escort.offset) ? offset : this.escort.offset);
+    else if (!committed) offset = this.leaveRoom(vehicle, rivals, this.guard(vehicle, chaser, here, offset));
     else if (this.temper !== null) brakeAccel *= lerp(TEMPERAMENT.boldBrake[0], TEMPERAMENT.boldBrake[1], this.temper.bold);
 
     // ── 2. 目标速度:朝前扫,取所有前方弯所允许的最小当前速度 ──
@@ -221,6 +228,8 @@ export class RacingPilot {
       targetSpeed = Math.min(targetSpeed, this.blockerSpeedCap(vehicle, other, brakeAccel));
     }
 
+    if (this.escort !== null) targetSpeed = Math.min(targetSpeed, this.escort.cap);
+
     // 赛道右手边的单位法向 = 切线绕 Y 轴转 -90°:(tz, -tx) → 这里用 (tangentZ, -tangentX)。
     const aimX = target.x + target.tangentZ * offset;
     const aimZ = target.z - target.tangentX * offset;
@@ -235,7 +244,8 @@ export class RacingPilot {
     // yaw 增大是左转、steer 为正是右转,所以取负。
     out.steer = clamp(-error * RACING_AI.steerGain, -1, 1);
 
-    if (this.mustBackUp(vehicle, here, error) || this.mustMakeRoom(vehicle, rivals)) {
+    const waiting = this.escort !== null && this.escort.cap < RACING_AI.minTargetSpeed;
+    if (!waiting && (this.mustBackUp(vehicle, here, error) || this.mustMakeRoom(vehicle, rivals))) {
       // 倒车时方向要反打,车头才往赛道方向转。
       out.steer = -out.steer;
       const rolling = vehicle.velocity.x * Math.sin(vehicle.yaw) + vehicle.velocity.z * Math.cos(vehicle.yaw);
@@ -263,7 +273,7 @@ export class RacingPilot {
       out.airBrake = clamp((-margin - RACING_AI.coastBand) * RACING_AI.brakePerSpeed, 0, 1);
     }
     // 前面紧跟着车时不犯错:刹晚了就是追尾。
-    if (this.temper !== null) this.lapse(this.temper, out, speed, chaser !== null, !launching && (blocker === null || blockerAhead > TEMPERAMENT.lapseClear));
+    if (this.temper !== null && this.escort === null) this.lapse(this.temper, out, speed, chaser !== null, !launching && (blocker === null || blockerAhead > TEMPERAMENT.lapseClear));
   }
 
   /** 身后离得最近、而且追得上来的那辆。 */
@@ -632,6 +642,7 @@ export class RacingPilot {
    * **本来能开多快**比:跟在后面时两车车速必然相等,只比车速会一直跟到终点。
    */
   private canPass(vehicle: Vehicle, blocker: Vehicle, ahead: number): boolean {
+    if (this.escort !== null) return blocker.groundSpeed < SAFETY_CAR.stoppedSpeed && this.escort.cap > SAFETY_CAR.stoppedSpeed;
     if (
       Math.abs(ahead) <= RACING_AI.rivalAlongside ||
       blocker.groundSpeed < Math.max(vehicle.groundSpeed, RACING_AI.passSlowFloor) * RACING_AI.passSlowRatio

@@ -19,7 +19,8 @@ export enum Pace {
   Yellow = 3,
 }
 
-export type Flag = 'none' | 'green' | 'yellow' | 'blue' | 'final' | 'chequered';
+/** `safety` 往后几种由 `World` 按安全车和暖胎圈的状态点名(`RaceControl.notice`)。 */
+export type Flag = 'none' | 'safety' | 'inThisLap' | 'restart' | 'giveBack' | 'penalty' | 'formation' | 'grid' | 'green' | 'yellow' | 'blue' | 'final' | 'chequered';
 
 export interface Watched {
   readonly arc: number;
@@ -32,6 +33,9 @@ export class RaceControl {
   readonly times = [0, 0, 0];
   readonly paces: number[] = [Pace.None, Pace.None, Pace.None];
   flag: Flag = 'none';
+  /** 比别的旗都要紧的通告;安全车带队时所有岗亭都闪黄灯。 */
+  notice: Flag = 'none';
+  neutral = false;
   /** 玩家前方那起事故的位置(弧长),没有是 −1。 */
   trouble = -1;
 
@@ -66,15 +70,19 @@ export class RaceControl {
   reset(): void {
     for (const list of [this.times, this.paces, this.passed, this.since, this.personal, this.overall, this.slow]) list.fill(0);
     this.incident.fill(-1);
-    this.flag = 'none';
+    this.flag = this.notice = 'none';
+    this.neutral = false;
     this.trouble = -1;
     this.clearIn = this.greenFor = this.finalFor = this.seenLap = this.lapped = this.running = 0;
   }
 
   /** 每个固定步一次,在名次和赛制更新之后。`pitting` 是玩家在不在维修道里。 */
   update(dt: number, cars: readonly Watched[], standings: Standings, session: RaceSession, pitting: boolean): void {
-    this.running = session.phase === 'countdown' ? 0 : 1;
-    if (this.running === 0) return;
+    this.running = session.phase === 'countdown' || session.phase === 'formation' ? 0 : 1;
+    if (this.running === 0) {
+      this.flag = this.notice;
+      return;
+    }
     this.playerArc = cars[0]?.arc ?? 0;
     this.time(dt, standings, session.elapsed);
     this.watch(dt, cars, session, pitting);
@@ -161,6 +169,8 @@ export class RaceControl {
 
     this.flag = finished(session, 0)
       ? 'chequered'
+      : this.notice !== 'none'
+        ? this.notice
       : this.trouble >= 0
         ? 'yellow'
         : this.lapped === 1
@@ -175,6 +185,7 @@ export class RaceControl {
   /** `arc` 处的岗亭该亮什么灯。 */
   lightAt(arc: number, elapsed: number): 'none' | 'green' | 'yellow' | 'blue' {
     if (this.running === 0) return 'none';
+    if (this.neutral) return 'yellow';
     const C = RACE_CONTROL;
     for (const at of this.incident) if (at >= 0 && this.ahead(arc, at) < C.postReach) return 'yellow';
     if (elapsed < C.startGreen) return 'green';

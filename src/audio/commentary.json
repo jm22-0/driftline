@@ -1188,5 +1188,26 @@
    "The sixty four on the top step! Lift that trophy high, you've earned it!",
    0.9
   ]
- ]
+ ],
+  "formation": [
+    ["And off they go on the formation lap. One slow lap to warm the tyres, then back to the grid.", 0.35],
+    ["Formation lap underway. Watch them weave, that's all about getting heat into the rubber.", 0.3],
+    ["Here we go then, the formation lap. No overtaking, no heroics, just warm tyres and steady nerves.", 0.4]
+  ],
+  "safety": [
+    ["Safety car! The safety car is out! Everybody hold your position!", 1],
+    ["That's a big one, and that brings out the safety car!", 0.9],
+    ["Yellow flags all the way round, and the safety car is deployed!", 0.9],
+    ["Safety car! There's a car stopped out there, and race control has seen enough.", 0.8]
+  ],
+  "safetyIn": [
+    ["The lights are out on the safety car. It's coming in at the end of this lap!", 0.7],
+    ["Safety car in this lap! Get ready, this is going to be a proper scramble!", 0.8],
+    ["And the safety car is coming in. We're about to go racing again!", 0.8]
+  ],
+  "restart": [
+    ["Green flag! And we're racing again!", 1],
+    ["And we go again! The whole field, nose to tail, down to turn one!", 1],
+    ["They're back under way! Who got the jump there?", 0.9]
+  ]
 }

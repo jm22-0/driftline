@@ -150,6 +150,8 @@ const carParam: CarChoice | null = params.has('car') || params.has('paint') || p
   ? parseCar(Object.fromEntries(params))
   : testMode ? DEFAULT_CAR : null;
 const rewindWanted = !testMode || params.get('rewind') === '1';
+/** 安全车和暖胎圈。测试模式的赛程、画面基线都是没有它们时定的。 */
+const wantsSafetyCar = params.has('sc') ? params.get('sc') === '1' : !testMode;
 const forceTouch = params.get('touch') === '1';
 
 /**
@@ -340,7 +342,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
 
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
-  const world = new World(rng, courseKind, { car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, rays: wantsRays(renderer), rewind: rewindWanted }, stage);
+  const world = new World(rng, courseKind, { car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, rays: wantsRays(renderer), rewind: rewindWanted, safety: wantsSafetyCar }, stage);
   await boot(container, { seed, rng, renderer, stage, post, world }, null);
 }
 
@@ -385,7 +387,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     };
     await breathe();
     if (!alive()) return discard();
-    const world = new World(rng, courseKind, { car, lineup: drawLineup(new Rng(Date.now())), skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted }, stage);
+    const world = new World(rng, courseKind, { car, lineup: drawLineup(new Rng(Date.now())), skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted, safety: wantsSafetyCar }, stage);
     await breathe();
     if (!alive()) return discard();
     // 着色器按「画进渲染目标」编译,和后处理链里真正用的那一套才对得上。
@@ -678,6 +680,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     if (world.showing !== 'grid' || menu?.isOpen === true) return;
     dissolve(renderer.domElement, container);
     world.endShow();
+  };
+  const skipFormation = (): void => {
+    dissolve(renderer.domElement, container);
+    world.endFormation();
   };
   /** 比赛结束几秒后切到领奖台。 */
   const awaitPodium = (dt: number): void => {
@@ -1019,6 +1025,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         skipShow();
         return;
       }
+      if (event.code === 'Enter' && world.forming && menu?.isOpen !== true) {
+        skipFormation();
+        return;
+      }
       if (event.code === 'KeyL' && !event.repeat) {
         setLine(!lineOn);
         return;
@@ -1039,7 +1049,11 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       else pause();
     });
 
-    window.addEventListener('pointerdown', skipShow);
+    window.addEventListener('pointerdown', (event) => {
+      // 触屏没有回车:点那行提示就跳过。
+      if (world.forming && event.target instanceof Element && event.target.closest('.hud-flagline') !== null) skipFormation();
+      else skipShow();
+    });
 
     window.addEventListener('keyup', (event) => {
       if (event.code === 'KeyR') world.releaseRewind();
@@ -1200,6 +1214,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       // 点过「Race」,浏览器已经准许出声。
       audio?.resume();
       // 从地球上飞下来直接落到扫发车格的第一个镜头里。
+      if (wantsSafetyCar) world.spawnAtStart(true);
       world.playShow('grid');
       syncShow();
       showCard.update(world);

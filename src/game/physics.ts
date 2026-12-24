@@ -112,6 +112,7 @@ const VEHICLE_COLLISION_GROUPS = (VEHICLE_GROUP << 16) | VEHICLE_GROUP;
  */
 const vecA = { x: 0, y: 0, z: 0 };
 const vecB = { x: 0, y: 0, z: 0 };
+const turn = { x: 0, y: 0, z: 0, w: 1 };
 
 export class Physics {
   private readonly world: RapierWorld;
@@ -168,6 +169,31 @@ export class Physics {
     );
 
     return body;
+  }
+
+  /** 不受力、按给定位置走的车身:别的车撞上去是实的。安全车用。 */
+  createEscort(spec: ChassisSpec): RigidBody {
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
+    this.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(spec.width / 2, spec.height / 2, spec.length / 2)
+        .setRestitution(spec.restitution)
+        .setFriction(spec.friction)
+        .setCollisionGroups(VEHICLE_COLLISION_GROUPS),
+      body,
+    );
+    return body;
+  }
+
+  /** `jump`:瞬移过去(停着、刚倒完带),不当成这一步的位移。 */
+  moveEscort(body: RigidBody, x: number, y: number, z: number, yaw: number, jump: boolean): void {
+    vecA.x = x; vecA.y = y; vecA.z = z;
+    turn.y = Math.sin(yaw / 2); turn.w = Math.cos(yaw / 2);
+    if (jump) {
+      body.setTranslation(vecA, true);
+      body.setRotation(turn, true);
+    }
+    body.setNextKinematicTranslation(vecA);
+    body.setNextKinematicRotation(turn);
   }
 
   /** 在世界点上施力(牛)。力只作用一步,每步都要重新施加。 */

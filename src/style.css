@@ -1143,6 +1143,8 @@ body {
   transition:
     opacity 0.25s ease,
     translate 0.25s ease;
+  padding: 0.2em 0.7em;
+  background: rgb(10 12 16 / 45%);
 }
 
 .hud-flagline.is-on {
@@ -1156,6 +1158,29 @@ body {
   box-shadow: 0 0 0.5em rgb(0 0 0 / 45%);
 }
 
+.hud-flagline.is-skip.is-on {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.hud-flagcloth.is-safety,
+.hud-flagcloth.is-inThisLap,
+.hud-flagcloth.is-restart {
+  font-size: 0.95em;
+  line-height: 1.32;
+  color: #101216;
+  text-align: center;
+  text-shadow: none;
+  background: #ffffff;
+}
+
+.hud-flagcloth.is-giveBack,
+.hud-flagcloth.is-penalty {
+  background: linear-gradient(to bottom right, #ffffff 50%, #101216 0);
+}
+
+.hud-flagcloth.is-formation,
+.hud-flagcloth.is-grid,
 .hud-flagcloth.is-green {
   background: #1fc15a;
 }

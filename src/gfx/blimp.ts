@@ -46,6 +46,9 @@ function hullPixels(): Uint8Array {
       [24, 40, 88],
     );
   }
+  // 贴图绕艇身一圈,转到另一侧字就是倒的:那一半整个转半圈。
+  const half = new Uint32Array(data.buffer, (TEX_W * TEX_H * 4) / 2);
+  half.reverse();
   return data;
 }
 

@@ -10,7 +10,8 @@ import { CAR, GROUNDING, SKY } from '../game/tuning';
  * 2. **朝太阳看过去的雾是暖的。** 单一颜色的雾让逆光和顺光的远处一个样。
  */
 
-const CARS = 8;
+/** 八台参赛车加安全车。 */
+const CARS = 9;
 /** 每辆车三个 vec4:(底盘中心在地面上的点, 强度)、(车的左侧方向, 0)、(车头方向, 0)。就地改。 */
 export const carGround = new Float32Array(CARS * 12);
 /** (太阳方向, 暖雾强度)。 */

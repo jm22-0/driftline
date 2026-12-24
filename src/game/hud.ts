@@ -433,6 +433,9 @@ export class Hud {
         this.countdownEl.hidden = false;
         this.countdownEl.textContent = String(Math.max(1, shown));
       }
+    } else if (session.phase === 'formation') {
+      this.lastShownCountdown = 0;
+      this.countdownEl.hidden = true;
     } else if (this.lastShownCountdown !== 0) {
       this.lastShownCountdown = 0;
       this.countdownEl.textContent = 'GO';

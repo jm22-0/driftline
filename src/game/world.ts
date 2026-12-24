@@ -1,6 +1,7 @@
 import {
   InstancedMesh,
   Color,
+  Matrix4,
   Mesh,
   type PerspectiveCamera,
   Quaternion,
@@ -28,7 +29,11 @@ import { seatDriver } from '../gfx/carInterior';
 import { applyTrackDamp } from '../gfx/trackMesh';
 import { gridPose } from './startGrid';
 import { MarshalLights, type PostLight } from '../gfx/marshalLights';
-import { RaceControl } from './raceControl';
+import { type Flag, RaceControl } from './raceControl';
+import { FormationLap } from './formationLap';
+import { SafetyCar } from './safetyCar';
+import { createSafetyCar, type SafetyCarModel } from '../gfx/safetyCarModel';
+import type { RigidBody } from '@dimforge/rapier3d-compat';
 import { findStartLamps, setStartLamps, startLampsLit } from '../gfx/startFacilities';
 import type { MeshStandardMaterial } from 'three';
 import { normalize01 } from '../core/mathx';
@@ -74,7 +79,7 @@ import { LapTrace } from './lapTrace';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FUEL, GRID_SHOW, PIT, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -99,6 +104,16 @@ const mapCentre = new Vector3();
  * 同时不用去改测试本身迁就一个新加入的、和被测行为无关的变量。
  */
 /** 传给对手 AI 的「场上其他车」。复用同一个数组,每帧不分配。 */
+const safetyPosition = new Vector3();
+const safetyTurn = new Quaternion();
+const safetyFront = new Vector3();
+const safetyRear = new Vector3();
+const safetyAhead = new Vector3();
+const safetyUp = new Vector3();
+const safetySide = new Vector3();
+const safetyBasis = new Matrix4();
+/** 静止时悬挂的长度,和 `Vehicle.reset()` 同一个算法。 */
+const SAFETY_RIDE = CAR.suspensionRest - Math.min(CAR.suspensionTravel, (CAR.mass * VEHICLE.gravity) / 4 / CAR.suspensionStiffness);
 const rivalOpponents: Vehicle[] = [];
 /** 场上所有车(玩家 + 对手),尾流计算用。同样复用,不每帧新建。 */
 const allCars: Vehicle[] = [];
@@ -247,6 +262,13 @@ export class World {
 
   /** 测试模式:跳过发车倒计时,理由见 `raceSession.ts` 的类注释。 */
   private readonly skipCountdown: boolean;
+  /** 安全车。单测和截图默认不带(`safety` 选项)。 */
+  readonly safety: SafetyCar | null = null;
+  private readonly safetyModel: SafetyCarModel | null = null;
+  private safetyBody: RigidBody | null = null;
+  private safetyPrev = 0;
+  private readonly formation: FormationLap | null;
+  private readonly escorts: { cap: number; offset: number }[] = [];
   /** 起跑灯。平地场没有龙门架,是空数组。 */
   private readonly startLamps: MeshStandardMaterial[];
   /** 计时段和旗语。平地场景没有。 */
@@ -291,7 +313,7 @@ export class World {
   constructor(
     rng: Rng,
     kind: CourseKind = 'race',
-    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean } = {},
+    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; safety?: boolean } = {},
     stage: Stage = new Stage(rng, kind),
   ) {
     if (stage.kind !== kind) {
@@ -348,6 +370,9 @@ export class World {
     this.standings =
       track === null ? null : new Standings(racerIds(rivalCount), track.totalLength);
     this.control = track === null ? null : new RaceControl(rivalCount + 1, track.totalLength);
+    if (options.safety === true && track !== null && this.pitLane !== null) this.safety = new SafetyCar(rivalCount + 1, track, this.pitLane);
+    this.formation = track === null ? null : new FormationLap(track, [rivalCount, ...this.rivals.map((_, i) => i)]);
+    for (let i = 0; i < rivalCount; i++) this.escorts.push({ cap: Infinity, offset: Number.NaN });
     this.chase = new ChaseCamera(this.field);
     this.fixedCamera = this.chase.camera.clone();
     this.showCamera = this.chase.camera.clone();
@@ -367,6 +392,10 @@ export class World {
       this.liveries.push(colors.craftHull);
       this.rivalCrafts.push(craft);
       this.scene.add(craft.group);
+    }
+    if (this.safety !== null) {
+      this.safetyModel = createSafetyCar(palette, soaked);
+      this.scene.add(this.safetyModel.craft.group);
     }
     if (options.rays === true) this.rays = this.createRays(trackMesh);
     this.reflections = new CarReflections([this.craft, ...this.rivalCrafts].map((c) => c.group), this.rays);
@@ -405,6 +434,8 @@ export class World {
       markInside(craft.liner);
     }
     this.crafts.forEach((craft, i) => this.detail.addCar(craft.group, i === 0));
+    this.safetyModel?.craft.setNight(this.night || this.rainfall > 0);
+    if (this.safetyModel !== null) this.detail.addCar(this.safetyModel.craft.group, false);
     this.detail.addStill(this.scene);
     this.controls.push(this.input, ...this.rivalInputs);
     const [r, g, b] = palette.terrainSurface.base;
@@ -472,7 +503,7 @@ export class World {
   }
 
   /** 把载具放到起跑线,车头朝赛道前进方向。平地场景就是原点朝 +Z。 */
-  spawnAtStart(): void {
+  spawnAtStart(formation = false): void {
     this.endShow();
     for (const smoke of this.smokes) smoke.clear();
     this.debris?.clear();
@@ -482,6 +513,9 @@ export class World {
     this.rewind?.clear();
     this.race?.reset();
     this.control?.reset();
+    this.safety?.reset();
+    this.safetyPrev = 0;
+    this.formation?.begin();
     this.recorder.clear();
     this.trace.clear();
     this.ghost?.restartLap();
@@ -534,7 +568,23 @@ export class World {
       recovery.reset();
     }
     this.standings?.reset([this.vehicle.arc, ...this.rivals.map((r) => r.arc)]);
-    this.session?.begin({ skipCountdown: this.skipCountdown });
+    this.session?.begin({ skipCountdown: this.skipCountdown, formation });
+  }
+
+  /** 正在跑暖胎圈。 */
+  get forming(): boolean {
+    return this.session?.phase === 'formation';
+  }
+
+  /** 暖胎圈结束(跑完了或者跳过):所有车摆回发车格,车况还原,开始倒计时。 */
+  endFormation(): void {
+    if (!this.forming) return;
+    this.spawnAtStart();
+    this.prevPosition.copy(this.vehicle.position);
+    this.prevOrientation.copy(this.vehicle.orientation);
+    this.saveRivalPrevious();
+    this.chase.snapTo(this.vehicle);
+    this.cockpitCamera.snapTo(this.vehicle);
   }
 
   /**
@@ -735,6 +785,9 @@ export class World {
      * 从下一步一起开始。
      */
     const countingDown = this.session?.phase === 'countdown';
+    // 暖胎圈车照开,但和倒计时一样什么都不记。
+    const warming = this.forming;
+    const untimed = countingDown || warming;
     setStartLamps(
       this.startLamps,
       countingDown ? startLampsLit(this.session?.countdown ?? 0, RACE_FORMAT.countdownSeconds) : 0,
@@ -768,7 +821,7 @@ export class World {
         ? 0
         : Math.max(input.airBrake, braking ? input.reverse : 0);
 
-    if (this.race !== null && !countingDown) {
+    if (this.race !== null && !untimed) {
       // 就地把 this.input 量化成回放精度 —— 物理这一帧吃到的和录下来的必须是
       // 同一串数字,否则幽灵会慢慢和玩家原本跑的线漂开(见 InputRecorder 类注释)。
       this.recorder.record(this.input);
@@ -782,6 +835,7 @@ export class World {
      * 的状态,和幽灵的起点一致。
      */
     if (!countingDown) {
+      this.giveOrders(warming);
       this.stepVehicles(dt, locked);
     }
 
@@ -801,6 +855,8 @@ export class World {
     if (!locked) {
       for (let i = 0; i < this.rivals.length; i++) {
         const rival = this.rivals[i];
+        // 在格子里停好、排队等前车,都不是卡住。
+        if ((this.rivalPilots[i]?.escort?.cap ?? Infinity) < RACING_AI.minTargetSpeed) continue;
         this.rivalRecoveries[i]?.update(rival as Vehicle, dt, rival?.arc ?? 0, rivalOpponents);
       }
     }
@@ -808,15 +864,15 @@ export class World {
     // 赛制在名次算完之后推进:完赛判定读的是 Standings.laps(每辆车都有,
     // 而 Race 只伺候玩家),见 raceSession.ts 的类注释。
     this.session?.update(dt, this.standings);
+    this.runSafetyCar(dt);
     if (this.control !== null && this.standings !== null && this.session !== null) {
       this.control.update(dt, this.cars, this.standings, this.session, this.vehicle.inPit);
     }
     this.postLights?.update(this.sceneTime, this.lightAt);
 
     const lapsBefore = this.race?.laps ?? 0;
-    if (!countingDown) {
-      this.race?.update(this.vehicle, dt);
-    }
+    if (warming) this.race?.rescue(this.vehicle, dt);
+    else if (!countingDown) this.race?.update(this.vehicle, dt);
 
     if (this.race !== null && this.race.laps > lapsBefore) {
       if (this.race.isNewBestLap) {
@@ -841,7 +897,7 @@ export class World {
       this.ghost?.restartLap();
     }
 
-    if (!countingDown) {
+    if (!untimed) {
       this.ghost?.update(dt);
     }
     this.chase.update(this.vehicle, dt);
@@ -849,16 +905,115 @@ export class World {
     this.updateSmoke(dt);
     this.updateDebris(dt);
     if (!countingDown) this.effects?.update(dt, this.cars, this.controls);
-    if (this.rewind !== null && !countingDown) {
+    if (warming && this.standings !== null && this.formation?.update(dt, this.cars, this.standings) === true) {
+      this.endFormation();
+      return;
+    }
+    if (this.rewind !== null && !untimed) {
       this.ghostCursor = this.ghost?.cursor ?? 0;
       this.recordedLength = this.recorder.length;
       this.rewind.record();
     }
   }
 
+  /** 安全车或暖胎圈期间,告诉每个对手最多开多快。 */
+  private giveOrders(warming: boolean): void {
+    const caps = warming ? this.formation?.caps : this.safety?.active === true ? this.safety.caps : null;
+    for (let i = 0; i < this.rivalPilots.length; i++) {
+      const pilot = this.rivalPilots[i] as RacingPilot;
+      if (caps === null || caps === undefined) {
+        pilot.escort = null;
+        continue;
+      }
+      const escort = this.escorts[i] as { cap: number; offset: number };
+      escort.cap = caps[i + 1] ?? Infinity;
+      escort.offset = warming ? (this.formation?.offsets[i + 1] ?? Number.NaN) : Number.NaN;
+      pilot.escort = escort;
+    }
+  }
+
+  private runSafetyCar(dt: number): void {
+    const { safety, session, standings, control } = this;
+    if (control !== null) control.notice = this.notice();
+    if (safety === null || session === null || standings === null || session.phase === 'formation' || session.phase === 'countdown') return;
+    this.safetyPrev = safety.gone;
+    safety.update(dt, this.cars, standings, session);
+    for (const car of this.cars) car.fuel.saving = safety.active;
+    if (control !== null) {
+      control.neutral = safety.active;
+      control.notice = this.notice();
+    }
+    // 第一次出动、或者玩家进了维修道才造碰撞体:用不上它的比赛,物理世界和没有这台车时一样。
+    if (safety.gone === 0 && this.safetyBody === null && !this.vehicle.inPit) return;
+    const jump = this.safetyBody === null || Math.abs(safety.gone - this.safetyPrev) > 2;
+    this.safetyBody ??= this.physics.createEscort({ mass: CAR.mass, width: CAR.bodyWidth, height: CAR.bodyHeight, length: CAR.bodyLength, restitution: CAR.collisionRestitution, friction: CAR.collisionFriction });
+    const pose = this.poseSafetyCar(safety.gone);
+    this.physics.moveEscort(this.safetyBody, safetyPosition.x, safetyPosition.y, safetyPosition.z, pose, jump);
+  }
+
+  private notice(): Flag {
+    if (this.forming) return (this.formation?.toGrid ?? Infinity) < FORMATION.hintFrom ? 'grid' : 'formation';
+    const { safety } = this;
+    if (safety === null) return 'none';
+    if (safety.punished > 0) return 'penalty';
+    if (safety.giveBack > 0) return 'giveBack';
+    if (safety.green > 0) return 'green';
+    if (safety.phase === 'thisLap') return 'inThisLap';
+    if (safety.phase === 'restart') return 'restart';
+    return safety.active ? 'safety' : 'none';
+  }
+
+  /** 安全车开到第 `gone` 米时在哪儿:写进 `safetyPosition`、`safetyTurn`,返回朝向。 */
+  private poseSafetyCar(gone: number): number {
+    const { safety, track } = this;
+    if (safety === null || track === null) return 0;
+    const at = (back: number, out: Vector3): void => {
+      const { samples, spacing, totalLength } = track;
+      const arc = (((safety.arcAt(gone + back) % totalLength) + totalLength) % totalLength) / spacing;
+      const i = Math.floor(arc);
+      const a = samples[i % samples.length];
+      const b = samples[(i + 1) % samples.length];
+      if (a === undefined || b === undefined) return;
+      const t = arc - i;
+      const lateral = safety.lateralAt(gone + back);
+      const x = a.x + (b.x - a.x) * t - (a.tangentZ + (b.tangentZ - a.tangentZ) * t) * lateral;
+      const z = a.z + (b.z - a.z) * t + (a.tangentX + (b.tangentX - a.tangentX) * t) * lateral;
+      this.field.sample(x, z, groundHit);
+      out.set(x, groundHit.height, z);
+    };
+    at(CAR.wheelBase / 2, safetyFront);
+    at(-CAR.wheelBase / 2, safetyRear);
+    safetyAhead.subVectors(safetyFront, safetyRear).normalize();
+    safetyPosition.addVectors(safetyFront, safetyRear).multiplyScalar(0.5);
+    this.field.sample(safetyPosition.x, safetyPosition.z, groundHit);
+    safetyUp.set(groundHit.normalX, groundHit.normalY, groundHit.normalZ);
+    safetySide.crossVectors(safetyUp, safetyAhead).normalize();
+    safetyUp.crossVectors(safetyAhead, safetySide);
+    safetyTurn.setFromRotationMatrix(safetyBasis.makeBasis(safetySide, safetyUp, safetyAhead));
+    safetyPosition.addScaledVector(safetyUp, SAFETY_RIDE);
+    return Math.atan2(safetyAhead.x, safetyAhead.z);
+  }
+
+  private presentSafetyCar(alpha: number): void {
+    const { safety, safetyModel } = this;
+    if (safety === null || safetyModel === null) return;
+    const now = safety.gone;
+    // 停回车位时里程归零,别从终点倒着插值回去。
+    const gone = Math.abs(now - this.safetyPrev) > 2 ? now : this.safetyPrev + (now - this.safetyPrev) * alpha;
+    const yaw = this.poseSafetyCar(gone + 4);
+    const steer = Math.atan(Math.sin(yaw - this.poseSafetyCar(gone)) * (CAR.wheelBase / 4));
+    const { craft } = safetyModel;
+    craft.group.position.copy(safetyPosition);
+    craft.group.quaternion.copy(safetyTurn);
+    for (let i = 0; i < 4; i++) craft.setWheel(i, SAFETY_RIDE, i < 2 ? steer : 0, gone / CAR.wheelRadius);
+    craft.setThrust(0.35);
+    safetyModel.setLights(safety.flashing, this.sceneTime);
+    setCarGround(this.crafts.length, craft.group.position, craft.group.quaternion, SAFETY_RIDE);
+  }
+
   /** 按下倒带键。返回有没有开始倒(刚发车、已经完赛、正在倒的时候都不会)。 */
   pressRewind(): boolean {
-    if (this.rewind === null || this.session?.phase === 'finished' || this.session?.phase === 'countdown') return false;
+    if (this.rewind === null || this.session?.phase === 'finished' || this.session?.phase === 'countdown' || this.forming) return false;
     return this.rewind.press();
   }
 
@@ -890,17 +1045,18 @@ export class World {
     const camera = ['camera', 'field', 'lookYaw', 'lookPitch'];
     const fine = new StateTape(history);
     fine.pick(this, [
-      'sceneTime', 'airflow', 'ghostCursor', 'recordedLength', 'input', 'rivalInputs',
+      'sceneTime', 'airflow', 'safetyPrev', 'ghostCursor', 'recordedLength', 'input', 'rivalInputs',
       'prevPosition', 'prevOrientation', 'rivalPrevPositions', 'rivalPrevOrientations',
     ]);
     for (const car of this.cars) fine.add(car, vehicle);
-    for (const pilot of this.rivalPilots) fine.add(pilot, ['layout', 'line', 'temper']);
+    for (const pilot of this.rivalPilots) fine.add(pilot, ['layout', 'line', 'temper', 'escort']);
     for (const recovery of this.rivalRecoveries) fine.add(recovery, ['layout']);
     // 最佳圈是跑出来、存了盘的,倒带不收回。
     if (this.race !== null) fine.add(this.race, ['layout', 'bestLapTime', 'bestSectorTimes', 'seed', 'rewound']);
     if (this.session !== null) fine.add(this.session);
     if (this.standings !== null) fine.add(this.standings);
     if (this.control !== null) fine.add(this.control);
+    if (this.safety !== null) fine.add(this.safety, ['pace', 'out', 'back']);
     fine.add(this.pit).add(this.chase, camera).add(this.cockpitCamera, camera);
     this.ghost?.recordOn(fine);
 
@@ -1160,6 +1316,7 @@ export class World {
     if (this.ghost !== null) {
       groups.push(this.ghost.craft.group);
     }
+    if (this.safetyModel !== null) groups.push(this.safetyModel.craft.group);
     return groups;
   }
 
@@ -1332,6 +1489,7 @@ export class World {
     }
 
     this.ghost?.present(alpha);
+    this.presentSafetyCar(alpha);
 
     // 阴影相机只罩住车周围一小块,必须跟着车走。
     this.presentBeams();

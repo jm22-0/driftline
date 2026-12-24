@@ -88,6 +88,10 @@ export function callFor(moment: Moment, lineup: readonly number[] = FIRST_LINEUP
       return moment.last ? { group: 'last', urgency: 3 } : { group: 'lap', urgency: 1 };
     case 'leader':
       return { group: `leader${lineup[moment.car] ?? moment.car}` as LineGroup, urgency: 1 };
+    case 'formation':
+    case 'safety':
+    case 'safetyIn':
+    case 'restart':
     case 'charge':
     case 'stretch':
       return { group: moment.kind, urgency: 3 };

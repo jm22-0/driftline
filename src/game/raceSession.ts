@@ -2,7 +2,7 @@ import { RACE_FORMAT } from './tuning';
 import type { StandingRow, Standings } from './standings';
 
 /** 赛事阶段。 */
-export type RacePhase = 'countdown' | 'running' | 'finished';
+export type RacePhase = 'formation' | 'countdown' | 'running' | 'finished';
 
 /** 一辆车的完赛结果。 */
 export interface RaceResult {
@@ -45,6 +45,11 @@ export class RaceSession {
   /** 已完赛的车,按冲线顺序。 */
   readonly results: RaceResult[] = [];
 
+  /** 安全车带队的圈数往赛程里补。 */
+  extraLaps = 0;
+  /** 玩家被罚的秒数,冲线时加进总用时。 */
+  penalty = 0;
+
   private readonly lapCount: number;
   /** 冠军冲线的时刻,还没有人完赛时是 null。 */
   private winnerTime: number | null = null;
@@ -54,20 +59,34 @@ export class RaceSession {
   }
 
   get totalLaps(): number {
-    return this.lapCount;
+    return this.lapCount + this.extraLaps;
+  }
+
+  extend(laps: number): void {
+    this.extraLaps += laps;
+  }
+
+  /** 目前只有玩家会违规:对手由 `RacingPilot` 守规矩。 */
+  penalise(id: 'player', seconds: number): void {
+    if (!this.hasFinished(id)) this.penalty += seconds;
   }
 
   /** 输入是否被锁住(倒计时中,或者比赛已经结束)。 */
   get inputLocked(): boolean {
-    return this.phase !== 'running';
+    return this.phase === 'countdown' || this.phase === 'finished';
   }
 
   /** 重开一局。`skipCountdown` 给测试模式用,见类注释。 */
-  begin(options: { skipCountdown?: boolean } = {}): void {
+  begin(options: { skipCountdown?: boolean; formation?: boolean } = {}): void {
     this.results.length = 0;
     this.winnerTime = null;
     this.elapsed = 0;
-    if (options.skipCountdown === true) {
+    this.extraLaps = 0;
+    this.penalty = 0;
+    if (options.formation === true) {
+      this.phase = 'formation';
+      this.countdown = 0;
+    } else if (options.skipCountdown === true) {
       this.phase = 'running';
       this.countdown = 0;
     } else {
@@ -94,7 +113,7 @@ export class RaceSession {
       }
       return;
     }
-    if (this.phase === 'finished' || standings === null) {
+    if (this.phase === 'finished' || this.phase === 'formation' || standings === null) {
       return;
     }
 
@@ -102,10 +121,11 @@ export class RaceSession {
 
     // 按当前名次顺序遍历,冲线顺序才和名次一致(同一帧多车完赛时尤其重要)。
     for (const row of standings.order) {
-      if (row.laps < this.lapCount || this.hasFinished(row.id)) {
+      if (row.laps < this.totalLaps || this.hasFinished(row.id)) {
         continue;
       }
-      this.results.push({ id: row.id, position: this.results.length + 1, time: this.elapsed });
+      this.results.push({ id: row.id, position: this.results.length + 1, time: this.elapsed + (row.id === 'player' ? this.penalty : 0) });
+      if (this.penalty > 0) this.rank();
       if (this.winnerTime === null) {
         this.winnerTime = this.elapsed;
       }
@@ -130,6 +150,12 @@ export class RaceSession {
       }
     }
     this.phase = 'finished';
+  }
+
+  /** 有人被罚时,冲线的先后不再是名次。 */
+  private rank(): void {
+    const sorted = [...this.results].sort((a, b) => a.time - b.time);
+    sorted.forEach(({ id, time }, i) => (this.results[i] = { id, position: i + 1, time }));
   }
 
   /** 结算画面用:名次顺序的行,含没冲线的。 */
