@@ -145,6 +145,18 @@
   [
    "And the leader has been passed! Wow!",
    0.9
+  ],
+  [
+   "Oh, the lead is gone! The sixty four has been passed!",
+   0.9
+  ],
+  [
+   "They've lost it! There's a new leader! Now, how do they answer that?",
+   0.8
+  ],
+  [
+   "That's the lead gone, but only by a car's length. This is far from over.",
+   0.6
   ]
  ],
  "lost": [
@@ -245,11 +257,19 @@
   [
    "Keller is in trouble! That's a big hit!",
    0.9
+  ],
+  [
+   "Oh no, Keller! That is not like Keller at all!",
+   0.9
   ]
  ],
  "rival1": [
   [
    "A big hit for Sato! Ouch, that looked expensive!",
+   0.9
+  ],
+  [
+   "Sato's gone in, and gone in hard!",
    0.9
   ]
  ],
@@ -257,11 +277,19 @@
   [
    "And Moretti is in the wall! Oh, what a shame!",
    0.9
+  ],
+  [
+   "Moretti! Into the barrier! I can hear the shouting from here!",
+   0.9
   ]
  ],
  "rival3": [
   [
    "Trouble for Lindqvist! That's a heavy knock!",
+   0.9
+  ],
+  [
+   "Lindqvist hits the wall! Even the calm ones get caught out!",
    0.9
   ]
  ],
@@ -269,11 +297,19 @@
   [
    "Duarte has had a moment there! A big one!",
    0.9
+  ],
+  [
+   "Duarte went for a gap that was never there!",
+   0.9
   ]
  ],
  "rival5": [
   [
    "A heavy hit for Novak! That will need more than a bit of tape!",
+   0.9
+  ],
+  [
+   "Novak's in the barrier! Far too much speed!",
    0.9
   ]
  ],
@@ -281,11 +317,19 @@
   [
    "Bellamy has hit the barrier! The car is still running!",
    0.9
+  ],
+  [
+   "Oh, Bellamy! The whole crowd felt that one!",
+   0.9
   ]
  ],
  "rival7": [
   [
    "That's de Wit in the barriers! Oh, that is a proper thump!",
+   0.9
+  ],
+  [
+   "De Wit has clattered the wall! There goes the front end!",
    0.9
   ]
  ],
@@ -293,11 +337,19 @@
   [
    "Huber is off! And that car has seen better days!",
    0.9
+  ],
+  [
+   "Huber's found the barrier! What went wrong there?",
+   0.9
   ]
  ],
  "rival9": [
   [
    "A big hit for Laine! Not a word on the radio, of course!",
+   0.9
+  ],
+  [
+   "Laine is in the wall! That's a big, big impact!",
    0.9
   ]
  ],
@@ -305,11 +357,19 @@
   [
    "Maes finds the wall! That has to hurt!",
    0.9
+  ],
+  [
+   "A nasty hit for Maes! Is the car still in one piece?",
+   0.9
   ]
  ],
  "rival11": [
   [
    "Oh, Zielinski! Straight into the barrier!",
+   0.9
+  ],
+  [
+   "Zielinski's in trouble! Bits of car all over the road!",
    0.9
   ]
  ],
@@ -317,11 +377,19 @@
   [
    "Brennan's hit something, and hit it hard!",
    0.9
+  ],
+  [
+   "Oh, Brennan! That one will take some explaining!",
+   0.9
   ]
  ],
  "rival13": [
   [
    "Trouble for Holm! There are bits everywhere!",
+   0.9
+  ],
+  [
+   "Holm's off, and hard into the wall!",
    0.9
   ]
  ],
@@ -329,11 +397,19 @@
   [
    "Dahl is in the wall! What a hit!",
    0.9
+  ],
+  [
+   "And it's Dahl in the barrier! What a thump that was!",
+   0.9
   ]
  ],
  "rival15": [
   [
    "Farkas is in all sorts of trouble! A huge knock!",
+   0.9
+  ],
+  [
+   "That's Farkas in the barrier! Didn't see that move coming!",
    0.9
   ]
  ],
@@ -341,11 +417,19 @@
   [
    "Carter's found the wall! Oh, that is a lot of damage!",
    0.9
+  ],
+  [
+   "Carter's hit the wall! And hit it properly!",
+   0.9
   ]
  ],
  "rival17": [
   [
    "A heavy crash for Ortega! And away come the pieces!",
+   0.9
+  ],
+  [
+   "Ortega left the braking far too late! Straight in!",
    0.9
   ]
  ],
@@ -353,17 +437,29 @@
   [
    "Murray's in the barrier! That'll need a hammer!",
    0.9
+  ],
+  [
+   "Oh, Murray! That's a heavy, heavy hit!",
+   0.9
   ]
  ],
  "rival19": [
   [
    "Oh, a big one for Benali! What a pity!",
    0.9
+  ],
+  [
+   "Benali's in the barrier! And it was all going so well!",
+   0.9
   ]
  ],
  "rival20": [
   [
    "Laurent has thrown it at the wall! Oh dear, oh dear!",
+   0.9
+  ],
+  [
+   "Laurent's in the wall! That car was spotless this morning!",
    0.9
   ]
  ],
@@ -417,6 +513,14 @@
   [
    "There's a queue forming behind the sixty four, and nobody in it is feeling patient.",
    0.5
+  ],
+  [
+   "Here comes trouble! Right on the back bumper!",
+   0.8
+  ],
+  [
+   "They're looking left, they're looking right. The sixty four has to cover everything!",
+   0.8
   ]
  ],
  "lap": [
@@ -460,6 +564,10 @@
   ],
   [
    "Final lap! Final lap! Everything you've got, right here, right now!",
+   0.9
+  ],
+  [
+   "One more time around! Leave nothing behind!",
    0.9
   ]
  ],
@@ -525,6 +633,14 @@
   [
    "And there's the flag. No trophy today, but plenty to be proud of.",
    0.5
+  ],
+  [
+   "Over the line. A tough day at the office for the sixty four.",
+   0.4
+  ],
+  [
+   "And that's the flag. They never stopped trying, I'll say that.",
+   0.4
   ]
  ],
  "leading": [
@@ -547,6 +663,14 @@
   [
    "They've pulled the pin, haven't they? Off into the distance.",
    0.4
+  ],
+  [
+   "Nobody in front, and nothing to do but not make a mistake.",
+   0.2
+  ],
+  [
+   "This is what you dream about as a child. Out front, on your own.",
+   0.25
   ]
  ],
  "idle": [
@@ -589,6 +713,22 @@
   [
    "Just listen for a moment. Isn't that wonderful?",
    0.3
+  ],
+  [
+   "Every lap, a little more rubber goes down, and a little more time comes off.",
+   0.2
+  ],
+  [
+   "You can tell who's comfortable out there, and who's hanging on.",
+   0.2
+  ],
+  [
+   "There's always a story somewhere in the field. You just have to look for it.",
+   0.2
+  ],
+  [
+   "They're braking at the very last moment now. The very last moment.",
+   0.35
   ]
  ],
  "night": [
@@ -603,6 +743,18 @@
   [
    "There's something about night racing. Everything feels faster, doesn't it?",
    0.3
+  ],
+  [
+   "Pools of light, then nothing at all. That's what the driver sees.",
+   0.2
+  ],
+  [
+   "The temperature drops at night, and the engines love it.",
+   0.2
+  ],
+  [
+   "You can see the exhausts glowing from up here.",
+   0.25
   ]
  ],
  "wide": [
@@ -657,6 +809,14 @@
   [
    "Look at it go! That's like a missile down there!",
    0.9
+  ],
+  [
+   "Everything it's got! Every last bit of it!",
+   0.9
+  ],
+  [
+   "My word, that's quick! Hang on tight!",
+   0.9
   ]
  ],
  "pitIn": [
@@ -671,6 +831,14 @@
   [
    "In they come. The crew are ready, the crew are waiting. Now, don't rush it.",
    0.5
+  ],
+  [
+   "Down the pit lane they come. Watch that speed limit!",
+   0.6
+  ],
+  [
+   "In for a stop! Every second in here is a car length out there!",
+   0.8
   ]
  ],
  "pitOut": [
@@ -681,6 +849,18 @@
   [
    "And they're released! Mind the white line on the way out.",
    0.5
+  ],
+  [
+   "And they're away! Cold tyres, so gently does it.",
+   0.5
+  ],
+  [
+   "Out they come! And what have they come out into?",
+   0.7
+  ],
+  [
+   "That was a tidy stop. Now, go and make it count!",
+   0.7
   ]
  ],
  "best": [
@@ -694,6 +874,14 @@
   ],
   [
    "Purple! That's the best we've seen from the sixty four all day!",
+   0.9
+  ],
+  [
+   "Oh, that was a lap! That was a proper lap!",
+   0.9
+  ],
+  [
+   "Faster again! They keep finding time!",
    0.9
   ]
  ],
@@ -713,11 +901,23 @@
   [
    "They're still side by side! Neither one's backing out! Oh, this is brave!",
    0.9
+  ],
+  [
+   "Wheel to wheel! There's a coat of paint between them!",
+   1
+  ],
+  [
+   "Still there! Still alongside! Who blinks first?",
+   1
   ]
  ],
  "leader0": [
   [
    "Keller takes the lead! Calm, precise, and now in front!",
+   0.9
+  ],
+  [
+   "Keller has done it! Keller leads the race!",
    0.9
   ]
  ],
@@ -725,11 +925,19 @@
   [
    "Sato hits the front! What a charge that has been!",
    0.9
+  ],
+  [
+   "Sato goes through! Sato takes it!",
+   0.9
   ]
  ],
  "leader2": [
   [
    "Moretti leads! And the Italian flags are waving!",
+   0.9
+  ],
+  [
+   "It's Moretti! Moretti in front! Listen to that roar!",
    0.9
   ]
  ],
@@ -737,11 +945,19 @@
   [
    "Lindqvist into the lead! Nobody saw that coming!",
    0.9
+  ],
+  [
+   "It's Lindqvist! Calm as you like, and out in front!",
+   0.9
   ]
  ],
  "leader4": [
   [
    "Duarte goes to the front! Fearless, absolutely fearless!",
+   0.9
+  ],
+  [
+   "Duarte threw it up the inside, and Duarte leads!",
    0.9
   ]
  ],
@@ -749,11 +965,19 @@
   [
    "Novak has the lead! That car is a rocket ship!",
    0.9
+  ],
+  [
+   "Novak blasts past on the straight, and Novak leads!",
+   0.9
   ]
  ],
  "leader6": [
   [
    "Bellamy leads the race! And how the crowd enjoys that one!",
+   0.9
+  ],
+  [
+   "Bellamy is in front! Would you believe it, Bellamy!",
    0.9
   ]
  ],
@@ -761,11 +985,19 @@
   [
    "De Wit takes the lead! Orange hats in the air!",
    0.9
+  ],
+  [
+   "It's de Wit! De Wit leads! What a pass!",
+   0.9
   ]
  ],
  "leader8": [
   [
    "Huber goes to the front! And how smoothly that was done!",
+   0.9
+  ],
+  [
+   "Huber slips through, and Huber has the lead!",
    0.9
   ]
  ],
@@ -773,11 +1005,19 @@
   [
    "Laine leads! And I promise you, Laine is smiling. Somewhere.",
    0.9
+  ],
+  [
+   "Laine is in the lead! Not that you'd ever know it from the radio!",
+   0.9
   ]
  ],
  "leader10": [
   [
    "Maes hits the front! What a drive this is turning into!",
+   0.9
+  ],
+  [
+   "Maes goes by! Maes leads this race!",
    0.9
   ]
  ],
@@ -785,11 +1025,19 @@
   [
    "Zielinski takes the lead! Brilliant, absolutely brilliant!",
    0.9
+  ],
+  [
+   "And Zielinski's done it! Zielinski in the lead!",
+   0.9
   ]
  ],
  "leader12": [
   [
    "Brennan is in front! Oh, they'll be singing tonight!",
+   0.9
+  ],
+  [
+   "Oh, that's Brennan through! Brennan leads!",
    0.9
   ]
  ],
@@ -797,11 +1045,19 @@
   [
    "Holm takes over at the front! That was beautifully done!",
    0.9
+  ],
+  [
+   "Holm, neat as you like, into the lead!",
+   0.9
   ]
  ],
  "leader14": [
   [
    "Dahl leads the race! From nowhere, Dahl leads!",
+   0.9
+  ],
+  [
+   "Dahl's got it! Dahl is out in front!",
    0.9
   ]
  ],
@@ -809,11 +1065,19 @@
   [
    "Farkas goes through to lead! What a move!",
    0.9
+  ],
+  [
+   "Checkmate! Farkas takes the lead!",
+   0.9
   ]
  ],
  "leader16": [
   [
    "Carter takes the lead! Listen to that crowd!",
+   0.9
+  ],
+  [
+   "Carter goes round the outside, and Carter leads!",
    0.9
   ]
  ],
@@ -821,11 +1085,19 @@
   [
    "Ortega storms into the lead! Pure courage!",
    0.9
+  ],
+  [
+   "Ortega on the brakes, so late, and Ortega leads!",
+   0.9
   ]
  ],
  "leader18": [
   [
    "Murray goes to the front! Never, ever count Murray out!",
+   0.9
+  ],
+  [
+   "It's Murray! Murray's through! What a scrap!",
    0.9
   ]
  ],
@@ -833,11 +1105,19 @@
   [
    "Benali takes the lead! Quick, clever, and now in front!",
    0.9
+  ],
+  [
+   "Benali picks the moment perfectly, and Benali leads!",
+   0.9
   ]
  ],
  "leader20": [
   [
    "Laurent leads! With style, of course, always with style!",
+   0.9
+  ],
+  [
+   "Laurent sweeps into the lead! That was gorgeous!",
    0.9
   ]
  ],
@@ -853,6 +1133,14 @@
   [
    "Come on, come on. Find a gear, any gear will do.",
    0.6
+  ],
+  [
+   "Oh, they've stopped! Everybody else is streaming by!",
+   0.9
+  ],
+  [
+   "It's all gone quiet on board the sixty four. Reverse, perhaps?",
+   0.5
   ]
  ],
  "rewind": [
@@ -885,12 +1173,32 @@
   [
    "I'm not sure how much of that car is still car, to be honest.",
    0.4
+  ],
+  [
+   "That car has been through a war! And it's still racing!",
+   0.8
+  ],
+  [
+   "I've seen tidier things in a scrapyard. Keep going, though!",
+   0.5
   ]
  ],
  "fuel": [
   [
    "The sixty four is running low on fuel. They'll have to think about a stop.",
    0.5
+  ],
+  [
+   "The fuel light's on in the sixty four. That's a worry.",
+   0.5
+  ],
+  [
+   "Not a lot left in that tank. Pit lane might be calling.",
+   0.4
+  ],
+  [
+   "They're running on fumes, or very nearly.",
+   0.4
   ]
  ],
  "charge": [
@@ -901,6 +1209,18 @@
   [
    "Another one! And another! They're going through the field like a hot knife through butter!",
    0.9
+  ],
+  [
+   "Look at them go! Nobody can live with that car right now!",
+   1
+  ],
+  [
+   "They're picking them off, one after another! What are we watching?",
+   1
+  ],
+  [
+   "Past another one! Somebody has lit the fuse on the sixty four!",
+   0.9
   ]
  ],
  "stretch": [
@@ -910,6 +1230,18 @@
   ],
   [
    "Here they come, the final few corners! Can they hold it together?",
+   1
+  ],
+  [
+   "Not far now! Keep it clean, keep it clean!",
+   0.9
+  ],
+  [
+   "They can almost see the flag from here! Almost!",
+   0.9
+  ],
+  [
+   "Last few corners! This is where races are won!",
    1
   ]
  ],
@@ -1187,27 +1519,82 @@
   [
    "The sixty four on the top step! Lift that trophy high, you've earned it!",
    0.9
+  ],
+  [
+   "Back of the grid to the top step! That's the sixty four, ladies and gentlemen!",
+   0.9
   ]
  ],
-  "formation": [
-    ["And off they go on the formation lap. One slow lap to warm the tyres, then back to the grid.", 0.35],
-    ["Formation lap underway. Watch them weave, that's all about getting heat into the rubber.", 0.3],
-    ["Here we go then, the formation lap. No overtaking, no heroics, just warm tyres and steady nerves.", 0.4]
+ "formation": [
+  [
+   "And off they go on the formation lap. One slow lap to warm the tyres, then back to the grid.",
+   0.35
   ],
-  "safety": [
-    ["Safety car! The safety car is out! Everybody hold your position!", 1],
-    ["That's a big one, and that brings out the safety car!", 0.9],
-    ["Yellow flags all the way round, and the safety car is deployed!", 0.9],
-    ["Safety car! There's a car stopped out there, and race control has seen enough.", 0.8]
+  [
+   "Formation lap underway. Watch them weave, that's all about getting heat into the rubber.",
+   0.3
   ],
-  "safetyIn": [
-    ["The lights are out on the safety car. It's coming in at the end of this lap!", 0.7],
-    ["Safety car in this lap! Get ready, this is going to be a proper scramble!", 0.8],
-    ["And the safety car is coming in. We're about to go racing again!", 0.8]
+  [
+   "Here we go then, the formation lap. No overtaking, no heroics, just warm tyres and steady nerves.",
+   0.4
   ],
-  "restart": [
-    ["Green flag! And we're racing again!", 1],
-    ["And we go again! The whole field, nose to tail, down to turn one!", 1],
-    ["They're back under way! Who got the jump there?", 0.9]
+  [
+   "Away they go, nice and slowly. The calm before the storm, this.",
+   0.3
   ]
+ ],
+ "safety": [
+  [
+   "Safety car! The safety car is out! Everybody hold your position!",
+   1
+  ],
+  [
+   "That's a big one, and that brings out the safety car!",
+   0.9
+  ],
+  [
+   "Yellow flags all the way round, and the safety car is deployed!",
+   0.9
+  ],
+  [
+   "Safety car! There's a car stopped out there, and race control has seen enough.",
+   0.8
+  ],
+  [
+   "Hold it, hold it. Safety car. No overtaking, not even a little one.",
+   0.6
+  ]
+ ],
+ "safetyIn": [
+  [
+   "The lights are out on the safety car. It's coming in at the end of this lap!",
+   0.7
+  ],
+  [
+   "Safety car in this lap! Get ready, this is going to be a proper scramble!",
+   0.8
+  ],
+  [
+   "And the safety car is coming in. We're about to go racing again!",
+   0.8
+  ]
+ ],
+ "restart": [
+  [
+   "Green flag! And we're racing again!",
+   1
+  ],
+  [
+   "And we go again! The whole field, nose to tail, down to turn one!",
+   1
+  ],
+  [
+   "They're back under way! Who got the jump there?",
+   0.9
+  ],
+  [
+   "Go, go, go! The green flag is out!",
+   1
+  ]
+ ]
 }

@@ -155,6 +155,8 @@ export class Commentator {
   /** 这场还欠一段开场介绍:先说有谁、从哪儿发车,再说赛道。 */
   private readonly opening: string[] = [];
   private readonly talked: number[] = [];
+  /** 全场在排队慢跑:这时聊「全力冲刺」不对景,先聊眼前这件事。 */
+  private queue: '' | 'formation' | 'safety' = '';
   /** 每组上一次说的是第几句,不连着重复。 */
   private readonly last = new Map<string, number>();
 
@@ -207,6 +209,7 @@ export class Commentator {
   /** 同一场重来。 */
   again(): void {
     this.hush();
+    this.queue = '';
     this.opening.length = 0;
     if (this.partner !== null) this.script.push({ who: 'lead', name: this.clip('again', banter.again.length) });
   }
@@ -214,6 +217,15 @@ export class Commentator {
   hear(moment: Moment): void {
     if (moment.kind === 'start') this.over = false;
     if (moment.kind === 'finish') this.over = true;
+    if (moment.kind === 'formation' || moment.kind === 'safety') this.queue = moment.kind;
+    // 倒带可能倒回出动之前;真还在排队的话,少聊几句专题也不碍事。
+    else if (this.queue !== '' && ['start', 'restart', 'finish', 'rewind'].includes(moment.kind)) {
+      this.queue = '';
+      // 没聊完的也不捡回来:车都放开跑了。
+      if (this.chatting) this.script = [];
+      this.chatting = false;
+      this.parked = [];
+    }
     const call = callFor(moment, this.lineup);
     if (call === null) return;
     if (!this.speaking && (this.script.length === 0 || call.urgency >= RACE_CALL.cutIn)) this.speak(call);
@@ -252,7 +264,7 @@ export class Commentator {
     if (!running || this.over) return;
     this.silence += dt;
     if (this.silence < this.patience) return;
-    if (this.partner !== null && (this.parked.length > 0 || this.opening.length > 0 || this.rng.next() < RACE_CALL.chat)) this.chat();
+    if (this.partner !== null && (this.parked.length > 0 || this.opening.length > 0 || this.queue !== '' || this.rng.next() < RACE_CALL.chat)) this.chat();
     else this.speak({ group: this.small(), urgency: 0 });
   }
 
@@ -318,9 +330,12 @@ export class Commentator {
       if (talk === undefined || !talk.about.every((id) => this.lineup.includes(id))) return false;
       const { when } = talk;
       if (due !== undefined) return when === due;
+      if (this.queue !== '') return when === this.queue || when === 'any';
       return when === 'any' || when === place || (when === 'night' && this.night);
     });
-    const fresh = fits.filter((i) => !this.talked.includes(i));
+    let fresh = fits.filter((i) => !this.talked.includes(i));
+    const topical = fresh.filter((i) => TALKS[i]?.when === this.queue);
+    if (topical.length > 0) fresh = topical;
     const pick = fresh.length > 0 ? fresh[this.rng.int(fresh.length)] : this.talked.find((i) => fits.includes(i));
     const talk = TALKS[pick ?? 0];
     if (pick === undefined || talk === undefined) return;

@@ -32,8 +32,7 @@ describe('解说员', () => {
       const group = callFor({ kind: 'rivalCrash', car: 0, hard: 1 }, [i])?.group as LineGroup;
       const lead = callFor({ kind: 'leader', car: 0 }, [i])?.group as LineGroup;
       const surname = name.slice(3).toLowerCase();
-      expect(String(lines[group][0]?.[0]).toLowerCase()).toContain(surname);
-      expect(String(lines[lead][0]?.[0]).toLowerCase()).toContain(surname);
+      for (const [text] of [...lines[group], ...lines[lead]]) expect(String(text).toLowerCase()).toContain(surname);
     });
   });
 
@@ -154,6 +153,22 @@ describe('两个人一起解说', () => {
     expect(said.some((s) => s.startsWith('K '))).toBe(true);
     const steps = said.filter((s) => s.includes('talk-')).map((s) => Number(s.split('-').at(-1)));
     steps.forEach((k, i) => expect(k === 0 || k === (steps[i - 1] ?? 0) + 1).toBe(true));
+  });
+
+  it('安全车带队时先聊安全车,放行之后不再聊', () => {
+    const { said, box, run } = pair();
+    const topics = (from: number): string[] => said.slice(from).filter((s) => s.includes('talk-')).map((s) => s.replace(/^. talk-|-\d+$/g, ''));
+    const about = new Set(Object.entries(banter.talks).filter(([, talk]) => talk.when === 'safety').map(([topic]) => topic));
+    box.hear({ kind: 'safety' });
+    run(40);
+    expect(topics(0).length).toBeGreaterThan(0);
+    expect(topics(0).every((topic) => about.has(topic))).toBe(true);
+    box.hear({ kind: 'restart' });
+    run(5);
+    const after = said.length;
+    run(300);
+    expect(topics(after).length).toBeGreaterThan(0);
+    expect(topics(after).some((topic) => about.has(topic))).toBe(false);
   });
 
   it('聊到一半撞车:这句说完就去报,报完把话头捡回来', () => {
