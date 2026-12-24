@@ -879,6 +879,27 @@ export const SHADOWS = {
   beamWithin: 110,
 } as const;
 
+/** 自动曝光和镜头光晕(`gfx/lens.ts`)。 */
+export const LENS = {
+  /** 比平常亮(暗)了多少,补回来几成。1 是把所有画面都拉成一样亮,反而假。 */
+  follow: 0.4,
+  /** 最多压暗、提亮到几倍。 */
+  darkest: 0.78,
+  brightest: 1.35,
+  /** 曝光、光晕各用多少秒跟上。 */
+  settle: 0.9,
+  blink: 0.05,
+  /** 「平常」是最近多少秒的平均。 */
+  memory: 40,
+  /** 太阳有多晃眼。 */
+  sun: 1.8,
+  /** 迎面的大灯有多晃眼,多少米以内是满的。 */
+  headlight: 3.2,
+  headlightReach: 25,
+  /** 看光源露出几成时,在多大一圈里看(占画面高的几成)。 */
+  disc: 0.018,
+} as const;
+
 /** 空气里的光柱(`gfx/lightShafts.ts`)。 */
 export const SHAFTS = {
   /** 一条视线上问几次、最远问到多少米。 */
