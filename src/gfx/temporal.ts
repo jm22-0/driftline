@@ -12,6 +12,7 @@ import {
   type WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
+import type { LensPass } from './lens';
 import type { LightShafts } from './lightShafts';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { TEMPORAL } from '../game/tuning';
@@ -46,6 +47,7 @@ export class TemporalPass extends Pass {
   private lastCamera: PerspectiveCamera | null = null;
   private stale = true;
   private shafts: LightShafts | null = null;
+  private lens: LensPass | null = null;
   private index = 0;
 
   constructor(private readonly scene: Scene, velocity: Texture) {
@@ -107,6 +109,11 @@ export class TemporalPass extends Pass {
     shafts.setSize(this.read.width, this.read.height);
   }
 
+  /** 镜头光晕要看光源被挡住没有,深度图只有这一级读得到。 */
+  useLens(lens: LensPass): void {
+    this.lens = lens;
+  }
+
   /** 前面攒的画面作废:隔了很多步才画下一帧时,旧画面对不上。 */
   forget(): void {
     this.stale = true;
@@ -164,6 +171,7 @@ export class TemporalPass extends Pass {
     renderer.autoClear = false;
     const depth = readBuffer.depthTexture;
     const air = this.shafts === null || depth === null ? null : this.shafts.render(renderer, camera, depth);
+    if (depth !== null) this.lens?.look(renderer, camera, depth);
     u.tAir.value = air;
     u.air.value = air === null ? 0 : 1;
     renderer.setRenderTarget(this.write);

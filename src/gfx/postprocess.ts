@@ -23,6 +23,7 @@ import {
 } from './objectMotionBlur';
 import { GradeShader } from './grade';
 import { HeatHazeShader } from './heatHaze';
+import type { LensPass } from './lens';
 import type { LightShafts } from './lightShafts';
 import { TemporalPass } from './temporal';
 import { prefersReducedMotion } from '../core/reducedMotion';
@@ -93,6 +94,7 @@ export class Postprocess {
   private readonly objectMotion: ShaderPass | null = null;
   private readonly velocity: VelocityBuffer | null = null;
   private readonly temporal: TemporalPass | null = null;
+  private lens: LensPass | null = null;
   /** 除 RenderPass / OutputPass 之外的所有 pass,给 `setEffectsEnabled()` 整批开关。 */
   private readonly effects: Pass[] = [];
   private readonly aoScale: number;
@@ -409,9 +411,19 @@ export class Postprocess {
     this.temporal?.useShafts(shafts);
   }
 
+  /** 自动曝光和镜头光晕。排在辉光后面、色调映射前面;光源被挡住没有要看叠帧那一级的深度。 */
+  useLens(lens: LensPass): void {
+    if (this.temporal === null) return;
+    this.temporal.useLens(lens);
+    this.composer.insertPass(lens, this.composer.passes.findIndex((pass) => pass instanceof OutputPass));
+    this.effects.push(lens);
+    this.lens = lens;
+  }
+
   /** 隔了好几步才画下一帧,前面攒的画面不能用了。 */
   forgetFrames(): void {
     this.temporal?.forget();
+    this.lens?.forget();
   }
 
   setSize(width: number, height: number): void {
@@ -464,6 +476,7 @@ export class Postprocess {
 
   dispose(): void {
     this.velocity?.dispose();
+    this.lens?.dispose();
     this.composer.dispose();
   }
 }

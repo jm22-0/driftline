@@ -264,7 +264,7 @@ test('倒带:整场退回去,画面上有提示,松手接着跑,没有报错', a
 test('油门真的能开动车,并且画面跟着变', async ({ page }) => {
   const problems = watchForProblems(page);
   // 发车位在起跑线后面,弧长要减掉起点再比。
-  const start = await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase' });
+  const start = await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase', draw: false });
   const grid = start['arc'] ?? 0;
 
   const idle = await run(page, {}, 90);
@@ -341,7 +341,7 @@ async function runTracked(
 }
 
 test('按右转就往右跑,并且会侧滑', async ({ page }) => {
-  await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase' });
+  await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase', draw: false });
 
   // 断言位置而不是 yaw 的符号:yaw 正方向是左是右,正是当初搞反的那件事。
   // 出生时车头朝 +Z,它的右手边是世界 -X。
@@ -383,7 +383,7 @@ test('起跑时在赛道上,且圈计时从零开始', async ({ page }) => {
 });
 
 test('起步静止半秒不溜车,弧长位移落在几何与沉降残差内', async ({ page }) => {
-  const start = await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase' });
+  const start = await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase', draw: false });
   const idle = await run(page, {}, 30);
   // 阈值物理推导 (30 帧 = 0.5 秒, 零油门输入):
   // 1. 悬挂自然沉降: 刚出生在赛道上时, 4 个悬挂弹簧从初始状态沉降至静平衡行程, 导致车身在带坡度起跑线上产生约 0.003~0.010m 微小位移。
@@ -399,7 +399,7 @@ test('起步静止半秒不溜车,弧长位移落在几何与沉降残差内', a
 });
 
 test('沿赛道跑会推进弧长,且圈计时字段接通了', async ({ page }) => {
-  await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase' });
+  await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase', draw: false });
 
   const early = await run(page, { throttle: 1 }, 60);
   const later = await page.evaluate(() => {
@@ -976,7 +976,7 @@ test('幽灵回放:装载一段录制后,半透明幽灵车出现在画面里', 
     ...Array.from({ length: 50 }, () => ({ throttle: 1, steer: 1 })),
   ]);
 
-  await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase' });
+  await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase', draw: false });
   await page.evaluate((base64) => {
     const api = window.__DRIFTLINE_TEST__;
     if (api === undefined) {

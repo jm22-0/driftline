@@ -1,3 +1,4 @@
+import { LensPass } from './gfx/lens';
 import { LightShafts } from './gfx/lightShafts';
 import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { forecastRain } from './game/weather';
@@ -127,6 +128,7 @@ const stages: readonly PostStage[] =
 // 反射光追。测试默认不编进去:软件渲染追不动,画面基线也不该跟着变。
 const raysParam = params.get('rt');
 const shadowsParam = params.get('shadows');
+const lensParam = params.get('lens');
 const shaftsParam = params.get('shafts');
 const temporalParam = params.get('taa');
 // 雨由种子定;`?rain=0..1` 硬改,截图用。
@@ -264,6 +266,7 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
   const post = new Postprocess(renderer, stage.scene, new PerspectiveCamera(), stages, wantsTemporal(renderer));
   post.setBloomStrength(bloomStrength);
   if (shaftsParam !== '0' && wantsTemporal(renderer) && wantsRichShadows(renderer)) post.useShafts(new LightShafts(stage.atmosphere.sunLight, stage.night, rain));
+  if (lensParam !== '0' && wantsTemporal(renderer)) post.useLens(new LensPass(stage.atmosphere.sunLight, stage.night, rain));
   return { stage, post };
 }
 
@@ -1069,7 +1072,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       }),
     });
 
-    loop.advance(0);
+    // 不先画一帧:第一次 `advance()` 自己会画,软件渲染上白画一帧要好几秒。
     resolveReady();
   } else {
     loop.advance(0);
