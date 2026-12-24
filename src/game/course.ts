@@ -317,6 +317,7 @@ export class Course implements GroundQuery {
       out.wallRight = openToPit ? pitOuter : this.outerHalfWidth - softR * TIRE_WALL.depth;
       out.softLeft = softL > 0;
       out.softRight = softR > 0;
+      out.tires = Math.max(softL, softR) * TIRE_WALL.depth;
     };
     applyTrackFields();
 

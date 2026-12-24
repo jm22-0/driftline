@@ -1,6 +1,7 @@
 import { element } from './hudDom';
 import type { Standings } from './standings';
-import { HUD_TUNING, RIVAL_FLAGS, RIVAL_NAMES } from './tuning';
+import { driverOf } from './drivers';
+import { HUD_TUNING } from './tuning';
 
 /** `player` → 0,`rival0` → 1 ……,与 `HudFrame.cars` 同序。 */
 export function racerIndex(id: string): number {
@@ -9,7 +10,7 @@ export function racerIndex(id: string): number {
 
 export function racerName(id: string): string {
   const index = racerIndex(id);
-  return index === 0 ? 'YOU' : (RIVAL_NAMES[index - 1] ?? `RIVAL ${index}`);
+  return index === 0 ? 'YOU' : (driverOf(index - 1)?.name ?? `RIVAL ${index}`);
 }
 
 /** 排名表的一行。跟着车走,不跟着名次走:行本身滑到新位置,换位才看得见。 */
@@ -221,7 +222,7 @@ export class HudBoard {
       'hud-board-name',
       racerName(isPlayer ? 'player' : `rival${index - 1}`),
     );
-    const flag = element('span', isPlayer ? 'hud-flag hud-chip' : `hud-flag flag-${RIVAL_FLAGS[index - 1] ?? 'de'}`);
+    const flag = element('span', isPlayer ? 'hud-flag hud-chip' : `hud-flag flag-${driverOf(index - 1)?.flag ?? 'de'}`);
     if (isPlayer) {
       flag.style.background = this.colors[0] ?? 'transparent';
     }

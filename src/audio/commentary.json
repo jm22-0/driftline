@@ -283,6 +283,90 @@
    0.9
   ]
  ],
+ "rival7": [
+  [
+   "That's de Wit in the barriers! Oh, that is a proper thump!",
+   0.9
+  ]
+ ],
+ "rival8": [
+  [
+   "Huber is off! And that car has seen better days!",
+   0.9
+  ]
+ ],
+ "rival9": [
+  [
+   "A big hit for Laine! Not a word on the radio, of course!",
+   0.9
+  ]
+ ],
+ "rival10": [
+  [
+   "Maes finds the wall! That has to hurt!",
+   0.9
+  ]
+ ],
+ "rival11": [
+  [
+   "Oh, Zielinski! Straight into the barrier!",
+   0.9
+  ]
+ ],
+ "rival12": [
+  [
+   "Brennan's hit something, and hit it hard!",
+   0.9
+  ]
+ ],
+ "rival13": [
+  [
+   "Trouble for Holm! There are bits everywhere!",
+   0.9
+  ]
+ ],
+ "rival14": [
+  [
+   "Dahl is in the wall! What a hit!",
+   0.9
+  ]
+ ],
+ "rival15": [
+  [
+   "Farkas is in all sorts of trouble! A huge knock!",
+   0.9
+  ]
+ ],
+ "rival16": [
+  [
+   "Carter's found the wall! Oh, that is a lot of damage!",
+   0.9
+  ]
+ ],
+ "rival17": [
+  [
+   "A heavy crash for Ortega! And away come the pieces!",
+   0.9
+  ]
+ ],
+ "rival18": [
+  [
+   "Murray's in the barrier! That'll need a hammer!",
+   0.9
+  ]
+ ],
+ "rival19": [
+  [
+   "Oh, a big one for Benali! What a pity!",
+   0.9
+  ]
+ ],
+ "rival20": [
+  [
+   "Laurent has thrown it at the wall! Oh dear, oh dear!",
+   0.9
+  ]
+ ],
  "chasing": [
   [
    "This is close! Look at the gap to the car in front! There's nothing in it!",
@@ -673,6 +757,90 @@
    0.9
   ]
  ],
+ "leader7": [
+  [
+   "De Wit takes the lead! Orange hats in the air!",
+   0.9
+  ]
+ ],
+ "leader8": [
+  [
+   "Huber goes to the front! And how smoothly that was done!",
+   0.9
+  ]
+ ],
+ "leader9": [
+  [
+   "Laine leads! And I promise you, Laine is smiling. Somewhere.",
+   0.9
+  ]
+ ],
+ "leader10": [
+  [
+   "Maes hits the front! What a drive this is turning into!",
+   0.9
+  ]
+ ],
+ "leader11": [
+  [
+   "Zielinski takes the lead! Brilliant, absolutely brilliant!",
+   0.9
+  ]
+ ],
+ "leader12": [
+  [
+   "Brennan is in front! Oh, they'll be singing tonight!",
+   0.9
+  ]
+ ],
+ "leader13": [
+  [
+   "Holm takes over at the front! That was beautifully done!",
+   0.9
+  ]
+ ],
+ "leader14": [
+  [
+   "Dahl leads the race! From nowhere, Dahl leads!",
+   0.9
+  ]
+ ],
+ "leader15": [
+  [
+   "Farkas goes through to lead! What a move!",
+   0.9
+  ]
+ ],
+ "leader16": [
+  [
+   "Carter takes the lead! Listen to that crowd!",
+   0.9
+  ]
+ ],
+ "leader17": [
+  [
+   "Ortega storms into the lead! Pure courage!",
+   0.9
+  ]
+ ],
+ "leader18": [
+  [
+   "Murray goes to the front! Never, ever count Murray out!",
+   0.9
+  ]
+ ],
+ "leader19": [
+  [
+   "Benali takes the lead! Quick, clever, and now in front!",
+   0.9
+  ]
+ ],
+ "leader20": [
+  [
+   "Laurent leads! With style, of course, always with style!",
+   0.9
+  ]
+ ],
  "stuck": [
   [
    "The sixty four has stopped! Come on, get it going again!",
@@ -743,6 +911,282 @@
   [
    "Here they come, the final few corners! Can they hold it together?",
    1
+  ]
+ ],
+ "pole0": [
+  [
+   "Keller on pole today, right where you want to be.",
+   0.35
+  ]
+ ],
+ "winner0": [
+  [
+   "And on the top step, Keller! What a drive that was.",
+   0.7
+  ]
+ ],
+ "pole1": [
+  [
+   "Starting from the front, it's Sato.",
+   0.35
+  ]
+ ],
+ "winner1": [
+  [
+   "Sato is your winner today! Thoroughly deserved.",
+   0.7
+  ]
+ ],
+ "pole2": [
+  [
+   "It's Moretti on pole, with a clear road ahead.",
+   0.35
+  ]
+ ],
+ "winner2": [
+  [
+   "Up goes the trophy! Moretti takes the win.",
+   0.7
+  ]
+ ],
+ "pole3": [
+  [
+   "At the head of the grid, Lindqvist. Fastest in qualifying.",
+   0.35
+  ]
+ ],
+ "winner3": [
+  [
+   "The victory belongs to Lindqvist! Beautifully done.",
+   0.7
+  ]
+ ],
+ "pole4": [
+  [
+   "And there's Duarte, first on the grid.",
+   0.35
+  ]
+ ],
+ "winner4": [
+  [
+   "Duarte on the top step, and just look at that smile!",
+   0.7
+  ]
+ ],
+ "pole5": [
+  [
+   "Novak leads them away today.",
+   0.35
+  ]
+ ],
+ "winner5": [
+  [
+   "And on the top step, Novak! What a drive that was.",
+   0.7
+  ]
+ ],
+ "pole6": [
+  [
+   "Bellamy on pole today, right where you want to be.",
+   0.35
+  ]
+ ],
+ "winner6": [
+  [
+   "Bellamy is your winner today! Thoroughly deserved.",
+   0.7
+  ]
+ ],
+ "pole7": [
+  [
+   "Starting from the front, it's de Wit.",
+   0.35
+  ]
+ ],
+ "winner7": [
+  [
+   "Up goes the trophy! de Wit takes the win.",
+   0.7
+  ]
+ ],
+ "pole8": [
+  [
+   "It's Huber on pole, with a clear road ahead.",
+   0.35
+  ]
+ ],
+ "winner8": [
+  [
+   "The victory belongs to Huber! Beautifully done.",
+   0.7
+  ]
+ ],
+ "pole9": [
+  [
+   "At the head of the grid, Laine. Fastest in qualifying.",
+   0.35
+  ]
+ ],
+ "winner9": [
+  [
+   "Laine on the top step, and just look at that smile!",
+   0.7
+  ]
+ ],
+ "pole10": [
+  [
+   "And there's Maes, first on the grid.",
+   0.35
+  ]
+ ],
+ "winner10": [
+  [
+   "And on the top step, Maes! What a drive that was.",
+   0.7
+  ]
+ ],
+ "pole11": [
+  [
+   "Zielinski leads them away today.",
+   0.35
+  ]
+ ],
+ "winner11": [
+  [
+   "Zielinski is your winner today! Thoroughly deserved.",
+   0.7
+  ]
+ ],
+ "pole12": [
+  [
+   "Brennan on pole today, right where you want to be.",
+   0.35
+  ]
+ ],
+ "winner12": [
+  [
+   "Up goes the trophy! Brennan takes the win.",
+   0.7
+  ]
+ ],
+ "pole13": [
+  [
+   "Starting from the front, it's Holm.",
+   0.35
+  ]
+ ],
+ "winner13": [
+  [
+   "The victory belongs to Holm! Beautifully done.",
+   0.7
+  ]
+ ],
+ "pole14": [
+  [
+   "It's Dahl on pole, with a clear road ahead.",
+   0.35
+  ]
+ ],
+ "winner14": [
+  [
+   "Dahl on the top step, and just look at that smile!",
+   0.7
+  ]
+ ],
+ "pole15": [
+  [
+   "At the head of the grid, Farkas. Fastest in qualifying.",
+   0.35
+  ]
+ ],
+ "winner15": [
+  [
+   "And on the top step, Farkas! What a drive that was.",
+   0.7
+  ]
+ ],
+ "pole16": [
+  [
+   "And there's Carter, first on the grid.",
+   0.35
+  ]
+ ],
+ "winner16": [
+  [
+   "Carter is your winner today! Thoroughly deserved.",
+   0.7
+  ]
+ ],
+ "pole17": [
+  [
+   "Ortega leads them away today.",
+   0.35
+  ]
+ ],
+ "winner17": [
+  [
+   "Up goes the trophy! Ortega takes the win.",
+   0.7
+  ]
+ ],
+ "pole18": [
+  [
+   "Murray on pole today, right where you want to be.",
+   0.35
+  ]
+ ],
+ "winner18": [
+  [
+   "The victory belongs to Murray! Beautifully done.",
+   0.7
+  ]
+ ],
+ "pole19": [
+  [
+   "Starting from the front, it's Benali.",
+   0.35
+  ]
+ ],
+ "winner19": [
+  [
+   "Benali on the top step, and just look at that smile!",
+   0.7
+  ]
+ ],
+ "pole20": [
+  [
+   "It's Laurent on pole, with a clear road ahead.",
+   0.35
+  ]
+ ],
+ "winner20": [
+  [
+   "And on the top step, Laurent! What a drive that was.",
+   0.7
+  ]
+ ],
+ "podium": [
+  [
+   "Here they come then, up onto the podium.",
+   0.5
+  ],
+  [
+   "And now, the part they all came for. The podium.",
+   0.5
+  ],
+  [
+   "Time for the silverware! Here are your top three.",
+   0.6
+  ]
+ ],
+ "winnerYou": [
+  [
+   "And on the top step, the sixty four! What a day to remember!",
+   0.9
+  ],
+  [
+   "The sixty four on the top step! Lift that trophy high, you've earned it!",
+   0.9
   ]
  ]
 }

@@ -18,6 +18,19 @@
 
 加载失败时观众退回 `audio/crowd.ts` 合成的那两段;一次性的喊声和环境声就没有。
 
+## 引擎(CC0 实录)
+
+`engine.mp3`:同一台奔驰 190E 2.3-16V(四缸 16 气门)在测功机上的录音,作者 Chippy569,同样来自 Freesound CC0、经 FSD50K 下载核过许可。
+`tools/sound/make_engine.py` 按点火相位切开、拼成各个转速的循环。加载失败退回 `audio/synth.ts` 合成的引擎声。
+
+| Freesound 编号 | 标题 | 用在 |
+|---|---|---|
+| 162501 | 17_ShortSweep_D6.wav | 踩油门,排气口 |
+| 162500 | 17_ShortSweep_Distant.wav | 踩油门,九米外 |
+| 162499 | Acceleration Sweep - 4062.wav | 踩油门,机舱 |
+| 162502 | 18_MedSweep_4062.wav | 收油门 |
+| 162525 | 23_StartBig_D6.wav | 怠速 |
+
 ## 解说(`voice/`)
 
 由 `tools/sound/make_commentary.py` 从 `src/audio/commentary.json`、`src/audio/banter.json` 的台词生成,不是任何真人的录音。

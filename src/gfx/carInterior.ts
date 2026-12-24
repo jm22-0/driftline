@@ -366,20 +366,33 @@ function paint(g: BufferGeometry, [r, gr, b]: Rgb): BufferGeometry {
   return g;
 }
 
+/** 车里坐不坐人。 */
+export function seatDriver(interior: Mesh, seated: boolean): void {
+  const g = interior.geometry as BufferGeometry;
+  const from = g.userData['seated'];
+  g.setDrawRange(0, seated || typeof from !== 'number' ? Infinity : from);
+}
+
 /** 装内饰,钣金变形时不跟着动。 */
 export function addInterior(parent: Group, shape: BodyShape): Mesh {
   let master = masters.get(shape.style);
   if (master === undefined) {
     const cabin = build(shape);
     const parts: BufferGeometry[] = [];
+    let seated = 0;
     for (const key of Object.keys(cabin) as (keyof Cabin)[]) {
       const tone = key === 'accent' ? shape.style.upholstery : TONES[key];
-      for (const g of cabin[key]) parts.push(paint(g, tone));
+      for (const g of cabin[key]) {
+        parts.push(paint(g, tone));
+        // 车手的三样排在最后,领奖时把这一截收掉,车里就没人了。
+        if (key !== 'suit' && key !== 'helmet' && key !== 'visor') seated += (g.index ?? g.getAttribute('position')).count;
+      }
     }
     const merged = mergeGeometries(parts);
     if (merged === null) throw new Error('内饰合并失败');
     for (const part of parts) part.dispose();
     master = merged;
+    master.userData['seated'] = seated;
     masters.set(shape.style, master);
   }
   const mesh = new Mesh(master.clone(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 }));

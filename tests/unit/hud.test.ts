@@ -9,7 +9,10 @@ import { Race } from '../../src/game/race';
 import type { Weather } from '../../src/game/weather';
 import { type PitLane, createPitLane } from '../../src/game/pitLane';
 import { type TrackLayout, generateTrack } from '../../src/game/trackLayout';
-import { HUD_TUNING, MINIMAP_TUNING, RACE_FORMAT, RIVAL_NAMES, TRACK } from '../../src/game/tuning';
+import { HUD_TUNING, MINIMAP_TUNING, RACE_FORMAT, TRACK } from '../../src/game/tuning';
+import { DRIVERS } from '../../src/game/drivers';
+
+const RIVAL_NAMES = DRIVERS.map((d) => d.name);
 
 // 确保在 Node.js 环境下拥有完备的轻量级 DOM 模拟
 class MockNode {

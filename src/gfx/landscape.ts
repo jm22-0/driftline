@@ -31,6 +31,7 @@ import { crowdSources } from './crowdSources';
 import { createGrass, createTurf } from './grass';
 import { cardGeometry, photoTrees, treeMaterials, type TreeName } from './photoPlants';
 import { PLANTS } from '../game/tuning';
+import { canopyOf, type WoodlandSite } from './woodland';
 import { STAND_AFTER, STAND_BEFORE, STAND_DEPTH, STAND_SETBACK } from './startFacilities';
 import { CORNER_STAND_DEPTH, CORNER_STAND_SETBACK, planTrackside } from './trackside';
 
@@ -465,6 +466,8 @@ function createTrees(
   group.name = 'trees';
   const flora = floraFor(palette.themeName);
   const spots = planTrees(course, palette.themeName, buildings, zones);
+  const site: WoodlandSite = { course, theme: palette.themeName, trees: spots, zones };
+  group.userData['woodland'] = site;
   const leafTex = new DataTexture(leafClusterPixels(), LEAF_TEX, LEAF_TEX, RGBAFormat, UnsignedByteType);
   leafTex.colorSpace = SRGBColorSpace;
   leafTex.generateMipmaps = true;
@@ -735,19 +738,22 @@ export function createLandscape(
   // 给声音用(`findCrowdSources`),省得再规划一遍。
   group.userData['crowdSources'] = crowdSources(course, pit, crowd);
   const built = [...crowd.zones, ...standZones(course, pit)];
-  group.add(createTrees(course, palette, buildings, built));
+  const trees = createTrees(course, palette, buildings, built);
+  group.userData['woodland'] = trees.userData['woodland'];
+  group.add(trees);
   group.add(createFences(course, pit));
   group.add(createCrowd(course, crowd));
   group.add(createGrass(course, palette.themeName, pit, crowd.zones));
   // 造的时候还不知道是不是真显卡,留给 `thickenGrass()`。
-  group.userData['turf'] = (): Group => createTurf(course, palette.themeName, built);
+  group.userData['turf'] = (shade?: (x: number, z: number) => number): Group => createTurf(course, palette.themeName, built, shade);
   return group;
 }
 
 /** 铺上成片的草地。几十万个三角形,软件渲染时别叫。 */
 export function thickenGrass(scene: Object3D): void {
   const landscape = scene.getObjectByName('landscape');
-  const make = landscape?.userData['turf'] as (() => Group) | undefined;
+  const make = landscape?.userData['turf'] as ((shade?: (x: number, z: number) => number) => Group) | undefined;
   if (landscape === undefined || make === undefined || landscape.getObjectByName('turf') !== undefined) return;
-  landscape.add(make());
+  const canopy = canopyOf(landscape, scene.getObjectByName('terrain'));
+  landscape.add(make(canopy === null ? undefined : (x, z) => canopy.at(x, z)));
 }

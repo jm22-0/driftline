@@ -5,7 +5,10 @@ import banter from '../../src/audio/banter.json';
 import lines from '../../src/audio/commentary.json';
 import type { Moment } from '../../src/audio/raceMoments';
 import { Rng } from '../../src/core/rng';
-import { CROWD_SOUND, RACE_CALL, RIVAL_NAMES } from '../../src/game/tuning';
+import { CROWD_SOUND, RACE_CALL } from '../../src/game/tuning';
+import { DRIVERS } from '../../src/game/drivers';
+
+const RIVAL_NAMES = DRIVERS.map((d) => d.name);
 
 function booth(night = false) {
   const said: string[] = [];
@@ -26,8 +29,11 @@ describe('解说员', () => {
 
   it('叫得出每个对手的名字', () => {
     RIVAL_NAMES.forEach((name, i) => {
-      const group = callFor({ kind: 'rivalCrash', car: i, hard: 1 })?.group as LineGroup;
-      expect(lines[group][0]?.[0]).toContain(name.split(' ')[1]);
+      const group = callFor({ kind: 'rivalCrash', car: 0, hard: 1 }, [i])?.group as LineGroup;
+      const lead = callFor({ kind: 'leader', car: 0 }, [i])?.group as LineGroup;
+      const surname = name.slice(3).toLowerCase();
+      expect(String(lines[group][0]?.[0]).toLowerCase()).toContain(surname);
+      expect(String(lines[lead][0]?.[0]).toLowerCase()).toContain(surname);
     });
   });
 
@@ -94,15 +100,37 @@ describe('两个人一起解说', () => {
     return { said, box, run };
   }
 
-  it('开场:先打招呼,发车打断,空下来介绍车手,再介绍赛道', () => {
+  it('扫格被跳过:杆位那句说完就报发车,剩下的不补', () => {
     const { said, box, run } = pair();
     box.welcome();
-    run(5, 8, false);
+    while (!said.at(-1)?.includes('pole')) run(0.1, 8, false);
+    box.hear({ kind: 'start' });
+    run(4);
+    expect(said[3]).toMatch(/^G start-/);
+    expect(said.some((s) => s.includes('gridRe'))).toBe(false);
+  });
+
+  it('领奖台:先报上台,再报冠军是谁,搭档接一句;比赛已经结束也照说', () => {
+    const { said, box, run } = pair();
+    box.hear({ kind: 'finish', position: 2 });
+    run(12, 2, false);
+    const before = said.length;
+    box.podium(3);
+    run(12, 2, false);
+    expect(said.slice(before).map((s) => s.replace(/-\d+$/, ''))).toEqual(['G podium', 'G winner3', 'K podiumRe']);
+  });
+
+  it('开场:先打招呼,介绍杆位,发车打断,空下来介绍车手,再介绍赛道', () => {
+    const { said, box, run } = pair();
+    box.welcome();
+    run(14, 8, false);
     expect(said[0]).toBe('G w110-0');
     expect(said[1]).toMatch(/^K helloDay-/);
+    expect(said[2]).toBe('G pole0-0');
+    expect(said[3]).toMatch(/^K gridRe-/);
     box.hear({ kind: 'start' });
     run(3);
-    expect(said[2]).toMatch(/^G start-/);
+    expect(said[4]).toMatch(/^G start-/);
     run(90);
     const talks = said.filter((s) => s.includes('talk-')).map((s) => s.replace(/^. talk-|-\d+$/g, ''));
     expect(talks[0]).toMatch(/^open/);

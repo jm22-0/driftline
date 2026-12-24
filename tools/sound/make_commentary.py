@@ -94,7 +94,8 @@ def clips():
         yield f'{group}-0', 'lead', *lines[0]
     for group, who in (('helloDay', 'partner'), ('helloNight', 'partner'), ('again', 'lead'),
                        ('shouts', 'partner'), ('cheers', 'partner'), ('acks', 'lead'),
-                       ('backLead', 'lead'), ('backPartner', 'partner')):
+                       ('backLead', 'lead'), ('backPartner', 'partner'),
+                       ('gridRe', 'partner'), ('podiumRe', 'partner')):
         for k, line in enumerate(banter[group]):
             yield f'{group}-{k}', who, *line
     for topic, talk in banter['talks'].items():

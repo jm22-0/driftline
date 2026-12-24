@@ -1,5 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { InputFrame } from '../core/input';
+import { FIXED_DT } from '../core/loop';
 import { clamp, damp, lerp, normalize01 } from '../core/mathx';
 import { type GroundHit, type GroundQuery, createGroundHit } from './groundQuery';
 import { type BodyState, type ChassisSpec, type Physics, createBodyState } from './physics';
@@ -264,6 +265,10 @@ export class Vehicle {
   wallTangentSpeed = 0;
   /** 这一帧碰到的是轮胎墙(true)还是混凝土墙。只给音效用。 */
   wallSoft = false;
+  /** 陷进轮胎墙多深(米),没碰着是 0。画面上的轮胎照着它让开。 */
+  tireDepth = 0;
+  /** 陷在轮胎里这一下已经报过多重的撞击(m/s):一次撞进去只算一次损伤、响一声。 */
+  private tireHeard = 0;
   /**
    * 这一步里速度被别的车撞变了多少(m/s),没撞是 0。只给音效用,不回馈物理。
    *
@@ -481,6 +486,8 @@ export class Vehicle {
     this.wallNormalSpeed = 0;
     this.wallTangentSpeed = 0;
     this.wallSoft = false;
+    this.tireDepth = 0;
+    this.tireHeard = 0;
     this.bumpSpeed = 0;
     this.grounded = true;
     this.clearance = rideHeight;
@@ -1062,7 +1069,7 @@ export class Vehicle {
   resume(): void {
     const s = this.state;
     this.physics.resetForces(this.body);
-    this.physics.setTransform(this.body, s.x, s.y, s.z, s.qx, s.qy, s.qz, s.qw);
+    this.physics.restoreTransform(this.body, s.x, s.y, s.z, s.qx, s.qy, s.qz, s.qw);
     this.physics.setVelocity(this.body, s.vx, s.vy, s.vz, s.wx, s.wy, s.wz);
     this.physics.setChassisMass(this.body, this.chassisSpec, this.appliedMass);
   }
@@ -1283,6 +1290,8 @@ export class Vehicle {
    * 一米多。冲量作用在碰到墙的那一点(`hitWall()`)。
    */
   private resolveWall(): void {
+    this.tireDepth = 0;
+    this.tireHeard *= TIRE_HEARD_KEEP;
     const lateral = this.hit.lateral;
     if (!Number.isFinite(lateral)) {
       this.wallImpact = 0;
@@ -1318,20 +1327,26 @@ export class Vehicle {
     // scratch 指向走廊内侧。Course.sample 中 lateral > 0 为右侧,故右墙向内为 (-right)。
     const outward = wall;
     scratch.set(this.hit.tangentZ * outward, 0, -this.hit.tangentX * outward);
-    const overshoot = Math.min(1.5, overshootRaw);
+    this.wallSoft = wall > 0 ? this.hit.softRight : this.hit.softLeft;
+    // 轮胎墙先让车陷进去一截,头尾的楔形薄,让得也少。
+    const give = this.wallSoft ? TIRE_WALL.travel * this.hit.tires : 0;
+    this.tireDepth = Math.min(give, overshootRaw);
+    const overshoot = Math.min(1.5, overshootRaw - this.tireDepth);
 
     const s = this.state;
-    this.position.addScaledVector(scratch, overshoot);
-    this.physics.setTransform(
-      this.body,
-      this.position.x,
-      this.position.y,
-      this.position.z,
-      s.qx,
-      s.qy,
-      s.qz,
-      s.qw,
-    );
+    if (overshoot > 0) {
+      this.position.addScaledVector(scratch, overshoot);
+      this.physics.setTransform(
+        this.body,
+        this.position.x,
+        this.position.y,
+        this.position.z,
+        s.qx,
+        s.qy,
+        s.qz,
+        s.qw,
+      );
+    }
 
     // 走到这里位置已经被推回墙面 = 确实在接触。切向速度在「贴着滑」和「撞进去」
     // 两种情况下都要报,所以放在下面那个法向提前返回**之前**;墙沿赛道条带外缘
@@ -1340,20 +1355,26 @@ export class Vehicle {
       this.velocity.x * this.hit.tangentX + this.velocity.z * this.hit.tangentZ,
     );
 
+    // 陷在胎里还没压到底:胎慢慢顶住车,不是一下子撞停。
+    const sinking = this.tireDepth > 0 && overshoot === 0;
     const inwardSpeed = this.velocity.dot(scratch);
-    if (inwardSpeed >= 0) {
+    if (inwardSpeed >= (sinking ? this.tirePush() : 0)) {
       // 贴着墙平行滑行:没有撞击,但刮擦还在继续,所以只清法向不清切向。
       this.wallImpact = 0;
       this.wallNormalSpeed = 0;
       return;
     }
 
-    this.wallSoft = wall > 0 ? this.hit.softRight : this.hit.softLeft;
     // 墙在走廊内侧方向 `scratch` 的反面。
     this.wallFromForward = -scratch.dot(chassisForward);
     this.wallFromLeft = -scratch.dot(chassisLeft);
     const speed = this.velocity.length() || 1;
-    const closing = this.hitWall(scratch.x, scratch.z);
+    let closing = this.hitWall(scratch.x, scratch.z, sinking ? this.tireDepth : -1);
+    if (this.wallSoft) {
+      const again = closing > this.tireHeard + 1;
+      this.tireHeard = Math.max(this.tireHeard, closing);
+      if (!again) closing = 0;
+    }
 
     this.field.sample(this.position.x, this.position.z, this.hit);
     this.lateral = this.hit.lateral;
@@ -1390,8 +1411,10 @@ export class Vehicle {
    *
    * 返回折算成「整车正撞」的闭合速度(m/s):车角斜着擦上去时,只有一部分质量顶在墙上,
    * 其余的动能变成转动,钣金吃到的没有那么多。损伤和撞击声都看它。
+   *
+   * `sunk` 不是负数时,车正陷在轮胎里这么深(米):只给这一步的顶力,不一下子停住。
    */
-  private hitWall(nx: number, nz: number): number {
+  private hitWall(nx: number, nz: number, sunk: number): number {
     const s = this.state;
     const mass = this.appliedMass;
     const inertia = (mass / 12) * (CAR.bodyWidth ** 2 + CAR.bodyLength ** 2);
@@ -1416,7 +1439,8 @@ export class Vehicle {
     // 绕 Y 转的刚体,点 r 的速度是 v + ω × r = v + ω(r_z, −r_x)。
     const armN = rz * nx - rx * nz;
     const intoWall = -(this.velocity.x * nx + this.velocity.z * nz + s.wy * armN);
-    if (intoWall <= 0) {
+    const leave = sunk < 0 ? 0 : this.tirePush();
+    if (intoWall <= -leave) {
       return 0;
     }
 
@@ -1432,7 +1456,10 @@ export class Vehicle {
         lerp(1, WALL_HIT.slideKeep, Math.min(1, Math.abs(this.velocity.x * nz - this.velocity.z * nx) / WALL_HIT.slideSpeed));
 
     const inverseN = 1 / mass + (armN * armN) / inertia;
-    const push = ((1 + restitution) * intoWall) / inverseN;
+    const push =
+      sunk < 0
+        ? ((1 + restitution) * intoWall) / inverseN
+        : Math.min((intoWall + leave) / inverseN, mass * (TIRE_WALL.stiffness * sunk * (1 + (sunk / TIRE_WALL.packed) ** 2) + TIRE_WALL.damping * Math.max(0, intoWall)) * FIXED_DT);
     let wy = s.wy + (push * armN) / inertia;
     this.velocity.x += (push / mass) * nx;
     this.velocity.z += (push / mass) * nz;
@@ -1453,7 +1480,12 @@ export class Vehicle {
 
     s.wy = wy;
     this.jolt((push * nx + drag * tx) / mass, (push * nz + drag * tz) / mass, 1);
-    return intoWall / Math.sqrt(inverseN * mass);
+    return Math.max(0, intoWall) / Math.sqrt(inverseN * mass);
+  }
+
+  /** 压扁的胎此刻最多把车往外推多快(m/s)。 */
+  private tirePush(): number {
+    return (TIRE_WALL.rebound * this.tireDepth) / (TIRE_WALL.travel * TIRE_WALL.depth);
   }
 }
 
@@ -1478,6 +1510,9 @@ function clampRate(now: number, add: number): number {
   const limit = Math.max(Math.abs(now), IMPACT_TILT.pitchMax);
   return clamp(now + add, -limit, limit);
 }
+
+/** 撞轮胎的动静每一步忘掉一点:约 0.3 秒之后再撞才算新的一下。 */
+const TIRE_HEARD_KEEP = Math.exp(-FIXED_DT / 0.3);
 
 /** 撞墙接触点在车身坐标里的位置(米)。每帧路径上,复用。 */
 const wallContact = { forward: 0, left: 0 };

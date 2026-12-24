@@ -32,6 +32,8 @@ export interface SoundScene {
   readonly lapFraction: number;
   readonly pit: { readonly phase: string };
   readonly cameraPreset: string;
+  /** 正在演赛前扫格或领奖台。 */
+  readonly showing: string | null;
   /** 雨有多大(0 不下)、画面上的钟(秒)。 */
   readonly rainfall: number;
   readonly seconds: number;
@@ -82,7 +84,7 @@ export class AudioDirector {
     rpm: 0, gear: 0, throttle: 0, fuel: 1, brakeHeat: 0, tyreWear: 0, damage: 0, inPit: false, pitPhase: 'idle', laps: 0, best: false, countdown: 0,
   };
 
-  constructor(rng: Rng, crowdSources: readonly CrowdSource[] = [], options: { readonly night: boolean; readonly base: string; readonly place: number }) {
+  constructor(rng: Rng, crowdSources: readonly CrowdSource[] = [], options: { readonly night: boolean; readonly base: string; readonly place: number; readonly lineup?: readonly number[] }) {
     this.bus = new AudioBus();
     this.engine = new EngineSound(this.bus, rng.fork());
     this.wind = new WindNoise(this.bus, rng.fork());
@@ -97,10 +99,12 @@ export class AudioDirector {
     this.dice = rng.fork();
     const samples = new Samples(this.bus.context, options.base);
     void this.crowd.useRecordings(samples);
+    void this.engine.useRecordings(samples, this.bus.context);
+    void this.rivals.useRecordings(samples, this.bus.context);
     const clips = prepareVoices(samples);
     this.voice = new RecordedVoice(this.bus.context, this.bus.master, samples, clips, -RACE_CALL.pan);
     this.partner = new RecordedVoice(this.bus.context, this.bus.master, samples, clips, RACE_CALL.pan);
-    this.commentator = new Commentator(this.voice, this.dice, options.night, this.partner, options.place);
+    this.commentator = new Commentator(this.voice, this.dice, options.night, this.partner, options.place, options.lineup);
     this.cabin = new CabinSound(this.bus);
     this.rewindSound = new RewindSound(this.bus, rng.fork());
     this.rain = new RainSound(this.bus, rng.fork());
@@ -235,7 +239,7 @@ export class AudioDirector {
     r.pitPhase = scene.pit.phase;
     r.laps = laps;
     r.best = scene.race?.isNewBestLap ?? false;
-    r.countdown = scene.session?.phase === 'countdown' ? scene.session.countdown : 0;
+    r.countdown = scene.showing === null && scene.session?.phase === 'countdown' ? scene.session.countdown : 0;
     this.cabin.setInside(scene.cameraPreset === 'cockpit');
     if (this.stale) this.alerts.sync(r);
     else this.alerts.update(r, FIXED_DT);
@@ -246,6 +250,13 @@ export class AudioDirector {
   welcome(): void {
     if (this.commentaryOn) this.commentator.welcome();
     this.arrivedAt = this.bus.context.currentTime;
+  }
+
+  /** 切到领奖台。`order`:按名次排的 id。 */
+  podium(order: readonly string[]): void {
+    this.crowd.react('cheer', 1, 0.3);
+    const [first] = order;
+    if (this.commentaryOn) this.commentator.podium(first === undefined || first === 'player' ? -1 : Number(first.slice(5)));
   }
 
   /** 飞的那几秒主循环还没转,每画一帧调一次,解说才能接着往下说。 */

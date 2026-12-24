@@ -10,7 +10,11 @@
  *
  * **`targetLapTime` 的数据来源(2026-12 第二次改)**:252 马力的 Alpine A110 在霍根海姆
  * GP 赛道(4.574 km)的圈速 2:01.9(sport auto 2019 年 4 月的对比测试,经 fastestlaps.com
- * 转录),即 26.65 秒/公里,乘赛道实际长度。
+ * 转录),即 26.65 秒/公里。
+ *
+ * **五条加起来**等于这个配速 × 总长(15.765 公里);每条各分多少按实测:同一个水平的 AI(难度 1.1)
+ * 带着各场自己的天气跑飞驰圈,用时 × 1.051。只按长度分的话弯多的、湿的赛道达不到,直道多的随便破。
+ * 2026-12 之前的数是按另一条赛道的长度算的(少走了一次 `fork()`),Aso 差了 8 秒。
  *
  * 原来用的是同一台车在纽北的 23.19 秒/公里。纽北是二十公里的高速弯,而赛道生成器重做之后
  * 有了发卡弯和减速弯(第一百一十六节),形状接近霍根海姆这种专用赛车场,纽北配速有几条
@@ -42,11 +46,11 @@ export interface CuratedTrack {
 }
 
 export const CURATED_TRACKS: readonly CuratedTrack[] = [
-  { seed: 110, name: 'Hohenwald Ring', place: 'Black Forest', country: 'Germany', flag: 'de', terrain: 'Highland', theme: '高原岩地', targetLapTime: 86.36 },
-  { seed: 107, name: 'Glen Cairn', place: 'Cairngorms', country: 'Scotland', flag: 'sct', terrain: 'Highland', theme: '高原岩地', targetLapTime: 85.97 },
-  { seed: 135, name: 'Atlas Circuit', place: 'High Atlas', country: 'Morocco', flag: 'ma', terrain: 'Desert', theme: '荒漠', targetLapTime: 84.16 },
-  { seed: 325, name: 'Mojave Speedway', place: 'Mojave Desert', country: 'United States', flag: 'us', terrain: 'Desert', theme: '荒漠', targetLapTime: 86.23 },
-  { seed: 154, name: 'Aso Caldera', place: 'Kyushu', country: 'Japan', flag: 'jp', terrain: 'Volcano', theme: '火山', targetLapTime: 90.02 },
+  { seed: 110, name: 'Hohenwald Ring', place: 'Black Forest', country: 'Germany', flag: 'de', terrain: 'Highland', theme: '高原岩地', targetLapTime: 85.62 },
+  { seed: 107, name: 'Glen Cairn', place: 'Cairngorms', country: 'Scotland', flag: 'sct', terrain: 'Highland', theme: '高原岩地', targetLapTime: 86.04 },
+  { seed: 135, name: 'Atlas Circuit', place: 'High Atlas', country: 'Morocco', flag: 'ma', terrain: 'Desert', theme: '荒漠', targetLapTime: 83.97 },
+  { seed: 325, name: 'Mojave Speedway', place: 'Mojave Desert', country: 'United States', flag: 'us', terrain: 'Desert', theme: '荒漠', targetLapTime: 82.64 },
+  { seed: 154, name: 'Aso Caldera', place: 'Kyushu', country: 'Japan', flag: 'jp', terrain: 'Volcano', theme: '火山', targetLapTime: 81.87 },
 ];
 
 export function getCuratedTrack(seed: number): CuratedTrack | null {

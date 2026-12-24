@@ -11,5 +11,6 @@
 | `ash-*` | https://polyhaven.com/a/tree_small_02 |
 | `olive-*` | https://polyhaven.com/a/island_tree_01 |
 | `grass-*` | https://polyhaven.com/a/grass_medium_01 、 https://polyhaven.com/a/grass_medium_02 |
+| `undergrowth-*` | https://polyhaven.com/a/fern_02 、 https://polyhaven.com/a/nettle_plant 、 https://polyhaven.com/a/shrub_02 、 https://polyhaven.com/a/shrub_03 、 https://polyhaven.com/a/shrub_04 |
 
 `trees.json`:每张卡片立在哪、对应图集里哪一格。加载失败时退回程序化的树和草。

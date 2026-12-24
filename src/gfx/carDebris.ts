@@ -1,8 +1,8 @@
 import {
   BackSide,
-  BufferAttribute,
-  BufferGeometry,
+  type BufferGeometry,
   Color,
+  DoubleSide,
   DynamicDrawUsage,
   Group,
   InstancedMesh,
@@ -10,6 +10,7 @@ import {
   Mesh,
   MeshStandardMaterial,
   type Object3D,
+  PlaneGeometry,
   Quaternion,
   Vector3,
 } from 'three';
@@ -50,14 +51,39 @@ const matrix = new Matrix4();
 const size = new Vector3();
 const tint = new Color();
 
+/** 一小片翘起来的薄板。轮廓在像素里啃出来,每片不一样;背面是底漆。 */
+function chipMaterial(): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ roughness: 0.42, metalness: 0.15, side: DoubleSide });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vChip;\nflat varying float vKind;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvChip = position.xz;\nvKind = fract(float(gl_InstanceID) * 0.6180339);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vChip;\nflat varying float vKind;')
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+        // 六条边各自离中心远近不一,围成一块碎片。
+        float out6 = -1.0;
+        for (int k = 0; k < 6; k++) {
+          float h = fract(sin(float(k) * 12.9898 + vKind * 78.233) * 43758.5453);
+          float a = (float(k) + 0.8 * h) * 1.0471976;
+          out6 = max(out6, dot(vChip, vec2(cos(a), sin(a))) - (0.16 + 0.32 * fract(h * 7.7)));
+        }
+        if (out6 > 0.0) discard;
+        if (!gl_FrontFacing) diffuseColor.rgb = mix(vec3(0.16), diffuseColor.rgb, 0.12);`,
+      );
+  };
+  material.customProgramCacheKey = () => 'car-chips';
+  return material;
+}
+
 function chipGeometry(): BufferGeometry {
-  // 一片不规则的薄楔子,八个面,翻滚的时候会闪。
-  const g = new BufferGeometry();
-  const p = [
-    [-0.5, 0, -0.32], [0.42, 0.05, -0.5], [0.55, 0, 0.28], [-0.2, -0.04, 0.5], [0.02, 0.16, 0.02], [0.05, -0.1, -0.02],
-  ] as const;
-  const faces = [0, 4, 1, 1, 4, 2, 2, 4, 3, 3, 4, 0, 1, 5, 0, 2, 5, 1, 3, 5, 2, 0, 5, 3];
-  g.setAttribute('position', new BufferAttribute(new Float32Array(faces.flatMap((i) => [...(p[i] as readonly number[])])), 3));
+  const g = new PlaneGeometry(1, 1, 3, 3);
+  g.rotateX(-Math.PI / 2);
+  const p = g.getAttribute('position');
+  // 卷起一点,翻滚的时候高光才会一闪一闪。
+  for (let i = 0; i < p.count; i++) p.setY(i, 0.35 * (p.getX(i) + 0.4 * p.getZ(i)) ** 2);
   g.computeVertexNormals();
   return g;
 }
@@ -80,7 +106,7 @@ export class CarDebris {
 
   /** @param history 掉下来的零件记多少步的轨迹,倒带用。0 = 不记。 */
   constructor(private readonly field: GroundQuery, private readonly history = 0) {
-    this.chips = new InstancedMesh(chipGeometry(), new MeshStandardMaterial({ roughness: 0.45, metalness: 0.15 }), DEBRIS.chips);
+    this.chips = new InstancedMesh(chipGeometry(), chipMaterial(), DEBRIS.chips);
     this.chips.instanceMatrix.setUsage(DynamicDrawUsage);
     this.chips.frustumCulled = false;
     this.chips.castShadow = false;

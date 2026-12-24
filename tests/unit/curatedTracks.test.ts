@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { Rng } from '../../src/core/rng';
+import { generateTrack } from '../../src/game/trackLayout';
 import { CURATED_TRACKS, getCuratedTrack } from '../../src/game/curatedTracks';
 
 describe('精选赛道列表', () => {
@@ -28,5 +30,19 @@ describe('精选赛道列表', () => {
     }
     expect(getCuratedTrack(first.seed)).toEqual(first);
     expect(getCuratedTrack(-1)).toBeNull();
+  });
+
+  it('目标时间加起来是 A110 在霍根海姆的配速乘真正的赛道长度', () => {
+    let metres = 0;
+    let seconds = 0;
+    for (const track of CURATED_TRACKS) {
+      const rng = new Rng(track.seed);
+      // 和 `Stage` 一样先走两步,才是玩家开的那条。
+      rng.fork();
+      rng.fork();
+      metres += generateTrack(rng.fork()).totalLength;
+      seconds += track.targetLapTime;
+    }
+    expect((seconds / metres) * 1000).toBeCloseTo(26.65, 1);
   });
 });

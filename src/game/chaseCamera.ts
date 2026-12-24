@@ -79,6 +79,7 @@ export class ChaseCamera {
     this.computeDesired(vehicle);
     this.position.copy(desired);
     this.look.copy(lookTarget);
+    this.keepInside(vehicle);
     this.fov = CAMERA.fovBase;
     this.roll = 0;
     this.savePrevious();
@@ -91,6 +92,7 @@ export class ChaseCamera {
 
     this.position.lerp(desired, 1 - Math.exp(-CAMERA.positionLambda * dt));
     this.look.lerp(lookTarget, 1 - Math.exp(-CAMERA.lookLambda * dt));
+    this.keepInside(vehicle);
 
     // 不许钻进地里。
     this.field.sample(this.position.x, this.position.z, this.hit);
@@ -144,6 +146,34 @@ export class ChaseCamera {
     this.prevLook.copy(this.look);
     this.prevFov = this.fov;
     this.prevRoll = this.roll;
+  }
+
+  /**
+   * 镜头不许跑到护墙外面去,那儿隔着铁丝网看不清自己的车。沿着镜头到车的连线往回收,
+   * 收得越近抬得越高,屁股顶着墙的时候也看得见车顶前面的路。
+   */
+  private keepInside(vehicle: Vehicle): void {
+    if (!this.outside(this.position.x, this.position.z)) return;
+    // 车自己都在墙外(冲出去、被弹飞):没有里面可回。
+    if (this.outside(vehicle.position.x, vehicle.position.z)) return;
+    const dx = this.position.x - vehicle.position.x;
+    const dz = this.position.z - vehicle.position.z;
+    let inside = 0;
+    let out = 1;
+    for (let i = 0; i < CAMERA.wallSteps; i++) {
+      const middle = (inside + out) / 2;
+      if (this.outside(vehicle.position.x + dx * middle, vehicle.position.z + dz * middle)) out = middle;
+      else inside = middle;
+    }
+    this.position.x = vehicle.position.x + dx * inside;
+    this.position.z = vehicle.position.z + dz * inside;
+    this.position.y += (1 - inside) * CAMERA.wallLift;
+  }
+
+  private outside(x: number, z: number): boolean {
+    this.field.sample(x, z, this.hit);
+    const { lateral, wallLeft, wallRight } = this.hit;
+    return lateral < wallLeft + CAMERA.wallGap || lateral > wallRight - CAMERA.wallGap;
   }
 
   private computeDesired(vehicle: Vehicle): void {

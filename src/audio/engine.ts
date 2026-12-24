@@ -3,7 +3,9 @@ import { clamp, lerp } from '../core/mathx';
 import type { Rng } from '../core/rng';
 import { ENGINE_SOUND, GEARBOX } from '../game/tuning';
 import type { AudioBus } from './context';
+import { ENGINE_LOOPS, findMark, mixEngine } from './enginePlan';
 import { createNoiseBuffer } from './noise';
+import type { Samples } from './samples';
 import { renderEngineLoop, renderExhaustResponse } from './synth';
 
 /**
@@ -27,6 +29,11 @@ import { renderEngineLoop, renderExhaustResponse } from './synth';
  * 极速时轮速是钳死的,转速一个数都不动,人类听到的是「就一个声音不会变了」。真车这时
  * 是电子限速器在收放油门,所以 `limit` 让负荷来回游走、转速轻轻晃。平时音高严格等于
  * 真实转速,只有音量带一点起伏 —— 路面、风、燃烧没有一样是恒定的。
+ *
+ * ## 实录
+ *
+ * `useRecordings()` 下好真车录音之后,声源换成十几圈实录(分工见 `enginePlan.ts`),上面那两段合成的停掉;
+ * 起步、换挡、限速器这些全都照旧。下载失败就一直用合成的。
  */
 export class EngineSound {
   private readonly onLoad: AudioBufferSourceNode;
@@ -41,6 +48,12 @@ export class EngineSound {
   private readonly intake: AudioBufferSourceNode;
   private readonly intakeFilter: BiquadFilterNode;
   private readonly intakeGain: GainNode;
+  /** 实录的十几圈,和 `ENGINE_LOOPS` 同序。空的 = 还在用合成的。 */
+  private tape: { readonly source: AudioBufferSourceNode; readonly gain: GainNode }[] = [];
+  private readonly mix = new Float32Array(ENGINE_LOOPS.length);
+  private readonly tone: BiquadFilterNode;
+  private shownRpm: number = GEARBOX.idleRpm;
+  private gone = false;
   /** 上一帧的挡位,用来抓「换挡了」这个瞬间。−1 = 还没收到过。 */
   private lastGear = -1;
   /** 换挡断油持续到的绝对时间(`context.currentTime` 同一时基),没在换挡就是 0。 */
@@ -82,6 +95,11 @@ export class EngineSound {
     this.body.connect(this.gain);
     this.flutter = context.createGain();
     this.gain.connect(this.flutter);
+    this.tone = context.createBiquadFilter();
+    this.tone.type = 'lowpass';
+    this.tone.frequency.value = ENGINE_SOUND.tapeCutoffCoast;
+    this.tone.Q.value = 0.5;
+    this.tone.connect(this.gain);
     this.flutter.connect(bus.master);
     this.onLoad.start();
     this.offLoad.start();
@@ -99,6 +117,31 @@ export class EngineSound {
     this.intakeFilter.connect(this.intakeGain);
     this.intakeGain.connect(bus.master);
     this.intake.start();
+  }
+
+  /** 换成真车录音。拿不到就什么都不变。 */
+  async useRecordings(samples: Samples, context: AudioContext): Promise<void> {
+    const sheet = await samples.load('engine');
+    if (sheet === null || this.gone) return;
+    const loops = cutEngine(context, sheet);
+    // 同一刻起播、各按转速变速,点火才一直对齐。
+    const when = context.currentTime + 0.05;
+    this.tape = loops.map((buffer, i) => {
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.playbackRate.value = this.shownRpm / (ENGINE_LOOPS[i]?.rpm ?? this.shownRpm);
+      const gain = context.createGain();
+      gain.gain.value = 0;
+      source.connect(gain);
+      gain.connect(this.tone);
+      source.start(when);
+      return { source, gain };
+    });
+    for (const source of [this.onLoad, this.offLoad]) {
+      source.stop();
+      source.disconnect();
+    }
   }
 
   /**
@@ -131,15 +174,29 @@ export class EngineSound {
     const rpm =
       lerp(GEARBOX.idleRpm, GEARBOX.redlineRpm, revs) *
       (1 + this.driftSlow * E.limiterDrift * limit);
+    const taped = this.tape.length > 0;
     const level =
-      lerp(E.idleGain, E.maxGain, revs) * lerp(E.coastGain, 1, load) * (cut ? E.shiftCutGain : 1);
+      (taped
+        ? lerp(E.tapeIdle, E.tapeMax, Math.sqrt(revs)) * lerp(E.tapeCoast, 1, load)
+        : lerp(E.idleGain, E.maxGain, revs) * lerp(E.coastGain, 1, load)) * (cut ? E.shiftCutGain : 1);
 
     const rpmTau = slipping ? E.clutchSmoothing : E.rpmSmoothing;
-    const speed = rpm / E.baseRpm;
-    this.onLoad.playbackRate.setTargetAtTime(speed, now, rpmTau);
-    this.offLoad.playbackRate.setTargetAtTime(speed, now, rpmTau);
-    this.onGain.gain.setTargetAtTime(load, now, E.loadSmoothing);
-    this.offGain.gain.setTargetAtTime(1 - load, now, E.loadSmoothing);
+    this.shownRpm = rpm;
+    if (taped) {
+      mixEngine(rpm, load, this.mix);
+      for (let i = 0; i < this.tape.length; i++) {
+        const { source, gain } = this.tape[i] as (typeof this.tape)[number];
+        source.playbackRate.setTargetAtTime(rpm / (ENGINE_LOOPS[i]?.rpm ?? rpm), now, rpmTau);
+        gain.gain.setTargetAtTime(this.mix[i] as number, now, E.loadSmoothing);
+      }
+      this.tone.frequency.setTargetAtTime(lerp(E.tapeCutoffCoast, E.tapeCutoffLoad, load), now, E.loadSmoothing);
+    } else {
+      const speed = rpm / E.baseRpm;
+      this.onLoad.playbackRate.setTargetAtTime(speed, now, rpmTau);
+      this.offLoad.playbackRate.setTargetAtTime(speed, now, rpmTau);
+      this.onGain.gain.setTargetAtTime(load, now, E.loadSmoothing);
+      this.offGain.gain.setTargetAtTime(1 - load, now, E.loadSmoothing);
+    }
     this.filter.frequency.setTargetAtTime(
       lerp(E.cutoffIdle, lerp(E.cutoffCoast, E.cutoffLoad, load), 0.25 + 0.75 * revs),
       now,
@@ -152,11 +209,17 @@ export class EngineSound {
       now,
       E.rpmSmoothing,
     );
-    this.intakeGain.gain.setTargetAtTime(E.intakeGain * load * revs, now, E.loadSmoothing);
+    this.intakeGain.gain.setTargetAtTime(E.intakeGain * (taped ? E.tapeIntake : 1) * load * revs, now, E.loadSmoothing);
   }
 
   dispose(): void {
-    for (const source of [this.onLoad, this.offLoad, this.intake]) {
+    this.gone = true;
+    for (const { source, gain } of this.tape) {
+      source.stop();
+      source.disconnect();
+      gain.disconnect();
+    }
+    for (const source of this.tape.length > 0 ? [this.intake] : [this.onLoad, this.offLoad, this.intake]) {
       source.stop();
       source.disconnect();
     }
@@ -164,6 +227,7 @@ export class EngineSound {
       this.onGain,
       this.offGain,
       this.filter,
+      this.tone,
       this.body,
       this.gain,
       this.flutter,
@@ -173,6 +237,16 @@ export class EngineSound {
       node.disconnect();
     }
   }
+}
+
+/** 把一整张录音按 `ENGINE_LOOPS` 切开。 */
+export function cutEngine(context: AudioContext, sheet: AudioBuffer): AudioBuffer[] {
+  const data = sheet.getChannelData(0);
+  const mark = findMark(data, sheet.sampleRate);
+  return ENGINE_LOOPS.map(({ start, length }) => {
+    const from = mark + Math.round(start * sheet.sampleRate);
+    return toBuffer(context, data.slice(from, from + Math.round(length * sheet.sampleRate)), sheet.sampleRate);
+  });
 }
 
 /** 一阶随机游走,均方根恒为约 0.5,时间常数 `tau` 秒。 */

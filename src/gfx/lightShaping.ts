@@ -67,6 +67,16 @@ ShaderChunk.fog_fragment = ShaderChunk.fog_fragment.replace(
 `,
 );
 
+/*
+ * 算坏了的像素(NaN)就地清成黑。画面上只是一个小黑点;混进车身倒影的话,滤波会把它抹到每一个像素,
+ * 整辆车就成了黑影 —— 线上出过一次(夜赛),平地场景也有。
+ */
+ShaderChunk.dithering_fragment += /* glsl */ `
+#ifdef STANDARD
+  if ( any( isnan( gl_FragColor.rgb ) ) || ! ( dot( gl_FragColor.rgb, vec3( 1.0 ) ) >= 0.0 ) ) gl_FragColor.rgb = vec3( 0.0 );
+#endif
+`;
+
 // 用类型化数组:three 克隆材质的 uniform 时普通数组和向量会被复制,这个按引用留着。
 for (const lib of [ShaderLib.standard, ShaderLib.physical]) {
   Object.assign(lib.uniforms, { carGround: { value: carGround }, sunHaze: { value: sunHaze } });

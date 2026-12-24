@@ -1,8 +1,9 @@
 import {
   DataTexture,
   LinearMipmapLinearFilter,
+  BackSide,
   type MeshPhysicalMaterial,
-  type MeshStandardMaterial,
+  MeshStandardMaterial,
   RepeatWrapping,
   SRGBColorSpace,
   Vector2,
@@ -108,6 +109,16 @@ export function addScuffs(material: MeshStandardMaterial): void {
         float chip = smoothstep(0.72, 0.75, edge + 0.22 * (scuffNoise(vRest * 70.0) - 0.5)) * smoothstep(0.3, 0.6, scuff) * smoothstep(0.42, 0.6, swath);
         primer = max(primer, chip);
         bare = max(bare, chip * step(0.5, scuffNoise(vRest * 31.0 + 9.0)));
+        /*
+         * 起皮:漆跟着铝板一起弯,弯过了就整片崩掉。边是脆的、一角一角的,外圈一道灰底漆,
+         * 里面是铝。凹坑外围还有零星的小崩点。
+         */
+        float flake = scuffNoise(vRest * vec3(7.0, 9.0, 6.0) + 21.0) * 0.5 + scuffFacet(vRest * 24.0 + 5.0) * 0.32 + scuffFacet(vRest * 61.0) * 0.18;
+        float hold = mix(0.86, 0.565, smoothstep(0.12, 0.75, scuff));
+        float soft = max(fwidth(flake), 0.002);
+        float flaked = smoothstep(hold, hold + soft, flake) * step(0.12, scuff);
+        primer = max(primer, flaked);
+        bare = max(bare, smoothstep(hold + 0.028, hold + 0.028 + soft, flake) * step(0.12, scuff));
         // 蹭上来的水泥灰和轮胎黑。
         float grime = smoothstep(0.45, 0.8, scuffNoise(along * vec3(6.0, 12.0, 2.2) + 11.0)) * smoothstep(0.15, 0.7, scuff);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.72 + 0.07, haze * 0.7);
@@ -166,6 +177,18 @@ export interface GlassDamage {
  */
 export function addGlassCracks(material: MeshPhysicalMaterial): GlassDamage {
   const damage: GlassDamage = { cracks: new Vector4(), at: new Vector2() };
+  drawCracks(material, damage, false);
+  return damage;
+}
+
+/** 从车里看同一套裂纹:外面那层玻璃只有朝外的一面,坐在车里看不见。没裂的地方什么都不画。 */
+export function insideCracks(damage: GlassDamage): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: BackSide });
+  drawCracks(material, damage, true);
+  return material;
+}
+
+function drawCracks(material: MeshStandardMaterial, damage: GlassDamage, inside: boolean): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uCracks'] = { value: damage.cracks };
     shader.uniforms['uCrackAt'] = { value: damage.at };
@@ -198,14 +221,15 @@ export function addGlassCracks(material: MeshPhysicalMaterial): GlassDamage {
             vec2 q = vec2(vPane.x - where, vPane.z - (ahead ? 0.72 : -1.05));
             if (k > 0.0) crack = web(q, k);
           }
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.66), crack);
-          diffuseColor.a = mix(diffuseColor.a, 0.92, crack);
-        }`,
+          ${inside ? 'diffuseColor = vec4(0.62, 0.66, 0.66, crack * 0.85);' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.66), crack);\n          diffuseColor.a = mix(diffuseColor.a, 0.92, crack);'}
+        }
+        ${inside ? 'if (crack < 0.01) discard;' : ''}`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.7, crack);');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.7, crack);')
+      // 裂纹是透光的,朝哪边都接得到天光,不能按「背光的内侧」算成黑的。
+      .replace('#include <normal_fragment_maps>', inside ? '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);' : '#include <normal_fragment_maps>');
   };
-  material.customProgramCacheKey = () => 'car-glass-cracks';
-  return damage;
+  material.customProgramCacheKey = () => (inside ? 'car-glass-cracks-inside' : 'car-glass-cracks');
 }
 
 const CRACK_GLSL = /* glsl */ `

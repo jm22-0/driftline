@@ -7,15 +7,19 @@ import type { Palette } from '../gfx/palette';
 import { normalize01 } from '../core/mathx';
 import type { GroundQuery } from './groundQuery';
 import { Physics } from './physics';
+import { readTrace } from './lapTrace';
 import { Race } from './race';
 import { gridPose } from './startGrid';
 import type { TrackLayout } from './trackLayout';
-import { CRAFT, GHOST, RACE_FORMAT, REFERENCE_TOP_SPEED } from './tuning';
+import { CAR, CRAFT, GHOST, RACE_FORMAT, REFERENCE_TOP_SPEED } from './tuning';
 import { rollAt } from './wheelView';
 import { Vehicle } from './vehicle';
 
 /**
  * 幽灵回放(M4)。
+ *
+ * **新纪录存的是轨迹**(`lapTrace.ts`),照着走就行。下面说的「只存输入、靠重算」是以前存下来的
+ * 老纪录和测试接口走的路:从静止、独自一辆车开出来的输入才对得上。
  *
  * **不存轨迹,只存输入。** 玩家最佳圈的 `InputRecorder` 输出原样喂给一辆
  * 独立的 `Vehicle`,靠同一个 seed、同一套物理重新算出整圈 —— 见
@@ -35,6 +39,8 @@ import { Vehicle } from './vehicle';
  * 的原因之一(见 physics.ts 类注释)。
  */
 export class Ghost {
+  /** 赛后领奖的时候收起来。 */
+  hidden = false;
   readonly craft: Craft;
 
   private readonly physics: Physics;
@@ -47,6 +53,10 @@ export class Ghost {
 
   private recording: RecordedInput | null = null;
   private active = false;
+  private trace: Float32Array | null = null;
+  /** 轨迹放到第几步。 */
+  private step = 0;
+  private rolled = 0;
 
   constructor(field: GroundQuery, layout: TrackLayout, rng: Rng, palette: Palette) {
     this.layout = layout;
@@ -64,7 +74,7 @@ export class Ghost {
 
   /** 是否已经有可回放的录制。没有录制时 `update`/`present` 都是空操作。 */
   get hasRecording(): boolean {
-    return this.recording !== null;
+    return this.recording !== null || this.trace !== null;
   }
 
   /**
@@ -73,8 +83,17 @@ export class Ghost {
    */
   loadRecording(data: Int8Array | null): void {
     this.recording = data === null ? null : new RecordedInput(data);
+    this.trace = null;
     this.active = this.recording !== null;
-    this.craft.group.visible = this.active;
+    this.craft.group.visible = this.active && !this.hidden;
+  }
+
+  /** 装载一圈轨迹(`LapTrace.toArray()`)。 */
+  loadTrace(data: Float32Array): void {
+    this.recording = null;
+    this.trace = data;
+    this.active = true;
+    this.craft.group.visible = !this.hidden;
   }
 
   /**
@@ -83,6 +102,12 @@ export class Ghost {
    * 幽灵按自己的节奏无限循环。
    */
   restartLap(): void {
+    this.step = 0;
+    this.rolled = 0;
+    if (this.trace !== null) {
+      readTrace(this.trace, 0, this.prevPosition, this.prevOrientation);
+      return;
+    }
     this.recording?.rewind();
     // `Vehicle.reset()` 不清车况。不清的话幽灵撞过一次,损伤一圈圈叠下去,
     // 带着跑偏和掉动力重放同一段输入,越跑越歪。
@@ -97,21 +122,29 @@ export class Ghost {
 
   /** 把自己的状态交给倒带的磁带。 */
   recordOn(tape: StateTape): void {
-    tape.add(this, ['craft', 'physics', 'layout', 'body', 'field', 'chassisSpec', 'bestLapTime', 'bestSectorTimes', 'seed', 'rewound']);
+    tape.add(this, ['craft', 'trace', 'physics', 'layout', 'body', 'field', 'chassisSpec', 'bestLapTime', 'bestSectorTimes', 'seed', 'rewound']);
   }
 
   /** 倒带要存的:哪一份录像、放到哪儿。 */
   get cursor(): number {
-    return this.recording?.at ?? 0;
+    return this.trace !== null ? this.step : (this.recording?.at ?? 0);
   }
 
   /** 倒带:自己的车已经由磁带摆好了,录像也退回去。 */
   resumeAt(cursor: number): void {
+    if (this.trace !== null) {
+      this.step = cursor;
+      return;
+    }
     this.recording?.seek(cursor);
     this.vehicle.resume();
   }
 
   update(dt: number): void {
+    if (this.trace !== null) {
+      this.step++;
+      return;
+    }
     if (!this.active || this.recording === null) {
       return;
     }
@@ -126,6 +159,10 @@ export class Ghost {
 
   present(alpha: number): void {
     if (!this.active) {
+      return;
+    }
+    if (this.trace !== null) {
+      this.presentTrace(this.trace, alpha);
       return;
     }
     const position = shownPosition.lerpVectors(this.prevPosition, this.vehicle.position, alpha);
@@ -145,6 +182,25 @@ export class Ghost {
         continue;
       }
       this.craft.setWheel(i, wheel.length, wheel.steered ? this.vehicle.steerAngle : 0, rollAt(wheel, alpha));
+    }
+  }
+
+  private presentTrace(trace: Float32Array, alpha: number): void {
+    const { group } = this.craft;
+    const steer = readTrace(trace, Math.max(0, this.step - 2 + alpha), shownPosition, shownOrientation);
+    // 比玩家先跑完就退场,停在终点线后面反而像坏了。
+    group.visible = steer !== null && !this.hidden;
+    if (steer === null) return;
+    const moved = group.position.distanceTo(shownPosition);
+    // 换圈、倒带时位置是跳过去的,不算轮子滚过的路。
+    if (moved < GHOST.traceJump) this.rolled += moved / CAR.wheelRadius;
+    group.position.copy(shownPosition);
+    group.quaternion.copy(shownOrientation);
+    this.craft.setThrust(CRAFT.thrustSpeedWeight);
+    const wheels = this.vehicle.wheelViews;
+    for (let i = 0; i < wheels.length; i++) {
+      const wheel = wheels[i];
+      if (wheel !== undefined) this.craft.setWheel(i, wheel.length, wheel.steered ? steer : 0, this.rolled);
     }
   }
 }

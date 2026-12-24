@@ -1,4 +1,6 @@
+import { fillStands } from './gfx/fans';
 import { thickenGrass } from './gfx/landscape';
+import { growWoodland } from './gfx/woodland';
 import { LensPass } from './gfx/lens';
 import { LightShafts } from './gfx/lightShafts';
 import { loadPhotoPlants } from './gfx/photoPlants';
@@ -21,6 +23,8 @@ import {
   WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
+import { FIRST_LINEUP, drawLineup, useLineup } from './game/drivers';
+import { decodeTrace } from './game/lapTrace';
 import { decodeGhostInput, loadCockpitView, loadDrivingLine, loadRecord, saveDrivingLine, saveCockpitView, setStorageEnabled } from './game/records';
 import {
   type InputFrame,
@@ -29,7 +33,7 @@ import {
   ScriptedInput,
   createInputFrame,
 } from './core/input';
-import { Loop } from './core/loop';
+import { FIXED_DT, Loop } from './core/loop';
 import { fatalMessage } from './core/fatalMessage';
 import { Captions } from './game/captions';
 import { RewindOverlay } from './game/rewindOverlay';
@@ -37,7 +41,7 @@ import { loadSwitch, saveSwitch } from './core/preferences';
 import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, HUD_TUNING, NIGHT, PERF, POST, RAIN, REFERENCE_TOP_SPEED, REWIND, SKY } from './game/tuning';
+import { AUDIO, CAR, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REWIND, SKY } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -52,6 +56,9 @@ import { type PerfLevel, PerfGovernor } from './core/perfGovernor';
 import { Hud, formatLap } from './game/hud';
 import { Minimap } from './game/hudMap';
 import { loadAero } from './gfx/carAero';
+import { gridShot } from './game/raceShow';
+import { ShowCard } from './game/showCard';
+import { loadFigures } from './gfx/figures';
 import { loadCockpit } from './gfx/cockpit';
 import { MouseLook } from './core/mouseLook';
 import { CAMERA } from './game/tuning';
@@ -131,6 +138,8 @@ const stages: readonly PostStage[] =
 const raysParam = params.get('rt');
 const shadowsParam = params.get('shadows');
 const lensParam = params.get('lens');
+const crowdParam = params.get('crowd');
+const woodsParam = params.get('woods');
 const shaftsParam = params.get('shafts');
 const temporalParam = params.get('taa');
 // 雨由种子定;`?rain=0..1` 硬改,截图用。
@@ -172,7 +181,7 @@ if (handheld && !/iPhone|iPad|Macintosh/.test(navigator.userAgent)) {
   }, { once: true });
 }
 
-let assets: Promise<[Texture | null, void, void, void]> | null = null;
+let assets: Promise<[Texture | null, void, void, void, void]> | null = null;
 
 // 物理引擎的 wasm、贴图、场景,哪一步失败都直接把错误糊到屏幕上,比留一块黑屏好排查。
 (direct ? openDirectly(mount) : openStartScreen(mount)).catch((error: unknown) => {
@@ -244,9 +253,9 @@ function basePixelRatio(): number {
 }
 
 /** 造场景要用的图和模型。换赛道不用重新下载。 */
-function loadAssets(): Promise<[Texture | null, void, void, void]> {
+function loadAssets(): Promise<[Texture | null, void, void, void, void]> {
   const base = import.meta.env.BASE_URL;
-  assets ??= Promise.all([loadSkyPhoto(base), loadPhotoSurfaces(base), loadAero(base), loadPhotoPlants(base)]);
+  assets ??= Promise.all([loadSkyPhoto(base), loadPhotoSurfaces(base), loadAero(base), loadPhotoPlants(base), loadFigures(base)]);
   return assets;
 }
 
@@ -257,7 +266,11 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
   const clouds = rain > 0 && !night ? await loadSkyPhoto(import.meta.env.BASE_URL, 'overcast_soil_puresky') : null;
   const stage = new Stage(rng, courseKind, night, rain);
   stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer));
-  if (wantsRichShadows(renderer)) thickenGrass(stage.scene);
+  if (woodsParam === '1' || (woodsParam !== '0' && wantsRichShadows(renderer))) {
+    thickenGrass(stage.scene);
+    await growWoodland(stage.scene, import.meta.env.BASE_URL);
+  }
+  if (crowdParam === '1' || (crowdParam !== '0' && wantsRichShadows(renderer))) fillStands(stage.scene, stage.course);
   // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
   stage.scene.environment = stage.atmosphere.buildEnvironment(renderer, clouds);
   stage.scene.environmentIntensity = stage.night ? NIGHT.environmentIntensity : clouds !== null ? RAIN.environmentIntensity : SKY.environmentIntensity;
@@ -311,7 +324,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
 
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
-  const world = new World(rng, courseKind, { skipCountdown: testMode, rays: wantsRays(renderer), rewind: rewindWanted }, stage);
+  const world = new World(rng, courseKind, { lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, rays: wantsRays(renderer), rewind: rewindWanted }, stage);
   await boot(container, { seed, rng, renderer, stage, post, world }, null);
 }
 
@@ -356,7 +369,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     };
     await breathe();
     if (!alive()) return discard();
-    const world = new World(rng, courseKind, { skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted }, stage);
+    const world = new World(rng, courseKind, { lineup: drawLineup(new Rng(Date.now())), skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted }, stage);
     await breathe();
     if (!alive()) return discard();
     // 着色器按「画进渲染目标」编译,和后处理链里真正用的那一套才对得上。
@@ -435,6 +448,7 @@ function disposeScene(scene: Scene): void {
 
 async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arrival | null): Promise<void> {
   const { seed, rng, renderer, stage, post, world } = prepared;
+  useLineup(world.lineup);
   if (arrival !== null) container.classList.add('is-arriving');
   if (spawnAtPit !== null) {
     world.spawnAtPit(spawnAtPit);
@@ -449,11 +463,12 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    */
   if (world.ghost !== null) {
     const record = loadRecord(seed);
-    const bytes = record?.ghostInput === undefined ? null : decodeGhostInput(record.ghostInput);
-    if (bytes !== null) {
-      world.ghost.loadRecording(bytes);
-      world.ghost.restartLap();
-    }
+    const trace = record?.ghostTrace === undefined ? null : decodeTrace(record.ghostTrace);
+    // 以前存的纪录只有输入。
+    const bytes = trace !== null || record?.ghostInput === undefined ? null : decodeGhostInput(record.ghostInput);
+    if (trace !== null) world.ghost.loadTrace(trace);
+    if (bytes !== null) world.ghost.loadRecording(bytes);
+    world.ghost.restartLap();
   }
 
   const scripted = new ScriptedInput();
@@ -545,7 +560,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    * `AudioContext` 起不来,建了也是空跑。`rng.fork()` 排在 World 已经
    * 消耗完的那些 fork 之后,不影响赛道/地形/配色的既有随机数序列。
    */
-  const audio = testMode ? null : new AudioDirector(rng.fork(), findCrowdSources(stage.trackMesh), { night: stage.night, base: import.meta.env.BASE_URL, place: seed });
+  const audio = testMode ? null : new AudioDirector(rng.fork(), findCrowdSources(stage.trackMesh), { night: stage.night, base: import.meta.env.BASE_URL, place: seed, lineup: world.lineup });
 
   /*
    * 鼠标自由视角。测试模式不构造——`?test=1` 下不该有任何监听器改动相机,
@@ -604,6 +619,40 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     if (t === 1) easing = null;
   };
 
+  const showCard = new ShowCard(container);
+  const still = createInputFrame();
+  let afterFinish = 0;
+  let shot = -1;
+  /** 镜头是切过去的:上一帧的画面不能再拿来叠。 */
+  const syncShow = (): void => {
+    const now = world.showing === null ? -1 : world.showing === 'podium' ? 9 : gridShot(world.showSeconds);
+    if (now === shot) return;
+    shot = now;
+    // 扫格的最后一段落在车后;第一人称是另一个位置,淡过去。
+    if (now === -1 && world.cameraPreset === 'cockpit') dissolve(renderer.domElement, container);
+    post.forgetFrames();
+    container.classList.toggle('is-show-grid', world.showing === 'grid');
+    container.classList.toggle('is-show-podium', world.showing === 'podium');
+  };
+  const skipShow = (): void => {
+    if (world.showing !== 'grid' || menu?.isOpen === true) return;
+    dissolve(renderer.domElement, container);
+    world.endShow();
+  };
+  /** 比赛结束几秒后切到领奖台。 */
+  const awaitPodium = (dt: number): void => {
+    if (testMode || world.session?.phase !== 'finished') {
+      afterFinish = 0;
+      return;
+    }
+    if (world.showing !== null) return;
+    afterFinish += dt;
+    if (afterFinish < PODIUM.after) return;
+    dissolve(renderer.domElement, container);
+    world.playShow('podium');
+    audio?.podium(world.session.results.map(({ id }) => id));
+  };
+
   const loop = new Loop({
     update: (dt) => {
       // 每个固定步采一次输入:采样频率和物理步长绑死,回放才可能逐帧复现。
@@ -620,7 +669,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         return;
       }
       hudCar.tripMetres += world.vehicle.groundSpeed * dt;
-      audio?.update(world.vehicle, frame, world);
+      audio?.update(world.vehicle, world.showing === 'podium' ? still : frame, world);
+      awaitPodium(dt);
     },
     render: (alpha) => {
       if (governor !== null) {
@@ -631,7 +681,9 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         lastFrameMs = now;
       }
       easeIn();
+      syncShow();
       world.present(alpha);
+      showCard.update(world);
       rewindOverlay?.update(world.rewinding ? world.rewindSeconds : null);
       showCaption();
       if (readout !== null) {
@@ -911,6 +963,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     window.addEventListener('keydown', (event) => {
       // 镜头还在飞:这时按键是「跳过」,不是切机位、开菜单。
       if (arriving) return;
+      if (world.showing === 'grid' && event.code !== 'Escape') {
+        skipShow();
+        return;
+      }
       if (event.code === 'KeyL' && !event.repeat) {
         setLine(!lineOn);
         return;
@@ -930,6 +986,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       if (menu?.isOpen) resume();
       else pause();
     });
+
+    window.addEventListener('pointerdown', skipShow);
 
     window.addEventListener('keyup', (event) => {
       if (event.code === 'KeyR') world.releaseRewind();
@@ -996,6 +1054,13 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         zones.rear = clamp(rear, 0, 1);
         zones.left = clamp(left, 0, 1);
         zones.right = clamp(right, 0, 1);
+        world.present(1);
+        draw();
+      },
+      playShow: (kind, seconds) => {
+        world.playShow(kind);
+        for (let i = 0; i < seconds * 60; i++) world.update(still, FIXED_DT);
+        syncShow();
         world.present(1);
         draw();
       },
@@ -1082,7 +1147,11 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     if (arrival !== null) {
       // 点过「Race」,浏览器已经准许出声。
       audio?.resume();
-      const goal = world.chase.camera;
+      // 从地球上飞下来直接落到扫发车格的第一个镜头里。
+      world.playShow('grid');
+      syncShow();
+      showCard.update(world);
+      const goal = world.camera;
       // 着色器和贴图趁地球还盖着先上好,不然镜头一动就卡。
       draw(goal);
       const from = await arrival.land();
@@ -1094,7 +1163,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           renderer,
           scene: world.scene,
           goal,
-          car: world.vehicle.position,
+          car: (world.rivals[0] ?? world.vehicle).position,
           where: placement(world.track, arrival.outline),
           from,
           draw: (camera) => {

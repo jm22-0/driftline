@@ -20,6 +20,8 @@ export interface LapRecord {
    * 没有这个字段,读取时按「没有幽灵」处理,不是错误。
    */
   ghostInput?: string | undefined;
+  /** 幽灵照着走的轨迹(`LapTrace` 的 base64)。有它就不用 `ghostInput`。 */
+  ghostTrace?: string | undefined;
   /** 录这段输入时的 `GHOST_PHYSICS_REVISION`。对不上的幽灵不放,成绩照样保留。 */
   ghostPhysics?: number | undefined;
   /** 跑这一圈时的 `TRACK_REVISION`。 */
@@ -46,6 +48,10 @@ export const GHOST_PHYSICS_REVISION = 7;
  * localStorage 里差得出来。
  */
 export function encodeGhostInput(data: Int8Array): string {
+  return encodeBytes(data);
+}
+
+export function encodeBytes(data: Int8Array | Float32Array): string {
   let binary = '';
   const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
   for (let i = 0; i < bytes.length; i++) {
@@ -193,6 +199,7 @@ export function loadRecord(seed: number): LapRecord | null {
           typeof parsed.ghostInput === 'string' && parsed.ghostPhysics === GHOST_PHYSICS_REVISION
             ? parsed.ghostInput
             : undefined,
+        ghostTrace: typeof parsed.ghostTrace === 'string' ? parsed.ghostTrace : undefined,
       };
     }
     return null;
@@ -217,6 +224,7 @@ export function saveRecord(seed: number, record: LapRecord): boolean {
       updatedAt: Date.now(),
       track: TRACK_REVISION,
       ghostInput: record.ghostInput,
+      ghostTrace: record.ghostTrace,
       ghostPhysics: record.ghostInput === undefined ? undefined : GHOST_PHYSICS_REVISION,
     };
     storage.setItem(`${STORAGE_PREFIX}${seed}`, JSON.stringify(payload));

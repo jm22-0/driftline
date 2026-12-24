@@ -208,6 +208,28 @@ export class Physics {
     body.setRotation({ x: qx, y: qy, z: qz, w: qw }, true);
   }
 
+  /**
+   * 摆回从 `read()` 读到过的那个姿态,尽量一位不差。
+   *
+   * 引擎收到四元数会先归一化,单精度下可能差最后一位 —— 倒带之后重开就从这一位慢慢走岔。
+   * 归一化和长度无关、舍入和长度有关,所以换几个长度喂进去,找一个舍回原来的数。
+   * 车翻滚时引擎自己算出来的四元数就不是单位长,那种找不到,差 1e-7 左右,只能认。
+   */
+  restoreTransform(
+    body: RigidBody,
+    x: number, y: number, z: number,
+    qx: number, qy: number, qz: number, qw: number,
+  ): void {
+    this.setTransform(body, x, y, z, qx, qy, qz, qw);
+    for (let k = 1; k <= 200; k++) {
+      const r = body.rotation();
+      if (r.x === qx && r.y === qy && r.z === qz && r.w === qw) return;
+      const scale = 1 + k * 0.0037;
+      body.setRotation({ x: qx * scale, y: qy * scale, z: qz * scale, w: qw * scale }, true);
+    }
+    body.setRotation({ x: qx, y: qy, z: qz, w: qw }, true);
+  }
+
   setVelocity(
     body: RigidBody,
     vx: number, vy: number, vz: number,

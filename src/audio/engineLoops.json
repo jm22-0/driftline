@@ -1,0 +1,86 @@
+[
+ {
+  "kind": "idle",
+  "rpm": 1171,
+  "start": 0.310023,
+  "length": 2.561088,
+  "level": 1.078
+ },
+ {
+  "kind": "load",
+  "rpm": 2100,
+  "start": 3.011111,
+  "length": 2.628571,
+  "level": 1.161
+ },
+ {
+  "kind": "load",
+  "rpm": 2800,
+  "start": 5.779683,
+  "length": 2.614286,
+  "level": 1.039
+ },
+ {
+  "kind": "load",
+  "rpm": 3600,
+  "start": 8.533968,
+  "length": 2.6,
+  "level": 1.0
+ },
+ {
+  "kind": "load",
+  "rpm": 4600,
+  "start": 11.273968,
+  "length": 2.608685,
+  "level": 1.0
+ },
+ {
+  "kind": "load",
+  "rpm": 5700,
+  "start": 14.022653,
+  "length": 2.610522,
+  "level": 1.0
+ },
+ {
+  "kind": "load",
+  "rpm": 6400,
+  "start": 16.773175,
+  "length": 2.606259,
+  "level": 1.0
+ },
+ {
+  "kind": "coast",
+  "rpm": 1500,
+  "start": 19.519433,
+  "length": 2.56,
+  "level": 1.0
+ },
+ {
+  "kind": "coast",
+  "rpm": 2200,
+  "start": 22.219433,
+  "length": 2.618186,
+  "level": 1.0
+ },
+ {
+  "kind": "coast",
+  "rpm": 3200,
+  "start": 24.977619,
+  "length": 2.587506,
+  "level": 1.0
+ },
+ {
+  "kind": "coast",
+  "rpm": 4500,
+  "start": 27.705125,
+  "length": 2.613333,
+  "level": 1.0
+ },
+ {
+  "kind": "coast",
+  "rpm": 6000,
+  "start": 30.458458,
+  "length": 2.6,
+  "level": 1.0
+ }
+]

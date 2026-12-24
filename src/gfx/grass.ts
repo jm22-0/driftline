@@ -92,7 +92,7 @@ export function grassBladePixels(): Uint8Array {
 }
 
 /** 三张交叉卡片,宽 1、高 1,底边在 y=0。 */
-function tuftGeometry(): BufferGeometry {
+export function tuftGeometry(): BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const normal: number[] = [];
@@ -209,7 +209,12 @@ const TURF_CHUNK = 90;
  * 成片的草地:护墙外几十米铺满,十几万丛。只给真显卡用 —— 软件渲染画不动,也没有照片时没必要。
  * 稀的那一层(`createGrass`)照旧,两层叠在一起。
  */
-export function createTurf(course: Course, theme: string, zones: readonly { x: number; z: number; r: number }[]): Group {
+export function createTurf(
+  course: Course,
+  theme: string,
+  zones: readonly { x: number; z: number; r: number }[],
+  shade: (x: number, z: number) => number = () => 0,
+): Group {
   const group = new Group();
   group.name = 'turf';
   const photo = photoGrass();
@@ -233,6 +238,8 @@ export function createTurf(course: Course, theme: string, zones: readonly { x: n
         // 一片密一片稀,干的地方秃得多。
         const patch = 0.5 + 0.5 * Math.sin(x * 0.21 + 3 * Math.sin(z * 0.11)) * Math.sin(z * 0.19 + 2 * Math.sin(x * 0.07));
         if (plantHash(seed, 3, 67) > style.density * (0.35 + 0.85 * patch)) continue;
+        // 树荫底下草长不密,露出落叶。
+        if (plantHash(seed, 7, 67) < shade(x, z) * 1.15 - 0.2) continue;
         if (course.surfaceEdgeDistance(x, z) < GRAVEL_WIDTH * 0.8) continue;
         if (near.some((zone) => (zone.x - x) ** 2 + (zone.z - z) ** 2 < zone.r * zone.r)) continue;
         const key = `${Math.floor(x / TURF_CHUNK)},${Math.floor(z / TURF_CHUNK)}`;

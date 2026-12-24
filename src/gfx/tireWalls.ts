@@ -15,51 +15,49 @@ import { tireWallShare } from '../game/tireWalls';
 import { TIRE_WALL } from '../game/tuning';
 
 /** 一条胎的外半径、内半径(轮辋孔)和厚度(米)。普通乘用车胎的量级。 */
-const TIRE_OUTER = 0.3;
+export const TIRE_OUTER = 0.3;
 const TIRE_INNER = 0.17;
-const TIRE_HEIGHT = 0.22;
+export const TIRE_HEIGHT = 0.22;
 /** 一摞几条。4 × 0.22 = 0.88 米,比 1.08 米的混凝土墙矮一点,真赛道也是这样。 */
-const STACK = 4;
+export const STACK = 4;
 /** 沿赛道每隔多远一摞:比直径略大,摞与摞之间留一条缝,看得出是一摞一摞的。 */
 const STACK_PITCH = TIRE_OUTER * 2 + 0.03;
-/** 一圈分几段。轮胎墙一条赛道上千摞,软件渲染下每一个三角形都要算。 */
-const RADIAL_SEGMENTS = 9;
+/** 一圈分几段。轮胎墙一条赛道几千条胎,软件渲染下每一个三角形都要算。 */
+const RADIAL_SEGMENTS = 12;
 
-/**
- * 一摞轮胎:四条平放的胎叠起来,每条的胎侧鼓出来一点。用 Lathe 一次车出来,
- * 不是四个圆环拼的 —— 拼的话接缝处多一圈三角形,摞数一多就是几十万面。
- *
- * 顶上那条的中间是轮辋孔(露出一圈深色内壁),真实轮胎墙从上往下看就是这样。
- */
-function stackGeometry(): BufferGeometry {
-  const profile: Vector2[] = [];
-  // 从底部内沿开始,沿外侧往上走,一条胎一个鼓包。
-  profile.push(new Vector2(TIRE_INNER, 0));
-  for (let i = 0; i < STACK; i++) {
-    const y = i * TIRE_HEIGHT;
-    profile.push(new Vector2(TIRE_OUTER - 0.03, y + 0.005));
-    profile.push(new Vector2(TIRE_OUTER, y + TIRE_HEIGHT * 0.5));
-    profile.push(new Vector2(TIRE_OUTER - 0.03, y + TIRE_HEIGHT - 0.005));
-  }
-  const top = STACK * TIRE_HEIGHT;
-  profile.push(new Vector2(TIRE_INNER + 0.02, top));
-  // 轮辋孔的内壁往下伸一点,从上面看是个黑洞,不是一块平盖。
-  profile.push(new Vector2(TIRE_INNER, top - 0.12));
+/** 一条平放的胎,原点在正中间。两侧鼓、中间是轮辋孔,从上往下看是个黑洞。 */
+function tireGeometry(): BufferGeometry {
+  const h = TIRE_HEIGHT / 2;
+  const profile = [
+    new Vector2(TIRE_INNER, -h + 0.03),
+    new Vector2(TIRE_OUTER - 0.05, -h),
+    new Vector2(TIRE_OUTER, -h + 0.045),
+    new Vector2(TIRE_OUTER, h - 0.045),
+    new Vector2(TIRE_OUTER - 0.05, h),
+    new Vector2(TIRE_INNER, h - 0.03),
+    new Vector2(TIRE_INNER + 0.02, 0),
+  ];
   const lathe = new LatheGeometry(profile, RADIAL_SEGMENTS);
-
-  // 胎与胎之间的缝涂深一点:单看几何鼓包在远处会糊成一根柱子。
-  const position = lathe.getAttribute('position');
+  // 胎侧和内壁涂深一点:单看几何,一摞在远处会糊成一根柱子。
+  const shade = [0.4, 0.75, 1, 1, 0.9, 0.5, 0.25];
   const colors: number[] = [];
-  const rubber = new Color(0x1c1c1e);
-  const seam = new Color(0x0b0b0c);
-  for (let i = 0; i < position.count; i++) {
-    const y = position.getY(i);
-    const local = (y % TIRE_HEIGHT) / TIRE_HEIGHT;
-    const c = local < 0.08 || local > 0.92 || y > top - 0.13 ? seam : rubber;
-    colors.push(c.r, c.g, c.b);
+  const rubber = new Color(0x1f1f21);
+  for (let i = 0; i < lathe.getAttribute('position').count; i++) {
+    const k = shade[i % profile.length] as number;
+    colors.push(rubber.r * k, rubber.g * k, rubber.b * k);
   }
   lathe.setAttribute('color', new Float32BufferAttribute(colors, 3));
   return lathe;
+}
+
+/** 一摞胎站在哪儿。`(nx, nz)` 指向护墙,`inset` 是离护墙多远(米)。 */
+export interface TireStack {
+  readonly x: number;
+  readonly z: number;
+  readonly nx: number;
+  readonly nz: number;
+  readonly inset: number;
+  readonly row: number;
 }
 
 /**
@@ -70,11 +68,11 @@ function stackGeometry(): BufferGeometry {
  * 两列:外列贴着混凝土墙,内列在它前面。楔形头尾只摆外列 —— 物理墙面那一段
  * 也只往里挪了一半厚度。
  */
-export function createTireWalls(course: Course): InstancedMesh | null {
+export function planStacks(course: Course): TireStack[] {
   const plan = course.tireWalls;
   const samples = course.layout.samples;
   const count = samples.length;
-  const sites: { x: number; z: number }[] = [];
+  const stacks: TireStack[] = [];
   for (let row = 0; row < count; row++) {
     const a = samples[row];
     const b = samples[(row + 1) % count];
@@ -106,17 +104,22 @@ export function createTireWalls(course: Course): InstancedMesh | null {
         for (const inset of columns) {
           const d = side * (course.outerHalfWidth - inset);
           // `Course` 的横向正方向是 (-tz, tx)。
-          sites.push({ x: cx - (tz / norm) * d, z: cz + (tx / norm) * d });
+          stacks.push({ x: cx - (tz / norm) * d, z: cz + (tx / norm) * d, nx: (-tz / norm) * side, nz: (tx / norm) * side, inset, row });
         }
       }
     }
   }
-  if (sites.length === 0) {
+  return stacks;
+}
+
+/** 每条胎一个实例,第 `i` 摞是 `i × STACK` 起的四个,从下往上。撞开、弹飞在 `LooseTires`。 */
+export function createTireWalls(course: Course): InstancedMesh | null {
+  const stacks = planStacks(course);
+  if (stacks.length === 0) {
     return null;
   }
-  const geometry = stackGeometry();
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
-  const mesh = new InstancedMesh(geometry, material, sites.length);
+  const mesh = new InstancedMesh(tireGeometry(), material, stacks.length * STACK);
   mesh.name = 'tire-walls';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -124,15 +127,39 @@ export function createTireWalls(course: Course): InstancedMesh | null {
   const position = new Vector3();
   const rotation = new Quaternion();
   const scale = new Vector3(1, 1, 1);
-  const up = new Vector3(0, 1, 0);
-  sites.forEach((site, i) => {
-    position.set(site.x, course.groundHeightAt(site.x, site.z), site.z);
-    // 每摞转一个不同的角度:Lathe 的分段棱线全朝一个方向的话,一排看过去像栅栏。
-    rotation.setFromAxisAngle(up, (i * 2.399) % (Math.PI * 2));
-    matrix.compose(position, rotation, scale);
-    mesh.setMatrixAt(i, matrix);
+  const tone = new Color();
+  stacks.forEach((stack, i) => {
+    const ground = course.groundHeightAt(stack.x, stack.z);
+    for (let k = 0; k < STACK; k++) {
+      const at = i * STACK + k;
+      restPose(stack, at, ground, position, rotation);
+      mesh.setMatrixAt(at, matrix.compose(position, rotation, scale));
+      // 旧胎有新有旧,有的落灰。
+      mesh.setColorAt(at, tone.setScalar(0.75 + 0.9 * scatter(at, 5) ** 2));
+    }
   });
   mesh.instanceMatrix.needsUpdate = true;
   mesh.computeBoundingSphere();
   return mesh;
+}
+
+/** 第 `at` 条胎没人碰的时候怎么放。每条转一个角度、错开一两厘米:人码的,不是车床车的。 */
+export function restPose(stack: TireStack, at: number, ground: number, position: Vector3, rotation: Quaternion): void {
+  const layer = at % STACK;
+  const slip = layer === 0 ? 0 : 0.012;
+  position.set(
+    stack.x + (scatter(at, 1) - 0.5) * 2 * slip,
+    ground + (layer + 0.5) * TIRE_HEIGHT,
+    stack.z + (scatter(at, 2) - 0.5) * 2 * slip,
+  );
+  rotation.setFromAxisAngle(UP, scatter(at, 3) * Math.PI * 2);
+}
+
+const UP = new Vector3(0, 1, 0);
+
+/** 0..1,由编号唯一决定。 */
+export function scatter(n: number, k: number): number {
+  let h = (Math.imul(n + 1, 374761393) + Math.imul(k, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
