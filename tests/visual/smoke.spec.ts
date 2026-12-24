@@ -213,6 +213,18 @@ test('下雨:车里往外看,挡风玻璃有水珠和雨刮,没有报错', async
   expect(problems).toEqual([]);
 });
 
+test('时域抗锯齿:连着叠几帧,画面正常,没有报错', async ({ page }) => {
+  const problems = watchForProblems(page);
+  await driveScene(page, BASE_URL, { seed: 135, frames: 60, camera: 'chase', input: { throttle: 1 }, extra: 'taa=1' });
+  await page.evaluate(() => {
+    for (let i = 0; i < 4; i++) window.__DRIFTLINE_TEST__?.advance(1);
+  });
+  const stats = await shoot(page, 'smoke-temporal.png');
+  expect(stats.distinctColors).toBeGreaterThan(MIN_DISTINCT_COLORS);
+  expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+  expect(problems).toEqual([]);
+});
+
 test('倒带:整场退回去,画面上有提示,松手接着跑,没有报错', async ({ page }) => {
   const problems = watchForProblems(page);
   const before = await driveScene(page, BASE_URL, { seed: SEED, frames: 120, camera: 'chase', input: { throttle: 1 }, extra: 'rewind=1' });

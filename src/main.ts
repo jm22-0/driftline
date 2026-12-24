@@ -119,6 +119,7 @@ const stages: readonly PostStage[] =
  */
 // 反射光追。测试默认不编进去:软件渲染追不动,画面基线也不该跟着变。
 const raysParam = params.get('rt');
+const temporalParam = params.get('taa');
 // 雨由种子定;`?rain=0..1` 硬改,截图用。
 const rainParam = params.get('rain');
 const rewindWanted = !testMode || params.get('rewind') === '1';
@@ -170,12 +171,19 @@ type Arrival = Pick<StartScreen, 'land' | 'follow' | 'leave' | 'outline'>;
 
 /** 没有显卡、靠处理器画的浏览器追不动光线,一开就掉到几帧;`?rt=1` 仍然可以硬开。 */
 function wantsRays(renderer: WebGLRenderer): boolean {
-  if (raysParam !== null) return raysParam === '1';
-  if (testMode) return false;
+  return raysParam !== null ? raysParam === '1' : !testMode && !drawnBySoftware(renderer);
+}
+
+/** 叠帧要连着画才有意义,截图是隔很多步画一张,默认不开;`?taa=1` 可以硬开。 */
+function wantsTemporal(renderer: WebGLRenderer): boolean {
+  return temporalParam !== null ? temporalParam === '1' : !testMode && !drawnBySoftware(renderer);
+}
+
+function drawnBySoftware(renderer: WebGLRenderer): boolean {
   const gl = renderer.getContext();
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   const name: unknown = gl.getParameter(info === null ? gl.RENDERER : info.UNMASKED_RENDERER_WEBGL);
-  return !/swiftshader|llvmpipe|softpipe|basic render/i.test(String(name));
+  return /swiftshader|llvmpipe|softpipe|basic render/i.test(String(name));
 }
 
 function createRenderer(container: HTMLDivElement): WebGLRenderer {
@@ -228,7 +236,7 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
 
   // 相机每帧由 `render()` 传进来,这里先给一个占位的:加载预览要用同一条后处理链,而
   // 那时 World 还没造出来。
-  const post = new Postprocess(renderer, stage.scene, new PerspectiveCamera(), stages);
+  const post = new Postprocess(renderer, stage.scene, new PerspectiveCamera(), stages, wantsTemporal(renderer));
   post.setBloomStrength(bloomStrength);
   return { stage, post };
 }
@@ -713,6 +721,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
 
   // 速度缓冲只画标记过的子树。
   post.markMoving(world.movingGroups);
+  post.drawLate(world.airborne);
 
   // 精细座舱约 4 MB,不挡首屏:测试模式里等它到齐再开始,实际游玩时到了再换上。
   const cockpitReady = loadCockpit(import.meta.env.BASE_URL)
@@ -922,6 +931,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     installTestApi({
       ready,
       advance: (frames) => {
+        if (frames !== 1) post.forgetFrames();
         // 见 `PostPipeline.rememberMotion()`:截图里高速的车不该是糊的。
         loop.advance(frames, () => {
           world.present(1);
