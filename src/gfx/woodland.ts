@@ -5,7 +5,8 @@ import {
 } from 'three';
 import { plantHash } from '../core/hash';
 import type { Course } from '../game/course';
-import { WOODLAND } from '../game/tuning';
+import { DETAIL, WOODLAND } from '../game/tuning';
+import { castWith, coarser, farther, splitInstances } from './detail';
 import { tuftGeometry } from './grass';
 import type { TreeSpot } from './landscape';
 import { photoGrassMaterial, type PhotoGrass } from './photoPlants';
@@ -290,12 +291,15 @@ function plantUndergrowth(course: Course, theme: string, photo: PhotoGrass, plan
   return group;
 }
 
+const plot = ({ x, z }: Deadwood): number => Math.floor(x / 90) * 1000 + Math.floor(z / 90);
+
 function layDeadwood(course: Course, models: readonly Log[], wood: readonly Deadwood[]): Group {
   const group = new Group();
   group.name = 'deadwood';
   const up = new Vector3(0, 1, 0);
   models.forEach((model, kind) => {
-    const mine = wood.filter((w) => w.kind === kind);
+    // 按九十米见方的格子排好,切出来的每一块才是挨着的。
+    const mine = wood.filter((w) => w.kind === kind).sort((a, b) => plot(a) - plot(b));
     if (mine.length === 0) return;
     const mesh = new InstancedMesh(model.geometry, model.material, mine.length);
     mine.forEach((w, i) => {
@@ -306,11 +310,15 @@ function layDeadwood(course: Course, models: readonly Log[], wood: readonly Dead
       const place = new Matrix4().compose(new Vector3(w.x, y - 0.05 * w.size, w.z), turn, new Vector3(w.size, w.size, w.size));
       mesh.setMatrixAt(i, place.multiply(model.base));
     });
-    mesh.name = 'deadwood';
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    group.add(mesh);
+    const rough = coarser(model.geometry, DETAIL.woodCell / model.base.getMaxScaleOnAxis());
+    for (const piece of splitInstances(mesh, 24, DETAIL.pieceSpread, 0)) {
+      piece.name = 'deadwood';
+      castWith(piece, rough, 1);
+      farther(piece, DETAIL.woodFrom, rough);
+      group.add(piece);
+    }
   });
   return group;
 }

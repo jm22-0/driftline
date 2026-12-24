@@ -17,6 +17,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course } from '../game/course';
 import { CROWD_DETAIL } from '../game/tuning';
+import { castWith } from './detail';
 import { type CrowdSpot, hash01, limb, personGeometry, pick, zoned } from './crowd';
 import { type FigureName, figure } from './figures';
 import { SCENE_MOTION } from './sceneMotion';
@@ -325,6 +326,8 @@ export function createFans(groups: readonly { readonly fans: readonly Fan[]; rea
         mesh.setColorAt(i, tint.setRGB(c[0] * fade, c[1] * fade, c[2] * fade));
       });
       mesh.castShadow = true;
+      // 坐在看台里的人,影子落在自己脚下的座位上,走远了就看不出来。
+      castWith(mesh, plain, 0);
       mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       group.add(mesh);

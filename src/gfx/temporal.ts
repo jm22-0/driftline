@@ -47,6 +47,7 @@ export class TemporalPass extends Pass {
   private lastCamera: PerspectiveCamera | null = null;
   private stale = true;
   private shafts: LightShafts | null = null;
+  shaftsOn = true;
   private lens: LensPass | null = null;
   private index = 0;
 
@@ -170,7 +171,7 @@ export class TemporalPass extends Pass {
     const autoClear = renderer.autoClear;
     renderer.autoClear = false;
     const depth = readBuffer.depthTexture;
-    const air = this.shafts === null || depth === null ? null : this.shafts.render(renderer, camera, depth);
+    const air = this.shafts === null || !this.shaftsOn || depth === null ? null : this.shafts.render(renderer, camera, depth);
     if (depth !== null) this.lens?.look(renderer, camera, depth);
     u.tAir.value = air;
     u.air.value = air === null ? 0 : 1;

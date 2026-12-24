@@ -440,8 +440,8 @@ export const WIPERS = {
 export const REFLECTIONS = {
   /** 立方体每面的像素。滤波会再糊一层,再大也看不出来。 */
   size: 256,
-  /** 每帧拍几面。60 帧下拍齐一圈要 50 毫秒。 */
-  facesPerFrame: 2,
+  /** 每帧拍几面。60 帧下拍齐一圈要 100 毫秒。 */
+  facesPerFrame: 1,
   near: 0.3,
   far: 3000,
   /** 探头离车身原点多高(米):齐腰线。 */
@@ -455,10 +455,10 @@ export const REFLECTIONS = {
 
 /** 第一人称视角。实现见 `cockpitCamera.ts` 和 `gfx/cockpit.ts`。 */
 export const COCKPIT = {
-  /** 驾驶员眼睛,车体坐标(米):左舵,头枕前面、车顶下 20 厘米。 */
+  /** 驾驶员眼睛,车体坐标(米):左舵,比头枕靠前 20 厘米(人类要求再往前坐一点),车顶下 20 厘米。 */
   eyeX: 0.3,
   eyeHeight: 0.575,
-  eyeZ: -0.36,
+  eyeZ: -0.18,
   /** 平时视线略微朝下(弧度),仪表和路面都进画面。 */
   pitch: 0.075,
   fov: 55,
@@ -901,6 +901,8 @@ export const SHADOWS = {
   /** 最细那块和最远那块的半宽(米)。 */
   near: 24,
   far: 520,
+  /** 最远那块隔几帧画一次:它一格 34 厘米,车挪了一两米看不出来。 */
+  farEvery: 3,
   /** 阴影相机前后一共多深(米)。 */
   depth: 1400,
   /** 影子边缘虚化多少米:太阳不是一个点。 */
@@ -910,6 +912,30 @@ export const SHADOWS = {
   beamHigh: 56,
   beamNear: 0.5,
   beamWithin: 110,
+} as const;
+
+/** 远近两种精度(`gfx/detail.ts`)。 */
+export const DETAIL = {
+  /** 顶点并到多大的格子里(米):中等、最粗。 */
+  middleCell: 0.03,
+  farCell: 0.07,
+  /** 离镜头多远换过去(米)。 */
+  middleFrom: 16,
+  farFrom: 45,
+  /** 画不动时换粗网格的距离乘上这个数。 */
+  liteBias: 0.6,
+  /** 比这还小的零件(包围球半径,米),影子只在车边上那一块画。 */
+  shadowPart: 0.3,
+  /** 三角形比这还少就不值得另做一份。 */
+  worthwhile: 160,
+  /** 轮胎墙和倒木:一块最多几个、最多铺多长(米)、多远换粗的。 */
+  tiresPerPiece: 480,
+  pieceSpread: 60,
+  tiresFrom: 40,
+  /** 撞飞的轮胎最远滚出多少米,块的包围球要多留这么多。 */
+  tireSlack: 30,
+  woodCell: 0.06,
+  woodFrom: 25,
 } as const;
 
 /** 自动曝光和镜头光晕(`gfx/lens.ts`)。 */
@@ -1091,10 +1117,10 @@ export const PERF = {
   levels: [
     { scale: 1, post: true, rays: true },
     { scale: 1, post: true },
-    { scale: 0.85, post: true },
-    { scale: 0.72, post: true },
-    { scale: 0.62, post: true },
-    { scale: 0.55, post: false },
+    { scale: 0.85, post: true, lite: true },
+    { scale: 0.72, post: true, lite: true },
+    { scale: 0.62, post: true, lite: true },
+    { scale: 0.55, post: false, lite: true },
   ],
   /** 判据窗口(帧)。60 帧 ≈ 一秒,短于这个会被一次偶发的长帧带偏。 */
   windowFrames: 60,
@@ -1110,6 +1136,16 @@ export const PERF = {
    */
   periodSlots: 5,
   periodMinSamples: 30,
+  /** 屏幕刷新最慢认到这么多(毫秒,约 50 赫兹);更慢先当成机器带不动。 */
+  slowestDisplayMs: 20,
+  usualDisplayMs: 1000 / 60,
+  /** 一帧不超过这么久(毫秒)就算顺,不管屏幕能刷多快。 */
+  smoothMs: 17.6,
+  /** 平均一帧超过目标的这个倍数,一次降两档。 */
+  hopelessRatio: 2.2,
+  /** 降档之后还剩原来的这么多就算没变快;连着几次就认了。 */
+  futileRatio: 0.94,
+  futileTries: 2,
   /** 超过周期的这个倍数算「掉了一帧」。1.35 能区分 60→45 fps,又不会被抖动误判。 */
   missRatio: 1.35,
   /** 窗口里掉帧比例到这个数就降档。 */
@@ -1140,6 +1176,11 @@ export const PERF = {
   outlierMs: 500,
   /** `devicePixelRatio` 的上限。4K 屏上按 3 渲染是纯浪费,画面差别看不出来。 */
   maxPixelRatio: 2,
+  /**
+   * 一帧最多画多少像素。14 寸 Retina 全屏按 2 倍画是 520 万,每个像素都要算一遍灯光、阴影和倒影;
+   * 有叠帧抗锯齿兜着,画到 320 万再放大看不出差别,省四成。
+   */
+  maxPixels: 3_200_000,
   /** 手机和平板的上限。手机屏幕小而密,按 2 倍画和 1.25 倍看不出多大差别,像素却多一倍半。 */
   handheldPixelRatio: 1.25,
 } as const;
