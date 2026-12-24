@@ -984,6 +984,14 @@ export class World {
     return groups;
   }
 
+  /** 飘在空中、一闪而过的:烟、火花、雨。 */
+  get airborne(): readonly Object3D[] {
+    const { effects, rain } = this;
+    const all: Object3D[] = effects === null ? [] : [effects.smoke.points, effects.flames.points, effects.sparks.points];
+    if (rain !== null) all.push(rain.group);
+    return all;
+  }
+
   /** 给 HUD 的进站状态。窄接口,HUD 不该知道状态机长什么样。 */
   get pitStatus(): PitStatus {
     const lane = this.pitLane;

@@ -109,7 +109,8 @@ function createVelocityMaterial(): ShaderMaterial {
         // NDC 的跨度是 2,uv 是 1,所以差值要减半。
         vec2 delta = (a - b) * 0.5;
         // alpha 当掩码用:没画到的地方 alpha 是 0,模糊那一级据此整个跳过。
-        gl_FragColor = vec4(delta, 0.0, 1.0);
+        // 深度给时域抗锯齿用:它靠这个认出被挡住的车。
+        gl_FragColor = vec4(delta, gl_FragCoord.z, 1.0);
       }
     `,
     // 速度不能混合,写进去多少就是多少。
@@ -210,6 +211,9 @@ export class VelocityBuffer {
       if (!(child instanceof Mesh) || this.marked.has(child)) {
         return;
       }
+      // 玻璃这类透明的不记:看到的是后面的东西,后面在怎么动才算数。
+      const look = child.material as Material | Material[];
+      if (!Array.isArray(look) && look.transparent && !look.depthWrite) return;
       this.marked.add(child);
       child.layers.enable(MOVING_LAYER);
       const mesh = child;

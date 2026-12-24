@@ -23,6 +23,7 @@ import {
 } from './objectMotionBlur';
 import { GradeShader } from './grade';
 import { HeatHazeShader } from './heatHaze';
+import { TemporalPass } from './temporal';
 import { prefersReducedMotion } from '../core/reducedMotion';
 
 /** 可单独开关的环节。`?post=` 按名字启用,量各级成本、诊断画面问题都靠它。 */
@@ -90,6 +91,7 @@ export class Postprocess {
   private readonly motion: ShaderPass | null = null;
   private readonly objectMotion: ShaderPass | null = null;
   private readonly velocity: VelocityBuffer | null = null;
+  private readonly temporal: TemporalPass | null = null;
   /** 除 RenderPass / OutputPass 之外的所有 pass,给 `setEffectsEnabled()` 整批开关。 */
   private readonly effects: Pass[] = [];
   private readonly aoScale: number;
@@ -106,16 +108,25 @@ export class Postprocess {
     scene: Scene,
     camera: PerspectiveCamera,
     stages: readonly PostStage[] = DEFAULT_STAGES,
+    temporal = false,
   ) {
     const enabled = new Set(stages);
     this.renderer = renderer;
     this.scene = scene;
     this.aoScale = POST.aoResolutionScale;
     this.bloomScale = POST.bloomResolutionScale;
-    this.composer = new EffectComposer(renderer);
+    this.composer = temporal ? new EffectComposer(renderer, TemporalPass.depthTarget()) : new EffectComposer(renderer);
 
     this.renderPass = new RenderPass(scene, camera);
     this.composer.addPass(this.renderPass);
+
+    // 叠帧要的是最干净的画面,紧跟在主画面后面;热浪、模糊、辉光都在叠好的图上做。
+    if (temporal) {
+      this.velocity = new VelocityBuffer();
+      this.temporal = new TemporalPass(scene, this.velocity.target.texture);
+      this.composer.addPass(this.temporal);
+      this.effects.push(this.temporal);
+    }
 
     if (enabled.has('ao')) {
       const gtao = new GTAOPass(scene, camera);
@@ -168,7 +179,7 @@ export class Postprocess {
      * bloom(镜头/传感器的散射)。
      */
     if (enabled.has('objmotion')) {
-      const velocity = new VelocityBuffer();
+      const velocity = this.velocity ?? new VelocityBuffer();
       const pass = new ShaderPass(ObjectMotionBlurShader);
       const slot = pass.uniforms['tVelocity'];
       if (slot === undefined) {
@@ -357,10 +368,13 @@ export class Postprocess {
     }
     // 速度缓冲要在主渲染之前画:模糊那一级读的是这一帧的速度。
     // pass 关着的时候连这一遍都不画 —— 它是这一级真正的成本所在。
-    const drawVelocity = this.objectMotion?.enabled === true || this.motionNeedsMask();
+    const temporal = this.temporal?.enabled === true ? this.temporal : null;
+    const drawVelocity = temporal !== null || this.objectMotion?.enabled === true || this.motionNeedsMask();
     if (drawVelocity) {
       this.velocity?.render(this.renderer, this.scene, camera);
     }
+    // 速度要按没挪过的镜头算,所以挪镜头排在速度缓冲后面。
+    temporal?.begin(camera);
     this.composer.render();
     if (!drawVelocity) {
       // 缓冲不画,历史照记:见 `VelocityBuffer.remember()`。
@@ -382,6 +396,16 @@ export class Postprocess {
     this.scene.updateMatrixWorld();
     camera.updateMatrixWorld();
     this.velocity.remember(camera);
+  }
+
+  /** 烟、火花、雨:叠帧叠完再画(见 `gfx/temporal.ts`)。 */
+  drawLate(roots: readonly Object3D[]): void {
+    this.temporal?.drawLate(roots);
+  }
+
+  /** 隔了好几步才画下一帧,前面攒的画面不能用了。 */
+  forgetFrames(): void {
+    this.temporal?.forget();
   }
 
   setSize(width: number, height: number): void {

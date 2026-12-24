@@ -1054,6 +1054,19 @@ export const PERF = {
  * 通篇按「克制」取值:过量的 bloom 和暗角是「电脑画的」最明显的两个特征,
  * 而写实的目标恰恰是让人看不出后处理在起作用。
  */
+/** 时域抗锯齿(见 `gfx/temporal.ts`)。 */
+export const TEMPORAL = {
+  /** 镜头在一个像素里轮着站几个位置。 */
+  samples: 8,
+  /** 每帧新画面占多少:越小越稳,越大越不拖影。跑动快的地方多用新的。 */
+  fresh: 0.09,
+  freshMoving: 0.2,
+  /** 旧颜色最多偏离周围几倍标准差。小了会闪,大了有残影。 */
+  tolerance: 1.25,
+  sharpen: 0.35,
+  ceiling: 2000,
+} as const;
+
 export const POST = {
   /*
    * 环境光遮蔽。
