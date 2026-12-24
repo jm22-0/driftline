@@ -89,6 +89,10 @@
   [
    "And we go again. You'd never know they'd done this once already.",
    0.4
+  ],
+  [
+   "Same grid, same circuit. Fresh start.",
+   0.5
   ]
  ],
  "replies": {
@@ -138,6 +142,10 @@
    [
     "Get the champagne on ice! No, wait, don't jinx it!",
     0.9
+   ],
+   [
+    "That's a trophy position! Keep it, keep it!",
+    0.9
    ]
   ],
   "gain": [
@@ -174,6 +182,14 @@
    [
     "Oh, this is so good! I can't sit down!",
     1
+   ],
+   [
+    "No! Go and get it back!",
+    0.9
+   ],
+   [
+    "That's going to sting!",
+    0.7
    ]
   ],
   "lost": [
@@ -300,18 +316,30 @@
    [
     "So close! Give them one more lap, and who knows?",
     0.9
+   ],
+   [
+    "Second is brilliant! It is! But, oh, so close!",
+    0.8
    ]
   ],
   "finish3": [
    [
     "A podium, and they earned every single bit of it!",
     0.9
+   ],
+   [
+    "Champagne! Somebody find a big spoon for the podium! Do they need a spoon?",
+    0.7
    ]
   ],
   "finish": [
    [
     "They'll be back. You could see how much they wanted it.",
     0.5
+   ],
+   [
+    "Chin up! That was a cracking race to watch!",
+    0.6
    ]
   ],
   "wide": [
@@ -356,12 +384,20 @@
    [
     "Come on, crew. Nice and calm. No dropped wheel nuts, please.",
     0.6
+   ],
+   [
+    "I could never work that fast. I can't even open a jar.",
+    0.5
    ]
   ],
   "pitOut": [
    [
     "Fresh rubber, and clear air. That's a dangerous combination!",
     0.7
+   ],
+   [
+    "Go, go, go! Mind the traffic!",
+    0.8
    ]
   ],
   "best": [
@@ -372,6 +408,10 @@
    [
     "Oh, that's quick. That's really, really quick!",
     0.9
+   ],
+   [
+    "Purple on the screen! My favourite colour!",
+    0.9
    ]
   ],
   "side": [
@@ -381,6 +421,10 @@
    ],
    [
     "Give each other some room, please! My nerves!",
+    1
+   ],
+   [
+    "Give them room! Give them room!",
     1
    ]
   ],
@@ -412,11 +456,27 @@
    [
     "My first car looked like that. It also had no bumper.",
     0.6
+   ],
+   [
+    "Is that a bumper, or a passenger?",
+    0.6
+   ],
+   [
+    "It's a bit draughty in there now, I should think.",
+    0.4
    ]
   ],
   "charge": [
    [
     "Somebody has had their coffee this morning!",
+    0.9
+   ],
+   [
+    "They're unstoppable! Somebody stop them! No, don't!",
+    1
+   ],
+   [
+    "I've lost count! How many is that now?",
     0.9
    ]
   ],
@@ -424,12 +484,20 @@
    [
     "I've bitten off every single fingernail!",
     1
+   ],
+   [
+    "Come on, come on, come on!",
+    1
    ]
   ],
   "leading": [
    [
     "Make it look easy, why don't you!",
     0.7
+   ],
+   [
+    "Don't say it, George. Don't say it's in the bag.",
+    0.5
    ]
   ],
   "idle": [
@@ -440,11 +508,23 @@
    [
     "I could watch this all day, honestly.",
     0.3
+   ],
+   [
+    "I could watch this all day. I am watching this all day.",
+    0.4
+   ],
+   [
+    "Shush, George. Something's about to happen. I can feel it.",
+    0.4
    ]
   ],
   "night": [
    [
     "It's so pretty. Can I say pretty? It's pretty.",
+    0.4
+   ],
+   [
+    "The whole place glows. I love it.",
     0.4
    ]
   ],
@@ -470,6 +550,92 @@
    [
     "I once ran out of fuel in a car wash, George. Not fun.",
     0.4
+   ],
+   [
+    "Coast into the corners! Every drop counts!",
+    0.6
+   ],
+   [
+    "There's a petrol station two miles back, if that helps.",
+    0.4
+   ]
+  ],
+  "formation": [
+   [
+    "Look at them wiggle! It's like a line of ducks!",
+    0.7
+   ],
+   [
+    "I'm more nervous than they are, George!",
+    0.6
+   ],
+   [
+    "Warm tyres, warm brakes. Cold commentary box.",
+    0.4
+   ]
+  ],
+  "safety": [
+   [
+    "Oh, that bunches everybody up! All those lovely gaps, gone!",
+    0.8
+   ],
+   [
+    "I hope everyone's okay down there.",
+    0.5
+   ],
+   [
+    "Everybody slow down, and be nice!",
+    0.6
+   ]
+  ],
+  "safetyIn": [
+   [
+    "Here we go, here we go! Back to business!",
+    0.9
+   ],
+   [
+    "Get those tyres warm! Get ready!",
+    0.9
+   ]
+  ],
+  "restart": [
+   [
+    "Yes! That's more like it!",
+    1
+   ],
+   [
+    "Go on! Elbows out!",
+    1
+   ]
+  ],
+  "leader8": [
+   [
+    "Huber! Quietly, politely, straight to the front!",
+    0.7
+   ]
+  ],
+  "leader18": [
+   [
+    "I knew it! Never doubt Murray!",
+    0.8
+   ]
+  ],
+  "leader16": [
+   [
+    "That's how they do it on the dirt!",
+    0.8
+   ]
+  ],
+  "rival17": [
+   [
+    "Well, that is one way to find the braking point.",
+    0.6
+   ]
+  ],
+  "rival20": [
+   [
+    "Oh, and it was so shiny!",
+    0.7
    ]
   ]
  },
@@ -489,6 +655,14 @@
   [
    "Whoa!",
    1
+  ],
+  [
+   "Look out!",
+   1
+  ],
+  [
+   "Oh, that's big!",
+   1
   ]
  ],
  "cheers": [
@@ -506,6 +680,14 @@
   ],
   [
    "Oh, brilliant!",
+   1
+  ],
+  [
+   "Come on!",
+   1
+  ],
+  [
+   "Get in!",
    1
   ]
  ],
@@ -549,6 +731,18 @@
   [
    "Ha! You're not wrong.",
    0.5
+  ],
+  [
+   "I'll take your word for it.",
+   0.3
+  ],
+  [
+   "You're not wrong.",
+   0.3
+  ],
+  [
+   "Ha. Very good.",
+   0.4
   ]
  ],
  "talks": {
@@ -3036,6 +3230,511 @@
      0.3
     ]
    ]
+  },
+  "scjob": {
+   "when": "safety",
+   "lines": [
+    [
+     "lead",
+     "Not an easy job, driving the safety car. It has to go quickly enough to keep everyone's tyres warm.",
+     0.3
+    ],
+    [
+     "partner",
+     "Quickly? The whole field is right behind it, flashing their lights!",
+     0.6
+    ],
+    [
+     "lead",
+     "They always want it to go faster. Always.",
+     0.3
+    ]
+   ]
+  },
+  "scgaps": {
+   "when": "safety",
+   "lines": [
+    [
+     "partner",
+     "So, George, if you'd built up a big lead before this?",
+     0.4
+    ],
+    [
+     "lead",
+     "Gone. All of it. That's racing.",
+     0.3
+    ],
+    [
+     "partner",
+     "And if you were at the back?",
+     0.5
+    ],
+    [
+     "lead",
+     "Then this is the best thing that could've happened.",
+     0.4
+    ]
+   ]
+  },
+  "sctyres": {
+   "when": "safety",
+   "lines": [
+    [
+     "lead",
+     "See them weaving? The tyres cool down at this speed, and cold tyres don't grip.",
+     0.25
+    ],
+    [
+     "partner",
+     "So the first corner after the restart is going to be slippery!",
+     0.6
+    ],
+    [
+     "lead",
+     "Slippery, and very crowded.",
+     0.4
+    ]
+   ]
+  },
+  "sclaps": {
+   "when": "safety",
+   "lines": [
+    [
+     "lead",
+     "Full laps behind the safety car are added on at the end, so nobody's cheated out of any racing.",
+     0.25
+    ],
+    [
+     "partner",
+     "Bonus laps! I like bonus laps!",
+     0.7
+    ]
+   ]
+  },
+  "scpass": {
+   "when": "safety",
+   "lines": [
+    [
+     "partner",
+     "What happens if you overtake now?",
+     0.4
+    ],
+    [
+     "lead",
+     "You give the place straight back, or you get a penalty. Five seconds.",
+     0.3
+    ],
+    [
+     "partner",
+     "Five seconds! That's about three places in this field!",
+     0.7
+    ]
+   ]
+  },
+  "fowarm": {
+   "when": "formation",
+   "lines": [
+    [
+     "lead",
+     "This lap is all about heat. Tyres, brakes, and the driver's nerves.",
+     0.25
+    ],
+    [
+     "partner",
+     "I think my nerves are warm enough already, thanks.",
+     0.4
+    ]
+   ]
+  },
+  "foclutch": {
+   "when": "formation",
+   "lines": [
+    [
+     "partner",
+     "What are they thinking about right now, George?",
+     0.4
+    ],
+    [
+     "lead",
+     "The start. The clutch, the revs, the first corner. Over and over.",
+     0.3
+    ],
+    [
+     "partner",
+     "I'd be thinking about whether I'd locked the car.",
+     0.4
+    ]
+   ]
+  },
+  "foorder": {
+   "when": "formation",
+   "lines": [
+    [
+     "lead",
+     "Everyone holds position on this lap, then stops in their own box on the grid.",
+     0.25
+    ],
+    [
+     "partner",
+     "And then the lights! And then the shouting!",
+     0.7
+    ],
+    [
+     "lead",
+     "Mostly yours, Kate.",
+     0.3
+    ]
+   ]
+  },
+  "folook": {
+   "when": "formation",
+   "lines": [
+    [
+     "partner",
+     "It's the only slow lap we get. Have a good look at them!",
+     0.5
+    ],
+    [
+     "lead",
+     "Enjoy it. In a minute, they'll be a blur.",
+     0.3
+    ]
+   ]
+  },
+  "blimp": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "George! Have you seen the airship? I want to go up there!",
+     0.7
+    ],
+    [
+     "lead",
+     "It does about thirty miles an hour, Kate.",
+     0.3
+    ],
+    [
+     "partner",
+     "Perfect. I could finally finish a sandwich.",
+     0.4
+    ]
+   ]
+  },
+  "trophy": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "I had a look at the trophy earlier. It's bigger than I expected.",
+     0.3
+    ],
+    [
+     "partner",
+     "Did you pick it up?",
+     0.4
+    ],
+    [
+     "lead",
+     "I did not. There was a man standing next to it.",
+     0.3
+    ],
+    [
+     "partner",
+     "I picked it up.",
+     0.4
+    ]
+   ]
+  },
+  "weather": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "What's the forecast, George?",
+     0.4
+    ],
+    [
+     "lead",
+     "I've looked out of the window, and I'd say it stays exactly like this.",
+     0.3
+    ],
+    [
+     "partner",
+     "Years of experience, folks. Years of experience.",
+     0.5
+    ]
+   ]
+  },
+  "vision": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "The good ones look two corners ahead. The great ones look three.",
+     0.25
+    ],
+    [
+     "partner",
+     "I look at the car in front, and scream.",
+     0.5
+    ],
+    [
+     "lead",
+     "Also a technique.",
+     0.3
+    ]
+   ]
+  },
+  "gravel": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Why do they put gravel by the corners?",
+     0.4
+    ],
+    [
+     "lead",
+     "To slow you down when you've got it wrong. It drags at the wheels.",
+     0.3
+    ],
+    [
+     "partner",
+     "And it gets absolutely everywhere!",
+     0.5
+    ],
+    [
+     "lead",
+     "The mechanics will find it for weeks.",
+     0.3
+    ]
+   ]
+  },
+  "tyrewall": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "Those stacks of tyres by the barrier are cleverer than they look. They soak up the hit.",
+     0.25
+    ],
+    [
+     "partner",
+     "Like a very big, very smelly pillow!",
+     0.5
+    ]
+   ]
+  },
+  "flags": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Quick test, George. Yellow flag?",
+     0.4
+    ],
+    [
+     "lead",
+     "Danger ahead. Slow down, no passing.",
+     0.3
+    ],
+    [
+     "partner",
+     "Blue flag?",
+     0.4
+    ],
+    [
+     "lead",
+     "Faster car behind you.",
+     0.3
+    ],
+    [
+     "partner",
+     "White flag with a sandwich on it?",
+     0.5
+    ],
+    [
+     "lead",
+     "You've made that one up.",
+     0.3
+    ]
+   ]
+  },
+  "simulator": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "They do hundreds of laps in a simulator before they ever get here.",
+     0.25
+    ],
+    [
+     "partner",
+     "I tried one! I hit the pit wall!",
+     0.6
+    ],
+    [
+     "lead",
+     "On which lap?",
+     0.3
+    ],
+    [
+     "partner",
+     "I was still in the pits, George.",
+     0.4
+    ]
+   ]
+  },
+  "gloves": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Do you know what I love? Racing gloves. They look so cool!",
+     0.6
+    ],
+    [
+     "lead",
+     "They're fireproof, Kate. That's rather the point.",
+     0.3
+    ],
+    [
+     "partner",
+     "Fireproof, and cool.",
+     0.4
+    ]
+   ]
+  },
+  "fuelload": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "The car gets lighter as the fuel burns off. Lighter means quicker.",
+     0.25
+    ],
+    [
+     "partner",
+     "So everybody gets faster, without doing anything! I want that!",
+     0.6
+    ]
+   ]
+  },
+  "pressure": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "Watch what happens when you show someone your nose in the mirror. They start making mistakes.",
+     0.3
+    ],
+    [
+     "partner",
+     "You do that to me in the canteen queue!",
+     0.6
+    ],
+    [
+     "lead",
+     "And it works.",
+     0.3
+    ]
+   ]
+  },
+  "trackname": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "If they named a corner after you, George, what sort of corner would it be?",
+     0.5
+    ],
+    [
+     "lead",
+     "A long one. Steady. Sensible.",
+     0.3
+    ],
+    [
+     "partner",
+     "Mine would be a hairpin, with a big wall!",
+     0.7
+    ]
+   ]
+  },
+  "leadpress": {
+   "when": "lead",
+   "lines": [
+    [
+     "partner",
+     "How do you keep calm when you're in front?",
+     0.4
+    ],
+    [
+     "lead",
+     "You break it down. Next corner. Then the next one.",
+     0.25
+    ],
+    [
+     "partner",
+     "And you don't look at the big screen!",
+     0.5
+    ]
+   ]
+  },
+  "backview": {
+   "when": "back",
+   "lines": [
+    [
+     "lead",
+     "One good thing about being back here. You can see everyone else's mistakes before you make them.",
+     0.3
+    ],
+    [
+     "partner",
+     "Like a very fast classroom!",
+     0.5
+    ]
+   ]
+  },
+  "nightmoth": {
+   "when": "night",
+   "lines": [
+    [
+     "partner",
+     "There's a moth in the commentary box, George.",
+     0.4
+    ],
+    [
+     "lead",
+     "It's here for the lights, Kate. Same as everybody.",
+     0.3
+    ],
+    [
+     "partner",
+     "I'm calling it Turbo.",
+     0.5
+    ]
+   ]
+  },
+  "nightsleep": {
+   "when": "night",
+   "lines": [
+    [
+     "lead",
+     "Way past my bedtime, this.",
+     0.25
+    ],
+    [
+     "partner",
+     "You've had four coffees!",
+     0.6
+    ],
+    [
+     "lead",
+     "Five.",
+     0.3
+    ]
+   ]
   }
  },
  "backLead": [
@@ -3049,6 +3748,10 @@
   ],
   [
    "Right. Back to what we were talking about.",
+   0.3
+  ],
+  [
+   "Right. Back to what we were saying.",
    0.3
   ]
  ],
@@ -3064,6 +3767,10 @@
   [
    "Wow. Okay. So, as we were saying.",
    0.4
+  ],
+  [
+   "Phew. Okay. What were we talking about?",
+   0.5
   ]
  ],
  "gridRe": [
@@ -3078,6 +3785,10 @@
   [
    "You can feel the nerves from up here. Wonderful.",
    0.4
+  ],
+  [
+   "Eight engines, one road. This is the good bit!",
+   0.6
   ]
  ],
  "podiumRe": [
@@ -3092,6 +3803,10 @@
   [
    "A round of applause for all three of them. Brilliant race.",
    0.5
+  ],
+  [
+   "Somebody's about to get very wet and very sticky.",
+   0.6
   ]
  ]
 }
