@@ -28,9 +28,10 @@ export class TouchOverlay {
   private readonly buttons = new Map<string, HTMLDivElement>();
   private readonly container: HTMLElement;
   private readonly rewind: HTMLDivElement | null = null;
+  private readonly pause: HTMLButtonElement;
 
   /** @param onRewind 倒带键按下、松开。不给就不放这个键。 */
-  constructor(container: HTMLElement, onRewind?: (held: boolean) => void) {
+  constructor(container: HTMLElement, onPause: () => void, onRewind?: (held: boolean) => void) {
     this.container = container;
     this.root = document.createElement('div');
     this.root.className = 'touch';
@@ -70,6 +71,21 @@ export class TouchOverlay {
       this.root.append(key);
     }
 
+    // 手机没有 Esc,这是唯一能打开菜单的地方。
+    this.pause = document.createElement('button');
+    this.pause.type = 'button';
+    this.pause.className = 'touch-pause';
+    this.pause.setAttribute('aria-label', 'Pause');
+    this.pause.append(document.createElement('b'));
+    this.pause.addEventListener('pointerdown', (event) => event.stopPropagation());
+    this.pause.addEventListener('click', (event) => {
+      event.stopPropagation();
+      // 按着油门点暂停,菜单盖上来之后收不到松手,回来就粘住了。
+      this.input.releaseAll();
+      onPause();
+    });
+    this.root.append(this.pause);
+
     container.append(this.root);
     this.layout();
 
@@ -91,6 +107,7 @@ export class TouchOverlay {
 
     place(this.stickRing, TOUCH.stickCentre[0] * width, TOUCH.stickCentre[1] * height, TOUCH.stickRadius * unit);
     if (this.rewind !== null) place(this.rewind, TOUCH.rewind.centre[0] * width, TOUCH.rewind.centre[1] * height, TOUCH.rewind.radius * unit);
+    place(this.pause, TOUCH.pause.centre[0] * width, TOUCH.pause.centre[1] * height, TOUCH.pause.radius * unit);
     for (const button of TOUCH.buttons) {
       const element = this.buttons.get(button.action);
       if (element !== undefined) {

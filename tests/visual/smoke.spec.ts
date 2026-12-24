@@ -989,7 +989,7 @@ test('幽灵回放:装载一段录制后,半透明幽灵车出现在画面里', 
 
 test('实时模式下 Esc 打开/关闭暂停菜单,且暂停时物理不推进', async ({ page }) => {
   const problems = watchForProblems(page);
-  await page.goto(`${BASE_URL}?seed=${SEED}`, { waitUntil: 'load' });
+  await page.goto(`${BASE_URL}?touch=1&seed=${SEED}`, { waitUntil: 'load' });
   await waitUntilPainted(page);
 
   /*
@@ -1023,5 +1023,10 @@ test('实时模式下 Esc 打开/关闭暂停菜单,且暂停时物理不推进'
 
   await page.keyboard.press('Escape');
   expect(await isMenuOpen()).toBe(false);
+
+  // 手机没有 Esc:屏幕上的暂停键也要打得开同一个菜单,开着的时候触屏控件要收起来。
+  await page.locator('.touch-pause').click();
+  expect(await isMenuOpen()).toBe(true);
+  await expect(page.locator('.touch-pause')).toBeHidden();
   expect(problems).toEqual([]);
 });

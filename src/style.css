@@ -1621,11 +1621,13 @@ body {
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px) and (min-height: 481px), (max-width: 600px) {
   .menu-overlay {
     background: rgb(4 6 10 / 66%);
     grid-template-columns: 1fr;
-    align-content: end;
+    /* 装不下时从顶上开始排:靠底对齐会把 Resume 顶到屏幕外面,滚也滚不到。 */
+    align-content: start;
+    align-content: safe end;
     gap: 2em;
     padding: 1.6em;
   }
@@ -1641,6 +1643,46 @@ body {
 
   .menu-status {
     grid-column: 1 / -1;
+  }
+}
+
+/* 手机横着拿:一样是左边操作、右边设置,压到一屏里不用滚。 */
+@media (max-height: 480px) and (min-width: 601px) {
+  .menu-overlay.menu-overlay {
+    grid-template-columns: minmax(12em, 1fr) minmax(0, 27em);
+    align-items: start;
+    align-items: safe center;
+    gap: 2em;
+    padding: 0.8em max(1.6em, env(safe-area-inset-right)) 0.8em max(1.6em, env(safe-area-inset-left));
+    font-size: 12px;
+  }
+
+  .menu-main,
+  .menu-side {
+    width: 100%;
+  }
+
+  .menu-side {
+    gap: 0.9em;
+  }
+
+  .menu-title {
+    font-size: 2.5em;
+  }
+
+  .menu-race > svg {
+    display: none;
+  }
+
+  .menu-status {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(4, auto);
+  }
+
+  .menu-settings {
+    gap: 0.5em;
+    padding: 0.9em 0 0;
+    border-bottom: 0;
   }
 }
 
@@ -1711,6 +1753,40 @@ body {
   height: 32%;
   background: currentcolor;
   clip-path: polygon(50% 0, 50% 50%, 100% 0, 100% 100%, 50% 50%, 50% 100%, 0 50%);
+}
+
+.touch-pause {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgb(255 255 255 / 85%);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.touch-pause::before {
+  content: '';
+  position: absolute;
+  inset: 12%;
+  border: 1.5px solid rgb(255 255 255 / 30%);
+  border-radius: 50%;
+  background: rgb(12 16 22 / 38%);
+}
+
+.touch-pause b {
+  position: absolute;
+  inset: 34% 37%;
+  border: solid currentcolor;
+  border-width: 0 0.2em;
+}
+
+.touch-pause:active::before {
+  background: rgb(255 255 255 / 30%);
+}
+
+.is-paused .touch {
+  display: none;
 }
 
 .touch-knob {

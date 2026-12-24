@@ -1008,6 +1008,8 @@ export const TOUCH = {
   ],
   /** 倒带键。它不是驾驶输入,不进录像,单独放。 */
   rewind: { centre: [0.7, 0.62] as readonly [number, number], radius: 0.05 },
+  /** 暂停键。在小地图左边:离两只拇指都远,开着车不会误按。半径比画出来的圆大一圈才好点。 */
+  pause: { centre: [0.755, 0.1] as readonly [number, number], radius: 0.06 },
 } as const;
 
 /**
@@ -1084,6 +1086,8 @@ export const PERF = {
   outlierMs: 500,
   /** `devicePixelRatio` 的上限。4K 屏上按 3 渲染是纯浪费,画面差别看不出来。 */
   maxPixelRatio: 2,
+  /** 手机和平板的上限。手机屏幕小而密,按 2 倍画和 1.25 倍看不出多大差别,像素却多一倍半。 */
+  handheldPixelRatio: 1.25,
 } as const;
 
 /**

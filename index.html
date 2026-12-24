@@ -5,6 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>driftline</title>
     <meta name="description" content="A realistic browser racing game. Geometry, car and sound are generated in code." />
+    <!-- 从主屏幕打开时没有网址栏,横着拿的手机上能多出一大块画面。 -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Driftline" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <!--
       图标用内联的 SVG data URI,**不放 .ico/.png 文件**:CLAUDE.md 第一条是
       「仓库里只有文本文件」,而 favicon 恰恰是最容易被顺手破例的那个。

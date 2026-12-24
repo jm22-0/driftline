@@ -86,13 +86,19 @@ const direct = testMode || ['seed', 'course', 'pit'].some((name) => params.has(n
 /** `?night=1`:夜赛。启动界面里是一个开关。 */
 const nightParam = params.get('night') === '1';
 const courseKind: CourseKind = params.get('course') === 'flat' ? 'flat' : 'race';
+/**
+ * 手机和平板。显卡带不动电脑那一套:光追、叠帧、分块阴影、光柱、动态模糊和热浪都不开,分辨率也低一些。
+ * 看主要的指点设备而不是「有没有触摸」:带触屏的笔记本还是电脑。网址里写明的开关仍然说了算。
+ */
+const handheld = !testMode && window.matchMedia('(pointer: coarse) and (hover: none)').matches;
+
 // ?post=none 关掉整条后处理链,?post=bloom,smaa 只留其中几级。
 // 和 ?course=flat 是一类东西:把一个变量单独拿掉,才能判断画面问题出在哪一层。
 // bloom 阈值取错导致全屏蒙雾那次,就是靠它一级一级排掉的。
 const postParam = params.get('post');
 const stages: readonly PostStage[] =
   postParam === null
-    ? DEFAULT_STAGES
+    ? DEFAULT_STAGES.filter((stage) => !handheld || (stage !== 'haze' && stage !== 'motion' && stage !== 'objmotion'))
     : postParam.split(',').filter((name): name is PostStage =>
         (ALL_STAGES as readonly string[]).includes(name),
       );
@@ -152,6 +158,16 @@ if (mount === null) {
   throw new Error('缺少 #app 挂载点');
 }
 
+/*
+ * 安卓上第一下点击就进全屏,把网址栏让出来。苹果的不这么做:iPad 全屏时往下一划就退出,打方向会误触;
+ * iPhone 要从主屏幕打开(`index.html` 里那几行 meta)。
+ */
+if (handheld && !/iPhone|iPad|Macintosh/.test(navigator.userAgent)) {
+  window.addEventListener('pointerup', () => {
+    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => undefined);
+  }, { once: true });
+}
+
 let assets: Promise<[Texture | null, void, void]> | null = null;
 
 // 物理引擎的 wasm、贴图、场景,哪一步失败都直接把错误糊到屏幕上,比留一块黑屏好排查。
@@ -174,17 +190,17 @@ type Arrival = Pick<StartScreen, 'land' | 'follow' | 'leave' | 'outline'>;
 
 /** 没有显卡、靠处理器画的浏览器追不动光线,一开就掉到几帧;`?rt=1` 仍然可以硬开。 */
 function wantsRays(renderer: WebGLRenderer): boolean {
-  return raysParam !== null ? raysParam === '1' : !testMode && !drawnBySoftware(renderer);
+  return raysParam !== null ? raysParam === '1' : !testMode && !handheld && !drawnBySoftware(renderer);
 }
 
 /** 叠帧要连着画才有意义,截图是隔很多步画一张,默认不开;`?taa=1` 可以硬开。 */
 function wantsTemporal(renderer: WebGLRenderer): boolean {
-  return temporalParam !== null ? temporalParam === '1' : !testMode && !drawnBySoftware(renderer);
+  return temporalParam !== null ? temporalParam === '1' : !testMode && !handheld && !drawnBySoftware(renderer);
 }
 
 /** 远近分块的阴影和大灯的影子,每帧要多画几遍场景。 */
 function wantsRichShadows(renderer: WebGLRenderer): boolean {
-  return shadowsParam !== null ? shadowsParam === '1' : !testMode && !drawnBySoftware(renderer);
+  return shadowsParam !== null ? shadowsParam === '1' : !testMode && !handheld && !drawnBySoftware(renderer);
 }
 
 function drawnBySoftware(renderer: WebGLRenderer): boolean {
@@ -220,7 +236,7 @@ function createRenderer(container: HTMLDivElement): WebGLRenderer {
  * 实时模式下这个值会被动态画质调节继续乘一个倍率,见 `boot` 里的 `governor`。
  */
 function basePixelRatio(): number {
-  return testMode ? 1 : Math.min(window.devicePixelRatio, PERF.maxPixelRatio);
+  return testMode ? 1 : Math.min(window.devicePixelRatio, handheld ? PERF.handheldPixelRatio : PERF.maxPixelRatio);
 }
 
 /** 造场景要用的图和模型。换赛道不用重新下载。 */
@@ -436,7 +452,9 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    * 有触屏。合并规则是"绝对值大的赢",见 `MergedInput` 的注释 —— 后者覆盖
    * 前者的话,没在用的那一路每帧都会把另一路清零。
    */
-  const touch = shouldShowTouchControls(forceTouch) ? new TouchOverlay(container, rewindWanted ? holdRewind : undefined) : null;
+  // 菜单要等场景造好才有,键先放上。
+  let openMenu: (() => void) | null = null;
+  const touch = shouldShowTouchControls(forceTouch) ? new TouchOverlay(container, () => openMenu?.(), rewindWanted ? holdRewind : undefined) : null;
   const base = keyboard ?? scripted;
   /*
    * **测试模式也建**,只要 `?touch=1`。无头 Chromium 的 `maxTouchPoints` 是 0,
@@ -873,6 +891,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     if (cockpitView && arrival === null) setView(true);
     enterCockpit = () => {
       if (cockpitView) setView(true);
+    };
+
+    openMenu = () => {
+      if (!arriving && menu?.isOpen !== true) pause();
     };
 
     window.addEventListener('keydown', (event) => {
