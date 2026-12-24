@@ -26,6 +26,7 @@ import {
 } from './core/input';
 import { Loop } from './core/loop';
 import { fatalMessage } from './core/fatalMessage';
+import { Captions } from './game/captions';
 import { RewindOverlay } from './game/rewindOverlay';
 import { loadSwitch, saveSwitch } from './core/preferences';
 import { clamp, normalize01 } from './core/mathx';
@@ -513,6 +514,14 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
   let painted = false;
 
   const rewindOverlay = rewindWanted ? new RewindOverlay(container) : null;
+  const captions = audio === null ? null : new Captions(container);
+  let captionsOn = loadSwitch('captions', true);
+  let captionAt = 0;
+  const showCaption = (): void => {
+    const now = performance.now();
+    captions?.update(audio?.caption ?? null, captionsOn && !world.rewinding, (now - captionAt) / 1000);
+    captionAt = now;
+  };
   // 松手之后先慢动作再回到正常速度,不然车一下子扑过来接不住。null:没在缓。
   let easing: number | null = null;
   // 触屏层在循环之前就建好了,所以是函数声明(会提升)。
@@ -571,6 +580,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       easeIn();
       world.present(alpha);
       rewindOverlay?.update(world.rewinding ? world.rewindSeconds : null);
+      showCaption();
       if (readout !== null) {
         const car = world.vehicle;
         hudCar.speed = car.groundSpeed;
@@ -774,7 +784,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     };
     menu = new Menu(
       container,
-      { volume: audio?.masterVolume ?? AUDIO.masterVolume, muted: audio?.muted ?? false, commentary: audio?.commentary ?? true, rays: world.rayTracing === null ? null : raysOn },
+      { volume: audio?.masterVolume ?? AUDIO.masterVolume, muted: audio?.muted ?? false, commentary: audio?.commentary ?? true, captions: captionsOn, rays: world.rayTracing === null ? null : raysOn },
       {
         onResume: () => {
           audio?.triggerUiClick();
@@ -814,6 +824,11 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           if (audio === null) return;
           audio.setCommentary(!audio.commentary);
           menu?.setCommentary(audio.commentary);
+        },
+        onToggleCaptions: () => {
+          captionsOn = !captionsOn;
+          saveSwitch('captions', captionsOn);
+          menu?.setCaptions(captionsOn);
         },
         onToggleRays: () => {
           raysOn = !raysOn;
@@ -1025,6 +1040,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           from,
           draw: (camera) => {
             audio?.arriving();
+            showCaption();
             draw(camera);
           },
           globe: (pose, opacity) => arrival.follow(pose, opacity),

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CLIPS, Commentator, type LineGroup, type Mouth, callFor } from '../../src/audio/commentator';
 import banter from '../../src/audio/banter.json';
 import lines from '../../src/audio/commentary.json';
+import type { Moment } from '../../src/audio/raceMoments';
 import { Rng } from '../../src/core/rng';
 import { CROWD_SOUND, RACE_CALL, RIVAL_NAMES } from '../../src/game/tuning';
 
@@ -42,14 +43,16 @@ describe('解说员', () => {
     expect(said).toHaveLength(2);
   });
 
-  it('大事故打断闲话,完赛之后不再没话找话', () => {
+  it('大事故也等这句说完再报,完赛之后不再没话找话', () => {
     const { said, man, run } = booth();
     run(RACE_CALL.idleAfter + 0.1);
     expect(said).toEqual(['idle']);
     man.hear({ kind: 'crash', hard: 1 });
-    expect(said).toEqual(['idle', '(stop)', 'crash']);
+    expect(said).toEqual(['idle']);
+    run(3 + RACE_CALL.breath + 0.1);
+    expect(said).toEqual(['idle', 'crash']);
     man.hear({ kind: 'finish', position: 1 });
-    run(4);
+    run(8);
     expect(said.at(-1)).toBe('finish1');
     run(60);
     expect(said.at(-1)).toBe('finish1');
@@ -67,7 +70,11 @@ describe('解说员', () => {
   it('同一组不连着说同一句', () => {
     const names: string[] = [];
     const man = new Commentator({ talking: false, say: (n) => (names.push(n), 0), stop: () => {} }, new Rng(1), false);
-    for (let i = 0; i < 30; i++) man.hear({ kind: 'crash', hard: 1 });
+    for (let i = 0; i < 30; i++) {
+      man.hear({ kind: 'crash', hard: 1 });
+      for (let k = 0; k < 60; k++) man.update(4, true, 1 / 60);
+    }
+    expect(names.length).toBeGreaterThan(20);
     for (let i = 1; i < names.length; i++) expect(names[i]).not.toBe(names[i - 1]);
   });
 });
@@ -94,6 +101,7 @@ describe('两个人一起解说', () => {
     expect(said[0]).toBe('G w110-0');
     expect(said[1]).toMatch(/^K helloDay-/);
     box.hear({ kind: 'start' });
+    run(3);
     expect(said[2]).toMatch(/^G start-/);
     run(90);
     const talks = said.filter((s) => s.includes('talk-')).map((s) => s.replace(/^. talk-|-\d+$/g, ''));
@@ -120,14 +128,86 @@ describe('两个人一起解说', () => {
     steps.forEach((k, i) => expect(k === 0 || k === (steps[i - 1] ?? 0) + 1).toBe(true));
   });
 
-  it('聊到一半撞车:马上改口,话头断在那儿', () => {
+  it('聊到一半撞车:这句说完就去报,报完把话头捡回来', () => {
     const { said, box, run } = pair();
     while (!said.at(-1)?.includes('talk-')) run(0.5);
     box.hear({ kind: 'crash', hard: 1 });
     const at = said.length;
-    expect(said[at - 1]).toMatch(/^G crash-/);
-    run(3);
-    expect(said.slice(at).some((s) => s.includes('talk-'))).toBe(false);
+    const topic = said[at - 1]?.replace(/^. |-\d+$/g, '') ?? '';
+    run(1);
+    expect(said).toHaveLength(at);
+    run(4);
+    const report = said.findIndex((s) => s.startsWith('G crash-'));
+    expect(report === at || (report === at + 1 && /^K (shouts|cheers)-/.test(said[at] ?? ''))).toBe(true);
+    run(25);
+    const back = said.findIndex((s) => /back(Lead|Partner)-/.test(s));
+    expect(back).toBeGreaterThan(report);
+    expect(said[back + 1]).toContain(topic);
+  });
+
+  it('不抢话:随便出什么事,从来没有两句叠在一起,也没有一句被掐断', () => {
+    let speaking = 0;
+    let time = 0;
+    const cut: string[] = [];
+    const mouth = (length: number): Mouth => ({
+      talking: false,
+      say: (name) => {
+        if (time < speaking - 1e-6) cut.push(name);
+        speaking = time + length;
+        return length;
+      },
+      stop: () => cut.push('stop'),
+    });
+    const rng = new Rng(8);
+    const box = new Commentator(mouth(3.1), new Rng(5), false, mouth(2.3), 110);
+    const events: Moment[] = [{ kind: 'crash', hard: 1 }, { kind: 'place', position: 1, by: 1 }, { kind: 'lap', lap: 2, last: true }, { kind: 'battle', ahead: true }, { kind: 'slide' }];
+    let captions = 0;
+    for (let i = 0; i < 60 * 300; i++) {
+      time += 1 / 60;
+      if (rng.next() < 0.01) box.hear(events[rng.int(events.length)] as Moment);
+      box.update(3, true, 1 / 60);
+      if (box.caption !== null) captions++;
+    }
+    expect(cut).toEqual([]);
+    expect(captions).toBeGreaterThan(60 * 300 * 0.4);
+  });
+
+  it('会喘气:没出事的时候,说话的时间占一半上下,一段聊完至少安静三秒半', () => {
+    const mouth: Mouth = { talking: false, say: () => 2.6, stop: () => {} };
+    const box = new Commentator(mouth, new Rng(5), false, mouth, 110);
+    let talking = 0;
+    let quiet = 0;
+    let longest = 0;
+    const pauses: number[] = [];
+    for (let i = 0; i < 60 * 600; i++) {
+      box.update(3, true, 1 / 60);
+      if (box.speaking) {
+        talking++;
+        if (quiet > 0) pauses.push(quiet / 60);
+        quiet = 0;
+      } else quiet++;
+      longest = Math.max(longest, quiet / 60);
+    }
+    const share = talking / (60 * 600);
+    expect(share).toBeGreaterThan(0.35);
+    expect(share).toBeLessThan(0.65);
+    expect(pauses.every((p) => p >= RACE_CALL.beat[0] - 0.02)).toBe(true);
+    expect(pauses.filter((p) => p >= RACE_CALL.chatAfter[0]).length).toBeGreaterThan(20);
+    expect(longest).toBeLessThan(RACE_CALL.chatAfter[1] + 2);
+  });
+
+  it('每一句都有字幕', () => {
+    let name = '';
+    const mouth: Mouth = { talking: false, say: (n) => ((name = n), 1), stop: () => {} };
+    const box = new Commentator(mouth, new Rng(2), true, mouth, 107);
+    const missing: string[] = [];
+    for (let i = 0; i < 60 * 900; i++) {
+      name = '';
+      if (i % 400 === 0) box.hear({ kind: 'crash', hard: 1 });
+      box.update(i % 3000 < 1500 ? 1 : 6, true, 1 / 60);
+      if (name !== '' && (box.caption?.text.length ?? 0) < 3) missing.push(name);
+    }
+    expect(missing).toEqual([]);
   });
 
   it('接的话都接在真有的那一组后面,每段对话两个人都说话', () => {

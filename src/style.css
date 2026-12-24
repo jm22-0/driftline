@@ -1104,6 +1104,50 @@ body {
     0 0 0.35em rgb(8 11 17 / 85%);
 }
 
+/* ── 解说字幕 ── */
+.captions {
+  position: absolute;
+  z-index: 11;
+  right: 0;
+  /* 仪表那一排的上沿。 */
+  bottom: 14.5%;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.captions.is-on {
+  opacity: 1;
+}
+
+.captions-box {
+  max-width: min(44%, 40rem);
+  margin: 0;
+  padding: 0.25em 0.7em 0.3em;
+  border-radius: 0.25em;
+  background: rgb(8 11 17 / 38%);
+  color: rgb(255 255 255 / 86%);
+  font-size: clamp(0.8rem, 1.1vw, 1.2rem);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+  text-shadow: 0 0 0.3em rgb(8 11 17 / 80%);
+}
+
+.captions-name {
+  margin-right: 0.5em;
+  color: rgb(255 255 255 / 58%);
+}
+
+.is-paused .captions,
+.is-leaving .captions {
+  display: none;
+}
+
 /* ── 倒带 ── */
 .rewind-overlay {
   position: absolute;

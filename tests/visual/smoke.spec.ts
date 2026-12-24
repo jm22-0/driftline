@@ -96,6 +96,16 @@ function watchForProblems(page: Page): string[] {
   return problems;
 }
 
+/**
+ * 实时模式下等第一帧画出来。画布在不在、画没画好放在一个条件里等:分成两次的话,
+ * 软件渲染一帧两三秒,每多等一次就多陪跑好几帧,慢的机器上光这个就要半分钟。
+ */
+async function waitUntilPainted(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => document.querySelector('#app canvas') !== null && document.documentElement.dataset['painted'] === '1',
+  );
+}
+
 async function shoot(page: Page, name: string): Promise<FrameStats> {
   const buffer = await page.screenshot({ path: path.join(OUTPUT_DIR, name) });
   return analyseFrame(buffer);
@@ -577,10 +587,9 @@ test('不带 test=1 时自行跑主循环,且不暴露测试接口', async ({ pa
 
   // 带种子直接进比赛;不带参数的入口现在是启动界面,见下一组测试。
   await page.goto(`${BASE_URL}?seed=1337`, { waitUntil: 'load' });
-  await page.waitForSelector('#app canvas');
   // canvas 元素出现 ≠ 画面上有东西。等主循环自己报告首帧已画完,
   // 否则在慢机器上拍到的是一张空白,而失败信息只会说「方差不够」。
-  await page.waitForFunction(() => document.documentElement.dataset['painted'] === '1');
+  await waitUntilPainted(page);
 
   const stats = await shoot(page, 'smoke-realtime.png');
   const exposed = await page.evaluate(() => window.__DRIFTLINE_TEST__ !== undefined);
@@ -948,8 +957,7 @@ test('幽灵回放:装载一段录制后,半透明幽灵车出现在画面里', 
 test('实时模式下 Esc 打开/关闭暂停菜单,且暂停时物理不推进', async ({ page }) => {
   const problems = watchForProblems(page);
   await page.goto(`${BASE_URL}?seed=${SEED}`, { waitUntil: 'load' });
-  await page.waitForSelector('#app canvas');
-  await page.waitForFunction(() => document.documentElement.dataset['painted'] === '1');
+  await waitUntilPainted(page);
 
   /*
    * 判定「菜单开没开」看的是**实际渲染出来的 display**,不是 `hidden` 这个
