@@ -18,3 +18,4 @@
 | 文件 | 来源 | 许可 | 处理 |
 |---|---|---|---|
 | `evening_road_01_puresky_sky.jpg` | Poly Haven `evening_road_01_puresky`(https://polyhaven.com/a/evening_road_01_puresky),4k HDR | CC0 | 线性值 ÷16 后按 γ2.2 编码为 sRGB JPG(q85);地平线以下用地平线那一行填平 |
+| `overcast_soil_puresky_sky.jpg` | Poly Haven `overcast_soil_puresky`(https://polyhaven.com/a/overcast_soil_puresky),4k HDR | CC0 | 下雨用。线性值 ÷6 后同样编码;地平线以下填平 |

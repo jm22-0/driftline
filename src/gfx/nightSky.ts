@@ -14,11 +14,17 @@ import {
 } from 'three';
 import { NIGHT } from '../game/tuning';
 
+/** 下雨的夜里云满天:星星和月亮全盖住,只剩云层厚薄不匀。 */
+const OVERCAST = `
+        c = vec3(0.0);
+        r = 3.14;
+        cloud = 1.0 + 0.38 * smoothstep(0.35, 0.8, fbm(vec3(d.xz / (0.2 + up) * 0.8, 5.0)));`;
+
 /*
  * 夜空:星星、银河、月亮、几缕被月光照到的云,地平线上一圈城市的光污染。全在着色器里算。
  * 星星钉在方向格子上,每格最多一颗,转镜头不会闪。
  */
-export function createNightSky(moon: Vector3): Mesh {
+export function createNightSky(moon: Vector3, overcast = false): Mesh {
   const material = new ShaderMaterial({
     name: 'night-sky',
     side: BackSide,
@@ -72,7 +78,7 @@ export function createNightSky(moon: Vector3): Mesh {
         float md = dot(d, moon);
         float r = acos(clamp(md, -1.0, 1.0));
         c += vec3(0.30, 0.36, 0.48) * (exp(-r * 24.0) * 0.42 + exp(-r * 5.0) * 0.07);
-        float cloud = smoothstep(0.52, 0.86, fbm(vec3(d.xz / (0.14 + up) * 1.15, 1.0)) + 0.03) * smoothstep(0.0, 0.14, d.y);
+        float cloud = smoothstep(0.52, 0.86, fbm(vec3(d.xz / (0.14 + up) * 1.15, 1.0)) + 0.03) * smoothstep(0.0, 0.14, d.y);${overcast ? OVERCAST : ''}
         float radius = 0.0125;
         if (r < radius * 1.2) {
           vec3 side = normalize(cross(vec3(0, 1, 0), moon)); vec3 top = cross(moon, side);

@@ -662,9 +662,9 @@ interface Trim {
   readonly amber: BufferGeometry;
 }
 
-const masters = new WeakMap<CarStyle, Trim>();
+const masters = { parked: new WeakMap<CarStyle, Trim>(), bare: new WeakMap<CarStyle, Trim>() };
 
-function build(shape: BodyShape, shells: readonly BufferGeometry[]): Trim {
+function build(shape: BodyShape, shells: readonly BufferGeometry[], parked: boolean): Trim {
   const probes: Probes = { side: new Surface(shells, 2, 1, 0), top: new Surface(shells, 0, 2, 1) };
   const bits: Bits = { paint: [], trim: [], glass: [], amber: [] };
   mirrorAssembly(shape, probes, bits);
@@ -676,7 +676,7 @@ function build(shape: BodyShape, shells: readonly BufferGeometry[]): Trim {
   for (const g of left.trim) bits.trim.push(g, mirrored(g));
   sill(shape, probes, bits);
   cowl(shape, probes, bits);
-  wipers(shape, probes, bits);
+  if (parked) wipers(shape, probes, bits);
   const merge = (list: BufferGeometry[]): BufferGeometry => {
     const merged = mergeGeometries(list);
     for (const g of list) g.dispose();
@@ -692,11 +692,14 @@ export function addTrim(
   shells: readonly BufferGeometry[],
   paint: Material,
   trim: Material,
+  /** 雨刮停在原位。下雨时换成会动的那副(`windscreen.ts`),这里就不装。 */
+  parked = true,
 ): void {
-  let master = masters.get(shape.style);
+  const kept = parked ? masters.parked : masters.bare;
+  let master = kept.get(shape.style);
   if (master === undefined) {
-    master = build(shape, shells);
-    masters.set(shape.style, master);
+    master = build(shape, shells, parked);
+    kept.set(shape.style, master);
   }
   // 镜面压暗:全金属全白的镜子朝着天空会烧成一块白斑。
   const mirror = new MeshStandardMaterial({ color: new Color(0.11, 0.13, 0.16), roughness: 0.05, metalness: 1 });

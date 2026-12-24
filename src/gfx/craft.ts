@@ -39,6 +39,8 @@ import type { DamageZones } from '../game/condition';
 import { clamp } from '../core/mathx';
 import { type CarPart, carveParts, hang, splitBumper, strain } from './carParts';
 import { CarDamageRig, type DamageTarget } from './carDamage';
+import { wet } from './rainSurface';
+import { Windscreen } from './windscreen';
 import { addGlassCracks, addScuffs, crackedLensTexture } from './carScuffs';
 import { addSeams, addTrim, mirrorGlass } from './carTrim';
 import type { MirrorOutline } from './cockpit';
@@ -69,6 +71,8 @@ export interface Craft {
   setDamage(zones: DamageZones, spots?: DamageZones): boolean;
   /** 左右后视镜还牢不牢。 */
   mirrorFirm(side: 'mirrorLeft' | 'mirrorRight'): boolean;
+  /** 雨天才有。 */
+  readonly windscreen: Windscreen | null;
   /** 会掉的零件。 */
   readonly parts: readonly CarPart[];
   /** 刚掉下来、还没人领走的零件。`World` 每帧取走,扔到赛道上。 */
@@ -100,8 +104,15 @@ export interface Craft {
   dispose(): void;
 }
 
+/** 雨天的车:漆面挂水珠,挡风玻璃上有雨刮。`sky`、`road` 是水珠里映的天和地。 */
+export interface CraftRain {
+  readonly strength: number;
+  readonly sky: Color;
+  readonly road: Color;
+}
+
 /** 造一辆车。造型全部由代码生成(`carBody.ts`),不读任何素材文件。 */
-export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYER_STYLE): Craft {
+export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYER_STYLE, rain: CraftRain | null = null): Craft {
   const shape = new BodyShape(style);
   const group = new Group();
   group.name = 'craft';
@@ -183,6 +194,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   const glassDamage = addGlassCracks(glass);
 
   addSeams(paint, shape);
+  if (rain !== null) wet(paint, 'RAIN_BEADS');
 
   const [bodyShell, cabinShell] = shells(shape) as [BufferGeometry, BufferGeometry];
   // 灯具要照着变形前的车壳摆,所以赶在损伤装置切细它之前。
@@ -206,7 +218,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   const bay = createCrashBay(shellRest);
   group.add(bay.group);
 
-  addTrim(group, shape, [bodyShell, cabinShell], paint, trim);
+  addTrim(group, shape, [bodyShell, cabinShell], paint, trim, rain === null);
   bodyShell.dispose();
   const interior = addInterior(group, shape);
   // 车顶和立柱的内衬:车壳只有朝外的一面,从车窗看进去顶棚和对面的立柱会是透明的。
@@ -224,6 +236,11 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   mergeSmallParts(group);
   const parts = carveParts(group, style, panels[2] ?? null);
   const fallen: CarPart[] = [];
+  let windscreen: Windscreen | null = null;
+  if (rain !== null) {
+    windscreen = new Windscreen(cabinShell, rain.strength, rain.sky, rain.road);
+    group.add(windscreen.group);
+  }
 
   // 轮子是 Group、还没挂上来,不在这张表里 —— 钣金变形,轮子不动。
   const targets: DamageTarget[] = [];
@@ -232,6 +249,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       targets.push({ mesh: child, decal: child.userData['damage'] === 'decal' });
     }
   }
+  if (windscreen !== null) targets.push({ mesh: windscreen.glass, decal: true });
   const rig = new CarDamageRig(style, targets);
   // 碎掉的灯罩。换下来的那一份不在场景树上,释放时要单独管。
   const cracked = new MeshPhysicalMaterial({ map: crackedLensTexture(), roughness: 0.3, transparent: true, depthWrite: false });
@@ -266,6 +284,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     },
     parts,
     fallen,
+    windscreen,
     setNight(on: boolean): void {
       night = on;
       lightLamps();

@@ -16,10 +16,13 @@ export const PHOTO_SKY_SCALE = 16;
 /** 照片里太阳所在的水平纹理坐标 u(离线从 HDR 峰值量出)。 */
 export const PHOTO_SKY_SUN_U = 0.607;
 
-export async function loadSkyPhoto(baseUrl: string): Promise<Texture | null> {
+/** 下雨用的阴天(`overcast_soil_puresky`,CC0),同样的做法,比例不同。没有太阳,不用对方位。 */
+export const RAIN_SKY_SCALE = 6;
+
+export async function loadSkyPhoto(baseUrl: string, name = 'evening_road_01_puresky'): Promise<Texture | null> {
   if (typeof document === 'undefined') return null;
   try {
-    const texture = await new TextureLoader().loadAsync(`${baseUrl}textures/evening_road_01_puresky_sky.jpg`);
+    const texture = await new TextureLoader().loadAsync(`${baseUrl}textures/${name}_sky.jpg`);
     texture.mapping = EquirectangularReflectionMapping;
     texture.colorSpace = SRGBColorSpace;
     return texture;

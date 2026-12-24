@@ -13,7 +13,7 @@ import type { Race } from './race';
 import type { TrackLayout } from './trackLayout';
 import type { Standings } from './standings';
 import type { RaceSession } from './raceSession';
-import type { Weather } from './weather';
+import { type Weather, rainOf } from './weather';
 
 /** HUD 要显示的进站状态。用一个窄接口而不是整个 `PitStop`,HUD 不该知道状态机。 */
 export interface PitStatus {
@@ -236,7 +236,7 @@ export class Hud {
    */
   setTrackState(weather: Weather): void {
     const temp = `TRACK ${Math.round(weather.trackTempC)}°C`;
-    this.trackState.textContent = weather.damp > 0 ? `${temp} · DAMP` : temp;
+    this.trackState.textContent = weather.damp > 0 ? `${temp} · ${rainOf(weather.damp) > 0 ? 'RAIN' : 'DAMP'}` : temp;
     this.trackState.className = weather.damp > 0 ? 'hud-track-state is-damp' : 'hud-track-state';
   }
 

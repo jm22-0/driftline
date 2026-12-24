@@ -204,6 +204,15 @@ test('反射光追:潮湿的赛道上编译得过、画得出来,没有报错', 
   expect(problems).toEqual([]);
 });
 
+test('下雨:车里往外看,挡风玻璃有水珠和雨刮,没有报错', async ({ page }) => {
+  const problems = watchForProblems(page);
+  await driveScene(page, BASE_URL, { seed: 135, frames: 40, camera: 'cockpit', input: { throttle: 1 } });
+  const stats = await shoot(page, 'smoke-rain.png');
+  expect(stats.distinctColors).toBeGreaterThan(MIN_DISTINCT_COLORS);
+  expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+  expect(problems).toEqual([]);
+});
+
 test('倒带:整场退回去,画面上有提示,松手接着跑,没有报错', async ({ page }) => {
   const problems = watchForProblems(page);
   const before = await driveScene(page, BASE_URL, { seed: SEED, frames: 120, camera: 'chase', input: { throttle: 1 }, extra: 'rewind=1' });
