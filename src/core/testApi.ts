@@ -14,7 +14,8 @@ export interface DriftlineTestApi {
   /** 只步进不渲染。中途只读数值时用,软件渲染一帧要一两秒。 */
   skim(frames: number): void;
   /** 切到固定机位,用于回归截图。 */
-  setCamera(preset: string): void;
+  /** `redraw` 传 false 就不画:马上要步进的话那一帧没人看,软件渲染一帧要好几秒。 */
+  setCamera(preset: string, redraw?: boolean): void;
   /** 可断言的数值快照。后续里程碑往里加字段,不改已有字段含义。 */
   snapshot(): Record<string, number>;
   /**

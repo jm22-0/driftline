@@ -76,7 +76,8 @@ export async function driveScene(
     if (api === undefined) {
       throw new Error('__DRIFTLINE_TEST__ 未挂载');
     }
-    api.setCamera(opts.camera);
+    // 步进完自己会画一帧。
+    api.setCamera(opts.camera, opts.frames === 0);
     if (opts.input !== undefined) {
       api.setInput(opts.input);
     }

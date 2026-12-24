@@ -213,17 +213,23 @@ test('下雨:车里往外看,挡风玻璃有水珠和雨刮,没有报错', async
   expect(problems).toEqual([]);
 });
 
-test('真显卡上才默认开的几样:叠帧抗锯齿、分块阴影、光柱,画面正常,没有报错', async ({ page }) => {
-  const problems = watchForProblems(page);
-  await driveScene(page, BASE_URL, { seed: 110, frames: 60, camera: 'chase', input: { throttle: 1 }, extra: 'taa=1&shadows=1' });
-  await page.evaluate(() => {
-    for (let i = 0; i < 4; i++) window.__DRIFTLINE_TEST__?.advance(1);
+// 两样一起连画好几帧,慢的机器上一条就要两分钟,所以拆开:叠帧多画几帧,阴影和光柱少画几帧。
+for (const { name, extra, more, shot } of [
+  { name: '叠帧抗锯齿连着画', extra: 'taa=1', more: 4, shot: 'smoke-temporal.png' },
+  { name: '叠帧、分块阴影、光柱一起开', extra: 'taa=1&shadows=1', more: 1, shot: 'smoke-shafts.png' },
+]) {
+  test(`真显卡上才默认开的几样:${name},画面正常,没有报错`, async ({ page }) => {
+    const problems = watchForProblems(page);
+    await driveScene(page, BASE_URL, { seed: 110, frames: 60, camera: 'chase', input: { throttle: 1 }, extra });
+    await page.evaluate((count) => {
+      for (let i = 0; i < count; i++) window.__DRIFTLINE_TEST__?.advance(1);
+    }, more);
+    const stats = await shoot(page, shot);
+    expect(stats.distinctColors).toBeGreaterThan(MIN_DISTINCT_COLORS);
+    expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+    expect(problems).toEqual([]);
   });
-  const stats = await shoot(page, 'smoke-temporal.png');
-  expect(stats.distinctColors).toBeGreaterThan(MIN_DISTINCT_COLORS);
-  expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
-  expect(problems).toEqual([]);
-});
+}
 
 test('倒带:整场退回去,画面上有提示,松手接着跑,没有报错', async ({ page }) => {
   const problems = watchForProblems(page);
@@ -617,12 +623,13 @@ test('固定机位可用,且未知机位会明确报错', async ({ page }) => {
 
 test('不带 test=1 时自行跑主循环,且不暴露测试接口', async ({ page }) => {
   const problems = watchForProblems(page);
+  // 首帧之后主循环自己再跑三帧才停;停不到就是循环没在跑。
+  await stopLoopAfter(page, 3);
 
   // 带种子直接进比赛;不带参数的入口现在是启动界面,见下一组测试。
   await page.goto(`${BASE_URL}?seed=1337`, { waitUntil: 'load' });
-  // canvas 元素出现 ≠ 画面上有东西。等主循环自己报告首帧已画完,
-  // 否则在慢机器上拍到的是一张空白,而失败信息只会说「方差不够」。
-  await waitUntilPainted(page);
+  // canvas 元素出现 ≠ 画面上有东西,所以等的是「画过、又跑了几帧」。轮询用定时器:rAF 会被停掉。
+  await page.waitForFunction(() => document.documentElement.dataset['stopped'] === '1', undefined, { polling: 100 });
 
   const stats = await shoot(page, 'smoke-realtime.png');
   const exposed = await page.evaluate(() => window.__DRIFTLINE_TEST__ !== undefined);
@@ -989,7 +996,7 @@ test('幽灵回放:装载一段录制后,半透明幽灵车出现在画面里', 
 
 test('实时模式下 Esc 打开/关闭暂停菜单,且暂停时物理不推进', async ({ page }) => {
   const problems = watchForProblems(page);
-  await page.goto(`${BASE_URL}?seed=${SEED}`, { waitUntil: 'load' });
+  await page.goto(`${BASE_URL}?touch=1&seed=${SEED}`, { waitUntil: 'load' });
   await waitUntilPainted(page);
 
   /*
@@ -1023,5 +1030,10 @@ test('实时模式下 Esc 打开/关闭暂停菜单,且暂停时物理不推进'
 
   await page.keyboard.press('Escape');
   expect(await isMenuOpen()).toBe(false);
+
+  // 手机没有 Esc:屏幕上的暂停键也要打得开同一个菜单,开着的时候触屏控件要收起来。
+  await page.locator('.touch-pause').click();
+  expect(await isMenuOpen()).toBe(true);
+  await expect(page.locator('.touch-pause')).toBeHidden();
   expect(problems).toEqual([]);
 });
