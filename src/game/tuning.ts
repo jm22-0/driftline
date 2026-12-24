@@ -861,6 +861,24 @@ export const SKY = {
   shadowExtent: 130,
 } as const;
 
+/** 拼图阴影(`gfx/shadowTiles.ts`)。中间那一块的宽度沿用 `SKY.shadowExtent`。 */
+export const SHADOWS = {
+  /** 一格多少像素;整张图是 2×2 格。 */
+  tileSize: 3072,
+  /** 最细那块和最远那块的半宽(米)。 */
+  near: 24,
+  far: 520,
+  /** 阴影相机前后一共多深(米)。 */
+  depth: 1400,
+  /** 影子边缘虚化多少米:太阳不是一个点。 */
+  blur: 0.035,
+  /** 大灯阴影的张角(度)、离灯多近的东西不算(灯壳自己)、多远以内的对手才有。 */
+  beamWide: 116,
+  beamHigh: 56,
+  beamNear: 0.5,
+  beamWithin: 110,
+} as const;
+
 /** 车底挡住的天光(`gfx/lightShaping.ts`)。 */
 export const GROUNDING = {
   strength: 0.92,

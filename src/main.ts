@@ -119,6 +119,7 @@ const stages: readonly PostStage[] =
  */
 // 反射光追。测试默认不编进去:软件渲染追不动,画面基线也不该跟着变。
 const raysParam = params.get('rt');
+const shadowsParam = params.get('shadows');
 const temporalParam = params.get('taa');
 // 雨由种子定;`?rain=0..1` 硬改,截图用。
 const rainParam = params.get('rain');
@@ -179,6 +180,11 @@ function wantsTemporal(renderer: WebGLRenderer): boolean {
   return temporalParam !== null ? temporalParam === '1' : !testMode && !drawnBySoftware(renderer);
 }
 
+/** 远近分块的阴影和大灯的影子,每帧要多画几遍场景。 */
+function wantsRichShadows(renderer: WebGLRenderer): boolean {
+  return shadowsParam !== null ? shadowsParam === '1' : !testMode && !drawnBySoftware(renderer);
+}
+
 function drawnBySoftware(renderer: WebGLRenderer): boolean {
   const gl = renderer.getContext();
   const info = gl.getExtension('WEBGL_debug_renderer_info');
@@ -228,6 +234,7 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
   const [skyPhoto] = await loadAssets();
   const clouds = rain > 0 && !night ? await loadSkyPhoto(import.meta.env.BASE_URL, 'overcast_soil_puresky') : null;
   const stage = new Stage(rng, courseKind, night, rain);
+  stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer));
   // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
   stage.scene.environment = stage.atmosphere.buildEnvironment(renderer, clouds);
   stage.scene.environmentIntensity = stage.night ? NIGHT.environmentIntensity : clouds !== null ? RAIN.environmentIntensity : SKY.environmentIntensity;

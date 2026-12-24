@@ -13,7 +13,8 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { clamp } from '../core/mathx';
 import type { Rng } from '../core/rng';
 import { NIGHT, RAIN, SKY } from '../game/tuning';
-import type { FloodMap } from './nightLight';
+import { type FloodMap, nightBeams } from './nightLight';
+import { ShadowTiles, installShadowTiles, useShadowTiles } from './shadowTiles';
 import { RAIN_SKY_SCALE } from './skyPhoto';
 import { setSunHaze } from './lightShaping';
 import { buildNightEnvironment, createNightSky } from './nightSky';
@@ -51,6 +52,7 @@ export class Atmosphere {
   private readonly across = new Vector3();
   private readonly along = new Vector3();
   private environmentTexture: Texture | null = null;
+  private tiles: ShadowTiles | null = null;
 
   constructor(rng: Rng, private readonly night = false, private readonly rain = 0) {
     const elevation = rng.range(SKY.elevationMin, SKY.elevationMax);
@@ -107,6 +109,13 @@ export class Atmosphere {
     // 低仰角太阳下,影子在接触点附近容易出现自遮挡条纹,normalBias 比 bias 更稳。
     this.sunLight.shadow.normalBias = 0.06;
     this.sunLight.shadow.bias = -0.0004;
+  }
+
+  /** `rich`:近、中、远分块画,夜里大灯也有影子;否则只有车周围一块。 */
+  useShadows(renderer: WebGLRenderer, rich: boolean): void {
+    installShadowTiles(renderer);
+    this.tiles = new ShadowTiles(this.sunLight, this.night, rich, nightBeams);
+    useShadowTiles(this.sunLight, this.tiles);
   }
 
   /** 夜赛开灯。 */
@@ -195,6 +204,7 @@ export class Atmosphere {
   followShadow(x: number, y: number, z: number): void {
     const from = this.lightFrom.copy(this.sunDirection);
     this.lamps?.shadowFrom(x, y, z, from);
+    this.tiles?.place(x, y, z, from);
     if (this.lamps === null) {
       // 按阴影图的一格一格挪:不对齐的话车一动,所有影子的边都在爬。夜里方向自己在转,对齐也没用。
       const texel = (2 * SKY.shadowExtent) / SKY.shadowMapSize;
@@ -221,6 +231,7 @@ export class Atmosphere {
   dispose(): void {
     this.environmentTexture?.dispose();
     this.lamps?.dispose();
+    this.tiles?.dispose();
     this.sky.geometry.dispose();
   }
 }

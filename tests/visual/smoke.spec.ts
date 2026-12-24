@@ -213,9 +213,9 @@ test('下雨:车里往外看,挡风玻璃有水珠和雨刮,没有报错', async
   expect(problems).toEqual([]);
 });
 
-test('时域抗锯齿:连着叠几帧,画面正常,没有报错', async ({ page }) => {
+test('真显卡上才默认开的两样:叠帧抗锯齿和分块阴影,画面正常,没有报错', async ({ page }) => {
   const problems = watchForProblems(page);
-  await driveScene(page, BASE_URL, { seed: 135, frames: 60, camera: 'chase', input: { throttle: 1 }, extra: 'taa=1' });
+  await driveScene(page, BASE_URL, { seed: 135, frames: 60, camera: 'chase', input: { throttle: 1 }, extra: 'taa=1&shadows=1' });
   await page.evaluate(() => {
     for (let i = 0; i < 4; i++) window.__DRIFTLINE_TEST__?.advance(1);
   });

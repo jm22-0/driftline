@@ -1,6 +1,7 @@
 import { DataTexture, HemisphereLight, LinearFilter, type Material, Mesh, MeshStandardMaterial, type Object3D, type Quaternion, RGBAFormat, ShaderChunk, ShaderLib, UnsignedByteType, Vector3, Vector4 } from 'three';
 import { clamp } from '../core/mathx';
 import { NIGHT } from '../game/tuning';
+import { SHADED_AT } from './shadowTiles';
 
 /*
  * 夜里的灯:一百多盏赛道灯,加上每辆车的大灯。
@@ -52,7 +53,7 @@ if ( nightOn > 0.0 ) {
     nightLight.direction = normalize( ( viewMatrix * vec4( from, 0.0 ) ).xyz );
     #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
       // 影子只算离车最近的那盏灯(阴影相机夜里跟着它转),别的灯会把影子冲淡。
-      float shade = receiveShadow ? getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] ) : 1.0;
+      float shade = receiveShadow ? sunShade( ${SHADED_AT} ) : 1.0;
       floodPower *= mix( ${NIGHT.shadowFill.toFixed(2)}, 1.0, shade );
     #endif
     nightLight.color = ${vec(NIGHT.floodColor)} * floodPower;
@@ -79,6 +80,9 @@ if ( nightOn > 0.0 ) {
     float shape = cut * ( wide * exp( - e * e * 26.0 ) * 0.34 + hot * exp( - ( e + 0.03 ) * ( e + 0.03 ) * 420.0 ) * 1.6 ) + 0.012 * wide;
     float d2 = dot( away, away );
     nightLight.color = ${vec(NIGHT.beamColor)} * ( lamp.w * shape / ( d2 + 45.0 ) * ( 1.0 - smoothstep( ${(NIGHT.beamReach * 0.6).toFixed(1)}, ${NIGHT.beamReach.toFixed(1)}, ahead ) ) );
+    #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+      if ( receiveShadow ) nightLight.color *= beamShade( i, ${SHADED_AT}, ahead );
+    #endif
     nightLight.direction = normalize( ( viewMatrix * vec4( - away, 0.0 ) ).xyz );
     RE_Direct( nightLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   }
