@@ -1,5 +1,7 @@
+import { thickenGrass } from './gfx/landscape';
 import { LensPass } from './gfx/lens';
 import { LightShafts } from './gfx/lightShafts';
+import { loadPhotoPlants } from './gfx/photoPlants';
 import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { forecastRain } from './game/weather';
 import { loadSkyPhoto, PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U } from './gfx/skyPhoto';
@@ -170,7 +172,7 @@ if (handheld && !/iPhone|iPad|Macintosh/.test(navigator.userAgent)) {
   }, { once: true });
 }
 
-let assets: Promise<[Texture | null, void, void]> | null = null;
+let assets: Promise<[Texture | null, void, void, void]> | null = null;
 
 // 物理引擎的 wasm、贴图、场景,哪一步失败都直接把错误糊到屏幕上,比留一块黑屏好排查。
 (direct ? openDirectly(mount) : openStartScreen(mount)).catch((error: unknown) => {
@@ -242,9 +244,9 @@ function basePixelRatio(): number {
 }
 
 /** 造场景要用的图和模型。换赛道不用重新下载。 */
-function loadAssets(): Promise<[Texture | null, void, void]> {
+function loadAssets(): Promise<[Texture | null, void, void, void]> {
   const base = import.meta.env.BASE_URL;
-  assets ??= Promise.all([loadSkyPhoto(base), loadPhotoSurfaces(base), loadAero(base)]);
+  assets ??= Promise.all([loadSkyPhoto(base), loadPhotoSurfaces(base), loadAero(base), loadPhotoPlants(base)]);
   return assets;
 }
 
@@ -255,6 +257,7 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
   const clouds = rain > 0 && !night ? await loadSkyPhoto(import.meta.env.BASE_URL, 'overcast_soil_puresky') : null;
   const stage = new Stage(rng, courseKind, night, rain);
   stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer));
+  if (wantsRichShadows(renderer)) thickenGrass(stage.scene);
   // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
   stage.scene.environment = stage.atmosphere.buildEnvironment(renderer, clouds);
   stage.scene.environmentIntensity = stage.night ? NIGHT.environmentIntensity : clouds !== null ? RAIN.environmentIntensity : SKY.environmentIntensity;

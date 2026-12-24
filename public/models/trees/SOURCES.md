@@ -1,0 +1,15 @@
+# 树和草
+
+由 `tools/plants/` 从 [Poly Haven](https://polyhaven.com) 的扫描模型拍成的图集。原模型全部 CC0 1.0(公有领域,不要求署名)。
+模型没有原样放进来:一棵几百万个三角形,游戏里画的是它一层一层的照片。
+
+| 文件 | 原模型 |
+|---|---|
+| `fir-*` | https://polyhaven.com/a/fir_tree_01 (第 a 棵) |
+| `spruce-*` | https://polyhaven.com/a/fir_sapling_medium (第 a 棵) |
+| `jacaranda-*` | https://polyhaven.com/a/jacaranda_tree |
+| `ash-*` | https://polyhaven.com/a/tree_small_02 |
+| `olive-*` | https://polyhaven.com/a/island_tree_01 |
+| `grass-*` | https://polyhaven.com/a/grass_medium_01 、 https://polyhaven.com/a/grass_medium_02 |
+
+`trees.json`:每张卡片立在哪、对应图集里哪一格。加载失败时退回程序化的树和草。

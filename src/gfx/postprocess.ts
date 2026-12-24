@@ -69,6 +69,25 @@ export const DEFAULT_STAGES: readonly PostStage[] = [
 ];
 
 /**
+ * 环境遮蔽重画一遍场景来取法线,用的是它自己的材质,不知道照片树和草哪里是镂空的:
+ * 每张卡片都成了一整块实心板,四周压出一圈方形的暗边。取法线时先把它们藏起来
+ * (库里本来就这样藏掉点和线)。
+ */
+function skipCutouts(gtao: GTAOPass, scene: Scene): void {
+  const pass = gtao as unknown as { _overrideVisibility: () => void; _visibilityCache: Object3D[] };
+  const original = pass._overrideVisibility.bind(gtao);
+  const hide = (object: Object3D): void => {
+    if (object.userData['cutout'] !== true || !object.visible) return;
+    object.visible = false;
+    pass._visibilityCache.push(object);
+  };
+  pass._overrideVisibility = (): void => {
+    original();
+    scene.traverse(hide);
+  };
+}
+
+/**
  * 后处理链。
  *
  * 顺序不是随便排的,排错了不会报错、只会让画面悄悄变糟:
@@ -141,6 +160,7 @@ export class Postprocess {
         scale: POST.aoScale,
         samples: POST.aoSamples,
       });
+      skipCutouts(gtao, scene);
       this.composer.addPass(gtao);
       this.effects.push(gtao);
       this.gtao = gtao;

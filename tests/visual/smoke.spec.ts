@@ -133,6 +133,19 @@ async function stopLoopAfter(page: Page, extraFrames: number): Promise<void> {
   }, extraFrames);
 }
 
+/**
+ * 首帧之后每画完一帧歇一会儿,循环照跑不停。要在 `goto` 之前调用。
+ *
+ * 软件渲染一帧好几秒、帧帧相接,按键、点击、读 DOM 每一下都要排到下一帧后面;留条缝就能马上轮到。
+ */
+async function restBetweenFrames(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) =>
+      document.documentElement.dataset['painted'] === '1' ? window.setTimeout(() => request(callback), 400) : request(callback);
+  });
+}
+
 /** 复位 → 设输入 → 步进,不重新加载页面。一次加载能跑完多个场景。 */
 async function run(
   page: Page,
@@ -996,6 +1009,7 @@ test('幽灵回放:装载一段录制后,半透明幽灵车出现在画面里', 
 
 test('实时模式下 Esc 打开/关闭暂停菜单,且暂停时物理不推进', async ({ page }) => {
   const problems = watchForProblems(page);
+  await restBetweenFrames(page);
   await page.goto(`${BASE_URL}?touch=1&seed=${SEED}`, { waitUntil: 'load' });
   await waitUntilPainted(page);
 
@@ -1021,6 +1035,10 @@ test('实时模式下 Esc 打开/关闭暂停菜单,且暂停时物理不推进'
 
   await page.keyboard.press('Escape');
   expect(await isMenuOpen()).toBe(true);
+  // 菜单是淡入的,等它到位再拍。
+  await page.evaluate(() =>
+    Promise.all((document.getElementById('menu-overlay')?.getAnimations({ subtree: true }) ?? []).map((a) => a.finished)),
+  );
   await shoot(page, 'smoke-pause-menu.png');
 
   // 换赛道走启动界面(人类要求界面上不出现种子),菜单里是一个按钮,不再是种子输入框。

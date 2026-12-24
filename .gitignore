@@ -148,3 +148,4 @@ playwright-report/
 test-results/
 .vite/
 __pycache__/
+tools/plants/*.so

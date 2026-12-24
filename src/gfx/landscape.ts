@@ -13,6 +13,7 @@ import {
   Matrix4,
   Mesh,
   MeshStandardMaterial,
+  type Object3D,
   Quaternion,
   RGBAFormat,
   RepeatWrapping,
@@ -27,7 +28,9 @@ import type { Palette } from './palette';
 import type { SurroundingsPlan } from './surroundings';
 import { createCrowd, planCrowd } from './crowd';
 import { crowdSources } from './crowdSources';
-import { createGrass } from './grass';
+import { createGrass, createTurf } from './grass';
+import { cardGeometry, photoTrees, treeMaterials, type TreeName } from './photoPlants';
+import { PLANTS } from '../game/tuning';
 import { STAND_AFTER, STAND_BEFORE, STAND_DEPTH, STAND_SETBACK } from './startFacilities';
 import { CORNER_STAND_DEPTH, CORNER_STAND_SETBACK, planTrackside } from './trackside';
 
@@ -68,17 +71,20 @@ interface Flora {
   conifer: number;
   leaf: readonly [number, number, number];
   scale: number;
+  /** 实拍的树用哪几种:针叶、阔叶各轮着来。 */
+  needles: readonly TreeName[];
+  leaves: readonly TreeName[];
 }
 
 function floraFor(theme: string): Flora {
   if (theme === '荒漠') {
     // 干旱地区:矮一些、偏黄绿,阔叶为主;赛道边那一圈按「种出来、浇着水的」算,所以并不稀。
-    return { belt: 0.6, grove: 0.46, conifer: 0.2, leaf: [0.1, 0.115, 0.04], scale: 1.0 };
+    return { belt: 0.6, grove: 0.46, conifer: 0.2, leaf: [0.1, 0.115, 0.04], scale: 1.0, needles: ['spruce'], leaves: ['olive', 'jacaranda', 'olive'] };
   }
   if (theme === '火山') {
-    return { belt: 0.75, grove: 0.4, conifer: 0.7, leaf: [0.04, 0.068, 0.032], scale: 1.25 };
+    return { belt: 0.75, grove: 0.4, conifer: 0.7, leaf: [0.04, 0.068, 0.032], scale: 1.25, needles: ['spruce', 'fir'], leaves: ['ash', 'olive'] };
   }
-  return { belt: 0.85, grove: 0.36, conifer: 0.6, leaf: [0.046, 0.09, 0.036], scale: 1.4 };
+  return { belt: 0.85, grove: 0.36, conifer: 0.6, leaf: [0.046, 0.09, 0.036], scale: 1.4, needles: ['fir', 'spruce'], leaves: ['ash', 'jacaranda', 'ash'] };
 }
 
 /**
@@ -508,9 +514,16 @@ function createTrees(
    * 按区域分块,一块一个 InstancedMesh:InstancedMesh 只能整个剔除,全图一个的话
    * 背后和远处的树每帧也照画。
    */
+  const photos = photoTrees();
+  const looks = new Map<TreeName, ReturnType<typeof treeMaterials>>();
+  const speciesOf = (s: TreeSpot): TreeName => {
+    const list = s.conifer ? flora.needles : flora.leaves;
+    return list[Math.floor(plantHash(Math.round(s.x), Math.round(s.z), 13) * list.length) % list.length] ?? 'ash';
+  };
   const chunks = new Map<string, TreeSpot[]>();
   for (const s of spots) {
-    const key = `${Math.floor(s.x / TREE_CHUNK)},${Math.floor(s.z / TREE_CHUNK)},${s.conifer},${s.far}`;
+    const kind = photos === null ? s.conifer : speciesOf(s);
+    const key = `${Math.floor(s.x / TREE_CHUNK)},${Math.floor(s.z / TREE_CHUNK)},${kind},${s.far}`;
     const list = chunks.get(key);
     if (list === undefined) chunks.set(key, [s]);
     else list.push(s);
@@ -520,10 +533,19 @@ function createTrees(
     const first = chosen[0];
     if (first === undefined) continue;
     const { conifer, far } = first;
-    const kind = `trees-${conifer ? 'conifer' : 'broadleaf'}${far ? '-far' : ''}`;
-    const shape = shapes.get(kind) ?? (conifer ? coniferGeometry : broadleafGeometry)(flora.leaf, far);
+    const species = speciesOf(first);
+    const photo = photos?.get(species);
+    const kind = `trees-${photo !== undefined ? species : conifer ? 'conifer' : 'broadleaf'}${far ? '-far' : ''}`;
+    const shape = shapes.get(kind) ?? (photo !== undefined ? cardGeometry(photo.cards, far) : (conifer ? coniferGeometry : broadleafGeometry)(flora.leaf, far));
     shapes.set(kind, shape);
-    const mesh = new InstancedMesh(shape, material, chosen.length);
+    const look = photo === undefined ? undefined : (looks.get(species) ?? treeMaterials(photo));
+    if (look !== undefined) looks.set(species, look);
+    const mesh = new InstancedMesh(shape, look?.look ?? material, chosen.length);
+    if (look !== undefined) mesh.customDepthMaterial = look.shadow;
+    mesh.userData['cutout'] = true;
+    // 照片往各地原来定好的叶色靠,照片自己的冷暖留一部分。
+    const pull = [0, 1, 2].map((c) => (photo === undefined ? 1 : Math.pow((flora.leaf[c] ?? 1) / (photo.mean[c] ?? 1), PLANTS.tint)));
+    const [pullR = 1, pullG = 1, pullB = 1] = pull;
     mesh.name = kind;
     chosen.forEach((s, i) => {
       // 埋下去 0.4 米:坡地上树根不能悬空。
@@ -536,7 +558,9 @@ function createTrees(
       // 每棵树明度和冷暖差一点:一片林子同一个绿是最假的。
       const v = 0.8 + 0.4 * plantHash(Math.round(s.x), Math.round(s.z), 11);
       const warm = plantHash(Math.round(s.x), Math.round(s.z), 12) - 0.5;
-      mesh.setColorAt(i, tint.setRGB(v * (1 + warm * 0.5), v, v * (0.95 - warm * 0.3)));
+      // 照片自己已经有枯有绿,只轻轻错开。
+      const shift = photo === undefined ? 0.5 : 0.22;
+      mesh.setColorAt(i, tint.setRGB(v * (1 + warm * shift) * pullR, v * pullG, v * (0.95 - warm * 0.3) * pullB));
     });
     // 远处那圈在阴影贴图的范围之外,投了也看不见。
     mesh.castShadow = !far;
@@ -710,9 +734,20 @@ export function createLandscape(
   const crowd = planCrowd(course, pit, buildings);
   // 给声音用(`findCrowdSources`),省得再规划一遍。
   group.userData['crowdSources'] = crowdSources(course, pit, crowd);
-  group.add(createTrees(course, palette, buildings, [...crowd.zones, ...standZones(course, pit)]));
+  const built = [...crowd.zones, ...standZones(course, pit)];
+  group.add(createTrees(course, palette, buildings, built));
   group.add(createFences(course, pit));
   group.add(createCrowd(course, crowd));
   group.add(createGrass(course, palette.themeName, pit, crowd.zones));
+  // 造的时候还不知道是不是真显卡,留给 `thickenGrass()`。
+  group.userData['turf'] = (): Group => createTurf(course, palette.themeName, built);
   return group;
+}
+
+/** 铺上成片的草地。几十万个三角形,软件渲染时别叫。 */
+export function thickenGrass(scene: Object3D): void {
+  const landscape = scene.getObjectByName('landscape');
+  const make = landscape?.userData['turf'] as (() => Group) | undefined;
+  if (landscape === undefined || make === undefined || landscape.getObjectByName('turf') !== undefined) return;
+  landscape.add(make());
 }
