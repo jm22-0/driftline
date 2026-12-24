@@ -135,7 +135,10 @@ describe('撞上护墙', () => {
               }
               // 混凝土墙的墙面往后倒 0.18~0.25 米,0.2 以内看不出来;轮胎墙本来就会被压扁。
               // 改之前正撞是 1.2~1.45。
-              expect(depth, `seed ${seed} 行 ${row} ${deg}°`).toBeLessThan(soft ? 0.35 : 0.2);
+              // 胎现在是真的让车陷进去的(第一百五十六节):让了多深先扣掉,剩下的还是老规矩。
+              expect(depth - car.tireDepth, `seed ${seed} 行 ${row} ${deg}°`).toBeLessThan(soft ? 0.35 : 0.2);
+              // 不管陷多深,都碰不到胎后面的混凝土。
+              if (soft) expect(depth, `seed ${seed} 行 ${row} ${deg}°`).toBeLessThan(hit.tires + 0.2);
             });
           }
         }

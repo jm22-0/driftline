@@ -34,6 +34,7 @@ import {
   STAND_DEPTH,
   STAND_SETBACK,
   crowdPixels,
+  type Seating,
   startLamps,
   sweep,
   tiledTexture,
@@ -447,6 +448,7 @@ function createCornerStands(course: Course, palette: Palette, runs: readonly Sid
       }),
     );
     mesh.name = 'corner-stand-crowd';
+    mesh.userData['seating'] = runs.map((run) => ({ rows: rowRange(run), side: run.side, base: course.outerHalfWidth + CORNER_STAND_SETBACK, tiers: CORNER_STAND_TIERS, front: CORNER_STAND_FRONT_HEIGHT })) satisfies Seating[];
     mesh.receiveShadow = true;
     group.add(mesh);
   }

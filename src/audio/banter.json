@@ -1037,12 +1037,12 @@
     ],
     [
      "lead",
-     "Keller and Sato up front are the ones to beat. Moretti won't be far away either.",
+     "The quick ones are all at the front, and they won't be waiting for us.",
      0.5
     ],
     [
      "partner",
-     "And keep an eye on Duarte. Always keep an eye on Duarte!",
+     "Then we'd better get a move on! I want to see the sixty four in that fight!",
      0.8
     ]
    ]
@@ -1057,8 +1057,8 @@
     ],
     [
      "lead",
-     "Lindqvist for calm, Novak for speed, and Bellamy because you never quite know.",
-     0.5
+     "The ones who qualified in front, mostly. That's rather how it works.",
+     0.4
     ],
     [
      "partner",
@@ -2147,12 +2147,12 @@
     ],
     [
      "lead",
-     "Keller's on pole, and Keller doesn't make many mistakes.",
+     "The pole sitter gets a clear road. Everybody else gets the traffic.",
      0.3
     ],
     [
      "partner",
-     "Then somebody's going to have to be brave. I've got a list, and it starts with Duarte!",
+     "Then somebody's going to have to be brave. I do like it when they're brave!",
      0.6
     ]
    ]
@@ -2821,6 +2821,221 @@
      0.7
     ]
    ]
+  },
+  "dewit": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "De Wit cycled to the circuit this morning. In the rain, I'm told.",
+     0.4
+    ],
+    [
+     "partner",
+     "And still got here before you did, George!",
+     0.8
+    ]
+   ]
+  },
+  "huber": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Huber has a mountain at home with a road up it. That's the practice track!",
+     0.7
+    ],
+    [
+     "lead",
+     "That explains the brakes, then.",
+     0.3
+    ]
+   ]
+  },
+  "laine": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "I asked Laine about today's plan.",
+     0.3
+    ],
+    [
+     "partner",
+     "And what did Laine say?",
+     0.6
+    ],
+    [
+     "lead",
+     "Yes.",
+     0.2
+    ]
+   ]
+  },
+  "maes": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Maes brought waffles for the whole paddock!",
+     0.9
+    ],
+    [
+     "lead",
+     "I had two. For research.",
+     0.4
+    ]
+   ]
+  },
+  "zielinski": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "Zielinski used to fix these cars before driving them.",
+     0.3
+    ],
+    [
+     "partner",
+     "So there's nobody else to blame, then!",
+     0.7
+    ]
+   ]
+  },
+  "brennan": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Brennan told me a story on the grid. It hasn't finished yet!",
+     0.8
+    ],
+    [
+     "lead",
+     "They never do, Kate.",
+     0.3
+    ]
+   ]
+  },
+  "holm": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "Holm builds furniture in the winter. Lovely chairs.",
+     0.3
+    ],
+    [
+     "partner",
+     "Very straight lines, I bet!",
+     0.7
+    ]
+   ]
+  },
+  "dahl": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Dahl skis down mountains to relax. To relax, George!",
+     0.8
+    ],
+    [
+     "lead",
+     "I find a chair does the job.",
+     0.3
+    ]
+   ]
+  },
+  "farkas": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "Farkas plays chess between sessions. Always three corners ahead.",
+     0.4
+    ],
+    [
+     "partner",
+     "I just hope somebody's watching this corner!",
+     0.7
+    ]
+   ]
+  },
+  "carter": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Carter learned on dirt ovals. Turn left, and keep turning left!",
+     0.8
+    ],
+    [
+     "lead",
+     "We do have some right turns here. I hope somebody mentioned it.",
+     0.4
+    ]
+   ]
+  },
+  "ortega": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "Ortega brakes later than anyone out there.",
+     0.4
+    ],
+    [
+     "partner",
+     "Later than the brakes would like, too!",
+     0.8
+    ]
+   ]
+  },
+  "murray": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Murray says this is warm. I'm wearing two coats!",
+     0.8
+    ],
+    [
+     "lead",
+     "It's a different scale up there, Kate.",
+     0.3
+    ]
+   ]
+  },
+  "benali": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "Benali reads the surface like a book. Looks after the tyres, too.",
+     0.3
+    ],
+    [
+     "partner",
+     "And then attacks when nobody expects it!",
+     0.8
+    ]
+   ]
+  },
+  "laurent": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Laurent has the cleanest car in the paddock. You could eat off it!",
+     0.7
+    ],
+    [
+     "lead",
+     "Give it a lap or two.",
+     0.3
+    ]
+   ]
   }
  },
  "backLead": [
@@ -2849,6 +3064,34 @@
   [
    "Wow. Okay. So, as we were saying.",
    0.4
+  ]
+ ],
+ "gridRe": [
+  [
+   "And the sixty four goes from the very back. Plenty of cars to pass today.",
+   0.4
+  ],
+  [
+   "Look at them all lined up. I never get tired of this.",
+   0.4
+  ],
+  [
+   "You can feel the nerves from up here. Wonderful.",
+   0.4
+  ]
+ ],
+ "podiumRe": [
+  [
+   "Oh, I do love this bit. Look at the confetti!",
+   0.6
+  ],
+  [
+   "Well, somebody is not going to sleep tonight.",
+   0.5
+  ],
+  [
+   "A round of applause for all three of them. Brilliant race.",
+   0.5
   ]
  ]
 }

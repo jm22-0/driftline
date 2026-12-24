@@ -38,7 +38,7 @@ import { MARSHAL_FLOOR, MARSHAL_OFFSET, type SideRun, planTrackside } from './tr
  * 所以同 seed 的赛道和回放逐位不变。
  */
 
-function hash01(a: number, b: number, c: number): number {
+export function hash01(a: number, b: number, c: number): number {
   let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 1274126177)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
@@ -251,7 +251,7 @@ const FLAG_COLORS: readonly (readonly [number, number, number])[] = [
   [0.95, 0.4, 0.05],
 ];
 
-function pick<T>(list: readonly T[], t: number): T {
+export function pick<T>(list: readonly T[], t: number): T {
   return list[Math.min(list.length - 1, Math.floor(t * list.length))] as T;
 }
 
@@ -272,7 +272,7 @@ const TROUSERS = 2;
 const HAIR = 3;
 
 /** 一段肢体:从 a 到 b 的细锥台,4 边、不封口。 */
-function limb(
+export function limb(
   a: readonly [number, number, number],
   b: readonly [number, number, number],
   ra: number,
@@ -285,7 +285,7 @@ function limb(
   return g;
 }
 
-function zoned(g: BufferGeometry, zone: (x: number, y: number, z: number) => number): BufferGeometry {
+export function zoned(g: BufferGeometry, zone: (x: number, y: number, z: number) => number): BufferGeometry {
   const position = g.getAttribute('position');
   const zones = new Float32Array(position.count);
   for (let i = 0; i < position.count; i++) zones[i] = zone(position.getX(i), position.getY(i), position.getZ(i));
@@ -464,6 +464,8 @@ function boardTexture(): DataTexture {
 export function createCrowd(course: Course, plan: CrowdPlan): Group {
   const group = new Group();
   group.name = 'crowd';
+  // 真显卡上换成精细人物(`fans.ts`)时要用。
+  group.userData['people'] = plan.people;
   const m = new Matrix4();
   const q = new Quaternion();
   const up = new Vector3(0, 1, 0);

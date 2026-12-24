@@ -278,6 +278,54 @@ body {
   background: linear-gradient(90deg, #0055a4 33%, #fff 33% 66%, #ef4135 66%);
 }
 
+.flag-nl {
+  background: linear-gradient(#ae1c28 33%, #fff 33% 66%, #21468b 66%);
+}
+
+.flag-at {
+  background: linear-gradient(#ed2939 33%, #fff 33% 66%, #ed2939 66%);
+}
+
+.flag-fi {
+  background:
+    linear-gradient(90deg, transparent 28%, #003580 28% 46%, transparent 46%),
+    linear-gradient(transparent 36%, #003580 36% 64%, transparent 64%), #fff;
+}
+
+.flag-be {
+  background: linear-gradient(90deg, #111 33%, #fae042 33% 66%, #ed2939 66%);
+}
+
+.flag-pl {
+  background: linear-gradient(#fff 50%, #dc143c 50%);
+}
+
+.flag-ie {
+  background: linear-gradient(90deg, #169b62 33%, #fff 33% 66%, #ff883e 66%);
+}
+
+.flag-dk {
+  background:
+    linear-gradient(90deg, transparent 30%, #fff 30% 43%, transparent 43%),
+    linear-gradient(transparent 41%, #fff 41% 59%, transparent 59%), #c8102e;
+}
+
+.flag-no {
+  background:
+    linear-gradient(90deg, transparent 33%, #00205b 33% 41%, transparent 41%),
+    linear-gradient(transparent 44%, #00205b 44% 56%, transparent 56%),
+    linear-gradient(90deg, transparent 28%, #fff 28% 46%, transparent 46%),
+    linear-gradient(transparent 36%, #fff 36% 64%, transparent 64%), #ba0c2f;
+}
+
+.flag-hu {
+  background: linear-gradient(#ce2939 33%, #fff 33% 66%, #477050 66%);
+}
+
+.flag-es {
+  background: linear-gradient(#aa151b 25%, #f1bf00 25% 75%, #aa151b 75%);
+}
+
 .hud-board-gap {
   position: absolute;
   top: 0;
@@ -1811,6 +1859,76 @@ body {
 .is-arriving #readout,
 .is-arriving .touch {
   display: none;
+}
+
+/* ── 赛前扫发车格、赛后领奖台 ── */
+.is-show-grid #readout,
+.is-show-grid .touch,
+.is-show-podium .touch,
+.is-show-podium #readout > :not(.hud-results) {
+  display: none !important;
+}
+
+.is-show-podium .hud-results {
+  top: 50%;
+  left: max(3vw, env(safe-area-inset-left));
+  width: min(27em, 42vw);
+  transform: translateY(-50%);
+}
+
+.show-card {
+  position: absolute;
+  left: max(5vw, env(safe-area-inset-left));
+  bottom: 13vh;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding-right: 0.9em;
+  background: rgb(10 12 16 / 78%);
+  color: #fff;
+  font-size: clamp(1.2rem, 2.3vw, 2.1rem);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.show-card[hidden],
+.show-hint[hidden] {
+  display: none;
+}
+
+.show-card.is-in {
+  animation: show-card 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes show-card {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.show-card-place {
+  min-width: 1.7em;
+  padding: 0.22em 0;
+  background: #fff;
+  color: #0b0d12;
+  font-style: italic;
+  font-weight: 700;
+  text-align: center;
+}
+
+.show-hint {
+  position: absolute;
+  right: max(3vw, env(safe-area-inset-right));
+  bottom: 4vh;
+  z-index: 4;
+  color: rgb(255 255 255 / 60%);
+  font-size: 0.85rem;
+  pointer-events: none;
 }
 
 /* 换机位时把上一帧留在上面淡掉。 */

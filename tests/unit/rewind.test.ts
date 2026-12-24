@@ -3,7 +3,7 @@ import type { InputFrame } from '../../src/core/input';
 import { FIXED_DT } from '../../src/core/loop';
 import { Rng } from '../../src/core/rng';
 import { StateTape } from '../../src/core/stateTape';
-import { initPhysics } from '../../src/game/physics';
+import { Physics, createBodyState, initPhysics } from '../../src/game/physics';
 import { REWIND } from '../../src/game/tuning';
 import { World } from '../../src/game/world';
 
@@ -60,6 +60,25 @@ describe('倒带', () => {
     for (let i = at + 1; i < 700; i += 50) expect(log[i], `第 ${i} 步`).toEqual(first[i]);
     expect(log[699]).toEqual(first[699]);
   }, 120000);
+
+  it('车身姿态摆回去:平常的转法一位不差,翻滚时也只差最后几位', () => {
+    const physics = new Physics();
+    const body = physics.createChassis({ mass: 1200, width: 1.8, height: 1, length: 4.2, restitution: 0.1, friction: 0.5 });
+    const seen = createBodyState();
+    const back = createBodyState();
+    const rng = new Rng(9);
+    for (let i = 0; i < 800; i++) {
+      // 前一半是开车时的转法,后一半是翻车。
+      const spin = i < 400 ? 0.6 : 6;
+      physics.setVelocity(body, 0, 0, 0, (rng.next() - 0.5) * spin, (rng.next() - 0.5) * spin * 2, (rng.next() - 0.5) * spin);
+      physics.step();
+      physics.read(body, seen);
+      physics.restoreTransform(body, seen.x, seen.y, seen.z, seen.qx, seen.qy, seen.qz, seen.qw);
+      physics.read(body, back);
+      if (i < 400) expect(back, `第 ${i} 次`).toEqual(seen);
+      for (const k of ['qx', 'qy', 'qz', 'qw'] as const) expect(Math.abs(back[k] - seen[k]), `第 ${i} 次 ${k}`).toBeLessThan(5e-7);
+    }
+  });
 
   it('按住最多倒 10 秒,撞出来的损伤和掉的零件一起回来;这一圈不再算最佳圈', () => {
     const world = new World(new Rng(110), 'race', { skipCountdown: true, rewind: true });

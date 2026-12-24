@@ -184,11 +184,11 @@ test('渲染出有内容的画面,且页面没有报错', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-test('夜赛:灯照得亮路面,天是黑的,没有报错', async ({ page }) => {
-  const problems = watchForProblems(page);
-  await driveScene(page, BASE_URL, { seed: SEED, frames: 60, camera: 'chase', input: { throttle: 1 }, extra: 'night=1' });
-  const stats = await shoot(page, 'smoke-night.png');
-  // 车身占着画面正中偏下。倒影里混进一个坏像素,整辆车就是纯黑的剪影(线上出过一次),别的断言看不出来。
+/**
+ * 追尾机位下车身占着画面正中偏下,返回那一块里不是纯黑的像素占几成。倒影里混进一个坏像素,整辆车
+ * 就是黑的剪影(线上出过一次),别的断言看不出来。
+ */
+async function carLit(page: Page): Promise<number> {
   const { data, width } = PNG.sync.read(await page.screenshot());
   let lit = 0;
   let total = 0;
@@ -199,7 +199,14 @@ test('夜赛:灯照得亮路面,天是黑的,没有报错', async ({ page }) => 
       total++;
     }
   }
-  expect(lit / total).toBeGreaterThan(0.5);
+  return lit / total;
+}
+
+test('夜赛:灯照得亮路面,天是黑的,没有报错', async ({ page }) => {
+  const problems = watchForProblems(page);
+  await driveScene(page, BASE_URL, { seed: SEED, frames: 60, camera: 'chase', input: { throttle: 1 }, extra: 'night=1' });
+  const stats = await shoot(page, 'smoke-night.png');
+  expect(await carLit(page)).toBeGreaterThan(0.5);
   expect(stats.distinctColors).toBeGreaterThan(MIN_DISTINCT_COLORS);
   expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
   // 下半幅是路和车(赛道灯照亮),上半幅大半是夜空。
@@ -431,6 +438,14 @@ test('沿赛道跑会推进弧长,且圈计时字段接通了', async ({ page })
   expect(later['lapTime'] ?? 0).toBeGreaterThan(early['lapTime'] ?? 0);
 });
 
+test('领奖台:台子、三个车手、三辆车都在画面里', async ({ page }) => {
+  await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase' });
+  await page.evaluate(() => window.__DRIFTLINE_TEST__?.playShow('podium', 6));
+  const stats = await shoot(page, 'smoke-podium.png');
+  expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+  expect(stats.distinctColors).toBeGreaterThan(MIN_DISTINCT_COLORS);
+});
+
 test('俯瞰机位能看到完整赛道', async ({ page }) => {
   await driveScene(page, BASE_URL, { seed: SEED, frames: 1, camera: 'map' });
   const stats = await shoot(page, 'smoke-map.png');
@@ -454,6 +469,7 @@ test('?course=flat 切回 M1 那块平地', async ({ page }) => {
   });
   const snapshot = await page.evaluate(() => window.__DRIFTLINE_TEST__?.snapshot() ?? {});
   const stats = await shoot(page, 'smoke-flat.png');
+  expect(await carLit(page)).toBeGreaterThan(0.5);
 
   // 平地场景没有赛道,所以没有圈数,而且整块地都算「在路面上」。
   expect(snapshot['laps']).toBe(0);

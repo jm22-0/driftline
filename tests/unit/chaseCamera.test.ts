@@ -168,3 +168,33 @@ describe('鼠标自由视角(M7 之外的手感补充)', () => {
     expect(camera.camera.position.z).toBeCloseTo(fresh.camera.position.z, 6);
   });
 });
+
+describe('镜头不跑到护墙外面', () => {
+  const walled: GroundQuery = {
+    sample(x: number, _z: number, out: GroundHit): void {
+      Object.assign(out, createGroundHit(), { lateral: x, wallLeft: -8, wallRight: 8 });
+    },
+  };
+
+  it('横着停在墙边、屁股对着墙:镜头收到墙里面,而且抬高', () => {
+    const vehicle = makeVehicle(0, 0);
+    vehicle.position.set(-5, 0, 0);
+    (vehicle as { yaw: number }).yaw = Math.PI / 2;
+    const free = new ChaseCamera(flatField, 16 / 9, false);
+    const kept = new ChaseCamera(walled, 16 / 9, false);
+    settle(free, vehicle, 3);
+    settle(kept, vehicle, 3);
+    expect(free.camera.position.x).toBeLessThan(-8);
+    expect(kept.camera.position.x).toBeGreaterThan(-8);
+    expect(kept.camera.position.y).toBeGreaterThan(free.camera.position.y);
+  });
+
+  it('离墙远的时候一点不变', () => {
+    const vehicle = makeVehicle(30, 0);
+    const free = new ChaseCamera(flatField, 16 / 9, false);
+    const kept = new ChaseCamera(walled, 16 / 9, false);
+    settle(free, vehicle, 2);
+    settle(kept, vehicle, 2);
+    expect(kept.camera.position.equals(free.camera.position)).toBe(true);
+  });
+});

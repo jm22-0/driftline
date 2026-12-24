@@ -12,6 +12,9 @@
 | 地形·火山 | burned_ground_01 |
 | 座舱皮革(只取法线和粗糙度,1024²) | brown_leather |
 | 座舱麂皮、赛车服、手套(只取法线和粗糙度) | scuba_suede |
+| 林下落叶(1024²,只取颜色和法线,下同) | forest_leaves_03 |
+| 草地 | forrest_ground_01 |
+| 荒漠树下的枯草 | withered_grass |
 
 ## 天空(背景)
 

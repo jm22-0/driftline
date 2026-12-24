@@ -26,7 +26,8 @@ interface LapResult {
 
 function runLap(seed: number, pilot: 'auto' | 'race', aggression?: number): LapResult | null {
   const rng = new Rng(seed);
-  // `World` 先拿一段随机数去抽环境主题。少了这一步,跑的就不是玩家选到的那条赛道。
+  // `Stage` 先拿两段随机数去造调色板和天空。少走一步,跑的就不是玩家选到的那条赛道。
+  rng.fork();
   rng.fork();
   const layout = generateTrack(rng.fork());
   const course = new Course(layout, rng.fork());

@@ -1,4 +1,5 @@
 import {
+  InstancedMesh,
   Color,
   Mesh,
   type PerspectiveCamera,
@@ -14,6 +15,7 @@ import { Rng } from '../core/rng';
 import { PLAYER_STYLE, rivalStyle } from '../gfx/carStyles';
 import { type Craft, createCraft } from '../gfx/craft';
 import { CarDebris } from '../gfx/carDebris';
+import { LooseTires } from '../gfx/looseTires';
 import { CarEffects, brakeGlow } from '../gfx/carEffects';
 import { CarSmoke } from '../gfx/carSmoke';
 import { FIXED_DT } from '../core/loop';
@@ -22,6 +24,7 @@ import { rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
 import { setCarGround } from '../gfx/lightShaping';
 import { markInside, setBeam } from '../gfx/nightLight';
+import { seatDriver } from '../gfx/carInterior';
 import { applyTrackDamp } from '../gfx/trackMesh';
 import { gridPose } from './startGrid';
 import { findStartLamps, setStartLamps, startLampsLit } from '../gfx/startFacilities';
@@ -42,16 +45,20 @@ import { RaceSession } from './raceSession';
 import { Standings } from './standings';
 import { ChaseCamera } from './chaseCamera';
 import type { Course } from './course';
+import { FIRST_LINEUP } from './drivers';
 import { Ghost } from './ghost';
 import type { PitStatus } from './hud';
 import type { DamageZones } from './condition';
-import type { GroundQuery } from './groundQuery';
+import { type GroundQuery, createGroundHit } from './groundQuery';
 import { Physics } from './physics';
 import { Race } from './race';
 import { Blimp } from '../gfx/blimp';
 import { StateTape } from '../core/stateTape';
 import { Rain } from '../gfx/rain';
 import { Rewind } from './rewind';
+import { toss } from './temperament';
+import { type ShowKind, filmGrid, filmPodium, filming } from './raceShow';
+import { type Podium, createPodium } from '../gfx/podium';
 import { RayMirror } from '../gfx/rayMirror';
 import { CarReflections } from '../gfx/carReflections';
 import { Cockpit, type CockpitModel, wheelAngle } from '../gfx/cockpit';
@@ -59,10 +66,11 @@ import { createCockpitReadings } from '../gfx/cockpitScreens';
 import { DrivingLine } from '../gfx/drivingLine';
 import { CockpitCamera } from './cockpitCamera';
 import { SCENE_MOTION } from '../gfx/sceneMotion';
-import { encodeGhostInput, saveRecord } from './records';
+import { LapTrace } from './lapTrace';
+import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FUEL, PIT, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FUEL, GRID_SHOW, PIT, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -70,6 +78,7 @@ const ZONES = ['front', 'rear', 'left', 'right'] as const;
 const shownPosition = new Vector3();
 const STILL = new Vector3();
 const shownOrientation = new Quaternion();
+const groundHit = createGroundHit();
 const rivalShownPosition = new Vector3();
 const rivalShownOrientation = new Quaternion();
 const mapCentre = new Vector3();
@@ -122,6 +131,13 @@ export const CAMERA_PRESET_NAMES = ['chase', COCKPIT_PRESET, ...Object.keys(FIXE
 /** 场地种类。`flat` 是 M1 那块带跳台的平地,留着单独调手感用。 */
 export type { CourseKind } from './stage';
 
+/** 演出那一层要看的。 */
+export interface RaceShowScene {
+  readonly showing: ShowKind | null;
+  readonly showSeconds: number;
+  readonly filming: number;
+}
+
 export class World {
   readonly scene: Scene;
   private savedFog: Scene['fog'] = null;
@@ -139,6 +155,8 @@ export class World {
   readonly physics: Physics;
   /** 幽灵回放。`flat` 场地(没有 `Race`)下是 null。 */
   readonly ghost: Ghost | null;
+  /** 几号对手由谁开,见 `drivers.ts`。 */
+  readonly lineup: readonly number[];
   /**
    * 竞速对手(M7 第一次真的有第二辆车参与物理,和玩家共享同一个
    * `Physics` 世界——不是幽灵那种独立世界里的半透明重放)。
@@ -186,6 +204,7 @@ export class World {
   /** 胎烟、火花、回火、胎印这些实时特效。车造好、天气定了之后才有。 */
   private effects: CarEffects | null = null;
   private debris: CarDebris | null = null;
+  private tires: LooseTires | null = null;
   /** 上一步每辆车各区的损伤,涨了就是刚挨了一下。和 `cars` 同序。 */
   /** 钣金变了、倒影里还没跟上的车。 */
   private readonly dented = new Set<number>();
@@ -215,6 +234,7 @@ export class World {
    * 圈完成),出界重置不清 —— 幽灵要重放出那次出界和被拽回来的过程。
    */
   private readonly recorder = new InputRecorder();
+  private readonly trace = new LapTrace();
 
   /** 测试模式:跳过发车倒计时,理由见 `raceSession.ts` 的类注释。 */
   private readonly skipCountdown: boolean;
@@ -242,6 +262,12 @@ export class World {
 
   /** 倒带。null:这一局不录(测试默认如此,磁带要几十兆内存)。 */
   private readonly rewind: Rewind | null;
+  private show: ShowKind | null = null;
+  private showTime = 0;
+  private readonly showCamera: PerspectiveCamera;
+  private podium: Podium | null = null;
+  /** 领奖台在哪儿、正面朝哪儿。 */
+  private readonly stageAnchor = { position: new Vector3(), yaw: 0 };
   /** 倒带要一起退回去、但不归哪个对象管的几个数。 */
   private ghostCursor = 0;
   private recordedLength = 0;
@@ -252,12 +278,13 @@ export class World {
   constructor(
     rng: Rng,
     kind: CourseKind = 'race',
-    options: { skipCountdown?: boolean; rays?: boolean; rewind?: boolean } = {},
+    options: { lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean } = {},
     stage: Stage = new Stage(rng, kind),
   ) {
     if (stage.kind !== kind) {
       throw new Error(`Stage 是 ${stage.kind} 场地,World 要的是 ${kind}`);
     }
+    this.lineup = options.lineup ?? FIRST_LINEUP;
     this.skipCountdown = options.skipCountdown === true;
     this.scene = stage.scene;
     const palette = stage.palette;
@@ -282,14 +309,18 @@ export class World {
     // 以及 ghost.ts 类注释里「为什么 Ghost 必须用独立世界」的对照说明)。
     const track = this.track;
     const rivalCount = track === null ? 0 : RACE_FORMAT.rivalCount;
+    // 阵容每场重抽,拿它当这一场的运气:重开同一场,谁状态好、在哪个弯犯错都一样。
+    const luck = this.lineup.reduce((sum, d) => sum * 31 + d, 0) % 9973;
     for (let i = 0; i < rivalCount; i++) {
       this.rivals.push(new Vehicle(this.field, this.physics));
       // 每辆对手的难度递减一档:全场同速会变成一列火车,谁也超不了谁。
       this.rivalPilots.push(
         new RacingPilot(
           track as TrackLayout,
-          RACING_AI.defaultAggression - i * RACING_AI.aggressionSpread,
-          i,
+          RACING_AI.defaultAggression -
+            Math.max(0, i + (toss(luck, i) - 0.5) * RACING_AI.formSwing) * RACING_AI.aggressionSpread,
+          this.lineup[i] ?? i,
+          luck,
         ),
       );
       // 只给 AI 开卡住检测:玩家停车是合法操作,见 TrackRecovery 的构造注释。
@@ -303,6 +334,7 @@ export class World {
       track === null ? null : new Standings(racerIds(rivalCount), track.totalLength);
     this.chase = new ChaseCamera(this.field);
     this.fixedCamera = this.chase.camera.clone();
+    this.showCamera = this.chase.camera.clone();
     this.spawnAtStart();
 
     // 构造时模型就绪的话,造出来的已经是模型版,没有"升级"可做(见字段注释)。
@@ -367,6 +399,8 @@ export class World {
     const history = options.rewind === true ? Math.round(REWIND.seconds / FIXED_DT) + REWIND.particleEvery + 1 : 0;
     this.debris = new CarDebris(this.field, history);
     this.scene.add(this.debris.group);
+    const tires = this.scene.getObjectByName('tire-walls');
+    if (tires instanceof InstancedMesh && this.course !== null) this.tires = new LooseTires(tires, this.course, history > 0);
     this.rewind = history > 0 ? this.createRewind(history) : null;
     if (this.rainfall > 0) {
       this.rain = new Rain(this.rainfall, this.field, this.sprayTint(1));
@@ -417,13 +451,16 @@ export class World {
 
   /** 把载具放到起跑线,车头朝赛道前进方向。平地场景就是原点朝 +Z。 */
   spawnAtStart(): void {
+    this.endShow();
     for (const smoke of this.smokes) smoke.clear();
     this.debris?.clear();
+    this.tires?.clear();
     this.lastDamage.length = 0;
     this.effects?.clear();
     this.rewind?.clear();
     this.race?.reset();
     this.recorder.clear();
+    this.trace.clear();
     this.ghost?.restartLap();
     if (this.track === null || this.track.samples[0] === undefined) {
       // 平地场景:没有赛道也就没有发车格,原点起步。
@@ -525,7 +562,108 @@ export class World {
     this.present(1);
   }
 
+  /**
+   * 赛前扫格 / 赛后领奖台。演的时候比赛整个停住:只有时间在走,旗子、观众、彩纸照样动。
+   */
+  playShow(kind: ShowKind): void {
+    if (this.track === null) return;
+    this.endShow();
+    this.show = kind;
+    this.showTime = 0;
+    if (kind === 'podium') this.setPodium(this.track);
+    this.cockpit?.show(false);
+    this.chase.snapTo(this.vehicle);
+    this.present(1);
+  }
+
+  /** 收场。扫格演完落回玩家的机位;领奖台只有重开一局才收。 */
+  endShow(): void {
+    if (this.show === null) return;
+    this.show = null;
+    this.podium?.dispose();
+    this.podium = null;
+    for (const craft of this.crafts) {
+      craft.group.visible = true;
+      seatDriver(craft.interior, true);
+    }
+    if (this.ghost !== null) this.ghost.hidden = false;
+    this.chase.snapTo(this.vehicle);
+    this.cockpit?.show(this.preset === COCKPIT_PRESET);
+    if (this.preset === COCKPIT_PRESET) this.cockpitCamera.snapTo(this.vehicle);
+  }
+
+  get showing(): ShowKind | null {
+    return this.show;
+  }
+
+  /** 扫格的镜头正对着第几格,−1 = 没对着谁。 */
+  get filming(): number {
+    if (this.show !== 'grid') return -1;
+    const pole = (this.rivals[0] ?? this.vehicle).position;
+    return filming(this.showTime, [...this.rivals, this.vehicle].map((car) => Math.hypot(car.position.x - pole.x, car.position.z - pole.z)));
+  }
+
+  get showSeconds(): number {
+    return this.showTime;
+  }
+
+  /** 前三名的车开到台前,其余的收起来。比赛已经结束,直接挪真车:撞瘪的照样瘪着。 */
+  private setPodium(track: TrackLayout): void {
+    const { samples, spacing } = track;
+    const s = samples[Math.round(PODIUM.ahead / spacing) % samples.length];
+    const results = this.session?.results ?? [];
+    if (s === undefined) return;
+    const { position } = this.stageAnchor;
+    this.field.sample(s.x, s.z, groundHit);
+    position.set(s.x, groundHit.height, s.z);
+    this.stageAnchor.yaw = Math.atan2(-s.tangentX, -s.tangentZ);
+    const sin = Math.sin(this.stageAnchor.yaw);
+    const cos = Math.cos(this.stageAnchor.yaw);
+    // 没上台的车停回发车格,在镜头背后:光藏起来的话,车底的阴影和灯光还留在原地。
+    this.cars.forEach((car, i) => {
+      const pose = gridPose(track, i);
+      car.reset(pose.x, pose.z, pose.yaw);
+      (this.crafts[i] as Craft).group.visible = false;
+    });
+    if (this.ghost !== null) this.ghost.hidden = true;
+    const colours: Color[] = [];
+    PODIUM.cars.forEach(([ahead, right, turn], place) => {
+      const id = results[place]?.id ?? (place === 0 ? 'player' : `rival${place - 1}`);
+      const index = id === 'player' ? 0 : Number(id.slice(5)) + 1;
+      const car = this.cars[index];
+      const craft = this.crafts[index];
+      if (car === undefined || craft === undefined) return;
+      craft.group.visible = true;
+      seatDriver(craft.interior, false);
+      colours.push(this.liveries[index] as Color);
+      car.reset(position.x + sin * ahead - cos * right, position.z + cos * ahead + sin * right, this.stageAnchor.yaw + turn);
+    });
+    this.prevPosition.copy(this.vehicle.position);
+    this.prevOrientation.copy(this.vehicle.orientation);
+    this.saveRivalPrevious();
+    for (const smoke of this.smokes) smoke.clear();
+    this.effects?.clear();
+    this.podium = createPodium(colours, this.night);
+    this.podium.group.position.copy(position);
+    this.podium.group.rotation.y = this.stageAnchor.yaw;
+    this.scene.add(this.podium.group);
+  }
+
+  private presentShow(alpha: number): void {
+    const t = this.showTime + (alpha - 1) * FIXED_DT;
+    if (this.show === 'podium') {
+      this.podium?.update(t);
+      filmPodium(t, this.stageAnchor, this.showCamera);
+      return;
+    }
+    const pole = this.rivals[0] ?? this.vehicle;
+    const length = Math.hypot(pole.position.x - this.vehicle.position.x, pole.position.z - this.vehicle.position.z);
+    this.chase.present(1);
+    filmGrid(t, { pole, length, player: this.vehicle, goal: this.chase.camera }, this.showCamera);
+  }
+
   get camera(): PerspectiveCamera {
+    if (this.show !== null) return this.showCamera;
     if (this.preset === 'chase') return this.chase.camera;
     return this.preset === COCKPIT_PRESET ? this.cockpitCamera.camera : this.fixedCamera;
   }
@@ -553,6 +691,11 @@ export class World {
       return;
     }
     this.sceneTime += dt;
+    if (this.show !== null) {
+      this.showTime += dt;
+      if (this.show === 'grid' && this.showTime >= GRID_SHOW.cuts[2]) this.endShow();
+      return;
+    }
     this.airflow += Math.max(0, this.vehicle.groundSpeed - RAIN.creepFrom) * RAIN.creep * dt;
     this.prevPosition.copy(this.vehicle.position);
     this.prevOrientation.copy(this.vehicle.orientation);
@@ -606,6 +749,7 @@ export class World {
       // 就地把 this.input 量化成回放精度 —— 物理这一帧吃到的和录下来的必须是
       // 同一串数字,否则幽灵会慢慢和玩家原本跑的线漂开(见 InputRecorder 类注释)。
       this.recorder.record(this.input);
+      this.trace.record(this.vehicle);
     }
 
     /*
@@ -653,19 +797,20 @@ export class World {
         if (seed !== null) {
           /*
            * Race.update() 内部(trackCheckpoints)已经为新纪录写过一次不带
-           * 幽灵数据的记录。Race 不认识 InputRecorder——层次上不该让它认识——
-           * 所以这里带着 ghostInput 再写一次覆盖它。多写一次的代价可以接受,
+           * 幽灵数据的记录。Race 不认识 LapTrace——层次上不该让它认识——
+           * 所以这里带着轨迹再写一次覆盖它。多写一次的代价可以接受,
            * 新纪录本来就不常发生。
            */
           saveRecord(seed, {
             bestLapTime: this.race.bestLapTime,
             bestSectorTimes: [...this.race.bestSectorTimes],
-            ghostInput: encodeGhostInput(this.recorder.toRecording()),
+            ghostTrace: encodeBytes(this.trace.toArray()),
           });
-          this.ghost?.loadRecording(this.recorder.toRecording());
+          this.ghost?.loadTrace(this.trace.toArray());
         }
       }
       this.recorder.clear();
+      this.trace.clear();
       this.ghost?.restartLap();
     }
 
@@ -722,7 +867,7 @@ export class World {
       'prevPosition', 'prevOrientation', 'rivalPrevPositions', 'rivalPrevOrientations',
     ]);
     for (const car of this.cars) fine.add(car, vehicle);
-    for (const pilot of this.rivalPilots) fine.add(pilot, ['layout', 'line']);
+    for (const pilot of this.rivalPilots) fine.add(pilot, ['layout', 'line', 'temper']);
     for (const recovery of this.rivalRecoveries) fine.add(recovery, ['layout']);
     // 最佳圈是跑出来、存了盘的,倒带不收回。
     if (this.race !== null) fine.add(this.race, ['layout', 'bestLapTime', 'bestSectorTimes', 'seed', 'rewound']);
@@ -744,18 +889,23 @@ export class World {
     return new Rewind({
       fine,
       coarse,
-      recorded: (step) => debris?.record(step),
+      recorded: (step) => {
+        debris?.record(step);
+        this.tires?.record(step);
+      },
       loaded: (step) => {
         this.standings?.restack();
         effects?.refresh();
         for (const smoke of smokes) smoke.refresh();
         debris?.load(step);
         debris?.refresh();
+        this.tires?.load(step);
       },
       resumed: (step) => {
         debris?.cut(step);
         for (const car of this.cars) car.resume();
         this.recorder.truncate(this.recordedLength);
+        this.trace.truncate(this.recordedLength);
         this.ghost?.resumeAt(this.ghostCursor);
         if (this.race !== null) this.race.rewound = true;
         // 不对齐的话,下一步会把「损伤变回来」当成刚挨了一下。
@@ -907,6 +1057,7 @@ export class World {
       }
     }
     this.debris?.update(dt);
+    this.tires?.update(this.cars, dt);
   }
 
   private updateSmoke(dt: number): void {
@@ -1156,14 +1307,17 @@ export class World {
     // 阴影相机只罩住车周围一小块,必须跟着车走。
     this.presentBeams();
     this.presentGrounding();
-    this.atmosphere.followShadow(shownPosition.x, shownPosition.y, shownPosition.z);
+    const centre = this.show === 'podium' ? this.stageAnchor.position : shownPosition;
+    this.atmosphere.followShadow(centre.x, centre.y, centre.z);
     this.presentRays();
 
     SCENE_MOTION.time.value = this.sceneTime + alpha * FIXED_DT;
-    SCENE_MOTION.focus.value.copy(shownPosition);
+    SCENE_MOTION.focus.value.copy(centre);
     this.blimp?.update(SCENE_MOTION.time.value);
 
-    if (this.preset === 'chase') {
+    if (this.show !== null) {
+      this.presentShow(alpha);
+    } else if (this.preset === 'chase') {
       this.chase.present(alpha);
     } else if (this.preset === COCKPIT_PRESET) {
       this.cockpitCamera.present(shownPosition, shownOrientation, alpha);
@@ -1188,7 +1342,7 @@ export class World {
       this.savedFog ??= this.scene.fog;
     }
     this.scene.fog = preset === MAP_PRESET ? null : this.savedFog;
-    this.cockpit?.show(preset === COCKPIT_PRESET);
+    this.cockpit?.show(preset === COCKPIT_PRESET && this.show === null);
     if (preset === 'chase') {
       this.chase.snapTo(this.vehicle);
     } else if (preset === COCKPIT_PRESET) {
@@ -1205,6 +1359,8 @@ export class World {
   resize(width: number, height: number): void {
     const aspect = width / Math.max(1, height);
     this.chase.setAspect(aspect);
+    this.showCamera.aspect = aspect;
+    this.showCamera.updateProjectionMatrix();
     this.cockpitCamera.setAspect(aspect);
     this.fixedCamera.aspect = aspect;
     this.fixedCamera.updateProjectionMatrix();

@@ -65,8 +65,8 @@ export const STAND_AFTER = 66;
 /** 看台前沿离条带外缘多远(米)。护墙厚 0.55,再留一条走道。 */
 export const STAND_SETBACK = 3;
 const STAND_TIERS = 10;
-const STAND_TIER_RUN = 0.85;
-const STAND_TIER_RISE = 0.5;
+export const STAND_TIER_RUN = 0.85;
+export const STAND_TIER_RISE = 0.5;
 export const STAND_DEPTH = STAND_TIERS * STAND_TIER_RUN;
 /** 第一排座位离地多高(米):要高过护墙(1.08 米),不然第一排看的是墙。 */
 const STAND_FRONT_HEIGHT = 1.4;
@@ -396,6 +396,15 @@ function roofFrames(course: Course, rows: readonly number[], depth: number, roof
   return mergeGeometries(parts) ?? new BufferGeometry();
 }
 
+/** 一段看台的座位怎么排:哪几个采样行、哪一侧、第一排离中线多远、几排、第一排多高。 */
+export interface Seating {
+  readonly rows: readonly number[];
+  readonly side: -1 | 1;
+  readonly base: number;
+  readonly tiers: number;
+  readonly front: number;
+}
+
 function createGrandstand(course: Course, palette: Palette): Group {
   const group = new Group();
   group.name = 'grandstand';
@@ -423,6 +432,7 @@ function createGrandstand(course: Course, palette: Palette): Group {
     }),
   );
   crowd.name = 'grandstand-crowd';
+  crowd.userData['seating'] = [{ rows, side: -1, base: baseOut(), tiers: STAND_TIERS, front: STAND_FRONT_HEIGHT }] satisfies Seating[];
   crowd.receiveShadow = true;
   group.add(crowd);
 

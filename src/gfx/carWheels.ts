@@ -699,6 +699,8 @@ function mipped(data: Uint8Array, width: number, height: number): DataTexture {
 export interface WheelNode {
   readonly steer: Group;
   readonly roll: Group;
+  /** 完好时在车身坐标的前后位置。 */
+  readonly home: number;
 }
 
 export interface Wheels {
@@ -775,7 +777,7 @@ export function createWheels(parent: Group, style: WheelStyle): Wheels {
     steer.add(caliperMesh);
 
     parent.add(steer);
-    nodes.push({ steer, roll });
+    nodes.push({ steer, roll, home: z });
   }
   return {
     nodes,

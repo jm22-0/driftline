@@ -3,7 +3,9 @@ import { clamp, lerp } from '../core/mathx';
 import type { Rng } from '../core/rng';
 import { ENGINE_SOUND, GEARBOX, RIVAL_SOUND } from '../game/tuning';
 import type { AudioBus } from './context';
-import { loopSource } from './engine';
+import { cutEngine, loopSource, toBuffer } from './engine';
+import { ENGINE_LOOPS } from './enginePlan';
+import type { Samples } from './samples';
 import { renderEngineLoop, resonate } from './synth';
 
 interface Point {
@@ -30,7 +32,9 @@ export interface Pedals {
 }
 
 interface Voice {
-  readonly source: AudioBufferSourceNode;
+  source: AudioBufferSourceNode;
+  /** 播放速度为 1 时的转速。 */
+  base: number;
   readonly filter: BiquadFilterNode;
   readonly gain: GainNode;
   readonly panner: StereoPannerNode;
@@ -52,6 +56,7 @@ interface Voice {
  */
 export class RivalEngines {
   private readonly voices: Voice[] = [];
+  private gone = false;
   private readonly distances: number[] = [];
 
   constructor(bus: AudioBus, rng: Rng) {
@@ -74,6 +79,7 @@ export class RivalEngines {
       source.start(0, (i / RIVAL_SOUND.voices) * (loop.length / context.sampleRate));
       this.voices.push({
         source,
+        base: ENGINE_SOUND.baseRpm,
         filter,
         gain,
         panner,
@@ -83,6 +89,31 @@ export class RivalEngines {
         release: 0,
       });
     }
+  }
+
+  /** 换成真车录音,几个声部各用一圈不同转速的,音色不一样。拿不到就一直用合成的。 */
+  async useRecordings(samples: Samples, context: AudioContext): Promise<void> {
+    const sheet = await samples.load('engine');
+    if (sheet === null || this.gone) return;
+    const loops = cutEngine(context, sheet);
+    const picks = ENGINE_LOOPS.flatMap(({ kind, rpm }, i) => (kind === 'load' && rpm > 3000 ? [i] : []));
+    this.voices.forEach((voice, i) => {
+      const pick = picks[i % picks.length] as number;
+      const data = (loops[pick] as AudioBuffer).getChannelData(0).slice();
+      let energy = 0;
+      for (const v of data) energy += v * v;
+      const scale = RIVAL_SOUND.loopRms / Math.sqrt(energy / data.length || 1);
+      for (let k = 0; k < data.length; k++) data[k] = (data[k] as number) * scale;
+      const source = context.createBufferSource();
+      source.buffer = toBuffer(context, data, sheet.sampleRate);
+      source.loop = true;
+      source.connect(voice.filter);
+      source.start(0, (i / this.voices.length) * (data.length / sheet.sampleRate));
+      voice.source.stop();
+      voice.source.disconnect();
+      voice.source = source;
+      voice.base = (ENGINE_LOOPS[pick] as (typeof ENGINE_LOOPS)[number]).rpm;
+    });
   }
 
   /** 每个固定步调一次。`controls` 和 `cars` 同序。 */
@@ -129,7 +160,7 @@ export class RivalEngines {
       const doppler = clamp(R.soundSpeed / (R.soundSpeed - closing), 1 - R.dopplerLimit, 1 + R.dopplerLimit);
       const rpm = clamp(car.gearbox.rpm, GEARBOX.idleRpm, GEARBOX.redlineRpm);
       voice.source.playbackRate.setTargetAtTime(
-        (rpm / ENGINE_SOUND.baseRpm) * voice.detune * doppler,
+        (rpm / voice.base) * voice.detune * doppler,
         now,
         R.smoothing,
       );
@@ -222,6 +253,7 @@ export class RivalEngines {
   }
 
   dispose(): void {
+    this.gone = true;
     for (const voice of this.voices) {
       voice.source.stop();
       voice.source.disconnect();

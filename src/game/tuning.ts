@@ -235,6 +235,10 @@ export const CAMERA = {
 
   /** 相机不允许低于地面这个高度,免得钻到地里。 */
   minGroundClearance: 0.8,
+  /** 相机离护墙至少这么远(米);收到贴着车时最多抬高这么多(米);二分几次找墙。 */
+  wallGap: 0.35,
+  wallLift: 0.6,
+  wallSteps: 8,
 
   /*
    * ── 鼠标自由视角 ──────────────────────────────────────────────────────
@@ -505,6 +509,35 @@ export const TIRE_WALL = {
    * 就是这个。0.5 时 25° 以内会被拨顺,只留两到六成速度;角度再大才扎住甩尾。
    */
   friction: 0.5,
+  /**
+   * 压得进去的那一截占厚度几成;再往里是压实的胎顶着混凝土,按上面的恢复系数算。
+   *
+   * 人类反馈撞轮胎「怪怪的」:原来一碰到胎面,速度一步(1/60 秒)就没了,和撞板子一样。现在车顶着胎
+   * 往里走,减速度 = `stiffness` × 深度 + `damping` × 速度,60 km/h 正撞约半米停下。
+   */
+  travel: 0.65,
+  stiffness: 330,
+  damping: 9,
+  /** 越压越实:压到这么深(米)时顶力翻倍。 */
+  packed: 0.5,
+  /** 胎把车往外推的速度(m/s),压到底时;它自己也弹不回原样,所以推得很慢。 */
+  rebound: 1.1,
+} as const;
+
+/** 轮胎墙被撞开的画面,见 `gfx/looseTires.ts`。不影响车。 */
+export const TIRE_MOTION = {
+  /** 看车前后各几行(一行 3 米左右)里的胎。 */
+  rows: 2,
+  /** 胎心离护墙最近能挤到多少(米)。 */
+  squeezed: 0.2,
+  /** 车走之后还歪着几成。 */
+  stays: 0.4,
+  /** 回弹的快慢(每秒)。 */
+  recover: 1.8,
+  /** 撞击超过这个速度(m/s),顶上那条飞出去;两倍时飞两层。 */
+  throwFrom: 7,
+  /** 倒带的账本记多少笔。 */
+  ledger: 65536,
 } as const;
 
 /**
@@ -2234,10 +2267,12 @@ export const RACING_AI = {
    * 对手之间的难度递减步长:第 i 号对手用 `defaultAggression - i × 这个值`。
    *
    * 全场同速会变成一列火车,谁也超不了谁。拉开档次之后才会有名次变化,
-   * 也更像真实的排位差距。7 辆从 1.4 排到 0.8,首尾的档次和原来 3 辆时差不多:
-   * 不会刹车的人垫底,会一点的能和后面的争,开顺了才碰得到第一。
+   * 也更像真实的排位差距。原来一档 0.1:两圈跑下来前后两台隔五秒,谁也碰不着谁,守线和
+   * 犯错都没人看见。收到 0.065,队尾从 0.8 提到 1.0 左右,**后半队明显变快**(第一百五十九节)。
    */
-  aggressionSpread: 0.1,
+  aggressionSpread: 0.065,
+  /** 正赛状态和发车位对不上的程度(档):有人排得靠后却跑得快,才有超车。 */
+  formSwing: 2.6,
   /**
    * 目标速度的**下限**(m/s)。没有它 AI 会把自己刹死在原地。
    *
@@ -2394,6 +2429,14 @@ export const RACING_AI = {
    */
   rivalCreepSpeed: 4,
   /**
+   * 车速低于 `stoppedSpeed`(米/秒)算停着。车头离它不到 `makeRoomGap` 米、左右错开不到
+   * `makeRoomAside` 米就是顶上了,倒 `makeRoomTime` 秒再绕。见 `RacingPilot.mustMakeRoom()`。
+   */
+  stoppedSpeed: 2,
+  makeRoomGap: 0.9,
+  makeRoomAside: 2,
+  makeRoomTime: 1.2,
+  /**
    * 弧长差在这个范围内(米,车长 4.2)算并排:不限速,但瞄点照样让开对方。
    */
   rivalAlongside: 4.5,
@@ -2410,6 +2453,41 @@ export const RACING_AI = {
   respawnClearance: 3.5,
   /** 放回时离路面边缘留多少(米)。 */
   respawnEdgeMargin: 1.5,
+} as const;
+
+/** 对手各自的脾气(`temperament.ts`)。没有车手号的 `RacingPilot`(测试里单跑的)不受影响。 */
+export const TEMPERAMENT = {
+  /** 弯速、刹车能力各自上下浮动的比例。 */
+  cornerSpread: 0.012,
+  brakeSpread: 0.05,
+  /** 守内线:`guard` 低于它的不守;后车多近(米)开始守、离弯多远(米)以内才守。 */
+  guardFrom: 0.3,
+  guardGap: 16,
+  guardCorner: 190,
+  /** 靠到内侧半幅路面的几成(刚够格 → 最狠)。 */
+  guardShift: [0.35, 0.75],
+  /** 后车已经比自己靠内这么多米就不挡了:再挡就是往人身上靠。 */
+  guardTaken: 1.2,
+  /** 后车比自己慢这么多(米/秒)以上就不用守。 */
+  guardSlower: 2,
+  /** 敢抽头的距离倍数、并排进弯时刹车能力的加成(保守 → 大胆)。 */
+  boldReach: [0.75, 1.35],
+  boldBrake: [0.97, 1.04],
+  /** 每进一个弯犯错的概率(最不稳 → 最稳),和被咬着时的倍数、多近算咬着(米)。 */
+  lapseShaky: 0.16,
+  lapseSteady: 0.03,
+  lapsePressed: 1.8,
+  pressGap: 14,
+  /** 两种错:刹晚了(秒),冲出走线再回来;出弯没跟上油门(秒、剩几成)。 */
+  lapseLate: [0.12, 0.3],
+  lapseLift: [0.5, 0.9],
+  lapseThrottle: 0.35,
+  /** 刹车点前判一次,之后这么久(秒)不再判。 */
+  lapseRest: 3,
+  /** 前车至少隔这么远(米)才会犯错:紧跟着刹晚就是追尾。 */
+  lapseClear: 28,
+  /** 车速低于它(米/秒)的弯不犯错:发车挤成一团的时候犯错就是连环撞。 */
+  lapseSpeed: 24,
 } as const;
 
 /**
@@ -2511,6 +2589,16 @@ export const ENGINE_SOUND = {
   intakeFreqIdle: 500,
   intakeFreqMax: 1900,
   intakeQ: 0.8,
+  /**
+   * 换成真车录音之后的音量(怠速 → 红线,收油剩几成)、低通截止(Hz)、合成进气声剩几成(录音里自带)。
+   * 每圈录音都归一到同样响,大小全由这里定。
+   */
+  tapeIdle: 0.4,
+  tapeMax: 1.35,
+  tapeCoast: 0.5,
+  tapeCutoffCoast: 5200,
+  tapeCutoffLoad: 14000,
+  tapeIntake: 0.4,
 } as const;
 
 /**
@@ -2874,29 +2962,15 @@ export const HUD_TUNING = {
 } as const;
 
 /**
- * 对手的名字,按 `rival0`、`rival1`… 的顺序。编的,不对应任何真实车手。
- * 排名表上全是「RIVAL 1 / RIVAL 2」的话分不清谁是谁。
- */
-export const RIVAL_NAMES: readonly string[] = [
-  'M. Keller',
-  'R. Sato',
-  'L. Moretti',
-  'J. Lindqvist',
-  'A. Duarte',
-  'T. Novak',
-  'C. Bellamy',
-];
-
-/** 与 `RIVAL_NAMES` 同序。旗子是 CSS 画的,类名 `flag-xx`。 */
-export const RIVAL_FLAGS: readonly string[] = ['de', 'jp', 'it', 'se', 'pt', 'cz', 'fr'];
-
-/**
  * 幽灵回放(M4)。幽灵不是新造型,是玩家自己最佳圈的半透明重播 —— 材质在
  * `game/ghost.ts` 里对player同款 craft 的现成材质做透明化,这里只放透明度。
  */
 export const GHOST = {
   /** 幽灵车身的不透明度。低到能一眼认出是幽灵,高到还能看清姿态。 */
   opacity: 0.35,
+  /** 轨迹隔几步记一格(60 步一秒);一帧挪动超过这么多米算跳,不算车轮滚过的路。 */
+  traceEvery: 3,
+  traceJump: 5,
 } as const;
 
 export const MINIMAP_TUNING = {
@@ -2997,6 +3071,8 @@ export const DAMAGE_LOOK = {
   tear: 0.55,
   /** 零件受力到 1 就掉,过了这个数先松动、歪着。 */
   loose: 0.55,
+  /** 撞歪的车轮:那一角受力过了 `from` 开始歪;满的时候外倾、前束(弧度),转一圈晃多少,往车里顶多少米。 */
+  wheel: { from: 0.4, camber: 0.17, toe: 0.13, wobble: 0.05, back: 0.045 },
 } as const;
 
 /**
@@ -3264,3 +3340,81 @@ export const PLANTS = {
   /** 颜色往各地原来定好的叶色靠多少;剩下的留给照片自己。 */
   tint: 0.3,
 };
+
+/** 林子里的地面(`gfx/woodland.ts`)。 */
+export const WOODLAND = {
+  /** 树冠遮盖图多少像素见方;一棵 1 倍大的树遮多远(米)。 */
+  canopyPixels: 1024,
+  canopyReach: 4.6,
+  /** 林下的植物离镜头多远收掉(米);比照片亮多少倍。 */
+  reach: 150,
+  bright: 1.5,
+  /** 每棵树边有倒木、树桩、枯枝的机会。 */
+  logs: 0.035,
+  stumps: 0.05,
+  branches: 0.4,
+  /** 落叶和草地的照片铺多宽一张(米)。 */
+  litterTile: 2.2,
+  meadowTile: 3.4,
+};
+
+/** 赛前扫发车格的镜头(`raceShow.ts`)。 */
+export const GRID_SHOW = {
+  /** 三段各到第几秒:沿格子拉过去、绕着玩家的车、升起来落回车后。 */
+  cuts: [5, 8, 10.8],
+  /** 起点在杆位前面多远、贴着哪边(杆位右侧)多远、离地多高(米)。 */
+  lead: 8,
+  aside: 5.6,
+  low: 0.75,
+  /** 绕玩家的车转的半径(米)。 */
+  orbit: 4.6,
+  fov: 38,
+} as const;
+
+/** 赛后的领奖台(`raceShow.ts`、`gfx/podium.ts`)。 */
+export const PODIUM = {
+  /** 比赛结束后等几秒再切过去。 */
+  after: 2.2,
+  /** 台子摆在起跑线前面多远(米);宽、深、高。 */
+  ahead: 34,
+  width: 7.2,
+  depth: 3,
+  deck: 0.85,
+  /** 三辆车停在哪(相对台前中央:前、右,米)和车头转多少(弧度,0 = 正对镜头)。冠军的在正前方。 */
+  cars: [
+    [4.4, -0.3, 1.2],
+    [0.6, 5.8, -0.5],
+    [0.6, -5.8, 0.5],
+  ],
+  /** 镜头:升起来用几秒,之后左右摆多大(弧度)多快;最后停在多远多高,人往右让多少(米)。 */
+  rise: 5,
+  sway: 0.3,
+  swaySpeed: 0.13,
+  far: 11,
+  high: 2.8,
+  shift: 1.7,
+  fov: 42,
+  confetti: 700,
+  confettiFrom: 1,
+  confettiFor: 14,
+} as const;
+
+/** 精细观众(`gfx/fans.ts`)。概率都是累计的。 */
+export const CROWD_DETAIL = {
+  /** 沿赛道每段多长、离多远换成简模(米)。 */
+  chunk: 26,
+  near: 52,
+  /** 椅子间距(米)、每几把留一条过道、坐了几成。 */
+  seatPitch: 0.52,
+  aisleEvery: 21,
+  taken: 0.86,
+  standing: [['stand', 0.3], ['cheer', 0.55], ['clap', 0.73], ['phone', 0.87], ['folded', 1]],
+  seated: [['sit', 0.56], ['sitClap', 0.76], ['sitCheer', 0.88], ['cheer', 0.94], ['phone', 1]],
+  /** 衣服颜色(线性)。真实看台大多是黑白灰和藏青,鲜艳的只占一小半。 */
+  shirts: [
+    [0.62, 0.62, 0.6], [0.02, 0.02, 0.022], [0.02, 0.035, 0.085], [0.3, 0.022, 0.018], [0.36, 0.3, 0.21], [0.07, 0.085, 0.05],
+    [0.42, 0.15, 0.03], [0.1, 0.1, 0.11], [0.17, 0.28, 0.4], [0.55, 0.55, 0.53], [0.03, 0.03, 0.035], [0.02, 0.08, 0.05], [0.24, 0.24, 0.25], [0.03, 0.09, 0.3],
+  ],
+  /** 椅子分区的颜色。 */
+  seatColours: [[0.03, 0.09, 0.27], [0.03, 0.09, 0.27], [0.42, 0.43, 0.44], [0.4, 0.04, 0.035]],
+} as const;

@@ -1,4 +1,5 @@
 import type { Rng } from '../core/rng';
+import { DRIVERS, FIRST_LINEUP } from '../game/drivers';
 import { RACE_CALL } from '../game/tuning';
 import banter from './banter.json';
 import lines from './commentary.json';
@@ -11,12 +12,23 @@ export const LINE_COUNTS = Object.fromEntries(Object.entries(lines).map(([name, 
 
 export type Speaker = 'lead' | 'partner';
 
+/** 这段话里提到的车手的号。 */
+function named(text: string): readonly number[] {
+  return DRIVERS.flatMap(({ surname }, i) => (new RegExp(`\\b${surname}\\b`, 'i').test(text) ? [i] : []));
+}
+
 const REPLIES: Partial<Record<LineGroup, readonly unknown[]>> = banter.replies;
-const TALKS = Object.entries(banter.talks).map(([topic, { when, lines: turns }]) => ({ topic, when, who: turns.map((turn) => turn[0] as Speaker) }));
+const TALKS = Object.entries(banter.talks).map(([topic, { when, lines: turns }]) => ({
+  topic,
+  when,
+  who: turns.map((turn) => turn[0] as Speaker),
+  /** 聊到了哪几个车手:有一个不在场就不聊这段。 */
+  about: named(turns.map((turn) => String(turn[1])).join(' ')),
+}));
 
 /** 所有录音的名字,起跑和撞车那几句排在前面。单测拿它核对文件齐不齐。 */
 export const CLIPS: readonly string[] = [
-  ...Object.entries({ ...LINE_COUNTS, helloDay: banter.helloDay.length, helloNight: banter.helloNight.length, again: banter.again.length, shouts: banter.shouts.length, cheers: banter.cheers.length, acks: banter.acks.length, backLead: banter.backLead.length, backPartner: banter.backPartner.length }),
+  ...Object.entries({ ...LINE_COUNTS, helloDay: banter.helloDay.length, helloNight: banter.helloNight.length, again: banter.again.length, shouts: banter.shouts.length, cheers: banter.cheers.length, acks: banter.acks.length, backLead: banter.backLead.length, backPartner: banter.backPartner.length, gridRe: banter.gridRe.length, podiumRe: banter.podiumRe.length }),
   ...Object.entries(banter.hello).map(([place, list]) => [place, list.length] as const),
   ...Object.entries(REPLIES).map(([group, list]) => [`re-${group}`, list.length] as const),
   ...TALKS.map(({ topic, who }) => [`talk-${topic}`, who.length] as const),
@@ -24,7 +36,7 @@ export const CLIPS: readonly string[] = [
 
 /** 每段录音说的是什么,字幕用。 */
 const TEXT: ReadonlyMap<string, string> = new Map([
-  ...Object.entries({ ...lines, ...banter.hello, helloDay: banter.helloDay, helloNight: banter.helloNight, again: banter.again, shouts: banter.shouts, cheers: banter.cheers, acks: banter.acks, backLead: banter.backLead, backPartner: banter.backPartner }),
+  ...Object.entries({ ...lines, ...banter.hello, helloDay: banter.helloDay, helloNight: banter.helloNight, again: banter.again, shouts: banter.shouts, cheers: banter.cheers, acks: banter.acks, backLead: banter.backLead, backPartner: banter.backPartner, gridRe: banter.gridRe, podiumRe: banter.podiumRe }),
   ...Object.entries(REPLIES).map(([group, list]) => [`re-${group}`, list] as const),
   ...Object.entries(banter.talks).map(([topic, talk]) => [`talk-${topic}`, talk.lines.map((turn) => turn.slice(1))] as const),
 ].flatMap(([name, list]) => (list as readonly (readonly (string | number)[])[]).map((line, k) => [`${name}-${k}`, String(line[0])] as const)));
@@ -56,8 +68,8 @@ interface Call {
   readonly urgency: number;
 }
 
-/** 这件事该说哪一组、有多急。 */
-export function callFor(moment: Moment): Call | null {
+/** 这件事该说哪一组、有多急。`lineup`:几号对手由谁开,录音是按人录的。 */
+export function callFor(moment: Moment, lineup: readonly number[] = FIRST_LINEUP): Call | null {
   switch (moment.kind) {
     case 'start':
       return { group: 'start', urgency: 3 };
@@ -69,13 +81,13 @@ export function callFor(moment: Moment): Call | null {
     case 'crash':
       return moment.hard >= RACE_CALL.bigCrash ? { group: 'crash', urgency: 3 } : { group: 'knock', urgency: 1 };
     case 'rivalCrash':
-      return moment.hard >= RACE_CALL.bigCrash ? { group: `rival${moment.car}` as LineGroup, urgency: 1 } : null;
+      return moment.hard >= RACE_CALL.bigCrash ? { group: `rival${lineup[moment.car] ?? moment.car}` as LineGroup, urgency: 1 } : null;
     case 'battle':
       return { group: moment.ahead ? 'chasing' : 'chased', urgency: 1 };
     case 'lap':
       return moment.last ? { group: 'last', urgency: 3 } : { group: 'lap', urgency: 1 };
     case 'leader':
-      return { group: `leader${moment.car}` as LineGroup, urgency: 1 };
+      return { group: `leader${lineup[moment.car] ?? moment.car}` as LineGroup, urgency: 1 };
     case 'charge':
     case 'stretch':
       return { group: moment.kind, urgency: 3 };
@@ -149,6 +161,7 @@ export class Commentator {
     private readonly partner: Mouth | null = null,
     /** 哪条赛道(种子);没写过词的赛道用通用的招呼。 */
     private readonly place = 0,
+    private readonly lineup: readonly number[] = FIRST_LINEUP,
   ) {
     this.patience = partner === null ? RACE_CALL.idleAfter : RACE_CALL.chatAfter[1];
   }
@@ -170,6 +183,21 @@ export class Commentator {
     const hello = this.night ? 'helloNight' : 'helloDay';
     this.script.push({ who: 'partner', name: this.clip(hello, banter[hello].length) });
     this.opening.push('open', `t${this.place}`);
+    // 镜头这时候正沿着发车格走。
+    const pole = this.lineup[0];
+    if (pole !== undefined) this.script.push({ who: 'lead', name: `pole${pole}-0` });
+    this.script.push({ who: 'partner', name: this.clip('gridRe', banter.gridRe.length) });
+  }
+
+  /** 领奖台。`winner`:冠军是几号对手,−1 = 玩家。 */
+  podium(winner: number): void {
+    this.waiting = null;
+    this.parked = [];
+    this.chatting = false;
+    // 冲线那几句还没说完就排在后面。
+    this.script.push({ who: 'lead', name: this.clip('podium', LINE_COUNTS.podium) });
+    this.script.push({ who: 'lead', name: winner < 0 ? this.clip('winnerYou', LINE_COUNTS.winnerYou) : `winner${this.lineup[winner] ?? winner}-0` });
+    if (this.partner !== null) this.script.push({ who: 'partner', name: this.clip('podiumRe', banter.podiumRe.length) });
   }
 
   /** 同一场重来。 */
@@ -182,7 +210,7 @@ export class Commentator {
   hear(moment: Moment): void {
     if (moment.kind === 'start') this.over = false;
     if (moment.kind === 'finish') this.over = true;
-    const call = callFor(moment);
+    const call = callFor(moment, this.lineup);
     if (call === null) return;
     if (!this.speaking && (this.script.length === 0 || call.urgency >= RACE_CALL.cutIn)) this.speak(call);
     else if (this.waiting === null || call.urgency >= this.waiting.urgency) {
@@ -282,7 +310,9 @@ export class Commentator {
     const due = this.opening.shift();
     const place = this.position === 1 ? 'lead' : this.position >= 5 ? 'back' : '';
     const fits = TALKS.map((_, i) => i).filter((i) => {
-      const when = TALKS[i]?.when;
+      const talk = TALKS[i];
+      if (talk === undefined || !talk.about.every((id) => this.lineup.includes(id))) return false;
+      const { when } = talk;
       if (due !== undefined) return when === due;
       return when === 'any' || when === place || (when === 'night' && this.night);
     });

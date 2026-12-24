@@ -41,7 +41,7 @@ import { type CarPart, carveParts, hang, splitBumper, strain } from './carParts'
 import { CarDamageRig, type DamageTarget } from './carDamage';
 import { wet } from './rainSurface';
 import { Windscreen } from './windscreen';
-import { addGlassCracks, addScuffs, crackedLensTexture } from './carScuffs';
+import { addGlassCracks, addScuffs, crackedLensTexture, insideCracks } from './carScuffs';
 import { addSeams, addTrim, mirrorGlass } from './carTrim';
 import type { MirrorOutline } from './cockpit';
 import { CAR, CRAFT, DAMAGE_LOOK } from '../game/tuning';
@@ -229,6 +229,13 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     materials.map((_, part) => (part === Part.Glass ? none : lining)),
   );
   group.add(liner);
+  const crackPane = new Mesh(liner.geometry.clone(), materials.map(() => none as Material));
+  (crackPane.material as Material[])[Part.Glass] = insideCracks(glassDamage);
+  crackPane.name = 'inner-cracks';
+  crackPane.visible = false;
+  // 雨珠在它外面。
+  crackPane.renderOrder = 3;
+  group.add(crackPane);
   const disposeAero = style.aero === true ? addAero(group, { paint, trim }) : null;
   if (disposeAero === null) addAeroKit(group, shape, trim);
   const disposeRear = addRear(group, shape, { trim, paint, tailLamp }, palette.craftHull);
@@ -266,6 +273,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
 
   const glow = new Color();
   const wheels = createWheels(group, style.wheel);
+  const bends = new Float32Array(wheels.nodes.length);
 
   return {
     group,
@@ -314,8 +322,10 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
         const { glassCrack, glassGone } = DAMAGE_LOOK;
         const crack = (amount: number): number => clamp((amount - glassCrack) / (glassGone - glassCrack), 0, 1);
         glassDamage.cracks.set(crack(zones.front), crack(zones.rear), crack(zones.left), crack(zones.right));
+        crackPane.visible = Math.max(zones.front, zones.rear, zones.left, zones.right) > glassCrack;
         glassDamage.at.set(spots.front * 0.4 - 0.15, spots.rear * 0.4 + 0.15);
       }
+      bendWheels(bends, wheels.nodes, zones, spots);
       // 撞在哪边就碎哪边,撞烂了两边都碎。
       const rear = zones.rear > DAMAGE_LOOK.lampBreak;
       const both = zones.rear > DAMAGE_LOOK.glassGone && Math.abs(spots.rear) < 0.4;
@@ -342,8 +352,13 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
        * **接地点**的距离。写错就是轮子浮在路面上或陷进沥青里,只有看图才发现。
        */
       node.steer.position.y = VISUAL_WHEEL_R - suspensionLength;
-      node.steer.rotation.y = steerAngle;
-      node.roll.rotation.x = rollAngle;
+      const { camber, toe, wobble, back } = DAMAGE_LOOK.wheel;
+      const bend = bends[index] ?? 0;
+      const side = Math.sign(node.steer.position.x);
+      // 撞歪的轮子:上面往里倒,前轮往外撇、往后顶,轮辋不圆了,转起来晃。
+      node.steer.rotation.set(0, steerAngle + (node.home > 0 ? side * toe * bend : 0), side * camber * bend, 'YXZ');
+      node.steer.position.z = node.home - Math.sign(node.home) * back * bend;
+      node.roll.rotation.set(rollAngle, 0, wobble * bend);
     },
     dispose(): void {
       // 几何与材质全是这辆车现造的,没有跨车共享,可以整棵树扫掉。
@@ -631,6 +646,25 @@ function grainTexture(): DataTexture {
 }
 
 /** 内衬比车壳往里收一层厚度,两张面才不会叠在一起闪。 */
+/** 每个轮子撞歪了几成(0..1):挨着撞击的那一角才歪。 */
+export function bendWheels(out: Float32Array, nodes: readonly { readonly steer: Group; readonly home: number }[], zones: DamageZones, spots: DamageZones): void {
+  const { from } = DAMAGE_LOOK.wheel;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (node === undefined) continue;
+    // 局部 +X 是左。
+    const lateral = Math.sign(node.steer.position.x);
+    const forward = Math.sign(node.home);
+    const end = forward > 0 ? zones.front : zones.rear;
+    const endSpot = forward > 0 ? spots.front : spots.rear;
+    const side = lateral > 0 ? zones.left : zones.right;
+    const sideSpot = lateral > 0 ? spots.left : spots.right;
+    // 正中间撞两边各分一半多点,偏到底只歪那一边。
+    const load = Math.max(end * clamp(0.62 + 0.5 * endSpot * lateral, 0, 1), side * clamp(0.62 + 0.5 * sideSpot * forward, 0, 1));
+    out[i] = clamp((load - from) / (1 - from), 0, 1);
+  }
+}
+
 function liningGeometry(shell: BufferGeometry): BufferGeometry {
   const g = shell.clone();
   const position = g.getAttribute('position');

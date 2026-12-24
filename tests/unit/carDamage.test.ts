@@ -1,11 +1,11 @@
-import { type BufferAttribute, Mesh } from 'three';
+import { type BufferAttribute, Group, Mesh } from 'three';
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../../src/core/rng';
 import type { DamageZones } from '../../src/game/condition';
 import { CAR } from '../../src/game/tuning';
 import { WHEEL_Y } from '../../src/gfx/carBody';
 import { damageField } from '../../src/gfx/carDamage';
-import { createCraft } from '../../src/gfx/craft';
+import { bendWheels, createCraft } from '../../src/gfx/craft';
 import { createPalette } from '../../src/gfx/palette';
 
 const zones = (front = 0, rear = 0, left = 0, right = 0): DamageZones => ({ front, rear, left, right });
@@ -147,5 +147,31 @@ describe('车身变形', () => {
       damageField(0.55, y, -0.3, zones(1, 1, 1, 1), out);
       expect(Array.from(out)).toEqual([0, 0, 0, 0]);
     }
+  });
+});
+
+describe('撞歪的车轮', () => {
+  // 左前、右前、左后、右后(局部 +X 是左)。
+  const nodes = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([x = 0, z = 0]) => {
+    const steer = new Group();
+    steer.position.set(x, 0, z);
+    return { steer, home: z };
+  });
+  const bend = (zones: Partial<DamageZones>, spots: Partial<DamageZones>): number[] => {
+    const none = { front: 0, rear: 0, left: 0, right: 0 };
+    const out = new Float32Array(4);
+    bendWheels(out, nodes, { ...none, ...zones }, { ...none, ...spots });
+    return [...out];
+  };
+
+  it('完好、轻伤不歪;撞左前角只歪左前轮;撞右侧后半段只歪右后轮', () => {
+    expect(bend({}, {})).toEqual([0, 0, 0, 0]);
+    expect(bend({ front: 0.35, left: 0.35 }, { front: 1, left: 1 })).toEqual([0, 0, 0, 0]);
+    const corner = bend({ front: 0.9 }, { front: 1 });
+    expect(corner[0]).toBeGreaterThan(0.5);
+    expect(corner.slice(1)).toEqual([0, 0, 0]);
+    const flank = bend({ right: 0.9 }, { right: -1 });
+    expect(flank[3]).toBeGreaterThan(0.5);
+    expect(flank.slice(0, 3)).toEqual([0, 0, 0]);
   });
 });

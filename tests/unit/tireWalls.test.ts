@@ -9,6 +9,7 @@ import { createPitLane, pitRowIndex } from '../../src/game/pitLane';
 import { generateTrack } from '../../src/game/trackLayout';
 import { TIRE_WALL, TRACK } from '../../src/game/tuning';
 import { Vehicle } from '../../src/game/vehicle';
+import { LooseTires } from '../../src/gfx/looseTires';
 import { createTireWalls } from '../../src/gfx/tireWalls';
 
 /*
@@ -169,5 +170,93 @@ describe('撞轮胎墙和撞混凝土墙', () => {
     // 撞击本身差不多硬(同样的起点和油门),否则比较没有意义。
     expect(Math.abs(tires.impact - concrete.impact)).toBeLessThan(concrete.impact * 0.5);
     expect(tires.after).toBeLessThan(concrete.after * 0.85);
+  });
+
+  /** 离墙 3.6 米正对着轮胎墙,以 `speed` m/s 撞上去,每一步回调一次。 */
+  function ram(speed: number, each: (car: Vehicle, step: number) => void): Course {
+    const course = build(42);
+    const plan = course.tireWalls;
+    const n = plan.length;
+    const row = plan.findIndex((_, r) => [-4, -3, -2, -1, 0, 1, 2, 3, 4].every((k) => plan[(r + k + n) % n] === -1));
+    const a = course.layout.samples[row];
+    if (a === undefined) throw new Error('没有够长的轮胎墙');
+    const { x, z } = at(course, row, -(course.outerHalfWidth - TIRE_WALL.depth - 3.6));
+    const yaw = Math.atan2(a.tangentX, a.tangentZ) + Math.PI / 2;
+    const physics = new Physics();
+    const car = new Vehicle(course, physics);
+    car.reset(x, z, yaw);
+    const { body } = car as unknown as { body: Parameters<Physics['setVelocity']>[0] };
+    physics.setVelocity(body, Math.sin(yaw) * speed, 0, Math.cos(yaw) * speed, 0, 0, 0);
+    const input = createInputFrame();
+    for (let i = 0; i < 150; i++) {
+      car.update(input, 1 / 60);
+      each(car, i);
+    }
+    return course;
+  }
+
+  it('车陷进胎里再停下,不是一步撞停;一次撞击只算一下', () => {
+    let deepest = 0;
+    let slowing = 0;
+    let hits = 0;
+    let before = 16;
+    ram(16, (car) => {
+      const now = car.groundSpeed;
+      if (car.tireDepth > 0 && now > 1 && now < before - 0.05) slowing++;
+      before = now;
+      deepest = Math.max(deepest, car.tireDepth);
+      if (car.wallNormalSpeed > 0) hits++;
+    });
+    expect(deepest).toBeGreaterThan(0.35);
+    expect(deepest).toBeLessThan(TIRE_WALL.depth * TIRE_WALL.travel);
+    expect(slowing).toBeGreaterThanOrEqual(3);
+    expect(hits).toBe(1);
+  });
+
+  it('胎被挤开、上面的飞出来,最后都停住;一条也不穿过护墙;倒带和重开都能收回去', () => {
+    let tires: LooseTires | null = null;
+    const course = build(42);
+    const mesh = createTireWalls(course);
+    if (mesh === null) throw new Error('没有轮胎墙');
+    const drawn = Float32Array.from(mesh.instanceMatrix.array);
+    /** 和 `other` 差得最多的那个数。几十万个数,逐个断言太慢。 */
+    const differs = (other: Float32Array): number =>
+      other.reduce((most, v, i) => Math.max(most, Math.abs(v - (mesh.instanceMatrix.array[i] ?? 0))), 0);
+    tires = new LooseTires(mesh, course, true);
+    expect(differs(drawn)).toBeLessThan(1e-4);
+    const fresh = Float32Array.from(mesh.instanceMatrix.array);
+    let halfway = new Float32Array(0);
+    let last: Vehicle | null = null;
+    ram(22, (car, step) => {
+      tires?.update([car], 1 / 60);
+      tires?.record(step);
+      if (step === 20) halfway = Float32Array.from(mesh.instanceMatrix.array);
+      last = car;
+    });
+    const settled = Float32Array.from(mesh.instanceMatrix.array);
+    const hit = createGroundHit();
+    let moved = 0;
+    let thrown = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      const [x, y, z] = [12, 13, 14].map((k) => settled[i * 16 + k] ?? 0) as [number, number, number];
+      const shift = Math.hypot(x - (fresh[i * 16 + 12] ?? 0), z - (fresh[i * 16 + 14] ?? 0));
+      if (shift < 0.02) continue;
+      moved++;
+      if (shift > 1) thrown++;
+      course.sample(x, z, hit);
+      expect(Math.abs(hit.lateral)).toBeLessThan(course.outerHalfWidth);
+      expect(y).toBeGreaterThan(hit.height);
+    }
+    expect(moved).toBeGreaterThan(12);
+    expect(moved).toBeLessThan(80);
+    expect(thrown).toBeGreaterThan(0);
+
+    tires.load(20);
+    expect(halfway.length).toBe(fresh.length);
+    expect(differs(halfway)).toBe(0);
+    for (let i = 0; i < 1200 && last !== null; i++) tires.update([last], 1 / 60);
+    expect(tires.moving).toBeLessThan(40);
+    tires.clear();
+    expect(differs(fresh)).toBe(0);
   });
 });
