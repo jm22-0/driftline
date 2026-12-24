@@ -12,7 +12,7 @@ import { type PitLane, createPitLane } from './pitLane';
 import { type TrackLayout, alignStartAwayFromSun, generateTrack } from './trackLayout';
 import { NIGHT, SKY, TRACK } from './tuning';
 import { clearCarGround } from '../gfx/lightShaping';
-import { FloodMap, useNight } from '../gfx/nightLight';
+import { FloodMap, nightMark, useNight } from '../gfx/nightLight';
 import { lightBuildings } from '../gfx/nightBuildings';
 import { createLampGlow, createMasts, trackLamps } from '../gfx/trackside';
 
@@ -94,6 +94,7 @@ export class Stage {
         const map = new FloodMap(lamps, (x, z) => course.groundHeightAt(x, z));
         this.flood = map;
         this.atmosphere.useLamps(map);
+        this.scene.add(nightMark());
         this.scene.add(createLampGlow(lamps));
         this.scene.add(createMasts(lamps));
         lightBuildings(this.trackMesh);

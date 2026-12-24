@@ -1,4 +1,4 @@
-import { DataTexture, LinearFilter, type Material, Mesh, MeshStandardMaterial, type Object3D, type Quaternion, RGBAFormat, ShaderChunk, ShaderLib, UnsignedByteType, Vector3, Vector4 } from 'three';
+import { DataTexture, HemisphereLight, LinearFilter, type Material, Mesh, MeshStandardMaterial, type Object3D, type Quaternion, RGBAFormat, ShaderChunk, ShaderLib, UnsignedByteType, Vector3, Vector4 } from 'three';
 import { clamp } from '../core/mathx';
 import { NIGHT } from '../game/tuning';
 
@@ -10,7 +10,11 @@ import { NIGHT } from '../game/tuning';
  * 湿路面上看得见灯的倒影。车灯每帧动,八盏一起放在一个数组里逐个算。
  *
  * 接法是改 three 自带的着色器片段,所有 PBR 材质(路、车、观众、树)自动生效,不用逐个材质
- * 去接。白天 `nightOn` 是 0,只多一次判断。
+ * 去接。
+ *
+ * 白天这一大段整个不进着色器。只用 `nightOn` 判断的话,显卡白天是跳过了,可编译的时候照样得把
+ * 每种材质的整段都编一遍:软件渲染下第一次进场因此多等二十来秒,CI 里的截图测试一排排超时。
+ * three 只在灯的**种类和数量**变了时换着色器,所以拿一盏全黑的半球光当记号(`nightMark()`)。
  */
 
 const BEAMS = 8;
@@ -28,7 +32,7 @@ uniform vec4 nightBeams[ ${BEAMS * 2} ];
 const vec = (c: readonly number[]): string => `vec3( ${c.map((v) => v.toFixed(3)).join(', ')} )`;
 
 const LIGHT = /* glsl */ `
-#if defined( RE_Direct )
+#if defined( RE_Direct ) && NUM_HEMI_LIGHTS > 0
 if ( nightOn > 0.0 ) {
   vec3 nightPos = cameraPosition - vViewPosition * mat3( viewMatrix );
   IncidentLight nightLight;
@@ -82,6 +86,11 @@ if ( nightOn > 0.0 ) {
 }
 #endif
 `;
+
+/** 夜里的场景要加这个。没有它,着色器里就没有夜灯那一段。 */
+export function nightMark(): HemisphereLight {
+  return new HemisphereLight(0x000000, 0x000000, 0);
+}
 
 const blank = new DataTexture(new Uint8Array(4), 1, 1);
 
