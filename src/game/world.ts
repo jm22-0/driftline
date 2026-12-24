@@ -846,7 +846,6 @@ export class World {
       const { position, quaternion } = craft.group;
       this.rays.place(i, position, quaternion, craft.tailGlow * (this.night ? RAYS.nightLamps : 1), this.night ? craft.headlight * RAYS.nightLamps : 1);
     }
-    this.rays.followShadow(this.atmosphere.sunLight);
   }
 
   private presentCockpit(): void {

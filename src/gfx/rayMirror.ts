@@ -1,7 +1,6 @@
 import {
   BufferGeometry,
   DataTexture,
-  type DirectionalLight,
   FloatType,
   type Group,
   type Material,
@@ -51,7 +50,6 @@ uniform vec4 rayProbeAt;
 uniform vec4 rayState;
 // 每辆车四格:(原点, 树的起点)、(左, 树的终点)、(前, 尾灯亮度)、(车漆颜色, 大灯亮度;负的是掉在地上的零件)
 uniform vec4 rayCars[ ${SLOTS * 4} ];
-uniform mat4 rayShadow;
 uniform float rayWet;
 `;
 
@@ -140,7 +138,7 @@ vec3 rayShade( int car, vec3 at, vec3 n, vec3 dir, int kind ) {
   vec3 light = raySky( n, 1.0 );
   float open = 1.0;
   #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
-    open = getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, rayShadow * vec4( at + n * 0.05, 1.0 ) );
+    open = sunShade( at, n );
   #endif
   #if NUM_DIR_LIGHTS > 0
     light += directionalLights[ 0 ].color * max( dot( n, directionalLights[ 0 ].direction * mat3( viewMatrix ) ), 0.0 ) * open * RECIPROCAL_PI;
@@ -284,7 +282,6 @@ export class RayMirror {
   private readonly state = new Float32Array(4);
   private readonly probeAt = new Float32Array(4);
   private readonly slots = new Float32Array(SLOTS * 16);
-  private readonly shadow = new Float32Array(16);
   private readonly wet = { value: 0 };
   private readonly probe: { value: Texture | null } = { value: null };
 
@@ -351,7 +348,6 @@ export class RayMirror {
         rayProbeAt: { value: this.probeAt },
         rayState: { value: this.state },
         rayCars: { value: this.slots },
-        rayShadow: { value: this.shadow },
         rayWet: this.wet,
       });
       shader.fragmentShader = shader.fragmentShader
@@ -439,12 +435,5 @@ export class RayMirror {
     this.slots[o + 15] = -1;
     this.state[3] = i + 1;
     return true;
-  }
-
-  /** 倒影里的车也要知道自己在不在影子里。阴影相机挪完之后调。 */
-  followShadow(light: DirectionalLight): void {
-    light.updateMatrixWorld();
-    light.shadow.updateMatrices(light);
-    light.shadow.matrix.toArray(this.shadow);
   }
 }
