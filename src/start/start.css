@@ -624,7 +624,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 再矮的窗口按钮也要整个看得见,上面的内容去滚。 */
 .garage-foot {
+  position: sticky;
+  bottom: 0;
   display: flex;
   flex: none;
   margin-top: auto;
@@ -730,8 +733,20 @@
   padding: 0.6em 1.4em max(1em, env(safe-area-inset-bottom));
 }
 
-/* 横着拿的手机:说明和参数收掉,能调的都留着。 */
-@media (max-height: 620px) {
+/* 笔记本浏览器去掉工具栏大约就这么高。 */
+@media (min-height: 681px) and (max-height: 800px) {
+  .start:not(.is-tall) .garage-panel {
+    top: 5.2em;
+    bottom: 7.4em;
+  }
+
+  .garage-foot {
+    padding-top: 1em;
+  }
+}
+
+/* 矮窗口和横着拿的手机:说明和参数收掉,能调的都留着。 */
+@media (max-height: 680px) {
   .garage-panel {
     top: 3.6em;
     bottom: 5.4em;
