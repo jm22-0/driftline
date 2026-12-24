@@ -103,7 +103,10 @@ interface NightUniforms {
 
 function install(): NightUniforms[] {
   ShaderChunk.lights_pars_begin += DECLARE;
-  ShaderChunk.lights_fragment_begin += LIGHT;
+  // 记号灯只用来换着色器,不能真拿去算:有的面法线是坏数,黑色乘坏数还是坏数,混进车身倒影整辆车就全黑。
+  const loop = '#if ( NUM_HEMI_LIGHTS > 0 )';
+  if (!ShaderChunk.lights_fragment_begin.includes(loop)) throw new Error('three 的半球光那一段变了,记号灯会被算进去');
+  ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(loop, '#if 0') + LIGHT;
   return [ShaderLib.standard, ShaderLib.physical].map((lib) => {
     const own: NightUniforms = {
       nightOn: { value: 0 },
