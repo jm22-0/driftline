@@ -101,6 +101,8 @@ export function callFor(moment: Moment): Call | null {
 export interface Mouth {
   /** 开始说,返回这句有多长(秒);还不知道就返回 0,说没说完看 `talking`。 */
   say(name: string): number;
+  /** 马上要说这句,先备好。 */
+  prepare?(name: string): void;
   /** 立刻收声。 */
   stop(): void;
   /** 还在响,或者马上要响。 */
@@ -131,6 +133,8 @@ export class Commentator {
   private parked: Turn[] = [];
   private parkedAge = 0;
   private saying: Turn | null = null;
+  /** 已经叫人备好的下一句。 */
+  private primed: Turn | null = null;
   private patience: number;
   /** 这场还欠一段开场介绍:先说有谁、从哪儿发车,再说赛道。 */
   private readonly opening: string[] = [];
@@ -192,6 +196,11 @@ export class Commentator {
     this.left = Math.max(0, this.left - dt);
     this.age += dt;
     this.parkedAge += dt;
+    const [coming] = this.script;
+    if (coming !== undefined && coming !== this.primed) {
+      this.primed = coming;
+      this.mouthOf(coming.who).prepare?.(`voice/${coming.name}`);
+    }
     if (this.speaking) return;
     this.caption = null;
     this.saying = null;
@@ -294,9 +303,13 @@ export class Commentator {
     return `${group}-${pick}`;
   }
 
+  private mouthOf(who: Speaker): Mouth {
+    return who === 'partner' && this.partner !== null ? this.partner : this.mouth;
+  }
+
   private utter(turn: Turn): void {
     const { who, name } = turn;
-    const mouth = who === 'partner' && this.partner !== null ? this.partner : this.mouth;
+    const mouth = this.mouthOf(who);
     this.silence = 0;
     const [from, to] = RACE_CALL.chatAfter;
     this.patience = this.partner === null ? RACE_CALL.idleAfter : from + (to - from) * this.rng.next();
@@ -316,6 +329,9 @@ export class RecordedVoice implements Mouth {
   private turn = 0;
   private endsAt = 0;
   private loading = false;
+  /** 被打断的那句到这时才淡完。 */
+  private clearAt = 0;
+  private next: { readonly name: string; readonly buffer: Promise<AudioBuffer | null> } | null = null;
 
   constructor(
     private readonly context: AudioContext,
@@ -335,6 +351,12 @@ export class RecordedVoice implements Mouth {
     return this.loading || this.context.currentTime < this.endsAt;
   }
 
+  /** 解码要几十毫秒,等轮到了再解,接话就慢半拍。 */
+  prepare(name: string): void {
+    if (this.ready.has(name) || this.next?.name === name) return;
+    this.next = { name, buffer: this.samples.load(name) };
+  }
+
   say(name: string): number {
     const turn = ++this.turn;
     const buffer = this.ready.get(name);
@@ -344,7 +366,9 @@ export class RecordedVoice implements Mouth {
     }
     // 下载、解码的工夫也算在说:位子占着,另一个人才不会抢进来,等这句到了又叠在一起。
     this.loading = true;
-    void this.samples.load(name).then((loaded) => {
+    const coming = this.next?.name === name ? this.next.buffer : this.samples.load(name);
+    this.next = null;
+    void coming.then((loaded) => {
       if (turn !== this.turn) return;
       this.loading = false;
       if (loaded !== null) this.play(loaded);
@@ -368,15 +392,16 @@ export class RecordedVoice implements Mouth {
     gain.setTargetAtTime(0, now, 0.03);
     source.stop(now + 0.12);
     gain.setValueAtTime(RACE_CALL.voiceGain, now + 0.13);
+    this.clearAt = now + 0.14;
   }
 
   private play(buffer: AudioBuffer): void {
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     source.connect(this.gain);
-    // 被打断的那句还在淡出,等它收完。
-    source.start(this.context.currentTime + 0.14);
-    this.endsAt = this.context.currentTime + 0.14 + buffer.duration;
+    const at = Math.max(this.context.currentTime, this.clearAt);
+    source.start(at);
+    this.endsAt = at + buffer.duration;
     this.source = source;
   }
 }

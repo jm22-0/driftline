@@ -175,6 +175,18 @@ test('夜赛:灯照得亮路面,天是黑的,没有报错', async ({ page }) => 
   const problems = watchForProblems(page);
   await driveScene(page, BASE_URL, { seed: SEED, frames: 60, camera: 'chase', input: { throttle: 1 }, extra: 'night=1' });
   const stats = await shoot(page, 'smoke-night.png');
+  // 车身占着画面正中偏下。倒影里混进一个坏像素,整辆车就是纯黑的剪影(线上出过一次),别的断言看不出来。
+  const { data, width } = PNG.sync.read(await page.screenshot());
+  let lit = 0;
+  let total = 0;
+  for (let y = 440; y < 620; y++) {
+    for (let x = 540; x < 740; x++) {
+      const i = (y * width + x) * 4;
+      if (Math.max(data[i] ?? 0, data[i + 1] ?? 0, data[i + 2] ?? 0) > 12) lit++;
+      total++;
+    }
+  }
+  expect(lit / total).toBeGreaterThan(0.5);
   expect(stats.distinctColors).toBeGreaterThan(MIN_DISTINCT_COLORS);
   expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
   // 下半幅是路和车(赛道灯照亮),上半幅大半是夜空。

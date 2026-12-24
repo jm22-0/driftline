@@ -210,6 +210,28 @@ describe('两个人一起解说', () => {
     expect(missing).toEqual([]);
   });
 
+  it('接话之前先把下一句备好,轮到了不用现解码', () => {
+    const ready = new Set<string>();
+    const late: string[] = [];
+    let queued = false;
+    const mouth: Mouth = {
+      talking: false,
+      prepare: (n) => void ready.add(n),
+      say: (n) => {
+        if (queued && !ready.has(n)) late.push(n);
+        queued = true;
+        return 1;
+      },
+      stop: () => {},
+    };
+    const box = new Commentator(mouth, new Rng(5), false, mouth, 107);
+    box.welcome();
+    // 招呼排了两句:第二句说之前必须已经备好。
+    for (let i = 0; i < 180; i++) box.update(4, false, 1 / 60);
+    expect(ready.size).toBeGreaterThanOrEqual(2);
+    expect(late).toEqual([]);
+  });
+
   it('接的话都接在真有的那一组后面,每段对话两个人都说话', () => {
     for (const group of Object.keys(banter.replies)) expect(Object.keys(lines)).toContain(group);
     for (const { lines: turns } of Object.values(banter.talks)) expect(new Set(turns.map((t) => t[0]))).toEqual(new Set(['lead', 'partner']));
