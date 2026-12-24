@@ -3241,3 +3241,26 @@ export const CROWD_SOUND = {
   ambienceGain: 0.16,
   ambienceSpeed: 22,
 } as const;
+
+/** 实拍的树和草(`gfx/photoPlants.ts`)。 */
+export const PLANTS = {
+  /** 风:树顶偏多少米 = 高度² × 这个数。 */
+  sway: 0.0007,
+  /** 逆着太阳看时叶子透过来的光;正对太阳那一圈再亮多少。 */
+  through: 0.35,
+  glow: 0.25,
+  /** 天光补多少:照片里枝叶之间的暗处已经压过一遍了,不补整棵树会发黑。 */
+  fill: 1.3,
+  /** 草尖在风里偏多少(占草高的比例)。 */
+  grassSway: 0.06,
+  /** 草比各地地面的草色亮多少倍:草是立着的,根部还压暗过。 */
+  grassBright: 1.9,
+  /** 真显卡上的草地:护墙外铺多宽(米)、赛道每米每侧几丛、离镜头多远收掉(米)。 */
+  turfWidth: 38,
+  turfPerMetre: 56,
+  turfReach: 130,
+  /** 墙根那一条再叠几层。 */
+  vergeLayers: 6,
+  /** 颜色往各地原来定好的叶色靠多少;剩下的留给照片自己。 */
+  tint: 0.3,
+};

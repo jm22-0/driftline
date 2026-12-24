@@ -5,6 +5,8 @@ import {
   Color,
   DataTexture,
   DoubleSide,
+  Group,
+  InstancedBufferAttribute,
   InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -19,6 +21,8 @@ import {
 import type { Course } from '../game/course';
 import { createGroundHit } from '../game/groundQuery';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
+import { PLANTS } from '../game/tuning';
+import { grassTint, photoGrass, photoGrassMaterial } from './photoPlants';
 import { GRAVEL_WIDTH } from './terrainMesh';
 
 /*
@@ -44,13 +48,15 @@ interface GrassStyle {
   density: number;
   color: readonly [number, number, number];
   height: number;
+  /** 半枯的草占多少。 */
+  dry: number;
 }
 
 function styleFor(theme: string): GrassStyle {
   // 颜色是线性反照率,和地形色板同一量级,只是更绿/更黄,免得草从地面上「浮」出来。
-  if (theme === '荒漠') return { density: 0.55, color: [0.2, 0.16, 0.08], height: 0.6 };
-  if (theme === '火山') return { density: 0.4, color: [0.06, 0.07, 0.035], height: 0.45 };
-  return { density: 0.9, color: [0.085, 0.11, 0.045], height: 0.6 };
+  if (theme === '荒漠') return { density: 0.55, color: [0.2, 0.16, 0.08], height: 0.6, dry: 0.85 };
+  if (theme === '火山') return { density: 0.4, color: [0.06, 0.07, 0.035], height: 0.45, dry: 0.3 };
+  return { density: 0.9, color: [0.085, 0.11, 0.045], height: 0.6, dry: 0.08 };
 }
 
 /** 草叶贴图:一丛从底部中间长出、向两侧散开的细叶,根部暗、叶尖亮。 */
@@ -157,9 +163,11 @@ const VERGE_PER_SIX_METRES = 9;
  * 护墙内侧墙根的矮草。追尾视角里护墙外的地面基本被墙挡住,墙内这一条才是
  * 玩家真正看得见的草。纯装饰:不碰撞,贴墙根 1 米,正常跑不到。
  *
+ * `layer`:再叠一层时换个数,位置就不会和前一层重合。
+ *
  * 轮胎墙占着墙根的地方不长;维修道那几行右侧没有墙,也不长。
  */
-export function planVerge(course: Course, theme: string, pit: PitLane | null): GrassSpot[] {
+export function planVerge(course: Course, theme: string, pit: PitLane | null, layer = 0): GrassSpot[] {
   const style = styleFor(theme);
   const spots: GrassSpot[] = [];
   const hit = createGroundHit();
@@ -168,7 +176,7 @@ export function planVerge(course: Course, theme: string, pit: PitLane | null): G
     for (const side of [-1, 1] as const) {
       if (side === 1 && pit !== null && pitRowIndex(pit, row) >= 0) continue;
       for (let k = 0; k < perRow; k++) {
-        const seed = row * 32 + (side + 1) * 8 + k;
+        const seed = row * 32 + (side + 1) * 8 + k + layer * 1_000_003;
         // 成片地长、成片地秃,而不是均匀一排:密度按二十来米一段变化。
         const patch = plantHash(Math.floor((row * course.layout.spacing) / 24), side, 57);
         if (plantHash(seed, 1, 57) > style.density * (0.25 + 0.75 * patch)) continue;
@@ -187,6 +195,93 @@ export function planVerge(course: Course, theme: string, pit: PitLane | null): G
   return spots;
 }
 
+/** 图集里第几丛:四列两行,前三丛是抽了穗的高草,少放;最后两丛半枯,只长在干的地方。 */
+function tuftOf(style: GrassStyle, seed: number): number {
+  const pick = plantHash(seed, 10, 41);
+  if (style.dry > plantHash(seed, 11, 41)) return pick < 0.5 ? 6 : 7;
+  return pick < 0.12 ? Math.floor(pick * 25) : 3 + (Math.floor(pick * 30) % 3);
+}
+
+/** 草地按多长一段(米)分块剔除。 */
+const TURF_CHUNK = 90;
+
+/**
+ * 成片的草地:护墙外几十米铺满,十几万丛。只给真显卡用 —— 软件渲染画不动,也没有照片时没必要。
+ * 稀的那一层(`createGrass`)照旧,两层叠在一起。
+ */
+export function createTurf(course: Course, theme: string, zones: readonly { x: number; z: number; r: number }[]): Group {
+  const group = new Group();
+  group.name = 'turf';
+  const photo = photoGrass();
+  if (photo === null) return group;
+  const style = styleFor(theme);
+  const material = photoGrassMaterial(photo, PLANTS.turfReach);
+  const { samples, spacing } = course.layout;
+  const perRow = Math.round(PLANTS.turfPerMetre * spacing);
+  const chunks = new Map<string, GrassSpot[]>();
+  samples.forEach((s, row) => {
+    const near = zones.filter((zone) => (zone.x - s.x) ** 2 + (zone.z - s.z) ** 2 < (zone.r + 70) ** 2);
+    for (const side of [-1, 1] as const) {
+      for (let k = 0; k < perRow; k++) {
+        const seed = row * 2048 + (side + 1) * 512 + k;
+        const t = plantHash(seed, 1, 67);
+        const out = GRAVEL_WIDTH * 0.8 + Math.pow(t, 1.3) * PLANTS.turfWidth;
+        const d = side * (course.outerHalfWidth + out);
+        const along = (plantHash(seed, 2, 67) - 0.5) * spacing;
+        const x = s.x - s.tangentZ * d + s.tangentX * along;
+        const z = s.z + s.tangentX * d + s.tangentZ * along;
+        // 一片密一片稀,干的地方秃得多。
+        const patch = 0.5 + 0.5 * Math.sin(x * 0.21 + 3 * Math.sin(z * 0.11)) * Math.sin(z * 0.19 + 2 * Math.sin(x * 0.07));
+        if (plantHash(seed, 3, 67) > style.density * (0.35 + 0.85 * patch)) continue;
+        if (course.surfaceEdgeDistance(x, z) < GRAVEL_WIDTH * 0.8) continue;
+        if (near.some((zone) => (zone.x - x) ** 2 + (zone.z - z) ** 2 < zone.r * zone.r)) continue;
+        const key = `${Math.floor(x / TURF_CHUNK)},${Math.floor(z / TURF_CHUNK)}`;
+        const list = chunks.get(key);
+        const spot: GrassSpot = { x, z, seed, scale: style.height * (0.55 + 0.6 * plantHash(seed, 4, 67)) };
+        if (list === undefined) chunks.set(key, [spot]);
+        else list.push(spot);
+      }
+    }
+  });
+  for (let layer = 1; layer <= PLANTS.vergeLayers; layer++) {
+    for (const spot of planVerge(course, theme, course.pit, layer)) {
+      const key = `${Math.floor(spot.x / TURF_CHUNK)},${Math.floor(spot.z / TURF_CHUNK)}`;
+      const list = chunks.get(key);
+      if (list === undefined) chunks.set(key, [spot]);
+      else list.push(spot);
+    }
+  }
+  const matrix = new Matrix4();
+  const q = new Quaternion();
+  const up = new Vector3(0, 1, 0);
+  const pos = new Vector3();
+  const scl = new Vector3();
+  const tint = new Color();
+  for (const list of chunks.values()) {
+    const count = list.length;
+    const shape = tuftGeometry();
+    const tile = new Float32Array(count);
+    const mesh = new InstancedMesh(shape, material, count);
+    list.forEach(({ x, z, y, seed, scale }, i) => {
+      const which = tuftOf(style, seed);
+      tile[i] = which;
+      const h = scale * (which < 3 ? 1.1 : which < 5 ? 1.25 : 1);
+      // 矮草往横里长,才盖得住地。
+      const w = h * (which < 3 ? 1 : 1.5);
+      matrix.compose(pos.set(x, (y ?? course.groundHeightAt(x, z)) - 0.03, z), q.setFromAxisAngle(up, plantHash(seed, 5, 67) * Math.PI * 2), scl.set(w, h, w));
+      mesh.setMatrixAt(i, matrix);
+      mesh.setColorAt(i, tint.setRGB(...grassTint(which, style.color, 0.8 + 0.4 * plantHash(seed, 6, 67))));
+    });
+    shape.setAttribute('grassTile', new InstancedBufferAttribute(tile, 1));
+    mesh.name = 'turf';
+    mesh.userData['cutout'] = true;
+    mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+  }
+  return group;
+}
+
 export function createGrass(
   course: Course,
   theme: string,
@@ -201,7 +296,8 @@ export function createGrass(
   tex.minFilter = LinearMipmapLinearFilter;
   tex.magFilter = LinearFilter;
   tex.needsUpdate = true;
-  const material = new MeshStandardMaterial({
+  const photo = photoGrass();
+  const material = photo !== null ? photoGrassMaterial(photo, 0) : new MeshStandardMaterial({
     map: tex,
     color: new Color().setRGB(style.color[0], style.color[1], style.color[2]).multiplyScalar(2.2),
     // 细叶远处 mip 平均后 alpha 掉到阈值以下会闪(铁丝网同样的问题),用哈希保覆盖率。
@@ -210,8 +306,12 @@ export function createGrass(
     roughness: 0.9,
     metalness: 0,
   });
-  const mesh = new InstancedMesh(tuftGeometry(), material, Math.max(1, spots.length));
+  const shape = tuftGeometry();
+  const tile = new Float32Array(Math.max(1, spots.length));
+  if (photo !== null) shape.setAttribute('grassTile', new InstancedBufferAttribute(tile, 1));
+  const mesh = new InstancedMesh(shape, material, Math.max(1, spots.length));
   mesh.name = 'grass';
+  mesh.userData['cutout'] = true;
   const matrix = new Matrix4();
   const q = new Quaternion();
   const up = new Vector3(0, 1, 0);
@@ -222,11 +322,19 @@ export function createGrass(
     pos.set(s.x, (s.y ?? course.groundHeightAt(s.x, s.z)) - 0.03, s.z);
     q.setFromAxisAngle(up, plantHash(s.seed, 5, 41) * Math.PI * 2);
     const w = s.scale * (1.4 + plantHash(s.seed, 6, 41));
-    scl.set(w, s.scale, w);
+    if (photo === null) scl.set(w, s.scale, w);
+    else {
+      const which = tuftOf(style, s.seed);
+      tile[i] = which;
+      // 一格照片里矮草只占下半截,放大一些高度才和原来差不多。
+      const h = s.scale * (which < 3 ? 1.15 : which < 5 ? 1.5 : 1.2);
+      scl.set(h * (0.9 + 0.35 * plantHash(s.seed, 6, 41)), h, h * (0.9 + 0.35 * plantHash(s.seed, 6, 41)));
+    }
     matrix.compose(pos, q, scl);
     mesh.setMatrixAt(i, matrix);
     const v = 0.75 + 0.5 * plantHash(s.seed, 7, 41);
-    mesh.setColorAt(i, tint.setRGB(v, v * (0.95 + 0.1 * plantHash(s.seed, 8, 41)), v * 0.9));
+    if (photo !== null) mesh.setColorAt(i, tint.setRGB(...grassTint(tile[i] ?? 0, style.color, v)));
+    else mesh.setColorAt(i, tint.setRGB(v, v * (0.95 + 0.1 * plantHash(s.seed, 8, 41)), v * 0.9));
   });
   mesh.count = spots.length;
   mesh.receiveShadow = true;
