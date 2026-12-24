@@ -199,7 +199,7 @@ export class AudioDirector {
         else this.commentator.hush();
       }
       this.phase = phase;
-      if (this.commentaryOn) this.commentator.update(player?.position ?? 0, phase === 'running' || phase === 'formation', FIXED_DT);
+      if (this.commentaryOn) this.commentator.update(player?.position ?? 0, phase === 'running' || (phase === 'formation' && scene.showing === null), FIXED_DT);
       this.crowd.update(this.mood.closeness, this.mood.excitement, this.bus.context, this.commentator.speaking ? 1 : 0);
       const calm = Math.exp(-vehicle.groundSpeed / CROWD_SOUND.ambienceSpeed);
       this.ambience.gain.setTargetAtTime(CROWD_SOUND.ambienceGain * calm, this.bus.context.currentTime, 0.4);

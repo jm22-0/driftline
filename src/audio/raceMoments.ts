@@ -51,6 +51,8 @@ export interface MomentScene {
   } | null;
   readonly race?: { readonly isNewBestLap: boolean } | null;
   readonly safety?: { readonly phase: string } | null;
+  /** 正在演的过场,没有是 null。 */
+  readonly showing?: string | null;
   /** 玩家在这一圈里跑到了哪儿,0..1。 */
   readonly lapFraction?: number;
 }
@@ -89,7 +91,8 @@ export class RaceMoments {
   update(scene: MomentScene, player: MomentPlayer, rivals: readonly MomentCar[], dt: number): void {
     const { session, standings } = scene;
     const row = standings?.rows[0];
-    if (session === null || row === undefined) return;
+    // 扫发车格的时候车还停着,等演完再说「出发」。
+    if (session === null || row === undefined || (scene.showing ?? null) !== null) return;
     const C = RACE_CALL;
     if (session.phase !== this.phase) {
       const before = this.phase;

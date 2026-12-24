@@ -7,7 +7,7 @@ function race() {
   const row = { position: 5, laps: 0, gapToAhead: 50, gapToBehind: 50 };
   const session = { phase: 'countdown', totalLaps: 3 };
   const car = { wallNormalSpeed: 0, bumpSpeed: 0, onTrack: true, inPit: false, groundSpeed: 40, lateralSpeed: 0, condition: { damage: 0 }, fuel: { fraction: 1 } };
-  const extra = { race: { isNewBestLap: false }, lapFraction: 0 };
+  const extra = { race: { isNewBestLap: false }, lapFraction: 0, showing: null as string | null };
   const rival = { wallNormalSpeed: 0, bumpSpeed: 0 };
   const moments = new RaceMoments((m) => told.push(m));
   const run = (seconds: number): void => {
@@ -28,6 +28,18 @@ describe('比赛里值得喊一声的事', () => {
     session.phase = 'running';
     run(1);
     expect(told).toEqual([{ kind: 'start' }, { kind: 'start' }]);
+  });
+
+  it('扫发车格时不说话,车队动了才报暖胎圈', () => {
+    const { told, session, extra, run } = race();
+    told.length = 0;
+    session.phase = 'formation';
+    extra.showing = 'grid';
+    run(3);
+    expect(told).toEqual([]);
+    extra.showing = null;
+    run(3);
+    expect(told).toEqual([{ kind: 'formation' }]);
   });
 
   it('名次守住了才报,来回换不报', () => {
