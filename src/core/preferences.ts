@@ -15,3 +15,21 @@ export function saveSwitch(name: string, on: boolean): void {
     // 存不下就只管这一局。
   }
 }
+
+export function loadNumber(name: string, fallback: number): number {
+  try {
+    const raw = window.localStorage.getItem(`driftline:${name}`);
+    const value = raw === null ? Number.NaN : Number(raw);
+    return Number.isFinite(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveNumber(name: string, value: number): void {
+  try {
+    window.localStorage.setItem(`driftline:${name}`, String(value));
+  } catch {
+    // 存不下就只管这一局。
+  }
+}

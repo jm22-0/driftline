@@ -37,12 +37,12 @@ import { FIXED_DT, Loop } from './core/loop';
 import { fatalMessage } from './core/fatalMessage';
 import { Captions } from './game/captions';
 import { RewindOverlay } from './game/rewindOverlay';
-import { loadSwitch, saveSwitch } from './core/preferences';
+import { loadNumber, loadSwitch, saveNumber, saveSwitch } from './core/preferences';
 import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REWIND, SKY } from './game/tuning';
+import { AUDIO, CAR, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REWIND, SKY } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -257,7 +257,9 @@ function createRenderer(container: HTMLDivElement): WebGLRenderer {
  * 实时模式下这个值会被动态画质调节继续乘一个倍率,见 `boot` 里的 `governor`。
  */
 function basePixelRatio(): number {
-  return testMode ? 1 : Math.min(window.devicePixelRatio, handheld ? PERF.handheldPixelRatio : PERF.maxPixelRatio);
+  if (testMode) return 1;
+  const budget = Math.sqrt(PERF.maxPixels / Math.max(1, window.innerWidth * window.innerHeight));
+  return Math.min(window.devicePixelRatio, handheld ? PERF.handheldPixelRatio : PERF.maxPixelRatio, budget);
 }
 
 /** 车身套件。车库里先要用到,所以单独记着。 */
@@ -399,6 +401,11 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     target.dispose();
     if (!wanted) return discard();
     // 最后整张画一遍,后处理那几级和阴影这时才编译,点了「Race」就不用再等。
+    // 粗网格也趁这时做好。
+    world.detail.begin(world.chase.camera.position);
+    world.detail.end();
+    await breathe();
+    if (!alive()) return discard();
     world.renderReflections(renderer, false);
     await breathe();
     if (!alive()) return discard();
@@ -710,6 +717,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         const now = performance.now();
         if (lastFrameMs !== null && governor.sample(now - lastFrameMs)) {
           applyLevel(governor.level);
+          saveNumber('quality', governor.levelIndex);
         }
         lastFrameMs = now;
       }
@@ -811,7 +819,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    * 判据喂的是两次渲染之间的墙钟间隔;为什么用「显示器周期的倍数」而不是
    * 绝对毫秒,见 `PerfGovernor` 的类注释。
    */
-  const governor = testMode || forcedQuality !== null ? null : new PerfGovernor();
+  const governor = testMode || forcedQuality !== null ? null : new PerfGovernor(PERF.levels, loadNumber('quality', 0));
   let lastFrameMs: number | null = null;
   let raysOn = testMode || loadSwitch('rays', true);
   let raysAfford = true;
@@ -821,12 +829,16 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     renderer.setPixelRatio(basePixelRatio() * level.scale);
     post.setEffectsEnabled(level.post);
     raysAfford = level.rays === true;
+    post.setShafts(level.lite !== true);
+    world.detail.bias = level.lite === true ? DETAIL.liteBias : 1;
     applyRays();
     // setPixelRatio 只改倍率,不会重建渲染目标 —— 尺寸要再走一遍。
     resize();
   };
   if (forcedQuality !== null) {
     applyLevel(PERF.levels[forcedQuality] as PerfLevel);
+  } else if (governor !== null && governor.levelIndex > 0) {
+    applyLevel(governor.level);
   }
 
   // 每帧复用,不在渲染路径上分配对象。
@@ -838,9 +850,14 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
 
   // 倒影和后视镜都是画面里的贴图,要赶在整帧之前画好。
   const draw = (camera: PerspectiveCamera = world.camera): void => {
-    world.renderReflections(renderer, testMode);
-    world.renderMirrors(renderer);
-    post.render(camera);
+    world.detail.begin(camera.position);
+    try {
+      world.renderReflections(renderer, testMode);
+      world.renderMirrors(renderer);
+      post.render(camera);
+    } finally {
+      world.detail.end();
+    }
   };
 
   // 速度缓冲只画标记过的子树。
@@ -911,6 +928,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         if (session !== null) status.push(['Lap', `${Math.min(race.laps + 1, session.totalLaps)} / ${session.totalLaps}`]);
         status.push(['Current lap', race.lapTime > 0 ? formatLap(race.lapTime) : '–'], ['Best lap', race.bestLapTime > 0 ? formatLap(race.bestLapTime) : '–']);
       }
+      if (governor !== null && governor.averageMs > 0) status.push(['Frame rate', `${Math.round(1000 / governor.averageMs)} fps`]);
       pauseMap?.update(hudFrame.cars);
       audio?.pause();
       container.classList.add('is-paused');

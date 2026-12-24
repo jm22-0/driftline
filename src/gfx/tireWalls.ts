@@ -12,7 +12,8 @@ import {
 } from 'three';
 import type { Course } from '../game/course';
 import { tireWallShare } from '../game/tireWalls';
-import { TIRE_WALL } from '../game/tuning';
+import { DETAIL, TIRE_WALL } from '../game/tuning';
+import { castWith, farther, splitInstances } from './detail';
 
 /** 一条胎的外半径、内半径(轮辋孔)和厚度(米)。普通乘用车胎的量级。 */
 export const TIRE_OUTER = 0.3;
@@ -26,9 +27,9 @@ const STACK_PITCH = TIRE_OUTER * 2 + 0.03;
 const RADIAL_SEGMENTS = 12;
 
 /** 一条平放的胎,原点在正中间。两侧鼓、中间是轮辋孔,从上往下看是个黑洞。 */
-function tireGeometry(): BufferGeometry {
+function tireGeometry(plain = false): BufferGeometry {
   const h = TIRE_HEIGHT / 2;
-  const profile = [
+  const full = [
     new Vector2(TIRE_INNER, -h + 0.03),
     new Vector2(TIRE_OUTER - 0.05, -h),
     new Vector2(TIRE_OUTER, -h + 0.045),
@@ -37,9 +38,12 @@ function tireGeometry(): BufferGeometry {
     new Vector2(TIRE_INNER, h - 0.03),
     new Vector2(TIRE_INNER + 0.02, 0),
   ];
-  const lathe = new LatheGeometry(profile, RADIAL_SEGMENTS);
+  // 远处和影子里只剩一圈胎面加上下两个环面。
+  const kept = plain ? [0, 2, 3, 5] : [0, 1, 2, 3, 4, 5, 6];
+  const profile = kept.map((i) => full[i] as Vector2);
+  const lathe = new LatheGeometry(profile, plain ? 7 : RADIAL_SEGMENTS);
   // 胎侧和内壁涂深一点:单看几何,一摞在远处会糊成一根柱子。
-  const shade = [0.4, 0.75, 1, 1, 0.9, 0.5, 0.25];
+  const shade = [0.4, 0.75, 1, 1, 0.9, 0.5, 0.25].filter((_, i) => kept.includes(i));
   const colors: number[] = [];
   const rubber = new Color(0x1f1f21);
   for (let i = 0; i < lathe.getAttribute('position').count; i++) {
@@ -112,7 +116,10 @@ export function planStacks(course: Course): TireStack[] {
   return stacks;
 }
 
-/** 每条胎一个实例,第 `i` 摞是 `i × STACK` 起的四个,从下往上。撞开、弹飞在 `LooseTires`。 */
+/**
+ * 每条胎一个实例,第 `i` 摞是 `i × STACK` 起的四个,从下往上。撞开、弹飞在 `LooseTires`。
+ * 返回的是总账,自己不画;画的是挂在它下面的一块一块(见 `splitInstances`)。
+ */
 export function createTireWalls(course: Course): InstancedMesh | null {
   const stacks = planStacks(course);
   if (stacks.length === 0) {
@@ -140,6 +147,14 @@ export function createTireWalls(course: Course): InstancedMesh | null {
   });
   mesh.instanceMatrix.needsUpdate = true;
   mesh.computeBoundingSphere();
+  const plain = tireGeometry(true);
+  for (const piece of splitInstances(mesh, DETAIL.tiresPerPiece, DETAIL.pieceSpread, DETAIL.tireSlack)) {
+    castWith(piece, plain, 1);
+    farther(piece, DETAIL.tiresFrom, plain);
+    mesh.add(piece);
+  }
+  // 总账那一整片不画,下面的照画。
+  mesh.layers.disableAll();
   return mesh;
 }
 

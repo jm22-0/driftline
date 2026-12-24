@@ -8,6 +8,8 @@ export interface PerfLevel {
   readonly post: boolean;
   /** 这一档开不开反射光追。不写就是不开。 */
   readonly rays?: boolean;
+  /** 省着来:没有光柱,远处早点换粗网格。 */
+  readonly lite?: boolean;
 }
 
 /**
@@ -71,11 +73,21 @@ export class PerfGovernor {
   /** 收到过多少个有效样本。 */
   private seen = 0;
 
-  constructor(levels: readonly PerfLevel[] = PERF.levels) {
+  /** 上一次降档之前平均一帧多久;连着几次降了也没变快。 */
+  private before = 0;
+  private futile = 0;
+  /** 降了也没用时回到哪一档。 */
+  private origin = 0;
+  /** 试过了,这块屏(或省电模式)真的就这么慢。 */
+  private trusted = false;
+
+  /** `start`:上一局停在第几档。每次都从头糊一遍地往下找,开局那半分钟最难受。 */
+  constructor(levels: readonly PerfLevel[] = PERF.levels, start = 0) {
     if (levels.length === 0) {
       throw new Error('PerfGovernor: 至少要有一档');
     }
     this.levels = levels;
+    this.index = Math.min(levels.length - 1, Math.max(0, Math.floor(start) || 0));
   }
 
   get level(): PerfLevel {
@@ -84,6 +96,11 @@ export class PerfGovernor {
 
   get levelIndex(): number {
     return this.index;
+  }
+
+  /** 最近一秒平均一帧多久(毫秒),还没量到是 0。 */
+  get averageMs(): number {
+    return this.window.length === 0 ? 0 : this.window.reduce((sum, ms) => sum + ms, 0) / this.window.length;
   }
 
   /** 学出来的显示器刷新周期(毫秒)。样本不够时返回 null。 */
@@ -138,19 +155,43 @@ export class PerfGovernor {
       return false;
     }
 
+    /*
+     * 从头到尾都慢的机器,「见过最快的几帧」也是慢的,照着它判断就是一帧都没掉 —— 2026-12 人类的
+     * M4 上不到 30 帧,一档都没降。所以比 `slowestDisplayMs` 还慢的先当成带不动,按六十帧要求。
+     */
+    const slow = period > PERF.slowestDisplayMs && !this.trusted;
+    const target = slow ? PERF.usualDisplayMs : period;
     let missed = 0;
     let healthy = 0;
+    let sum = 0;
     for (const ms of this.window) {
-      if (ms > period * PERF.missRatio) {
+      sum += ms;
+      // 高刷新率的屏上有六十帧就够了,不为了跑满 120 把画面降到底。
+      if (ms > Math.max(target * PERF.missRatio, PERF.smoothMs)) {
         missed++;
-      } else if (ms <= period * PERF.healthyRatio) {
+      } else if (ms <= Math.max(target * PERF.healthyRatio, PERF.smoothMs)) {
         healthy++;
       }
     }
     const total = this.window.length;
+    const mean = sum / total;
 
     if (missed / total >= PERF.missFraction) {
-      return this.shift(1);
+      if (slow && this.before > 0) {
+        this.futile = mean > this.before * PERF.futileRatio ? this.futile + 1 : 0;
+        if (this.futile === 0) this.origin = this.index;
+        if (this.futile >= PERF.futileTries) {
+          // 画质降了几档都没快:省电模式把刷新锁在 30,或者卡的不是显卡。糊了也白糊,还回去。
+          this.trusted = true;
+          const moved = this.index !== this.origin;
+          this.index = this.origin;
+          this.cooldown = PERF.cooldownFrames;
+          this.window.length = 0;
+          return moved;
+        }
+      } else if (slow) this.origin = this.index;
+      this.before = mean;
+      return this.shift(mean > target * PERF.hopelessRatio ? 2 : 1);
     }
 
     /*

@@ -1,5 +1,6 @@
-import { type Camera, DirectionalLight, type Light, Matrix4, type Object3D, PerspectiveCamera, type Scene, ShaderChunk, ShaderLib, Vector2, Vector3, Vector4, type WebGLRenderer } from 'three';
+import { type BufferGeometry, type Camera, DirectionalLight, type Light, Matrix4, Mesh, type Object3D, PerspectiveCamera, type Scene, ShaderChunk, ShaderLib, Vector2, Vector3, Vector4, type WebGLRenderer } from 'three';
 import { NIGHT, SHADOWS, SKY } from '../game/tuning';
+import { lookOf, type ShadowReach } from './detail';
 
 /*
  * 几块阴影拼在一张图里。
@@ -111,6 +112,10 @@ export class ShadowTiles {
   private readonly cells: number;
   private readonly centre = new Vector3();
   private readonly from = new Vector3(0, 1, 0);
+  private casters: Caster[] = [];
+  private frame = 0;
+  /** 最远那块多久没画了。 */
+  private farAge: number = SHADOWS.farEvery;
 
   constructor(private readonly sun: DirectionalLight, private readonly night: boolean, rich: boolean, private readonly beams: Float32Array) {
     this.cells = rich ? 2 : 1;
@@ -163,31 +168,76 @@ export class ShadowTiles {
   draw(render: ShadowPass, renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
     state[0] = this.suns;
     beamTiles.fill(-1);
-    for (let i = 0; i < this.suns; i++) this.aimSun(this.tiles[i] as Tile);
+    const farTile = this.suns > 2 ? 2 : -1;
+    const drawFar = ++this.farAge >= SHADOWS.farEvery;
+    if (drawFar) this.farAge = 0;
+    for (let i = 0; i < this.suns; i++) if (i !== farTile || drawFar) this.aimSun(this.tiles[i] as Tile);
     let used = this.suns;
+    if (this.frame++ % REGATHER === 0) this.gather(scene);
     if (this.tiles.length > this.suns) used = this.aimBeams();
 
     const first = this.tiles[0] as Tile;
-    one[0] = first.light;
-    render(one, scene, camera);
-    // 第一块画的时候才有这张图,其余几块和太阳都用它。
-    const { map, mapSize } = first.light.shadow;
-    this.sun.shadow.map = map;
-    // three 每画一盏灯都先清空整张图,后面几块不能让它清。
+    // three 每画一盏灯都先清空整张图。只清要画的那一格,最远那块没轮到时才留得住。
     const clear = renderer.clear;
-    renderer.clear = keep;
+    let cell = first.rect;
+    renderer.clear = (...which): void => {
+      const { x, y } = first.light.shadow.mapSize;
+      renderer.state.setScissorTest(true);
+      renderer.state.scissor(area.set(cell.x * x, cell.y * y, cell.z * x, cell.w * y));
+      clear.apply(renderer, which);
+      renderer.state.setScissorTest(false);
+    };
+    this.dress(0);
+    one[0] = first.light;
     try {
+      render(one, scene, camera);
+      // 第一块画的时候才有这张图,其余几块和太阳都用它。
+      const { map, mapSize } = first.light.shadow;
+      this.sun.shadow.map = map;
       for (let i = 1; i < used; i++) {
-        const { shadow } = (one[0] = (this.tiles[i] as Tile).light);
+        if (i === farTile && !drawFar) continue;
+        const tile = this.tiles[i] as Tile;
+        cell = tile.rect;
+        this.dress(i === farTile ? 2 : 1);
+        const { shadow } = (one[0] = tile.light);
         shadow.map = map;
         shadow.mapSize.copy(mapSize);
         render(one, scene, camera);
       }
     } finally {
       renderer.clear = clear;
+      this.undress();
     }
-    state[1] = 1 / (mapSize.x * this.cells);
+    state[1] = 1 / (first.light.shadow.mapSize.x * this.cells);
     for (let i = 0; i < used; i++) this.publish(i);
+  }
+
+  /** 场景里哪些东西投影。零件会掉、座舱会后装,所以隔一阵重新收一次。 */
+  private gather(scene: Scene): void {
+    this.casters = [];
+    scene.traverse((child) => {
+      if (!(child instanceof Mesh) || !child.castShadow) return;
+      const look = lookOf(child);
+      if (look !== undefined) this.casters.push({ mesh: child, own: child.geometry as BufferGeometry, shadow: look.shadow, reach: look.reach });
+    });
+  }
+
+  /** 换上画影子的粗网格;这一块不该有影子的先收起来。 */
+  private dress(tile: ShadowReach): void {
+    for (const caster of this.casters) {
+      if (tile === 0) {
+        caster.own = caster.mesh.geometry;
+        if (caster.shadow !== null) caster.mesh.geometry = caster.shadow;
+      }
+      caster.mesh.castShadow = caster.reach >= tile;
+    }
+  }
+
+  private undress(): void {
+    for (const caster of this.casters) {
+      caster.mesh.geometry = caster.own;
+      caster.mesh.castShadow = true;
+    }
   }
 
   private aimSun({ light, extent }: Tile): void {
@@ -262,8 +312,18 @@ export class ShadowTiles {
   }
 }
 
+interface Caster {
+  readonly mesh: Mesh;
+  own: BufferGeometry;
+  readonly shadow: BufferGeometry | null;
+  readonly reach: ShadowReach;
+}
+
+/** 隔多少帧重新收一遍投影的东西。 */
+const REGATHER = 45;
+
 const one: Light[] = [];
-const keep = (): void => {};
+const area = new Vector4();
 const installed = new WeakSet<WebGLRenderer>();
 const tiled = new WeakMap<Object3D, ShadowTiles>();
 

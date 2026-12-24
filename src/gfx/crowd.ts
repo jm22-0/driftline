@@ -25,6 +25,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course } from '../game/course';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
+import { castWith } from './detail';
 import { CROWD_MOTION_GLSL, SCENE_MOTION } from './sceneMotion';
 import { SignCanvas, textWidth } from './signText';
 import type { SurroundingsPlan } from './surroundings';
@@ -495,6 +496,7 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
         people.setColorAt(i, col.setRGB(c[0] * fade, c[1] * fade, c[2] * fade));
       });
       people.castShadow = true;
+      castWith(people, null, 1);
       people.receiveShadow = true;
       people.computeBoundingSphere();
       group.add(people);

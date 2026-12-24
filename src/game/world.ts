@@ -65,6 +65,7 @@ import { type Podium, createPodium } from '../gfx/podium';
 import { RayMirror } from '../gfx/rayMirror';
 import { CarReflections } from '../gfx/carReflections';
 import { Cockpit, type CockpitModel, wheelAngle } from '../gfx/cockpit';
+import { DetailSwitch } from '../gfx/detail';
 import { createCockpitReadings } from '../gfx/cockpitScreens';
 import { DrivingLine } from '../gfx/drivingLine';
 import { CockpitCamera } from './cockpitCamera';
@@ -214,6 +215,8 @@ export class World {
   private readonly lastDamage: DamageZones[] = [];
   private readonly cars: Vehicle[] = [];
   private readonly crafts: Craft[] = [];
+  /** 远处的车和景物换粗一点的网格。画之前 `begin()`,画完 `end()`。 */
+  readonly detail = new DetailSwitch();
   private readonly controls: InputFrame[] = [];
   /** 每辆车的漆色,玩家在第 0 个。HUD 用它让排名表、小地图和画面上的车对得上。 */
   readonly liveries: Color[] = [];
@@ -401,6 +404,8 @@ export class World {
       markInside(craft.interior);
       markInside(craft.liner);
     }
+    this.crafts.forEach((craft, i) => this.detail.addCar(craft.group, i === 0));
+    this.detail.addStill(this.scene);
     this.controls.push(this.input, ...this.rivalInputs);
     const [r, g, b] = palette.terrainSurface.base;
     this.effects = new CarEffects(

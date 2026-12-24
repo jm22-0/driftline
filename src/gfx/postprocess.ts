@@ -431,6 +431,10 @@ export class Postprocess {
     this.temporal?.useShafts(shafts);
   }
 
+  setShafts(on: boolean): void {
+    if (this.temporal !== null) this.temporal.shaftsOn = on;
+  }
+
   /** 自动曝光和镜头光晕。排在辉光后面、色调映射前面;光源被挡住没有要看叠帧那一级的深度。 */
   useLens(lens: LensPass): void {
     if (this.temporal === null) return;

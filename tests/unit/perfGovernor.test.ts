@@ -164,6 +164,33 @@ describe('PerfGovernor', () => {
     }
   });
 
+  it('从头到尾都只有 28 帧也会降档 —— 不能把「一直很慢」当成屏幕本来就慢', () => {
+    const governor = new PerfGovernor();
+    // 越降越快的机器:每降一档省一成五。
+    for (let i = 0; i < 3000; i++) governor.sample(36 * 0.85 ** governor.levelIndex);
+    expect(governor.levelIndex).toBeGreaterThanOrEqual(3);
+  });
+
+  it('省电模式把刷新锁在 30:降了几档都没变快,就把画质还回去,之后不再动', () => {
+    const governor = new PerfGovernor();
+    feed(governor, 1000 / 30, 1500);
+    expect(governor.levelIndex).toBe(0);
+    expect(feed(governor, 1000 / 30, 3000)).toBe(0);
+  });
+
+  it('120 Hz 的屏上稳定六十帧不算掉帧', () => {
+    const governor = new PerfGovernor();
+    feed(governor, 1000 / 120, WARMUP);
+    feed(governor, HZ60, 2000);
+    expect(governor.levelIndex).toBe(0);
+  });
+
+  it('从上一局停下的那一档开始', () => {
+    expect(new PerfGovernor(PERF.levels, 3).levelIndex).toBe(3);
+    expect(new PerfGovernor(PERF.levels, 99).levelIndex).toBe(PERF.levels.length - 1);
+    expect(new PerfGovernor(PERF.levels, Number.NaN).levelIndex).toBe(0);
+  });
+
   it('自定义档位表只有一档时就是个空操作', () => {
     const governor = new PerfGovernor([{ scale: 1, post: true }]);
     feed(governor, HZ60, WARMUP);
