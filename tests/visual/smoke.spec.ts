@@ -685,6 +685,22 @@ test('启动界面:地球画得出来,选赛场看得到明细,退得回去', as
   await expect(page.locator('.garage-number')).toHaveText('28');
   const garage = await shoot(page, 'smoke-garage.png');
   expect(garage.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+  // 车库只在 CI 上收得慢,本地重现不了:把画布什么时候摘掉、主线程什么时候停住印出来。
+  page.on('console', (message) => {
+    if (message.text().startsWith('车库')) console.log(message.text());
+  });
+  await page.evaluate(() => {
+    const from = performance.now();
+    const at = (time: number): string => ((time - from) / 1000).toFixed(1);
+    new MutationObserver((_, watch) => {
+      if (document.querySelector('.garage-canvas') !== null) return;
+      console.log(`车库 ${at(performance.now())}s 画布摘掉`);
+      watch.disconnect();
+    }).observe(document.body, { childList: true, subtree: true });
+    new PerformanceObserver((list) => {
+      for (const task of list.getEntries()) if (task.duration > 300) console.log(`车库 ${at(task.startTime)}s 主线程停了 ${(task.duration / 1000).toFixed(1)}s`);
+    }).observe({ entryTypes: ['longtask'] });
+  });
   await page.locator('.garage-next').click();
   await expect(page.locator('.start-car')).toContainText('Korva RS · 28');
   await expect(page.locator('.garage-canvas')).toHaveCount(0);

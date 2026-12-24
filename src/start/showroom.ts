@@ -150,14 +150,15 @@ export class Showroom {
 
   dispose(): void {
     this.stop();
+    this.canvas.remove();
     this.craft?.dispose();
     this.floor.geometry.dispose();
     this.floor.material.dispose();
     this.studio.dispose();
     this.renderer.dispose();
-    // 手机上同时开着的画布有上限,不能等垃圾回收。
-    this.renderer.forceContextLoss();
-    this.canvas.remove();
+    // 手机上同时开着的画布有上限,不能等垃圾回收。但这一下要停下来等显卡把排着的活(包括地球的)全干完,
+    // 放到赛场列表滑进来之后。
+    window.setTimeout(() => this.renderer.forceContextLoss(), 1000);
   }
 
   private readonly frame = (now: number): void => {
