@@ -267,6 +267,9 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
   return { stage, post };
 }
 
+/** 造完赛道后最多再等引擎多久(毫秒),过了才画预览。 */
+const PHYSICS_GRACE_MS = 250;
+
 /** 地址里带了种子:不经过启动界面,直接进。 */
 async function openDirectly(container: HTMLDivElement): Promise<void> {
   const seed = parseSeed(params.get('seed'), DEFAULT_SEED);
@@ -288,6 +291,8 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
   // 标记打在第一帧**之前**,和 `data-booted` 同一口径:不含着色器编译和
   // 第一次渲染(SwiftShader 上那一步就要一秒多,见下面 `data-booted` 的注释)。
   document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
+  // 引擎多半早下载好了,只是造赛道占着主线程、轮不到它收尾。先让一让,免得白画一遍预览。
+  await Promise.race([physicsReady, new Promise((resolve) => setTimeout(resolve, PHYSICS_GRACE_MS))]);
   if (!isPhysicsReady()) {
     /*
      * 物理还没到:先画赛道。人类在 B1 选的就是这条 ——「先看到空赛道」好过
@@ -971,10 +976,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         });
       },
       skim: (frames) => loop.skim(frames),
-      setCamera: (preset) => {
+      setCamera: (preset, redraw = true) => {
         world.setCameraPreset(preset);
         world.present(1);
-        draw();
+        if (redraw) draw();
       },
       setInput: (partial) => {
         scripted.set(partial);
