@@ -51,9 +51,14 @@ export class Showroom {
   private lit = false;
   /** 画面和上一次画的不一样了。 */
   private stale = true;
+  /** 上一帧画完了没有。 */
+  private pending: WebGLSync | null = null;
+  private ratio = 1;
+  private scale = 1;
+  private slow = 0;
 
   constructor(
-    private readonly canvas: HTMLCanvasElement,
+    readonly canvas: HTMLCanvasElement,
     private readonly still: boolean,
   ) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -115,7 +120,8 @@ export class Showroom {
 
   /** `x`、`y` 是车往右、往上让多少(半屏),给面板腾地方。 */
   resize(width: number, height: number, ratio: number, x: number, y: number): void {
-    this.renderer.setPixelRatio(ratio);
+    this.ratio = ratio;
+    this.renderer.setPixelRatio(ratio * this.scale);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / Math.max(1, height);
     // 窄屏按宽度取景,车头车尾都得在画面里。
@@ -148,22 +154,40 @@ export class Showroom {
     this.stale = true;
   }
 
-  dispose(): void {
+  /** 收起来,画布留着下次用。这里不能碰要等显卡回话的调用,见 `dispose`。 */
+  rest(): void {
     this.stop();
     this.canvas.remove();
+    this.canvas.classList.remove('is-in');
+    this.craft?.group.removeFromParent();
     this.craft?.dispose();
+    this.craft = null;
+    this.shown = '';
+  }
+
+  dispose(): void {
+    this.rest();
     this.floor.geometry.dispose();
     this.floor.material.dispose();
     this.studio.dispose();
     this.renderer.dispose();
-    // 手机上同时开着的画布有上限,不能等垃圾回收。但这一下要停下来等显卡把排着的活(包括地球的)全干完,
-    // 放到赛场列表滑进来之后。
-    window.setTimeout(() => this.renderer.forceContextLoss(), 1000);
+    // 手机上同时开着的画布有上限,不能等垃圾回收。但这一下主线程要停下来等显卡把排着的活全干完,
+    // 所以得等地球停了再调。
+    this.renderer.forceContextLoss();
   }
 
   private readonly frame = (now: number): void => {
     this.handle = requestAnimationFrame(this.frame);
-    const dt = this.last === 0 ? 0 : Math.min(0.05, (now - this.last) / 1000);
+    // 上一帧显卡还没画完就不再往里塞。堆起来的话,离开车库之后地球得排在这一长串后面。
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (this.pending !== null) {
+      if (gl.getSyncParameter(this.pending, gl.SYNC_STATUS) !== gl.SIGNALED) return;
+      gl.deleteSync(this.pending);
+      this.pending = null;
+    }
+    const gap = this.last === 0 ? 0 : now - this.last;
+    const dt = Math.min(0.05, gap / 1000);
+    this.pace(gap);
     this.last = now;
     if (!this.dragging) {
       this.spin = damp(this.spin, this.still ? 0 : TURN, 2.5, dt);
@@ -173,7 +197,19 @@ export class Showroom {
     if (!this.stale && Math.abs(this.spin) < 1e-4) return;
     this.stale = false;
     this.draw();
+    this.pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
   };
+
+  /** 画不动就降分辨率。换车时那一下停顿是造车和编译着色器,单独一次不算数。 */
+  private pace(gap: number): void {
+    this.slow = gap > 40 ? this.slow + (gap > 250 ? 5 : 1) : Math.max(0, this.slow - 1);
+    if (this.slow < 10 || this.scale <= 0.5) return;
+    this.slow = 0;
+    this.scale = Math.max(0.5, this.scale * 0.75);
+    this.renderer.setPixelRatio(this.ratio * this.scale);
+    this.stale = true;
+  }
 
   private draw(): void {
     const reach = lerp(9.4, 8.6, this.height);

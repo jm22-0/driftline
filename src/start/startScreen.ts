@@ -165,6 +165,7 @@ export class StartScreen {
   private dispose(): void {
     this.send({ type: 'stop' });
     this.root.remove();
+    this.garage.dispose();
   }
 
   /** 按键和指针都撒手,之后归游戏管。 */

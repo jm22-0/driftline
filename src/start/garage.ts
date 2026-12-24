@@ -27,6 +27,7 @@ export class Garage {
   private readonly next = element('button', 'start-race garage-next', 'Choose a circuit');
   private room: Showroom | null = null;
   private open = false;
+  private gone = false;
   private timer = 0;
   private pointer = -1;
   private x = 0;
@@ -123,16 +124,19 @@ export class Garage {
     this.open = true;
     this.next.focus({ preventScroll: true });
     void this.ready.then(() => {
-      if (!this.open || this.room !== null) return;
-      const canvas = element('canvas', 'garage-canvas');
-      canvas.setAttribute('aria-hidden', 'true');
-      try {
-        this.room = new Showroom(canvas, prefersReducedMotion());
-      } catch (error) {
-        // 画不出车照样能按名字选。
-        console.warn('车库画不出来,只留列表:', error);
-        return;
+      if (!this.open || this.gone) return;
+      if (this.room === null) {
+        const fresh = element('canvas', 'garage-canvas');
+        fresh.setAttribute('aria-hidden', 'true');
+        try {
+          this.room = new Showroom(fresh, prefersReducedMotion());
+        } catch (error) {
+          // 画不出车照样能按名字选。
+          console.warn('车库画不出来,只留列表:', error);
+          return;
+        }
       }
+      const { canvas } = this.room;
       this.root.prepend(canvas);
       this.resize();
       this.room.show(this.picked);
@@ -141,14 +145,22 @@ export class Garage {
     });
   }
 
-  /** 去选赛场了。等淡出完再拆,造赛道之前得把显存还回去。 */
+  /** 去选赛场了。等淡出完再收。 */
   leave(): void {
     this.open = false;
-    const { room } = this;
-    this.room = null;
     // 淡出时留着最后一帧就够了:地球这时要开始动,别和它抢显卡。
-    room?.stop();
-    window.setTimeout(() => room?.dispose(), 650);
+    this.room?.stop();
+    window.clearTimeout(this.timer);
+    window.setTimeout(() => {
+      if (!this.open && !this.gone) this.room?.rest();
+    }, 650);
+  }
+
+  /** 进比赛了,显存还回去。 */
+  dispose(): void {
+    this.gone = true;
+    this.room?.dispose();
+    this.room = null;
   }
 
   resize(): void {
