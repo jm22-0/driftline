@@ -29,13 +29,11 @@ describe('车型', () => {
     for (let i = 1; i < field.length; i++) expect(field[i]).not.toBe(field[i - 1]);
   });
 
-  it('同一款车先造干地的再造雨天的,网格没有坏数', () => {
+  it.each(Object.entries(ALL_STYLES))('%s:先造干地的再造雨天的,网格没有坏数', (_, style) => {
     const wet = { strength: 1, sky: new Color(1, 1, 1), road: new Color(1, 1, 1) };
     // 坏掉的网格随后会被缓存里那份盖住,从成品上看不出来,只有 three 量包围盒时会报。
     const complaints = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    for (const style of Object.values(ALL_STYLES)) {
-      for (const rain of [null, wet, null]) createCraft(new Rng(1), palette, style, rain);
-    }
+    for (const rain of [null, wet, null]) createCraft(new Rng(1), palette, style, rain);
     const count = complaints.mock.calls.length;
     complaints.mockRestore();
     expect(count).toBe(0);
