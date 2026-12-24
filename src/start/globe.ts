@@ -28,6 +28,8 @@ export type GlobeCommand =
   | { readonly type: 'pose'; readonly pose: Pose }
   | { readonly type: 'drag'; readonly x: number; readonly y: number }
   | { readonly type: 'release' }
+  /** 上面盖着车库,先别画。 */
+  | { readonly type: 'rest'; readonly on: boolean }
   | { readonly type: 'stop' };
 
 /** 镜头相对赛道的位置。地球和真赛道用同一套量,两边才叠得上。 */
@@ -188,6 +190,8 @@ export class Globe {
   private scale = 1;
   private slow = 0;
   private frames = 0;
+  private resting = false;
+  private drawn = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement | OffscreenCanvas,
@@ -302,6 +306,9 @@ export class Globe {
       case 'release':
         this.dragging = false;
         break;
+      case 'rest':
+        this.resting = message.on;
+        break;
       case 'stop':
         this.stopped = true;
         cancelAnimationFrame(this.handle);
@@ -317,6 +324,12 @@ export class Globe {
 
   private readonly frame = (now: number): void => {
     if (this.stopped) return;
+    // 画过几帧再停:着色器和贴图先备好,从车库出来时地球已经在那儿了。
+    if (this.resting && this.drawn > 3) {
+      this.last = 0;
+      this.handle = requestAnimationFrame(this.frame);
+      return;
+    }
     /*
      * 上一帧显卡还没画完就不再往里塞。造赛道用的是同一条队列,这边一帧接一帧地堆,那边就
      * 永远排不上;而且堆着的时候帧间隔看着正常,下面降分辨率的判断也不会动。
@@ -334,6 +347,7 @@ export class Globe {
     if (this.diving > 2.5 && this.scale <= 0.3 && gap > 100) setTimeout(() => (this.handle = requestAnimationFrame(this.frame)), 1500);
     else this.handle = requestAnimationFrame(this.frame);
     this.last = now;
+    this.drawn++;
     this.pace(gap);
     // 卡了一大下之后别让镜头瞬移过去。
     this.step(Math.min(gap / 1000, 0.05));

@@ -1,7 +1,9 @@
 import type { HudCar } from './hud';
 import { svg } from './hudGlyphs';
 import type { PitLane } from './pitLane';
-import type { TrackSample } from './trackLayout';
+import type { TrackLayout, TrackSample } from './trackLayout';
+import { SECTORS } from './raceControl';
+import { findTurns } from './turns';
 import { MINIMAP_TUNING } from './tuning';
 
 /** 右上角的赛道图:一条白线,玩家是红箭头,车头前面那一段点成浅蓝。 */
@@ -14,13 +16,19 @@ export class Minimap {
   private shownYaw = Number.NaN;
   private nearest = -1;
   private readonly ahead: SVGPathElement;
+  /** 黄旗区。 */
+  private readonly trouble: SVGPathElement;
+  private troubleAt = -1;
+  private readonly length: number;
   private readonly chevrons: SVGPathElement[] = [];
   private readonly centerX: number;
   private readonly centerZ: number;
   private readonly scale: number;
 
-  constructor(samples: readonly TrackSample[], pit: PitLane | null, colors: readonly string[]) {
+  constructor(track: TrackLayout, pit: PitLane | null, colors: readonly string[]) {
     const M = MINIMAP_TUNING;
+    const { samples, spacing } = track;
+    this.length = track.totalLength;
     this.samples = samples;
     let minX = Infinity;
     let maxX = -Infinity;
@@ -59,11 +67,17 @@ export class Minimap {
     this.ahead = line('hud-map-ahead', M.aheadColor, M.trackLineWidth + 2.5);
     this.ahead.setAttribute('pathLength', '1000');
     this.ahead.setAttribute('stroke-dasharray', `0 1000`);
+    this.trouble = line('hud-map-trouble', M.troubleColor, M.trackLineWidth + 2.5);
+    this.trouble.setAttribute('pathLength', '1000');
+    this.trouble.style.display = 'none';
     this.element.append(
       line('hud-map-path-bg', M.trackBgColor, M.trackBgWidth),
       line('hud-map-path-line', M.trackLineColor, M.trackLineWidth),
       this.ahead,
+      this.trouble,
     );
+    this.addSectors(samples);
+    this.addTurns(samples, spacing);
     for (let i = 0; i < M.aheadChevrons; i++) {
       const chevron = svg('path', { class: 'hud-map-chevron', d: 'M-5.5,3 L0,-3 L5.5,3' });
       this.chevrons.push(chevron);
@@ -159,6 +173,47 @@ export class Minimap {
       } else {
         marker.setAttribute('transform', at);
       }
+    }
+  }
+
+  /** 在小地图上把出事那一段标黄。负数是没事。 */
+  showTrouble(arc: number): void {
+    const at = arc < 0 ? -1 : Math.round((arc / this.length) * 200);
+    if (at === this.troubleAt) return;
+    this.troubleAt = at;
+    this.trouble.style.display = at < 0 ? 'none' : '';
+    if (at < 0) return;
+    const reach = 45;
+    this.trouble.setAttribute('stroke-dasharray', `${reach} ${1000 - reach}`);
+    this.trouble.setAttribute('stroke-dashoffset', String(-(at * 5 - reach * 0.75)));
+  }
+
+  /** 计时段的分界,横着一短划。起跑线自己有红的那一划。 */
+  private addSectors(samples: readonly TrackSample[]): void {
+    for (let i = 1; i < SECTORS; i++) {
+      const s = samples[Math.round((i / SECTORS) * samples.length)];
+      if (s === undefined) continue;
+      const [x, y, nx, ny] = [this.u(s.x), this.v(s.z), -s.tangentZ * 6, s.tangentX * 6];
+      this.element.append(svg('path', { class: 'hud-map-sector', d: `M${(x - nx).toFixed(1)},${(y - ny).toFixed(1)} L${(x + nx).toFixed(1)},${(y + ny).toFixed(1)}` }));
+    }
+  }
+
+  /** 弯号,写在弯的外侧。挨得太近的两个只留前一个,不然糊成一团。 */
+  private addTurns(samples: readonly TrackSample[], spacing: number): void {
+    const M = MINIMAP_TUNING;
+    const placed: [number, number][] = [];
+    for (const turn of findTurns(samples, spacing).turns) {
+      const s = samples[turn.apex];
+      if (s === undefined) continue;
+      const out = (turn.right ? -1 : 1) * M.turnOffset;
+      const [x, y] = [this.u(s.x) - s.tangentZ * out, this.v(s.z) + s.tangentX * out];
+      const near = placed.some(([px, py]) => Math.hypot(px - x, py - y) < M.turnSpacing);
+      const onRoad = samples.some((p, i) => i % 4 === 0 && Math.hypot(this.u(p.x) - x, this.v(p.z) - y) < M.turnOffset * 0.62);
+      if (near || onRoad) continue;
+      placed.push([x, y]);
+      const text = svg('text', { class: 'hud-map-turn', x: x.toFixed(1), y: (y + 3).toFixed(1), 'text-anchor': 'middle' });
+      text.textContent = String(turn.number);
+      this.element.append(text);
     }
   }
 

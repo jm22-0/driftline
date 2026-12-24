@@ -17,6 +17,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course } from '../game/course';
+import { createMarshalLights } from './marshalLights';
 import { SignCanvas, textWidth } from './signText';
 import { type PitLane, pitRowIndex } from '../game/pitLane';
 import { NIGHT } from '../game/tuning';
@@ -674,16 +675,15 @@ export function createTrackside(course: Course, palette: Palette, pit: PitLane |
     );
   }
   if (plan.marshals.length > 0) {
-    group.add(
-      createInstances(
-        'marshal-posts',
-        course,
-        marshalGeometry(),
-        new MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }),
-        plan.marshals,
-        MARSHAL_OFFSET,
-      ),
+    const posts = createInstances(
+      'marshal-posts',
+      course,
+      marshalGeometry(),
+      new MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }),
+      plan.marshals,
+      MARSHAL_OFFSET,
     );
+    group.add(posts, createMarshalLights(posts, plan.marshals.map(({ row }) => row * course.layout.spacing)));
   }
   return group;
 }

@@ -2986,6 +2986,11 @@ export const MINIMAP_TUNING = {
   aheadRatio: 0.11,
   aheadChevrons: 5,
   aheadColor: '#6fc4ff',
+  /** 黄旗区。 */
+  troubleColor: '#ffcf1f',
+  /** 弯号离赛道多远,两个弯号至少隔多远(视口单位)。 */
+  turnOffset: 11,
+  turnSpacing: 10,
   /** 赛道底衬颜色。 */
   trackBgColor: 'rgba(0, 0, 0, 0.45)',
   /** 赛道主线颜色。 */
@@ -3417,4 +3422,35 @@ export const CROWD_DETAIL = {
   ],
   /** 椅子分区的颜色。 */
   seatColours: [[0.03, 0.09, 0.27], [0.03, 0.09, 0.27], [0.42, 0.43, 0.44], [0.4, 0.04, 0.035]],
+} as const;
+
+/** 赛事控制(`raceControl.ts`):计时段和旗语。只提示,不罚。 */
+export const RACE_CONTROL = {
+  /** 过线之后上一圈的三段成绩再留几秒。 */
+  sectorHold: 6,
+  /** 慢到这个速度(米/秒)、或者开出赛道又慢到下面那个数,算出事了。 */
+  slowSpeed: 6,
+  offTrackSpeed: 14,
+  /** 持续这么久才举黄旗,恢复这么久才撤。一碰就举会一直闪。 */
+  raiseAfter: 0.8,
+  clearAfter: 1.6,
+  /** 发车之后这几秒谁都慢,不算。 */
+  graceSeconds: 12,
+  /** 事故在前方多远以内才提示玩家。 */
+  yellowAhead: 450,
+  /** 一座岗亭管它前面多远。 */
+  postReach: 320,
+  greenSeconds: 2.5,
+  finalSeconds: 5,
+  /** 领先整圈的车追到身后多近,举蓝旗。 */
+  blueBehind: 70,
+  /** 发车后各岗亭亮绿灯多久。 */
+  startGreen: 8,
+} as const;
+
+/** 岗亭灯板(`gfx/marshalLights.ts`)。 */
+export const MARSHAL_LIGHTS = {
+  blinkHz: 2.2,
+  /** HDR 亮度:白天太阳底下也要看得出亮着,夜里靠泛光带出光晕。 */
+  glow: 5,
 } as const;

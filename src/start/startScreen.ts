@@ -4,9 +4,13 @@ import { formatLap } from '../game/hud';
 import { element } from '../game/hudDom';
 import { svg } from '../game/hudGlyphs';
 import { loadRecord } from '../game/records';
+import { CAR_MODELS, type CarChoice } from '../game/garage';
+import { Garage } from './garage';
 import { Globe, type GlobeCommand, type GlobeOptions, type GlobeReport, type Pose } from './globe';
 import type { GlobeWorkerMessage } from './globe.worker';
 import { placeOf } from './places';
+import { RACE_FORMAT } from '../game/tuning';
+import { SECTORS } from '../game/raceControl';
 import { type TrackInfo, trackInfo } from './trackInfo';
 import './start.css';
 
@@ -14,6 +18,7 @@ import './start.css';
 export interface Choice {
   readonly seed: number;
   readonly night: boolean;
+  readonly car: CarChoice;
 }
 
 export interface StartCallbacks {
@@ -23,10 +28,20 @@ export interface StartCallbacks {
   readonly onBack: () => void;
 }
 
+export interface StartOptions {
+  readonly car: CarChoice;
+  /** 车身套件的模型下载。 */
+  readonly carReady: Promise<unknown>;
+  /** 跳过车库,直接到选赛场(从比赛里点「换赛场」出来的)。 */
+  readonly skipGarage: boolean;
+}
+
 export interface Landing {
   readonly pose: Pose;
   readonly speed: number;
 }
+
+type Mode = 'garage' | 'browse' | 'focus' | 'dive';
 
 /** 面板占左边多宽时,地球往右让多少(单位是半屏)。 */
 const SHIFT_WIDE = 0.34;
@@ -54,7 +69,9 @@ export class StartScreen {
   private choose!: (choice: Choice) => void;
   private landed: ((from: Landing | null) => void) | null = null;
   private flat = prefersReducedMotion();
-  private mode: 'browse' | 'focus' | 'dive' = 'browse';
+  private mode: Mode = 'browse';
+  private readonly garage: Garage;
+  private readonly carLine = element('span', 'start-car-name');
   private night = false;
   private gone = false;
   private index = 0;
@@ -67,7 +84,9 @@ export class StartScreen {
   constructor(
     parent: HTMLElement,
     private readonly callbacks: StartCallbacks,
+    options: StartOptions,
   ) {
+    this.garage = new Garage(options.car, options.carReady, () => this.toCircuits());
     this.chosen = new Promise((resolve) => (this.choose = resolve));
 
     const brand = element('header', 'start-brand');
@@ -86,11 +105,12 @@ export class StartScreen {
       this.labels.push(label);
       pins.append(label);
     }
-    this.root.append(pins, element('div', 'start-shade'), brand, this.list, this.detail, this.wait);
-    this.setMode('browse');
+    this.root.append(pins, element('div', 'start-shade'), brand, this.list, this.detail, this.wait, this.garage.root);
+    this.setMode(options.skipGarage ? 'browse' : 'garage');
     parent.append(this.root);
 
     this.startGlobe();
+    this.send({ type: 'rest', on: this.mode === 'garage' });
     this.resize();
     window.addEventListener('resize', this.resize);
     window.addEventListener('keydown', this.onKey);
@@ -98,6 +118,7 @@ export class StartScreen {
     window.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onUp);
     window.addEventListener('pointercancel', this.onUp);
+    if (this.mode === 'garage') this.garage.enter();
     requestAnimationFrame(() => this.root.classList.add('is-in'));
   }
 
@@ -249,7 +270,11 @@ export class StartScreen {
       this.rows.push(row);
       items.append(item);
     }
-    this.list.append(items);
+    const car = element('button', 'start-car');
+    car.type = 'button';
+    car.append(element('span', '', 'Your car'), this.carLine, element('span', 'start-car-change', 'Change'));
+    car.addEventListener('click', () => this.toGarage());
+    this.list.append(items, car);
   }
 
   private wireHover(node: HTMLElement, i: number): void {
@@ -271,11 +296,28 @@ export class StartScreen {
     for (const [k, row] of this.rows.entries()) row.classList.toggle('is-on', k === i);
   }
 
-  private setMode(mode: 'browse' | 'focus' | 'dive'): void {
+  /** 选好车了。 */
+  private toCircuits(): void {
+    this.garage.leave();
+    this.setMode('browse');
+    this.rows[this.index]?.focus({ preventScroll: true });
+  }
+
+  private toGarage(): void {
+    this.point(-1);
+    this.setMode('garage');
+    this.garage.enter();
+  }
+
+  private setMode(mode: Mode): void {
     this.mode = mode;
     this.root.dataset['mode'] = mode;
     this.list.inert = mode !== 'browse';
     this.detail.inert = mode !== 'focus';
+    this.garage.root.inert = mode !== 'garage';
+    this.send({ type: 'rest', on: mode === 'garage' });
+    const { car, number } = this.garage.choice;
+    this.carLine.textContent = `${CAR_MODELS.find((m) => m.id === car)?.name ?? ''} · ${number}`;
   }
 
   private open(i: number): void {
@@ -287,7 +329,7 @@ export class StartScreen {
     this.setMode('focus');
     this.send({ type: 'focus', index: i });
     this.race.focus({ preventScroll: true });
-    this.callbacks.onSelect({ seed: track.seed, night: this.night });
+    this.callbacks.onSelect({ seed: track.seed, night: this.night, car: this.garage.choice });
   }
 
   private back(): void {
@@ -305,7 +347,7 @@ export class StartScreen {
     this.send({ type: 'dive' });
     // 赛道通常这时已经造好了。真没好才说一声,镜头一直在往前推,画面不会停。
     this.waitTimer = window.setTimeout(() => this.root.classList.add('is-waiting'), 2200);
-    this.choose({ seed: track.seed, night: this.night });
+    this.choose({ seed: track.seed, night: this.night, car: this.garage.choice });
   }
 
   private fillDetail(i: number): void {
@@ -328,7 +370,9 @@ export class StartScreen {
     };
     const best = loadRecord(track.seed)?.bestLapTime ?? null;
     stat('Length', info === null ? '–' : `${(info.length / 1000).toFixed(2)} km`);
-    stat('Corners', info === null ? '–' : String(info.corners));
+    stat('Race', info === null ? '–' : `${RACE_FORMAT.lapCount} laps, ${((info.length * RACE_FORMAT.lapCount) / 1000).toFixed(1)} km`);
+    stat('Corners', info === null ? '–' : `${info.corners}, ${info.clockwise ? 'clockwise' : 'anticlockwise'}`);
+    stat('Tightest corner', info === null || info.tightest === null ? '–' : `Turn ${info.tightest.number}, ${Math.round(info.tightest.radius)} m`);
     stat('Longest straight', info === null ? '–' : `${Math.round(info.straight / 10) * 10} m`);
     stat('Elevation change', info === null ? '–' : `${Math.round(info.climb)} m`);
     stat('Terrain', track.terrain);
@@ -371,7 +415,7 @@ export class StartScreen {
         mark();
         this.send({ type: 'night', on: night });
         const track = CURATED_TRACKS[this.index];
-        if (track !== undefined) this.callbacks.onSelect({ seed: track.seed, night });
+        if (track !== undefined) this.callbacks.onSelect({ seed: track.seed, night, car: this.garage.choice });
       });
       return button;
     });
@@ -390,11 +434,16 @@ export class StartScreen {
     const height = this.root.clientHeight || window.innerHeight;
     const tall = width < height * 1.05;
     this.root.classList.toggle('is-tall', tall);
+    this.garage.resize();
     this.send({ type: 'layout', x: tall ? 0 : SHIFT_WIDE, y: tall ? SHIFT_TALL : 0 });
     this.send({ type: 'resize', width, height, ratio: Math.min(window.devicePixelRatio, 2) });
   };
 
   private readonly onKey = (event: KeyboardEvent): void => {
+    if (this.mode === 'garage') {
+      if (!event.metaKey && !event.ctrlKey && !event.altKey && this.garage.key(event.code)) event.preventDefault();
+      return;
+    }
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
     const arrow = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.code];
     if (this.mode === 'browse') {
@@ -413,6 +462,7 @@ export class StartScreen {
   };
 
   private readonly onDown = (event: PointerEvent): void => {
+    if (this.mode === 'garage') return;
     if (event.target instanceof Element && event.target.closest('button') !== null) return;
     this.dragging = true;
     this.dragX = event.clientX;
@@ -449,7 +499,8 @@ function outline(info: TrackInfo): SVGSVGElement {
   }
   // 横竖都放得下:长的那边转成横的看得更清楚,但会和地球上的朝向对不上,所以不转。
   const scale = 100;
-  const pad = 5;
+  // 四周留出写弯号的地方。
+  const pad = Math.max(x1 - x0, (y1 - y0) * 1.6) * scale * 0.1;
   let d = '';
   for (let i = 0; i < points.length; i += 9) {
     d += `${i === 0 ? 'M' : 'L'}${((points[i] ?? 0) * scale).toFixed(1)},${(-(points[i + 1] ?? 0) * scale).toFixed(1)}`;
@@ -465,7 +516,56 @@ function outline(info: TrackInfo): SVGSVGElement {
   const [px, py] = [(-(ny - sy) / l) * 5, ((nx - sx) / l) * 5];
   map.append(
     svg('path', { d: `${d}Z`, pathLength: '1', class: 'start-map-line' }),
+    ...sectorMarks(points, scale),
+    ...turnNumbers(info, scale, Math.max(x1 - x0, (y1 - y0) * 1.6) * scale),
     svg('path', { d: `M${sx * scale - px},${sy * scale - py}L${sx * scale + px},${sy * scale + py}`, class: 'start-map-start' }),
   );
   return map;
+}
+
+type Spot = { readonly x: number; readonly y: number; readonly nx: number; readonly ny: number };
+
+/** 平面图上第 `i` 点和它的右手边(图上 y 朝下)。 */
+function spotAt(points: Float32Array, i: number, scale: number): Spot {
+  const n = points.length / 3;
+  const at = (k: number): [number, number] => {
+    const j = (((k % n) + n) % n) * 3;
+    return [(points[j] ?? 0) * scale, -(points[j + 1] ?? 0) * scale];
+  };
+  const [x, y] = at(i);
+  const [ax, ay] = at(i - 1);
+  const [bx, by] = at(i + 1);
+  const l = Math.hypot(bx - ax, by - ay) || 1;
+  return { x, y, nx: -(by - ay) / l, ny: (bx - ax) / l };
+}
+
+/** 计时段的分界。 */
+function sectorMarks(points: Float32Array, scale: number): SVGElement[] {
+  return Array.from({ length: SECTORS - 1 }, (_, i) => {
+    const { x, y, nx, ny } = spotAt(points, Math.round(((i + 1) / SECTORS) * (points.length / 3)), scale);
+    return svg('path', { class: 'start-map-sector', d: `M${x - nx * 4},${y - ny * 4}L${x + nx * 4},${y + ny * 4}` });
+  });
+}
+
+/** 弯号,写在弯的外侧。放不下的不写。`span` 是图的大小,字号跟着它走。 */
+function turnNumbers(info: TrackInfo, scale: number, span: number): SVGElement[] {
+  const size = span * 0.058;
+  const { outline: points } = info;
+  const placed: Spot[] = [];
+  const labels: SVGElement[] = [];
+  for (const turn of info.turns) {
+    const spot = spotAt(points, turn.apex, scale);
+    const out = (turn.right ? -1 : 1) * size * 1.25;
+    const [x, y] = [spot.x + spot.nx * out, spot.y + spot.ny * out];
+    let clear = placed.every((p) => Math.hypot(p.x - x, p.y - y) > size * 1.15);
+    for (let i = 0; clear && i < points.length; i += 9) {
+      clear = Math.hypot((points[i] ?? 0) * scale - x, -(points[i + 1] ?? 0) * scale - y) > size * 0.75;
+    }
+    if (!clear) continue;
+    placed.push({ ...spot, x, y });
+    const label = svg('text', { class: 'start-map-turn', x: x.toFixed(1), y: (y + size * 0.35).toFixed(1), 'font-size': size.toFixed(1), 'text-anchor': 'middle' });
+    label.textContent = String(turn.number);
+    labels.push(label);
+  }
+  return labels;
 }

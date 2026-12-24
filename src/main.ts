@@ -40,6 +40,7 @@ import { RewindOverlay } from './game/rewindOverlay';
 import { loadSwitch, saveSwitch } from './core/preferences';
 import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
+import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getCuratedTrack } from './game/curatedTracks';
 import { AUDIO, CAR, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REWIND, SKY } from './game/tuning';
 import { installTestApi } from './core/testApi';
@@ -144,6 +145,10 @@ const shaftsParam = params.get('shafts');
 const temporalParam = params.get('taa');
 // 雨由种子定;`?rain=0..1` 硬改,截图用。
 const rainParam = params.get('rain');
+/** 开哪台车:网址里写的 > 车库里存的。测试模式固定用默认那台。 */
+const carParam: CarChoice | null = params.has('car') || params.has('paint') || params.has('number') || params.has('design')
+  ? parseCar(Object.fromEntries(params))
+  : testMode ? DEFAULT_CAR : null;
 const rewindWanted = !testMode || params.get('rewind') === '1';
 const forceTouch = params.get('touch') === '1';
 
@@ -181,6 +186,9 @@ if (handheld && !/iPhone|iPad|Macintosh/.test(navigator.userAgent)) {
   }, { once: true });
 }
 
+/** 从比赛里出来换赛场:车已经挑好了,不用再过一遍车库。 */
+const SKIP_GARAGE = 'driftline:skip-garage';
+let carKit: Promise<void> | null = null;
 let assets: Promise<[Texture | null, void, void, void, void]> | null = null;
 
 // 物理引擎的 wasm、贴图、场景,哪一步失败都直接把错误糊到屏幕上,比留一块黑屏好排查。
@@ -252,10 +260,16 @@ function basePixelRatio(): number {
   return testMode ? 1 : Math.min(window.devicePixelRatio, handheld ? PERF.handheldPixelRatio : PERF.maxPixelRatio);
 }
 
+/** 车身套件。车库里先要用到,所以单独记着。 */
+function loadCarKit(): Promise<void> {
+  carKit ??= loadAero(import.meta.env.BASE_URL);
+  return carKit;
+}
+
 /** 造场景要用的图和模型。换赛道不用重新下载。 */
 function loadAssets(): Promise<[Texture | null, void, void, void, void]> {
   const base = import.meta.env.BASE_URL;
-  assets ??= Promise.all([loadSkyPhoto(base), loadPhotoSurfaces(base), loadAero(base), loadPhotoPlants(base), loadFigures(base)]);
+  assets ??= Promise.all([loadSkyPhoto(base), loadPhotoSurfaces(base), loadCarKit(), loadPhotoPlants(base), loadFigures(base)]);
   return assets;
 }
 
@@ -324,7 +338,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
 
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
-  const world = new World(rng, courseKind, { lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, rays: wantsRays(renderer), rewind: rewindWanted }, stage);
+  const world = new World(rng, courseKind, { car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, rays: wantsRays(renderer), rewind: rewindWanted }, stage);
   await boot(container, { seed, rng, renderer, stage, post, world }, null);
 }
 
@@ -349,14 +363,14 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     post.dispose();
     disposeScene(stage.scene);
   };
-  const prepare = async ({ seed, night }: Choice, key: string): Promise<Prepared | null> => {
+  const prepare = async ({ seed, night, car }: Choice, key: string): Promise<Prepared | null> => {
     const alive = (): boolean => current?.key === key;
     await physicsReady;
     if (!alive()) return null;
     const kept = made.get(key);
     if (kept !== undefined) return kept;
     for (const [old, prepared] of made) {
-      if (prepared.seed === seed) continue;
+      if (prepared.seed === seed && carKey(prepared.world.car) === carKey(car)) continue;
       made.delete(old);
       release(prepared);
     }
@@ -369,7 +383,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     };
     await breathe();
     if (!alive()) return discard();
-    const world = new World(rng, courseKind, { lineup: drawLineup(new Rng(Date.now())), skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted }, stage);
+    const world = new World(rng, courseKind, { car, lineup: drawLineup(new Rng(Date.now())), skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted }, stage);
     await breathe();
     if (!alive()) return discard();
     // 着色器按「画进渲染目标」编译,和后处理链里真正用的那一套才对得上。
@@ -395,7 +409,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     return prepared;
   };
   const begin = (choice: Choice): Promise<Prepared | null> => {
-    const key = `${choice.seed}${choice.night ? 'n' : ''}`;
+    const key = `${choice.seed}${choice.night ? 'n' : ''}/${carKey(choice.car)}`;
     window.clearTimeout(timer);
     if (current?.key === key) return current.result;
     // 一次只造一份:上一份发现自己没人要了会自己收掉,再轮到这份。
@@ -414,7 +428,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
       shown = choice.seed;
     },
     onBack: () => window.clearTimeout(timer),
-  });
+  }, { car: carParam ?? loadCar(), carReady: loadCarKit(), skipGarage: takeFlag(SKIP_GARAGE) });
   document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
 
   const choice = await screen.chosen;
@@ -426,6 +440,24 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   for (const other of made.values()) if (other !== prepared) release(other);
   prepared.stage.activate();
   await boot(container, prepared, screen);
+}
+
+function leaveFlag(name: string): void {
+  try {
+    window.sessionStorage.setItem(name, '1');
+  } catch {
+    // 存不了就多看一眼车库。
+  }
+}
+
+function takeFlag(name: string): boolean {
+  try {
+    const on = window.sessionStorage.getItem(name) === '1';
+    window.sessionStorage.removeItem(name);
+    return on;
+  } catch {
+    return false;
+  }
 }
 
 /** 让浏览器喘口气:处理积压的点击、画一帧。 */
@@ -529,6 +561,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     race: world.race,
     standings: world.standings,
     session: world.session,
+    control: world.control,
     pit: world.pitStatus,
     tags: hudTags,
     arc: 0,
@@ -867,7 +900,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       saveCockpitView(on);
     };
     const curated = getCuratedTrack(seed);
-    const pauseMap = world.track === null ? null : new Minimap(world.track.samples, world.pitLane, world.liveries.map(hudColor));
+    const pauseMap = world.track === null ? null : new Minimap(world.track, world.pitLane, world.liveries.map(hudColor));
     const pause = (): void => {
       loop.stop();
       const { race, session, standings } = world;
@@ -913,6 +946,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         // 整页重来:World 只在进场时造一次。先淡到太空的底色,启动界面就从那片黑里亮起来。
         onChangeCircuit: () => {
           audio?.fadeOut();
+          leaveFlag(SKIP_GARAGE);
           container.classList.add('is-leaving');
           window.setTimeout(() => window.location.assign(window.location.pathname), 650);
         },

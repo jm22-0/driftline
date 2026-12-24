@@ -33,6 +33,7 @@ import { addInterior } from './carInterior';
 import { addLamps } from './carLamps';
 import { addRear } from './carRear';
 import { addAero } from './carAero';
+import { addLivery, type Livery } from './carLivery';
 import { type CarStyle, PLAYER_STYLE } from './carStyles';
 import type { Rng } from '../core/rng';
 import type { DamageZones } from '../game/condition';
@@ -112,7 +113,7 @@ export interface CraftRain {
 }
 
 /** 造一辆车。造型全部由代码生成(`carBody.ts`),不读任何素材文件。 */
-export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYER_STYLE, rain: CraftRain | null = null): Craft {
+export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYER_STYLE, rain: CraftRain | null = null, livery: Livery | null = null): Craft {
   const shape = new BodyShape(style);
   const group = new Group();
   group.name = 'craft';
@@ -194,6 +195,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   const glassDamage = addGlassCracks(glass);
 
   addSeams(paint, shape);
+  if (livery !== null) addLivery(paint, style, livery);
   if (rain !== null) wet(paint, 'RAIN_BEADS');
 
   const [bodyShell, cabinShell] = shells(shape) as [BufferGeometry, BufferGeometry];
@@ -241,7 +243,8 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   const disposeRear = addRear(group, shape, { trim, paint, tailLamp }, palette.craftHull);
 
   mergeSmallParts(group);
-  const parts = carveParts(group, style, panels[2] ?? null);
+  const model = rain === null ? style : wetModel(style);
+  const parts = carveParts(group, model, panels[2] ?? null);
   const fallen: CarPart[] = [];
   let windscreen: Windscreen | null = null;
   if (rain !== null) {
@@ -257,7 +260,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     }
   }
   if (windscreen !== null) targets.push({ mesh: windscreen.glass, decal: true });
-  const rig = new CarDamageRig(style, targets);
+  const rig = new CarDamageRig(model, targets);
   // 碎掉的灯罩。换下来的那一份不在场景树上,释放时要单独管。
   const cracked = new MeshPhysicalMaterial({ map: crackedLensTexture(), roughness: 0.3, transparent: true, depthWrite: false });
   const clearCover = headCover?.material as Material | undefined;
@@ -501,6 +504,15 @@ function addAeroKit(parent: Group, shape: BodyShape, trim: Material): void {
     skirt.position.set(sign * (shape.style.waist - 0.05), y + 0.012, 0);
     parent.add(skirt);
   }
+}
+
+const wetModels = new WeakMap<CarStyle, object>();
+
+/** 雨天的车没有停着的雨刮,网格和干地的不一样,切好的零件不能共用(车库里是干的,进场可能下雨)。 */
+function wetModel(style: CarStyle): object {
+  const model = wetModels.get(style) ?? {};
+  wetModels.set(style, model);
+  return model;
 }
 
 /**

@@ -1,5 +1,5 @@
-import { type BufferAttribute, Mesh, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { type BufferAttribute, Color, Mesh, Vector3 } from 'three';
+import { describe, expect, it, vi } from 'vitest';
 import { Rng } from '../../src/core/rng';
 import { CAR, RACE_FORMAT } from '../../src/game/tuning';
 import { BodyShape, createBodyGeometry, createCabinGeometry, GROUND_Y, WHEEL_Y } from '../../src/gfx/carBody';
@@ -27,6 +27,18 @@ describe('车型', () => {
     expect(field).not.toContain(PLAYER_STYLE);
     // 挨着发车的两台不能一样。
     for (let i = 1; i < field.length; i++) expect(field[i]).not.toBe(field[i - 1]);
+  });
+
+  it('同一款车先造干地的再造雨天的,网格没有坏数', () => {
+    const wet = { strength: 1, sky: new Color(1, 1, 1), road: new Color(1, 1, 1) };
+    // 坏掉的网格随后会被缓存里那份盖住,从成品上看不出来,只有 three 量包围盒时会报。
+    const complaints = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const style of Object.values(ALL_STYLES)) {
+      for (const rain of [null, wet, null]) createCraft(new Rng(1), palette, style, rain);
+    }
+    const count = complaints.mock.calls.length;
+    complaints.mockRestore();
+    expect(count).toBe(0);
   });
 
   it('先造哪一种不影响后面造出来的形状 —— 切细的网格按车型分开存', () => {

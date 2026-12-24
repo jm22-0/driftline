@@ -1,5 +1,7 @@
 import { Rng } from '../core/rng';
 import { generateTrack } from '../game/trackLayout';
+import { rowCurvature } from '../game/corners';
+import { findTurns } from '../game/turns';
 
 /** 选赛场时要显示的东西:轮廓和几个数。 */
 export interface TrackInfo {
@@ -8,16 +10,17 @@ export interface TrackInfo {
   /** 米。 */
   readonly length: number;
   readonly corners: number;
+  /** 每个弯的弯心在 `outline` 的第几点。 */
+  readonly turns: readonly { readonly apex: number; readonly number: number; readonly right: boolean }[];
+  /** 最急的那个弯:弯号和半径(米)。 */
+  readonly tightest: { readonly number: number; readonly radius: number } | null;
+  /** 从上往下看是不是顺时针跑。 */
+  readonly clockwise: boolean;
   /** 最高处和最低处差多少米。 */
   readonly climb: number;
   /** 最长的一段直道(米)。 */
   readonly straight: number;
 }
-
-/** 转弯半径小于这个(米)算弯,大于它的缓弯不松油门就过去了。 */
-const CORNER_RADIUS = 220;
-/** 两段弯隔得比这近(米)、方向又一样,算一个弯。 */
-const CORNER_GAP = 25;
 
 /**
  * 某条赛道的轮廓和数据。纯计算,不碰 three,选赛场的后台线程里就能算。
@@ -29,9 +32,9 @@ export function trackInfo(seed: number): TrackInfo {
   const rng = new Rng(seed);
   rng.fork();
   rng.fork();
-  const { samples, spacing, totalLength } = generateTrack(rng.fork());
+  const layout = generateTrack(rng.fork());
+  const { samples, spacing, totalLength } = layout;
   const n = samples.length;
-  const at = (i: number): (typeof samples)[number] => samples[((i % n) + n) % n] as (typeof samples)[number];
 
   let [x0, x1, y0, y1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
   for (const s of samples) {
@@ -48,29 +51,19 @@ export function trackInfo(seed: number): TrackInfo {
   // 从上往下看、北在上,x 正方向是西。直接拿 x 当东,画出来的赛道是镜像的。
   samples.forEach((s, i) => outline.set([-(s.x - cx) / reach, (s.z - cz) / reach, (s.y - y0) / reach], i * 3));
 
-  const turn = samples.map((_, i) => {
-    const [a, b] = [at(i - 1), at(i + 1)];
-    return Math.atan2(a.tangentZ * b.tangentX - a.tangentX * b.tangentZ, a.tangentX * b.tangentX + a.tangentZ * b.tangentZ) / (2 * spacing);
-  });
-  // 从一处直道开始数,免得把起点切断的弯数成两个。
-  const start = Math.max(0, turn.findIndex((t) => Math.abs(t) < 1 / CORNER_RADIUS));
-  let corners = 0;
-  let side = 0;
-  let since = Infinity;
-  let run = 0;
-  let straight = 0;
-  for (let k = 0; k < n; k++) {
-    const t = turn[(start + k) % n] as number;
-    if (Math.abs(t) < 1 / CORNER_RADIUS) {
-      since += spacing;
-      run += spacing;
-      straight = Math.max(straight, run);
-      continue;
+  const { turns, straight } = findTurns(samples, spacing);
+  let turned = 0;
+  let sharpest = 0;
+  let sharp = 0;
+  for (let i = 0; i < n; i++) {
+    const k = rowCurvature({ layout }, i);
+    turned += k;
+    if (Math.abs(k) > sharpest) {
+      sharpest = Math.abs(k);
+      sharp = i;
     }
-    if (Math.sign(t) !== side || since > CORNER_GAP) corners++;
-    side = Math.sign(t);
-    since = 0;
-    run = 0;
   }
-  return { outline, length: totalLength, corners, climb: y1 - y0, straight };
+  const slow = turns.find(({ from, to }) => (from <= to ? sharp >= from && sharp <= to : sharp >= from || sharp <= to));
+  const tightest = slow === undefined ? null : { number: slow.number, radius: 1 / sharpest };
+  return { outline, length: totalLength, corners: turns.length, turns: turns.map(({ apex, number, right }) => ({ apex, number, right })), tightest, clockwise: turned > 0, climb: y1 - y0, straight };
 }

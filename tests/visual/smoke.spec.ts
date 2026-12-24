@@ -676,6 +676,18 @@ test('启动界面:地球画得出来,选赛场看得到明细,退得回去', as
 
   // 这条路径就是 Pages 上线后真实用户看到的那条:它挂了页面就是黑屏。
   await page.goto(BASE_URL, { waitUntil: 'load' });
+  // 先是车库:车画得出来,换车、换号都认,然后才是选赛场。
+  await expect(page.locator('.garage-car')).toHaveCount(7);
+  await expect(page.locator('.garage-canvas.is-in')).toBeVisible({ timeout: 60_000 });
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.garage-panel h2')).toHaveText('Korva RS');
+  await page.getByRole('button', { name: 'Higher number' }).click();
+  await expect(page.locator('.garage-number')).toHaveText('28');
+  const garage = await shoot(page, 'smoke-garage.png');
+  expect(garage.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
+  await page.locator('.garage-next').click();
+  await expect(page.locator('.start-car')).toContainText('Korva RS · 28');
+  await expect(page.locator('.garage-canvas')).toHaveCount(0);
   await expect(page.locator('.start-row')).toHaveCount(5);
   // 名字要等地球转到正面、亮起来之后才出现:它出现了,就说明后台线程真的在画。
   await expect(page.locator('.start-pin:visible').first()).toBeVisible({ timeout: 60_000 });
@@ -685,10 +697,9 @@ test('启动界面:地球画得出来,选赛场看得到明细,退得回去', as
   // 玩家不该看见种子。
   expect(await page.locator('.start').innerText()).not.toMatch(/seed|#\d/i);
 
-  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page.locator('.start-card h2')).toHaveText('Hohenwald Ring');
-  await expect(page.locator('.start-stats')).toContainText(/\d\.\d\d km/);
+  await expect(page.locator('.start-card .start-stats')).toContainText(/\d\.\d\d km/);
   await expect(page.locator('.start-map-line')).toBeAttached();
   await page.keyboard.press('Escape');
   await expect(page.locator('.start-row').first()).toBeFocused();
@@ -715,8 +726,9 @@ test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page 
   page.on('console', (message) => {
     if (message.text().startsWith('进场')) console.log(message.text());
   });
+  await page.locator('.garage-next').click();
   await page.locator('.start-row').nth(2).click();
-  await page.locator('.start-race').click();
+  await page.locator('.start-card .start-race').click();
   await page.waitForFunction(() => document.documentElement.dataset['stopped'] === '1', null, {
     timeout: 200_000,
     // 默认按 rAF 轮询,而 rAF 正是要停掉的东西:循环停在前面的话就永远等不到了。

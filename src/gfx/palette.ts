@@ -53,6 +53,11 @@ export interface Palette {
   themeName: string;
 }
 
+/** 玩家在车库里挑的漆。 */
+export function repaint(base: Palette, [h, s, l]: readonly [number, number, number]): Palette {
+  return { ...base, craftHull: new Color().setHSL(h, s, l), craftAccent: new Color().setHSL(h, Math.min(s, 0.45), 0.26) };
+}
+
 /** 玩家车漆的色相:高原蓝。 */
 const PLAYER_HUE = 0.628;
 
