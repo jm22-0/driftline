@@ -194,12 +194,12 @@ export class AudioDirector {
       this.rain.update(scene.rainfall, scene.seconds, scene.cameraPreset === 'cockpit', this.bus.context);
       const { phase } = scene.session ?? { phase: '' };
       // 第一次倒计时接着飞进来时的招呼说,重开才换话。
-      if (phase === 'countdown' && this.phase !== 'countdown' && this.phase !== '') {
+      if (phase === 'countdown' && this.phase !== 'countdown' && this.phase !== 'formation' && this.phase !== '') {
         if (this.commentaryOn) this.commentator.again();
         else this.commentator.hush();
       }
       this.phase = phase;
-      if (this.commentaryOn) this.commentator.update(player?.position ?? 0, phase === 'running', FIXED_DT);
+      if (this.commentaryOn) this.commentator.update(player?.position ?? 0, phase === 'running' || phase === 'formation', FIXED_DT);
       this.crowd.update(this.mood.closeness, this.mood.excitement, this.bus.context, this.commentator.speaking ? 1 : 0);
       const calm = Math.exp(-vehicle.groundSpeed / CROWD_SOUND.ambienceSpeed);
       this.ambience.gain.setTargetAtTime(CROWD_SOUND.ambienceGain * calm, this.bus.context.currentTime, 0.4);

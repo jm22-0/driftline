@@ -3489,6 +3489,85 @@ export const RACE_CONTROL = {
   startGreen: 8,
 } as const;
 
+/** 安全车(`safetyCar.ts`)。速度一律米/秒。 */
+export const SAFETY_CAR = {
+  /** 撞得比这重、几秒之内又停在路上的,才值得出动。AI 自己开的比赛里大约一半会有一次。 */
+  accidentSpeed: 13,
+  accidentMemory: 9,
+  stoppedSpeed: 7,
+  stoppedFor: 1,
+  /** 发车后这么久之内不出动。 */
+  notBefore: 14,
+  /** 出事之后多少秒之内决定出不出动,领先的车离出口多近才出动(米)。 */
+  decideWithin: 40,
+  reach: 1700,
+  /** 停在隔离墙末端之前多远。 */
+  parkBefore: 14,
+  /** 从维修道并到赛道中间用多长一段路。 */
+  merge: 110,
+  /** 领先的车离出口这么远时开出去。太近来不及并线。 */
+  pickUp: [170, 270],
+  /** 带队的速度、弯里的侧向加速度(米/秒²)。真实的安全车也是贴着自己的极限开。 */
+  speed: 40,
+  cornerAccel: 8.5,
+  accel: 4.5,
+  brake: 5,
+  laneSpeed: 20,
+  /** 后面的车落下这么远就放慢等一等。 */
+  waitGap: 70,
+  waitSpeed: 22,
+  /** 灭灯预告的时候离入口还有多远。 */
+  noticeBefore: 900,
+  /** 刚出动、还没接上时全场的限速;接上之后追队尾的限速;收队后领头的车压着的速度。 */
+  slowPace: 42,
+  catchPace: 52,
+  restartPace: 31,
+  /** 领头的迟迟不过线,最多等多少秒。 */
+  restartLimit: 25,
+  /** 前车在多远以内才开始跟。 */
+  followFrom: 400,
+  /** 跟车距离:底数(米)+ 自己的车速 × 秒数。车长 4.2 米,弧长是车心到车心。 */
+  gapBase: 9,
+  gapTime: 0.35,
+  followBrake: 3.5,
+  gapGain: 0.7,
+  /** 玩家前后多远之内的车算不算被超。 */
+  watchReach: 200,
+  passedBy: 4,
+  giveBackSeconds: 8,
+  penaltySeconds: 5,
+  penaltyShown: 4,
+  greenSeconds: 3,
+  /** 顶灯每秒闪几下、HDR 亮度。 */
+  flashHz: 2.6,
+  glow: 9,
+} as const;
+
+/** 暖胎圈(`formationLap.ts`)。 */
+export const FORMATION = {
+  pace: 33,
+  /** 左右晃的幅度(米)、一个来回几秒。 */
+  weave: 1.7,
+  weavePeriod: 3.4,
+  weaveSpeed: 14,
+  weaveAfter: 160,
+  weaveUntil: 420,
+  /** 前一位落到身后这么远(冲出去了、停了)就不等它。 */
+  lost: 40,
+  /** 离格子这么远开始往自己那一格并、刹车(米/秒²)、停在格子前一点。 */
+  parkFrom: 110,
+  brake: 3,
+  stopShort: 0.4,
+  /** 玩家离格子这么近又停下了就算到位;冲过头这么多也算。 */
+  inBox: 7,
+  stopped: 1.2,
+  overshoot: 9,
+  /** 离格子这么远开始提示停车。 */
+  hintFrom: 260,
+  /** 最多开多久(秒)。 */
+  limit: 240,
+} as const;
+
 /** 岗亭灯板(`gfx/marshalLights.ts`)。 */
 export const MARSHAL_LIGHTS = {
   blinkHz: 2.2,

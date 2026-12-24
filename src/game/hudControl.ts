@@ -3,12 +3,22 @@ import type { Flag, RaceControl } from './raceControl';
 import type { Turn } from './turns';
 
 const FLAG_TEXT: Readonly<Record<Exclude<Flag, 'none'>, string>> = {
+  safety: 'Safety car, no overtaking',
+  inThisLap: 'Safety car in this lap',
+  restart: 'No overtaking before the line',
+  giveBack: 'Give the place back',
+  penalty: '5 second penalty',
+  formation: 'Formation lap, Enter or tap here to skip',
+  grid: 'Stop in your grid box',
   green: 'Track clear',
   yellow: 'Incident ahead',
   blue: 'Faster car behind',
   final: 'Final lap',
   chequered: 'Finish',
 };
+
+/** 安全车期间举的不是旗,是写着 SC 的牌子。 */
+const BOARD: ReadonlySet<Flag> = new Set(['safety', 'inThisLap', 'restart']);
 
 const PACE_CLASS = ['', ' is-purple', ' is-green', ' is-yellow'] as const;
 
@@ -38,7 +48,9 @@ export class HudFlag {
     this.element.classList.toggle('is-on', flag !== 'none');
     // 收起来时留着样子,让它淡出去。
     if (flag === 'none') return;
+    this.element.classList.toggle('is-skip', flag === 'formation');
     this.cloth.className = `hud-flagcloth is-${flag}`;
+    this.cloth.textContent = BOARD.has(flag) ? 'SC' : '';
     this.text.textContent = place === '' ? FLAG_TEXT[flag] : `${FLAG_TEXT[flag]}, ${place}`;
   }
 

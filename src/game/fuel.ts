@@ -41,6 +41,9 @@ export class FuelTank {
     this.reference = Math.max(this.litres, 1e-6);
   }
 
+  /** 安全车带队的圈数是赛程之外补的,起步没加这份油:这段不烧。 */
+  saving = false;
+
   /** 当前燃油质量(千克)。 */
   get massKg(): number {
     return this.litres * FUEL.densityKgPerLitre;
@@ -68,7 +71,7 @@ export class FuelTank {
    * 掉油"的来源。
    */
   burn(dt: number, throttle: number, rpm: number): void {
-    if (this.litres <= 0) {
+    if (this.litres <= 0 || this.saving) {
       return;
     }
     const rpm01 = clamp(
