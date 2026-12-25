@@ -200,8 +200,31 @@ export function findSelfIntersections(
   }
 
   const threshold = 2 * halfWidth;
+  /*
+   * 两段的距离不会小于「中点距离减去两个半长」。一圈两三千段、几百万对,绝大多数隔着
+   * 几百米:先用平方比一下就跳过,只有真挨着的才细算。
+   */
+  const midX = new Float64Array(n);
+  const midZ = new Float64Array(n);
+  let longest = 0;
   for (let i = 0; i < n; i++) {
+    const a = at(points, i);
+    const b = at(points, wrapIndex(i + 1, n));
+    if (a === undefined || b === undefined) continue;
+    midX[i] = (a.x + b.x) / 2;
+    midZ[i] = (a.z + b.z) / 2;
+    longest = Math.max(longest, Math.sqrt(sqDistXZ(a, b)));
+  }
+  const apart = (threshold + longest) * (threshold + longest) * (1 + 1e-9);
+  for (let i = 0; i < n; i++) {
+    const x = midX[i] as number;
+    const z = midZ[i] as number;
     for (let j = i + 1; j < n; j++) {
+      const mx = (midX[j] as number) - x;
+      const mz = (midZ[j] as number) - z;
+      if (mx * mx + mz * mz > apart) {
+        continue;
+      }
       // 共用端点的相邻段(含末段回绕接首段)距离恒为 0,先无条件排掉。
       if (j === i + 1 || (i === 0 && j === n - 1)) {
         continue;

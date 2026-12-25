@@ -21,7 +21,6 @@ import {
   UnsignedByteType,
   Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course } from '../game/course';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
 import type { Palette } from './palette';
@@ -189,9 +188,12 @@ export function planTrees(
     })),
     ...zones,
   ];
+  const widest = CROWN_RADIUS * flora.scale * 1.3 + TREE_STEP;
   const wall = course.outerHalfWidth;
   const trees: TreeSpot[] = [];
   for (let gx = Math.floor((minX - TREE_MARGIN) / TREE_STEP); gx * TREE_STEP < maxX + TREE_MARGIN; gx++) {
+    // 几万棵树、几百处要躲的:先挑出这一竖条够得着的,剩不了几处。
+    const near = blockers.filter((b) => Math.abs(b.x - gx * TREE_STEP) < b.r + widest);
     for (let gz = Math.floor((minZ - TREE_MARGIN) / TREE_STEP); gz * TREE_STEP < maxZ + TREE_MARGIN; gz++) {
       const x = (gx + plantHash(gx, gz, 1)) * TREE_STEP;
       const z = (gz + plantHash(gx, gz, 2)) * TREE_STEP;
@@ -216,7 +218,7 @@ export function planTrees(
       // 量的是到路面(含维修道)外缘的距离:维修道比中心线远得多,树冠会伸到上面去。
       if (d < wall + 40 && course.surfaceEdgeDistance(x, z) < crown + CROWN_CLEARANCE) continue;
       let blocked = false;
-      for (const b of blockers) {
+      for (const b of near) {
         const reach = b.r + crown;
         if (Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach && Math.hypot(b.x - x, b.z - z) < reach) {
           blocked = true;
@@ -623,6 +625,33 @@ const FENCE_HEIGHT = 2.6;
 const POST_EVERY = 3;
 
 /**
+ * 同一个形状立在很多处,合成一个网格。`places` 依次排 x、y、z。
+ *
+ * 逐个克隆、平移再合并慢得多:圆柱的 `clone()` 每次都先造一个默认的圆柱再扔掉,上千根立柱要半秒多。
+ */
+function planted(shape: BufferGeometry, places: readonly number[]): BufferGeometry {
+  const index = shape.getIndex();
+  const count = shape.getAttribute('position').count;
+  const copies = places.length / 3;
+  const merged = new BufferGeometry();
+  if (index !== null) {
+    const joined = new (count * copies > 65535 ? Uint32Array : Uint16Array)(index.count * copies);
+    for (let i = 0; i < joined.length; i++) joined[i] = index.getX(i % index.count) + Math.floor(i / index.count) * count;
+    merged.setIndex(new BufferAttribute(joined, 1));
+  }
+  for (const [name, source] of Object.entries(shape.attributes)) {
+    const one = source.array;
+    const joined = new Float32Array(one.length * copies);
+    for (let copy = 0; copy < copies; copy++) joined.set(one, copy * one.length);
+    if (name === 'position') {
+      for (let i = 0; i < joined.length; i++) joined[i] = (joined[i] as number) + (places[Math.floor(i / one.length) * 3 + (i % 3)] as number);
+    }
+    merged.setAttribute(name, new BufferAttribute(joined, source.itemSize));
+  }
+  return merged;
+}
+
+/**
  * 护墙顶上的碎片防护网:每 3 米一根立柱,柱间铁丝网,顶端往赛道一侧折一小段。
  * 维修道那一侧的维修区段落不装(那里是开口)。
  */
@@ -635,9 +664,7 @@ function createFences(course: Course, pit: PitLane | null): Group {
   const every = Math.max(1, Math.round(POST_EVERY / spacing));
   const netPos: number[] = [];
   const netUv: number[] = [];
-  const posts: BufferGeometry[] = [];
-  const postTemplate = new CylinderGeometry(0.04, 0.04, FENCE_HEIGHT, 5);
-  postTemplate.translate(0, FENCE_HEIGHT / 2, 0);
+  const posts: number[] = [];
   for (const side of [-1, 1] as const) {
     let prev: [number, number, number, number] | null = null;
     for (let r = 0; r <= count; r += every) {
@@ -656,9 +683,7 @@ function createFences(course: Course, pit: PitLane | null): Group {
           s.x - s.tangentZ * side * course.outerHalfWidth,
           s.z + s.tangentX * side * course.outerHalfWidth,
         ) + WALL_TOP;
-      const p = postTemplate.clone();
-      p.translate(x, y, z);
-      posts.push(p);
+      posts.push(x, y, z);
       if (prev !== null) {
         const [px, py, pz, u0]: [number, number, number, number] = prev;
         const u1: number = u0 + Math.hypot(x - px, z - pz) / 1.2;
@@ -706,10 +731,11 @@ function createFences(course: Course, pit: PitLane | null): Group {
     net.name = 'catch-fence-net';
     group.add(net);
   }
-  const merged = posts.length > 0 ? mergeGeometries(posts) : null;
-  if (merged !== null) {
+  if (posts.length > 0) {
+    const post = new CylinderGeometry(0.04, 0.04, FENCE_HEIGHT, 5);
+    post.translate(0, FENCE_HEIGHT / 2, 0);
     const m = new Mesh(
-      merged,
+      planted(post, posts),
       new MeshStandardMaterial({
         color: 0x5a5d60,
         roughness: 0.5,

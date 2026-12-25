@@ -147,12 +147,20 @@ function siteClear(
   const d = course.outerHalfWidth + reach;
   const x = own.x - own.tangentZ * side * d;
   const z = own.z + own.tangentX * side * d;
+  // 每一行都要对整圈问一遍,几百万次:两条都够不着的(几乎全部)不必开方。
+  const far = Math.max(d - 0.5, course.outerHalfWidth + FAR_CLEARANCE);
+  const farSq = far * far * (1 + 1e-9);
   for (let j = 0; j < count; j++) {
     const other = samples[j];
     if (other === undefined) {
       continue;
     }
-    const distance = Math.hypot(x - other.x, z - other.z);
+    const dx = x - other.x;
+    const dz = z - other.z;
+    if (dx * dx + dz * dz > farSq) {
+      continue;
+    }
+    const distance = Math.hypot(dx, dz);
     // 比到自己这一行还近:说明这个点其实落在另一段路的地盘里。
     if (distance < d - 0.5) {
       return false;
