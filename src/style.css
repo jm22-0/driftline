@@ -828,6 +828,11 @@ body {
   fill: rgb(255 255 255 / 62%);
 }
 
+/* 座舱比车壳暗一点,没坏的时候和发动机一个颜色。 */
+.hud-zone-roof {
+  fill: rgb(255 255 255 / 45%);
+}
+
 .hud-zone.is-level-1 {
   fill: #ffe08a;
 }

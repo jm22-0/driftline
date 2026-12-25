@@ -35,7 +35,7 @@ import { addRear } from './carRear';
 import { addAero } from './carAero';
 import { addLivery, type Livery } from './carLivery';
 import { type CarStyle, PLAYER_STYLE } from './carStyles';
-import type { Rng } from '../core/rng';
+import { Rng } from '../core/rng';
 import type { DamageZones } from '../game/condition';
 import { clamp } from '../core/mathx';
 import { type CarPart, carveParts, hang, splitBumper, strain } from './carParts';
@@ -46,7 +46,7 @@ import { addGlassCracks, addScuffs, crackedLensTexture, insideCracks } from './c
 import { addSeams, addTrim, mirrorGlass } from './carTrim';
 import type { MirrorOutline } from './cockpit';
 import { CAR, CRAFT, DAMAGE_LOOK } from '../game/tuning';
-import type { Palette } from './palette';
+import { type Palette, createPalette } from './palette';
 
 /**
  * 车辆造型的对外接口,车头朝 +Z。几何在 `carBody.ts`。
@@ -422,6 +422,22 @@ function splitMaster(style: CarStyle, shell: BufferGeometry): [BufferGeometry, B
 function splitShell(style: CarStyle, shell: BufferGeometry): [BufferGeometry, BufferGeometry] {
   const [rest, bumper] = splitMaster(style, shell);
   return [rest.clone(), bumper.clone()];
+}
+
+/**
+ * 把这些车型要按型号存的网格先做好,一步一步来:每次 `next()` 只做一小块,之间留给界面画一帧。
+ * 八台车一口气造完要占住主线程好几秒(慢机器上),点了赛道就卡在那儿。
+ */
+export function* preheatCars(styles: Iterable<CarStyle>): Generator<void, void, void> {
+  for (const style of styles) {
+    shells(new BodyShape(style)).forEach((copy) => copy.dispose());
+    yield;
+    shellsOf(style);
+    yield;
+    const palette = createPalette(new Rng(1));
+    createCraft(new Rng(1), palette, style).dispose();
+    yield;
+  }
 }
 
 const NO_SPOTS: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };

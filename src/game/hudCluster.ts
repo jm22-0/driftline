@@ -50,7 +50,7 @@ const FUEL_X = -454;
 const FUEL_Y = 76;
 const FUEL_RADIUS = 40;
 
-const ZONES = ['front', 'rear', 'left', 'right'] as const;
+const ZONES = ['front', 'rear', 'left', 'right', 'roof'] as const;
 
 type LampName = 'fuel' | 'brake' | 'tyre' | 'pit' | 'tc' | 'steer' | 'track' | 'damage';
 
@@ -104,8 +104,8 @@ export class HudCluster {
   private fuelStep = -1;
   private tireStep = -1;
   private odoStep = -1;
-  private readonly zoneSteps = [-1, -1, -1, -1];
-  private readonly zoneTicks = [false, false, false, false];
+  private readonly zoneSteps = ZONES.map(() => -1);
+  private readonly zoneTicks = ZONES.map(() => false);
 
   constructor() {
     this.element = svg('svg', {
@@ -242,7 +242,7 @@ export class HudCluster {
   private updateZones(damage: DamageZones): void {
     for (let i = 0; i < ZONES.length; i++) {
       const zone = ZONES[i] as (typeof ZONES)[number];
-      const step = damageStep(damage[zone]);
+      const step = damageStep(damage[zone] ?? 0);
       const before = this.zoneSteps[i] as number;
       if (step === before) {
         continue;
@@ -375,6 +375,8 @@ export class HudCluster {
       rear: `M${x - 11},94 Q${x},99 ${x + 11},94 L${x + 14},105 Q${x},111 ${x - 14},105 Z M${x - 22},106 Q${x},122 ${x + 22},106 L${x + 19},103 Q${x},115 ${x - 19},103 Z`,
       left: `M${x - 24},47 L${x - 16},53 L${x - 24},59 Z M${x - 21},59 H${x - 18} V89 H${x - 21} Z M${x - 24},89 L${x - 16},95 L${x - 24},101 Z`,
       right: `M${x + 24},47 L${x + 16},53 L${x + 24},59 Z M${x + 21},59 H${x + 18} V89 H${x + 21} Z M${x + 24},89 L${x + 16},95 L${x + 24},101 Z`,
+      // 座舱:车顶塌了它变色。
+      roof: `M${x - 9},66 Q${x},62 ${x + 9},66 V71 H${x + 11} V79 H${x - 11} V71 H${x - 9} Z`,
     };
     for (const zone of ZONES) {
       const path = svg('path', { class: `hud-zone hud-zone-${zone} is-level-0`, d: zones[zone] });
@@ -382,10 +384,10 @@ export class HudCluster {
       parent.append(path);
     }
     parent.append(
-      // 座舱与发动机:中置,所以在车身后半。
+      // 发动机:中置,紧跟在座舱后面。
       svg('path', {
         class: 'hud-cabin',
-        d: `M${x - 9},66 Q${x},62 ${x + 9},66 V71 H${x + 12} V87 H${x + 8} V91 H${x - 8} V87 H${x - 12} V71 H${x - 9} Z`,
+        d: `M${x - 12},81 H${x + 12} V87 H${x + 8} V91 H${x - 8} V87 H${x - 12} Z`,
       }),
       this.tyreLife,
       text('TYRE', x, 134, 'middle', 'hud-label'),

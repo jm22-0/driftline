@@ -485,13 +485,14 @@ describe('仪表组', () => {
   });
 
   it('车身哪边坏了就哪边变色', () => {
-    const root = mount({ damage: { front: 0.9, rear: 0, left: 0.1, right: 0.4 } });
+    const root = mount({ damage: { front: 0.9, rear: 0, left: 0.1, right: 0.4, roof: 0.7 } });
     const level = (zone: string): string =>
       root.querySelector(`.hud-zone-${zone}`)?.getAttribute('class') ?? '';
     expect(level('front')).toContain('is-level-3');
     expect(level('rear')).toContain('is-level-0');
     expect(level('left')).toContain('is-level-1');
     expect(level('right')).toContain('is-level-2');
+    expect(level('roof')).toContain('is-level-3');
     expect([0, 0.04, 0.05, 0.3, 0.6, 1].map(damageStep)).toEqual([0, 0, 1, 2, 3, 3]);
   });
 
