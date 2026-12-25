@@ -92,6 +92,8 @@ describe('翻车', () => {
     expect(hits).toBeGreaterThan(0);
     expect(hits).toBeLessThan(8);
     expect(car.condition.damage).toBeGreaterThan(0);
+    // 底朝天躺下来的车,车顶一定瘪了。
+    expect(car.condition.zones.roof).toBeGreaterThan(0.2);
     car.reset(0, 0, 0);
     expect(car.restTime).toBe(0);
     expect(car.tumbling).toBe(false);

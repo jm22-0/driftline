@@ -397,7 +397,7 @@ export class RayMirror {
     const slot = this.forests[i];
     const car = this.cars[i];
     if (slot === undefined || car === undefined) return;
-    if (zones.front + zones.rear + zones.left + zones.right === 0) {
+    if (zones.front + zones.rear + zones.left + zones.right + (zones.roof ?? 0) === 0) {
       slot.shown = slot.rest;
       return;
     }

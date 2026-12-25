@@ -7,6 +7,8 @@ export interface DamageZones {
   rear: number;
   left: number;
   right: number;
+  /** 车顶和座舱:只有翻车才伤得到。没有就是没伤。 */
+  roof?: number;
 }
 
 /**
@@ -43,13 +45,13 @@ export class CarCondition {
   /** 刹车温度 0..1。1 = 热到底。 */
   brakeHeat = 0;
   /** 分区损伤。外观、HUD 和性能损失都读它。 */
-  readonly zones: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
+  readonly zones: Required<DamageZones> = { front: 0, rear: 0, left: 0, right: 0, roof: 0 };
 
   /**
    * 每个区**撞在哪儿**,−1..1:车头车尾是左右(正 = 左),两侧是前后(正 = 前)。
    * 只给外观用(凹坑的位置、先掉哪个零件),不影响性能。
    */
-  readonly spots: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
+  readonly spots: Required<DamageZones> = { front: 0, rear: 0, left: 0, right: 0, roof: 0 };
 
   /**
    * 车体总损伤 0..1。
@@ -59,7 +61,7 @@ export class CarCondition {
    */
   get damage(): number {
     const { front, rear, left, right } = this.zones;
-    const worst = Math.max(front, rear, left, right);
+    const worst = Math.max(front, rear, left, right, this.zones.roof);
     const mean = (front + rear + left + right) / 4;
     return CONDITION.damagePeakWeight * worst + (1 - CONDITION.damagePeakWeight) * mean;
   }
@@ -161,6 +163,22 @@ export class CarCondition {
     this.hurt(dirLeft > 0 ? 'left' : 'right', across, clamp((dirForward / length) * 1.5, -1, 1));
   }
 
+  /**
+   * 翻着的时候一个外壳点在地上砸、磨掉的功(焦耳)。`dirForward`、`dirLeft`:那个点在车身的哪儿,−1..1。
+   * 车顶另算一区;门槛、腰线算到那一侧和那一头。
+   */
+  crush(joules: number, dirForward: number, dirLeft: number, top: boolean): void {
+    if (!(joules > 0)) return;
+    if (top) {
+      this.hurt('roof', joules / CONDITION.roofEnergy, clamp(dirLeft * 1.6, -1, 1));
+      return;
+    }
+    const amount = joules / CONDITION.hullEnergy;
+    this.hurt(dirLeft > 0 ? 'left' : 'right', amount, clamp(dirForward, -1, 1));
+    // 滚起来刮到的是车头车尾的角,力气比侧面小。
+    this.hurt(dirForward > 0 ? 'front' : 'rear', amount * CONDITION.hullEndShare, clamp(dirLeft * 1.6, -1, 1));
+  }
+
   private hurt(zone: keyof DamageZones, amount: number, spot: number): void {
     const before = this.zones[zone];
     const after = Math.min(1, before + amount);
@@ -180,6 +198,8 @@ export class CarCondition {
     this.spots.rear = 0;
     this.spots.left = 0;
     this.spots.right = 0;
+    this.zones.roof = 0;
+    this.spots.roof = 0;
   }
 
   /** 换新车。只在一局开始时调,出界回收不调。 */

@@ -10,12 +10,12 @@ import { RAIN } from '../game/tuning';
  * - `RAIN_BEADS`:车漆上的水珠。要用 `carScuffs.ts`、`carTrim.ts` 里变形前的车身坐标,只能打在车漆上。
  */
 
-/** (雨多大 0..1, 秒)。按引用共用,就地改。 */
-const rainState = new Float32Array(2);
+/** (雨多大 0..1, 秒, 东西有多湿 0..1)。雨停了水不会马上没。按引用共用,就地改。 */
+const rainState = new Float32Array(3);
 
 ShaderChunk.lights_pars_begin += /* glsl */ `
 #if defined( RAIN_SOAK ) || defined( RAIN_ROAD ) || defined( RAIN_BEADS )
-uniform vec2 rainState;
+uniform vec3 rainState;
 float rainHash( vec2 p ) {
   vec3 q = fract( vec3( p.xyx ) * 0.1031 );
   q += dot( q, q.yzx + 33.33 );
@@ -55,7 +55,7 @@ ShaderChunk.clearcoat_normal_fragment_maps += /* glsl */ `
   #ifdef RAIN_SOAK
     float up = dot( nonPerturbedNormal, viewMatrix[ 1 ].xyz );
     // 竖着的面只有上半截淋得到,朝下的面是干的。
-    float soak = rainState.x * smoothstep( -0.3, 0.5, up );
+    float soak = rainState.z * smoothstep( -0.3, 0.5, up );
     diffuseColor.rgb *= 1.0 - ${RAIN.soakDarken.toFixed(2)} * soak;
     roughnessFactor = mix( roughnessFactor, min( roughnessFactor, ${RAIN.soakRoughness.toFixed(2)} ), soak );
   #endif
@@ -70,7 +70,7 @@ ShaderChunk.clearcoat_normal_fragment_maps += /* glsl */ `
     #endif
     {
       float pool = rainNoise( rainAt.xz * 0.35 ) * 0.65 + rainNoise( rainAt.xz * 1.7 ) * 0.35;
-      float film = smoothstep( 0.62 - 0.36 * rainState.x, 0.88 - 0.4 * rainState.x, pool );
+      float film = smoothstep( 0.62 - 0.36 * rainState.z, 0.88 - 0.4 * rainState.z, pool ) * min( 1.0, rainState.z * 3.0 );
       normal = normalize( mix( normal, nonPerturbedNormal, film * 0.9 ) + rainRipple * ( 0.35 + 0.65 * film ) );
       roughnessFactor = mix( roughnessFactor, 0.06, film );
       diffuseColor.rgb *= 1.0 - 0.45 * film;
@@ -83,7 +83,7 @@ ShaderChunk.clearcoat_normal_fragment_maps += /* glsl */ `
   vec3 facing = abs( normalize( vRestNormal ) );
   vec2 on = facing.y > 0.6 ? vRest.xz : facing.x > facing.z ? vRest.zy : vRest.xy;
   float wide = 0.7 * length( fwidth( on ) );
-  float seen = rainState.x * ( 1.0 - smoothstep( 0.0012, 0.0045, wide ) );
+  float seen = rainState.z * ( 1.0 - smoothstep( 0.0012, 0.0045, wide ) );
   if ( seen > 0.0 ) {
     float high = 0.0;
     for ( int k = 0; k < 2; k ++ ) {
@@ -114,9 +114,10 @@ for (const lib of [ShaderLib.standard, ShaderLib.physical]) {
   Object.assign(lib.uniforms, { rainState: { value: rainState } });
 }
 
-export function setRain(strength: number, seconds: number): void {
+export function setRain(strength: number, seconds: number, wetness = strength): void {
   rainState[0] = strength;
   rainState[1] = seconds;
+  rainState[2] = wetness;
 }
 
 /** 给材质打上标记。**要赶在它第一次画之前。** */

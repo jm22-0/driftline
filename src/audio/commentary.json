@@ -1596,5 +1596,77 @@
    "Go, go, go! The green flag is out!",
    1
   ]
+ ],
+ "roll": [
+  [
+   "Oh my word! It's over! The sixty four is upside down!",
+   1
+  ],
+  [
+   "It's rolling! It's rolling! Oh, hold on in there!",
+   1
+  ],
+  [
+   "Over it goes! Right over onto the roof!",
+   1
+  ],
+  [
+   "That's a barrel roll! The sixty four has gone over!",
+   1
+  ],
+  [
+   "Up, and over! Oh, what an accident!",
+   1
+  ]
+ ],
+ "rivalRoll": [
+  [
+   "There's a car upside down out there! What a crash!",
+   1
+  ],
+  [
+   "Somebody's gone right over! That car is on its roof!",
+   1
+  ],
+  [
+   "Oh, a big, big roll for one of the front runners! Everybody holds their breath!",
+   0.9
+  ],
+  [
+   "That car has flipped! It's gone completely over!",
+   1
+  ]
+ ],
+ "rainStart": [
+  [
+   "And here comes the rain! It's starting to fall on the circuit!",
+   0.8
+  ],
+  [
+   "Spots of rain on the screen now. This could turn everything upside down!",
+   0.7
+  ],
+  [
+   "Umbrellas up in the grandstands! It's raining, and the track is getting slippery!",
+   0.8
+  ],
+  [
+   "It's raining! And nobody here is on wet tyres!",
+   0.9
+  ]
+ ],
+ "rainStop": [
+  [
+   "The rain is easing off. Watch for a dry line starting to appear.",
+   0.5
+  ],
+  [
+   "And the rain has stopped. Now, who dares to push first?",
+   0.6
+  ],
+  [
+   "Umbrellas down. The clouds are holding off, and this track is going to dry.",
+   0.5
+  ]
  ]
 }

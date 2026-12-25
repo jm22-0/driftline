@@ -244,10 +244,16 @@ export class Hud {
    *
    * 显示的是路温不是气温:真实转播里念的也是路温,因为抓地挂在它上面(见 `weather.ts`)。
    */
-  setTrackState(weather: Weather): void {
+  private trackShown = NaN;
+
+  /** 每帧都能调,变了才写。`raining`:这会儿下不下;不给就按湿度猜。 */
+  setTrackState(weather: Weather, raining = rainOf(weather.damp) > 0): void {
+    const state = (Math.round(weather.trackTempC) * 2 + (raining ? 1 : 0)) * 2 + (weather.damp > 0.02 ? 1 : 0);
+    if (state === this.trackShown) return;
+    this.trackShown = state;
     const temp = `TRACK ${Math.round(weather.trackTempC)}°C`;
-    this.trackState.textContent = weather.damp > 0 ? `${temp} · ${rainOf(weather.damp) > 0 ? 'RAIN' : 'DAMP'}` : temp;
-    this.trackState.className = weather.damp > 0 ? 'hud-track-state is-damp' : 'hud-track-state';
+    this.trackState.textContent = raining || weather.damp > 0.02 ? `${temp} · ${raining ? 'RAIN' : 'DAMP'}` : temp;
+    this.trackState.className = raining || weather.damp > 0.02 ? 'hud-track-state is-damp' : 'hud-track-state';
   }
 
   update(frame: HudFrame): void {

@@ -637,6 +637,54 @@
     "Oh, and it was so shiny!",
     0.7
    ]
+  ],
+  "roll": [
+   [
+    "I can't look! Is the driver all right?",
+    0.9
+   ],
+   [
+    "Those cars are built strong. Everything's moving, that's a good sign.",
+    0.5
+   ],
+   [
+    "I saw the sky, the ground, the sky, the ground!",
+    0.9
+   ]
+  ],
+  "rivalRoll": [
+   [
+    "Oh, that made my stomach flip too!",
+    0.9
+   ],
+   [
+    "The gravel caught the wheels, and then it just tripped over.",
+    0.5
+   ]
+  ],
+  "rainStart": [
+   [
+    "Brake early, breathe, and be gentle with it!",
+    0.7
+   ],
+   [
+    "I love a bit of rain! This is where it gets fun!",
+    0.9
+   ],
+   [
+    "Oh, my hair! I mean, oh, the drivers!",
+    0.8
+   ]
+  ],
+  "rainStop": [
+   [
+    "It'll take a good while to dry, though. Stay off those puddles!",
+    0.6
+   ],
+   [
+    "Aw. I was enjoying that!",
+    0.7
+   ]
   ]
  },
  "shouts": [

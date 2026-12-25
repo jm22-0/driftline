@@ -192,6 +192,8 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   const materials = Object.values(byPart);
   addScuffs(paint);
   addScuffs(trim);
+  // 黑车顶用的也是它。
+  addScuffs(housing);
   const glassDamage = addGlassCracks(glass);
 
   addSeams(paint, shape);
@@ -324,8 +326,12 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
         bay.group.visible = bay.front.visible || bay.rear.visible;
         const { glassCrack, glassGone } = DAMAGE_LOOK;
         const crack = (amount: number): number => clamp((amount - glassCrack) / (glassGone - glassCrack), 0, 1);
-        glassDamage.cracks.set(crack(zones.front), crack(zones.rear), crack(zones.left), crack(zones.right));
-        crackPane.visible = Math.max(zones.front, zones.rear, zones.left, zones.right) > glassCrack;
+        // 车顶一塌,四面的玻璃都跟着碎。
+        const top = zones.roof ?? 0;
+        glassDamage.cracks.set(crack(Math.max(zones.front, top)), crack(Math.max(zones.rear, top)), crack(Math.max(zones.left, top)), crack(Math.max(zones.right, top)));
+        // 车顶压下来,人缩在座椅里;不挪头盔会从瘪下去的车顶里戳出来。
+        interior.position.y = 0 - DAMAGE_LOOK.roofDuck * top;
+        crackPane.visible = Math.max(zones.front, zones.rear, zones.left, zones.right, top) > glassCrack;
         glassDamage.at.set(spots.front * 0.4 - 0.15, spots.rear * 0.4 + 0.15);
       }
       bendWheels(bends, wheels.nodes, zones, spots);

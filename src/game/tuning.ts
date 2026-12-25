@@ -407,6 +407,28 @@ export const RAIN = {
   spray: 6,
 } as const;
 
+/** 比赛中途变天(`weather.ts` 的 `WeatherShift`)。时间都是发车之后的秒数。 */
+export const WEATHER_SHIFT = {
+  /** 本来是干的赛道,多大机会半路下起来;本来就下雨的,多大机会半路停、多大机会晚点才下。 */
+  startChance: 0.3,
+  stopChance: 0.35,
+  lateChance: 0.3,
+  /** 在哪一段时间里变:一场三四分钟,前面留出看清起跑的工夫,后面留出感觉得到的工夫。 */
+  window: [40, 110],
+  /** 半路下起来的雨,路面最后有多湿。 */
+  peak: [0.6, 0.85],
+  /** 雨从没有到最大(或者反过来)要多久。 */
+  fade: 26,
+  /** 路面比雨晚多少秒,以及湿透、干透的快慢(时间常数)。干得慢得多。 */
+  lag: 6,
+  wetting: 32,
+  drying: 95,
+  /** 还没下的时候雾淡多少。 */
+  clearer: 0.55,
+  /** 雨小到什么程度雨刮就停。 */
+  wiperFrom: 0.04,
+} as const;
+
 export const RAIN_SOUND = {
   /** 底噪的低通截止(赫兹):车外敞亮,车里发闷。 */
   outside: 7500,
@@ -659,10 +681,13 @@ export const ROLLOVER = {
   loadMax: 60_000,
   /** 砸在地上的损伤按速度的几倍算。 */
   hurt: 3,
+  /** 蹭地磨掉的功里有几成是在毁车身,其余磨在地上。 */
+  grind: 0.25,
   /** 躺着多久(秒)之后扶正;多慢(m/s)算躺住了。 */
   rightAfter: 2.2,
   still: 1.5,
   lying: 0.6,
+  over: 0.3,
 } as const;
 
 export const TRACK = {
@@ -2235,6 +2260,10 @@ export const CONDITION = {
   damageSoftScale: 0.5,
   /** 总损伤里「最重的那个区」占多少,其余给四区平均。 */
   damagePeakWeight: 0.5,
+  /** 翻滚时砸、磨掉多少焦耳算那一区全毁:车顶、侧面;以及同一下算到车头车尾的份额。 */
+  roofEnergy: 48_000,
+  hullEnergy: 110_000,
+  hullEndShare: 0.45,
   /** 驱动力最多掉多少。必须明显小于 1,否则撞烂了爬不回维修站。 */
   damagePowerLoss: 0.6,
   /** 车头损伤(散热器)相对车尾损伤(发动机,记 1)对动力的影响。 */
@@ -3149,6 +3178,13 @@ export const DAMAGE_LOOK = {
   endCrush: 0.35,
   /** 满损伤时车门往里凹(米)。 */
   sideCrush: 0.12,
+  /** 满损伤时车顶往下塌、整个座舱往一边歪(米)。塌多了就压到头盔。 */
+  roofCrush: 0.18,
+  roofLean: 0.09,
+  /** 塌到底时车里的人矮多少(米)。 */
+  roofDuck: 0.13,
+  /** 车顶塌到几成,尾翼就在地上折断了。 */
+  roofWing: 0.35,
   /** 超过它,那一端的灯碎。 */
   lampBreak: 0.45,
   /** 超过它,那一端开始冒烟。 */
@@ -3287,6 +3323,8 @@ export const RACE_CALL = {
   crashSpeed: 7,
   crashFull: 28,
   crashEvery: 6,
+  /** 同一次翻车滚好几圈,只喊一声。 */
+  rollEvery: 12,
   /** `hard` 到这么大才算大事故(解说喊的词不一样,观众惊呼)。 */
   bigCrash: 0.45,
 

@@ -102,7 +102,7 @@ describe('撞击点', () => {
     c.addImpact(4, 1, -0.6);
     expect(Math.abs(c.spots.front - before)).toBeLessThan(0.2);
     c.repair();
-    expect(c.spots).toEqual(zones());
+    expect(c.spots).toEqual({ ...zones(), roof: 0 });
   });
 });
 

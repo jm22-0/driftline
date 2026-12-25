@@ -280,6 +280,8 @@ export class Vehicle {
   private bumpHeard = 0;
   /** 正在翻。 */
   tumbling = false;
+  /** 翻过去了:侧躺着或者底朝天。 */
+  overturned = false;
   /** 车身在地上蹭的速度(m/s),没蹭着是 0。 */
   hullSlide = 0;
   /** 翻着躺住多久了(秒)。 */
@@ -504,6 +506,7 @@ export class Vehicle {
     this.bumpSpeed = 0;
     this.bumpHeard = 0;
     this.tumbling = false;
+    this.overturned = false;
     this.hullSlide = 0;
     this.restTime = 0;
     this.heading = yaw;
@@ -1213,6 +1216,10 @@ export class Vehicle {
       pointVelocity.addScaledVector(normal, down);
       const slide = pointVelocity.length();
       const grip = (lerp(R.friction, R.looseFriction, this.hit.loose) * load * Math.tanh(slide / 0.4)) / Math.max(slide, 1e-3);
+      if (sills) {
+        const work = load * (Math.max(0, down) + grip / Math.max(load, 1) * slide * slide * R.grind) * FIXED_DT;
+        this.condition.crush(work, point.z / 2, point.x / 0.9, point.top);
+      }
       this.physics.addForceAtPoint(
         this.body,
         normal.x * load - pointVelocity.x * grip,
@@ -1237,6 +1244,7 @@ export class Vehicle {
     const struck = this.hull.hit > R.from;
     if (chassisUp.y < R.tipped || (rolling > R.spin && (struck || chassisUp.y < R.leaning))) this.tumbling = true;
     else if (this.grounded && chassisUp.y > R.settled && rolling < R.calm) this.tumbling = false;
+    this.overturned = chassisUp.y < R.over;
     this.restTime = chassisUp.y < R.lying && this.speed < R.still ? this.restTime + dt : 0;
   }
 
@@ -1617,14 +1625,14 @@ function clampRate(now: number, add: number, most: number): number {
  * 车顶比车身窄,所以侧翻时先躺在腰线上,再滚到顶上。
  */
 const HULL_POINTS = [
-  { x: 0.84, y: -0.2, front: 1.9, back: -1.9, sill: true },
-  { x: 0.9, y: 0.3, front: 1.95, back: -2.0, sill: false },
-  { x: 0.56, y: 0.8, front: 0.35, back: -0.95, sill: false },
-].flatMap(({ x, y, front, back, sill }) => [
-  { x, y, z: front, sill },
-  { x: -x, y, z: front, sill },
-  { x, y, z: back, sill },
-  { x: -x, y, z: back, sill },
+  { x: 0.84, y: -0.2, front: 1.9, back: -1.9, sill: true, top: false },
+  { x: 0.9, y: 0.3, front: 1.95, back: -2.0, sill: false, top: false },
+  { x: 0.56, y: 0.8, front: 0.35, back: -0.95, sill: false, top: true },
+].flatMap(({ x, y, front, back, sill, top }) => [
+  { x, y, z: front, sill, top },
+  { x: -x, y, z: front, sill, top },
+  { x, y, z: back, sill, top },
+  { x: -x, y, z: back, sill, top },
 ]);
 
 /** 撞轮胎的动静每一步忘掉一点:约 0.3 秒之后再撞才算新的一下。 */

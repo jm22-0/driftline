@@ -27,11 +27,14 @@ export type Moment =
   /** 暖胎圈开始、安全车出动、安全车这圈回去、恢复比赛。 */
   | { readonly kind: 'formation' | 'safety' | 'safetyIn' | 'restart' }
   /** 冲出赛道、甩尾、油门到底、停在路上、进站、出站、刷新最佳圈、车快散架、快没油。 */
+  | { readonly kind: 'roll' | 'rivalRoll' | 'rainStart' | 'rainStop' }
   | { readonly kind: 'wide' | 'slide' | 'flat' | 'stuck' | 'pitIn' | 'pitOut' | 'best' | 'wreck' | 'fuel' };
 
 export interface MomentCar {
   readonly wallNormalSpeed: number;
   readonly bumpSpeed: number;
+  /** 翻过去了。 */
+  readonly overturned?: boolean;
 }
 
 /** 玩家的车比对手多看几样。 */
@@ -55,6 +58,8 @@ export interface MomentScene {
   readonly showing?: string | null;
   /** 玩家在这一圈里跑到了哪儿,0..1。 */
   readonly lapFraction?: number;
+  /** 雨多大,0 不下。 */
+  readonly raining?: number;
 }
 
 /**
@@ -69,6 +74,7 @@ export class RaceMoments {
   private over = false;
   /** 已经报过的名次;0 是还没开始。 */
   private told = 0;
+  private wet: boolean | null = null;
   private wanted = 0;
   private held = 0;
   private laps = 0;
@@ -109,6 +115,7 @@ export class RaceMoments {
     this.clock += dt;
     const queued = this.follow(scene.safety?.phase ?? 'none');
     this.crashes(player, rivals, dt);
+    this.sky(scene.raining ?? 0);
     this.driving(player, row, queued, dt);
     this.front(scene, dt);
 
@@ -177,6 +184,7 @@ export class RaceMoments {
   jump(): void {
     if (this.due('rewind', true, 0, RACE_CALL.rewindEvery, 0)) this.tell({ kind: 'rewind' });
     this.leader = -1;
+    this.wet = null;
     // 倒回出动之前:那不是恢复比赛。
     this.safety = 'none';
     this.over = false;
@@ -187,6 +195,7 @@ export class RaceMoments {
 
   private reset(): void {
     this.over = false;
+    this.wet = null;
     this.safety = 'none';
     this.told = 0;
     this.wanted = 0;
@@ -245,8 +254,17 @@ export class RaceMoments {
     }
   }
 
+  /** 半路下起来、半路停。开局那一刻是什么样就是什么样,不报。 */
+  private sky(raining: number): void {
+    const wet = this.wet === null ? raining > 0 : raining > (this.wet ? 0.03 : 0.12);
+    if (this.wet !== null && wet !== this.wet) this.tell({ kind: wet ? 'rainStart' : 'rainStop' });
+    this.wet = wet;
+  }
+
   private crashes(player: MomentCar, rivals: readonly MomentCar[], dt: number): void {
     const C = RACE_CALL;
+    if (this.due('roll', player.overturned === true, 0, C.rollEvery, dt)) this.tell({ kind: 'roll' });
+    if (this.due('rivalRoll', rivals.some((car) => car.overturned === true), 0, C.rollEvery, dt)) this.tell({ kind: 'rivalRoll' });
     for (let i = 0; i <= rivals.length; i++) {
       const left = Math.max(0, (this.cooldown[i] ?? 0) - dt);
       this.cooldown[i] = left;
