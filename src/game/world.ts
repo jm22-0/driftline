@@ -449,8 +449,7 @@ export class World {
     this.baseWeather = createWeather(rng.fork(), this.atmosphere.sunElevation);
     this.weather = { ...this.baseWeather };
     this.cars.push(this.vehicle, ...this.rivals);
-    this.changeWeather();
-    for (const car of this.cars) car.setWeather(this.weather);
+    this.dressForWeather();
     if (this.pitLane !== null && track !== null) this.crew = new PitCrew(track, this.pitLane, this.rivals.length);
     this.crafts.push(this.craft, ...this.rivalCrafts);
     for (const craft of this.crafts) {
@@ -666,7 +665,6 @@ export class World {
     this.pit.reset();
     this.crew?.reset();
     this.tyreChoice = null;
-    for (const car of this.cars) car.fitTyre(suitedTyre(this.weather.damp));
     for (const rival of this.rivals) {
       rival.condition.reset();
       rival.tyres.startRace(formation);
@@ -677,6 +675,19 @@ export class World {
     }
     this.standings?.reset([this.vehicle.arc, ...this.rivals.map((r) => r.arc)]);
     this.session?.begin({ skipCountdown: this.skipCountdown, formation });
+    // 排在 `begin()` 后面:湿度按发车后的秒数算,钟还没归零的话读到的是上一场的雨。
+    this.dressForWeather();
+  }
+
+  /** 按发车时的天气换胎。构造途中第一次摆车时天气还没造出来,由构造函数补调。 */
+  private dressForWeather(): void {
+    if (this.cars.length === 0) return;
+    this.changeWeather();
+    for (const car of this.cars) {
+      car.setWeather(this.weather);
+      car.setRoadGrip(1);
+      car.fitTyre(suitedTyre(this.weather.damp));
+    }
   }
 
   /** 正在跑暖胎圈。 */
