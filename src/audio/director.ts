@@ -22,7 +22,7 @@ import { playUiClick } from './ui';
 import { WindNoise } from './wind';
 
 /** 玩家这辆车以外、声音需要知道的东西。`World` 直接满足。 */
-export interface SoundScene extends Pick<MomentScene, 'wetness' | 'dryLine' | 'duel' | 'unlit'> {
+export interface SoundScene extends Pick<MomentScene, 'wetness' | 'dryLine' | 'duel' | 'duelBraking' | 'unlit'> {
   readonly rivals: readonly (RivalCar & MomentCar)[];
   readonly rivalControls: readonly Pedals[];
   /** 0 号是玩家。 */

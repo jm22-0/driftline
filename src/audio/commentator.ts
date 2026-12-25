@@ -62,12 +62,16 @@ const SHOUT: Partial<Record<LineGroup, 'shouts' | 'cheers'>> = {
 interface Turn {
   readonly who: Speaker;
   readonly name: string;
+  /** 不是接着前面那句说的:前面那句没有录音,这句也照说。 */
+  readonly alone?: true;
 }
 
 interface Call {
   readonly group: LineGroup;
   /** 越大越急。比正在说的急得多,就打断它。 */
   readonly urgency: number;
+  /** 排队排过这么多秒就不说了,不给就按急的程度查 `stale`。带着它的是锦上添花的小事,不许挤掉一样急的正事。 */
+  readonly keep?: number;
 }
 
 /** 这件事该说哪一组、有多急。`lineup`:几号对手由谁开,录音是按人录的。 */
@@ -108,28 +112,35 @@ export function callFor(moment: Moment, lineup: readonly number[] = FIRST_LINEUP
     case 'rivalRoll':
     case 'rainStart':
     case 'rainStop':
+      return { group: moment.kind, urgency: 2 };
     case 'wetTyres':
     case 'dryTyres':
+      return { group: moment.kind, urgency: 2, keep: RACE_CALL.keep.tyres };
     case 'insidePass':
     case 'defendInside':
     case 'aquaplane':
+      return { group: moment.kind, urgency: 2, keep: RACE_CALL.keep.flash };
+    // 这两件是上一句的下文(插进去了 → 没成,翻了 → 还在滑),来的时候上一句多半正说着,得等得到它说完。
+    // 没成要和插进去一样急:不然挤不掉还排着队的「漂亮,插进去了」。
+    case 'failedPass':
     case 'roofRun':
-      return { group: moment.kind, urgency: 2 };
+      return { group: moment.kind, urgency: 2, keep: RACE_CALL.keep.minor };
     case 'flat':
     case 'stuck':
     case 'wreck':
     case 'fuel':
+      return { group: moment.kind, urgency: 1 };
     case 'rivalPit':
     case 'playerPit':
-    case 'wrongTyres':
-    case 'failedPass':
     case 'unforced':
+    case 'darkSection':
+      return { group: moment.kind, urgency: 1, keep: RACE_CALL.keep.minor };
+    case 'wrongTyres':
     case 'coldTyres':
     case 'overheat':
     case 'dryLine':
     case 'damagePull':
-    case 'darkSection':
-      return { group: moment.kind, urgency: 1 };
+      return { group: moment.kind, urgency: 1, keep: RACE_CALL.keep.lasting };
     case 'finish':
       return { group: moment.position <= 3 ? (`finish${moment.position}` as LineGroup) : 'finish', urgency: 4 };
   }
@@ -160,6 +171,9 @@ export class Commentator {
   private left = 0;
   /** 说完之后还要停多久。 */
   private rest = 0;
+  /** 最近说话占了几成时间;说得太满要多歇一会儿,还要歇多久。 */
+  private airtime = 0;
+  private recovery = 0;
   private waiting: Call | null = null;
   private age = 0;
   private silence = 0;
@@ -169,10 +183,14 @@ export class Commentator {
   private script: Turn[] = [];
   /** 排着的是聊天,不是接话。 */
   private chatting = false;
+  /** 搭档已经叫过了,排在最前面的那件事还没报。 */
+  private owed = false;
   /** 被打断的聊天还剩哪几句,放了多久。 */
   private parked: Turn[] = [];
   private parkedAge = 0;
   private saying: Turn | null = null;
+  /** 正在说的这句的录音名。每一步都要问它缺不缺,现拼一次就是一份垃圾。 */
+  private clipName = '';
   /** 已经叫人备好的下一句。 */
   private primed: Turn | null = null;
   private patience: number;
@@ -211,11 +229,11 @@ export class Commentator {
     const place = `w${this.place}`;
     this.script.push({ who: 'lead', name: `${place in banter.hello ? place : 'w'}-0` });
     const hello = this.night ? 'helloNight' : 'helloDay';
-    this.script.push({ who: 'partner', name: this.clip(hello, banter[hello].length) });
+    this.script.push({ who: 'partner', name: this.clip(hello, banter[hello].length), alone: true });
     this.opening.push('open', `t${this.place}`);
     // 镜头这时候正沿着发车格走。
     const pole = this.lineup[0];
-    if (pole !== undefined) this.script.push({ who: 'lead', name: `pole${pole}-0` });
+    if (pole !== undefined) this.script.push({ who: 'lead', name: `pole${pole}-0`, alone: true });
     this.script.push({ who: 'partner', name: this.clip('gridRe', banter.gridRe.length) });
   }
 
@@ -225,8 +243,8 @@ export class Commentator {
     this.parked = [];
     this.chatting = false;
     // 冲线那几句还没说完就排在后面。
-    this.script.push({ who: 'lead', name: this.clip('podium', LINE_COUNTS.podium) });
-    this.script.push({ who: 'lead', name: winner < 0 ? this.clip('winnerYou', LINE_COUNTS.winnerYou) : `winner${this.lineup[winner] ?? winner}-0` });
+    this.script.push({ who: 'lead', name: this.clip('podium', LINE_COUNTS.podium), alone: true });
+    this.script.push({ who: 'lead', name: winner < 0 ? this.clip('winnerYou', LINE_COUNTS.winnerYou) : `winner${this.lineup[winner] ?? winner}-0`, alone: true });
     if (this.partner !== null) this.script.push({ who: 'partner', name: this.clip('podiumRe', banter.podiumRe.length) });
   }
 
@@ -253,11 +271,31 @@ export class Commentator {
     const call = callFor(moment, this.lineup);
     // 整组都没录音的事不能占排队的位子,否则会挤掉说得出来的。
     if (call === null || this.mute(call.group)) return;
-    if (!this.speaking && (this.script.length === 0 || call.urgency >= RACE_CALL.cutIn)) this.speak(call);
-    else if (this.waiting === null || call.urgency >= this.waiting.urgency) {
+    const breathing = (this.rest > 0 || this.recovery > 0) && call.urgency < RACE_CALL.urgent;
+    if (!this.speaking && !breathing && (this.script.length === 0 || this.cuts(call))) this.speak(call);
+    else if (this.outranks(call)) {
       this.waiting = call;
       this.age = 0;
     }
+  }
+
+  /** 新来的这件能不能顶掉正排着的那件。一样急的以新的为准,但锦上添花的顶不掉正事。 */
+  private outranks(call: Call): boolean {
+    const held = this.waiting;
+    if (held === null || this.expired(held) || call.urgency > held.urgency) return true;
+    return call.urgency === held.urgency && (call.keep === undefined || held.keep !== undefined);
+  }
+
+  private expired(held: Call): boolean {
+    return this.age > (held.keep ?? RACE_CALL.stale[held.urgency] ?? 0);
+  }
+
+  /** 这件事能不能插到排着要说的话前面。 */
+  private cuts(call: Call): boolean {
+    // 搭档叫过「哎呀」了,是什么事得先报出来。
+    if (this.owed) return false;
+    // 聊天只剩最后一句,多半是答话:插进去的话,那个问题就没人答了。
+    return call.urgency >= (this.chatting && this.script.length === 1 ? RACE_CALL.urgent : RACE_CALL.cutIn);
   }
 
   update(position: number, running: boolean, dt: number): void {
@@ -270,27 +308,35 @@ export class Commentator {
       this.primed = coming;
       this.mouthOf(coming.who).prepare?.(`voice/${coming.name}`);
     }
-    // 发声时还不知道缺不缺,下完才知道:字幕跟着撤。
-    if (this.saying !== null && this.lacks(this.saying)) this.caption = null;
-    if (this.speaking) return;
+    // 发声时还不知道缺不缺,下完才知道:字幕跟着撤,接它的话也撤。
+    if (this.saying !== null && this.mouthOf(this.saying.who).lacks?.(this.clipName) === true) {
+      this.caption = null;
+      this.dropReplies();
+    }
+    const { speaking } = this;
+    this.airtime += (((speaking ? 1 : 0) - this.airtime) * dt) / RACE_CALL.airWindow;
+    if (speaking) return;
+    if (this.saying !== null && this.script.length === 0 && this.airtime > RACE_CALL.crowded.pause) this.recovery = RACE_CALL.recover;
     this.caption = null;
     this.saying = null;
     this.rest -= dt;
+    this.recovery -= dt;
     if (this.rest > 0) return;
-    if (this.waiting !== null && (this.script.length === 0 || this.waiting.urgency >= RACE_CALL.cutIn)) {
+    if (this.waiting !== null && (this.script.length === 0 || this.cuts(this.waiting)) && (this.recovery <= 0 || this.waiting.urgency >= RACE_CALL.urgent)) {
       const call = this.waiting;
       this.waiting = null;
-      if (this.age <= (RACE_CALL.stale[call.urgency] ?? 0)) this.speak(call);
+      if (!this.expired(call)) this.speak(call);
       if (this.saying !== null) return;
     }
     const next = this.script.shift();
     if (next !== undefined) {
       this.utter(next);
+      if (this.saying === null) this.dropReplies();
       return;
     }
     if (!running || this.over) return;
     this.silence += dt;
-    if (this.silence < this.patience) return;
+    if (this.silence < this.patience || (this.airtime > RACE_CALL.crowded.chat && this.silence < RACE_CALL.chatAfter[1])) return;
     if (this.partner !== null && (this.parked.length > 0 || this.opening.length > 0 || this.queue !== '' || this.rng.next() < RACE_CALL.chat)) this.chat();
     else this.speak({ group: this.small(), urgency: 0 });
   }
@@ -302,8 +348,11 @@ export class Commentator {
     this.script = [];
     this.parked = [];
     this.chatting = false;
+    this.owed = false;
     this.left = 0;
     this.rest = 0;
+    this.airtime = 0;
+    this.recovery = 0;
     this.waiting = null;
     this.silence = 0;
     this.saying = null;
@@ -318,7 +367,7 @@ export class Commentator {
   /** 只在没人说话的时候调。 */
   private speak(call: Call): void {
     const { group } = call;
-    const report: Turn = { who: 'lead', name: this.clip(group, LINE_COUNTS[group]) };
+    const report: Turn = { who: 'lead', name: this.clip(group, LINE_COUNTS[group]), alone: true };
     // 缺这一句就整件事不说:不换别的句子,也不留下没头没脑的叫声和接话。
     if (this.lacks(report)) return;
     if (this.chatting && this.script.length > 0) {
@@ -333,8 +382,9 @@ export class Commentator {
       this.utter({ who: 'partner', name: this.clip(shout, banter[shout].length) });
       this.rest = 0;
       this.script.push(report);
+      this.owed = true;
     } else this.utter(report);
-    if (this.partner === null) return;
+    if (this.partner === null || this.airtime > RACE_CALL.crowded.reply) return;
     const replies = REPLIES[group]?.length ?? 0;
     if (replies === 0 || this.rng.next() >= C.reply) return;
     this.script.push({ who: 'partner', name: this.clip(`re-${group}`, replies) });
@@ -392,19 +442,26 @@ export class Commentator {
     return true;
   }
 
+  /** 刚才那句没有录音:接它的话不能单独冒出来,撤到下一句自己立得住的为止。 */
+  private dropReplies(): void {
+    while (this.script.length > 0 && this.script[0]?.alone !== true) this.script.shift();
+  }
+
   private mouthOf(who: Speaker): Mouth {
     return who === 'partner' && this.partner !== null ? this.partner : this.mouth;
   }
 
   private utter(turn: Turn): void {
+    this.owed = false;
     if (this.lacks(turn)) return;
     const { who, name } = turn;
     const mouth = this.mouthOf(who);
+    this.clipName = `voice/${name}`;
     this.silence = 0;
     const [from, to] = RACE_CALL.chatAfter;
     this.patience = this.partner === null ? RACE_CALL.idleAfter : from + (to - from) * this.rng.next();
     this.saying = turn;
-    this.left = mouth.say(`voice/${name}`);
+    this.left = mouth.say(this.clipName);
     const [beat, pause] = RACE_CALL.beat;
     this.rest = this.script.length > 0 ? beat + (pause - beat) * this.rng.next() : RACE_CALL.breath;
     const text = TEXT.get(name);
