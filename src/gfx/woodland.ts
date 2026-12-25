@@ -329,7 +329,7 @@ function layDeadwood(course: Course, models: readonly Log[], wood: readonly Dead
   return group;
 }
 
-/** 林地规划要的东西,`createLandscape()` 造树时留下。 */
+/** 林地规划要的东西,`landscapeSteps()` 造树时留下。 */
 export interface WoodlandSite {
   course: Course;
   theme: string;

@@ -11,6 +11,7 @@ import {
 } from 'three';
 import type { Course } from '../game/course';
 import type { Rng } from '../core/rng';
+import { finish, type Steps } from '../core/steps';
 import type { Palette } from './palette';
 import { type PitLane, pitRowIndex, pitWallAtRow, rowWithin } from '../game/pitLane';
 import { createSurfaceTextures } from './textures';
@@ -22,7 +23,7 @@ import { gridPlacement } from '../game/startGrid';
 import { createBrakeBoards } from './brakeBoards';
 import { createTrackLettering } from './trackLettering';
 import { createStartFacilities } from './startFacilities';
-import { createLandscape } from './landscape';
+import { landscapeSteps } from './landscape';
 import { createSurroundings, planSurroundings } from './surroundings';
 import { createTrackside } from './trackside';
 import { createTireWalls } from './tireWalls';
@@ -133,20 +134,33 @@ export function createTrackMesh(
   palette: Palette,
   pit: PitLane | null = null,
 ): Group {
+  return finish(trackMeshSteps(course, rng, palette, pit));
+}
+
+/** 和 `createTrackMesh()` 造的一样,一步一停。 */
+export function* trackMeshSteps(course: Course, rng: Rng, palette: Palette, pit: PitLane | null): Steps<Group> {
   const group = new Group();
   group.name = 'track';
   group.add(createRibbon(course, rng, palette, pit));
+  yield;
   if (pit !== null) {
     group.add(createPitSurface(course, rng, palette, pit));
+    yield;
   }
   group.add(createGuardrails(course, rng, palette, pit));
+  yield;
   // 不消耗随机数:放在最后也不影响前面几样拿到的随机序列。
   group.add(createBrakeBoards(course, pit));
+  yield;
   group.add(createStartFacilities(course, palette, pit));
+  yield;
   group.add(createTrackLettering(course, 'DRIFTLINE'));
   group.add(createTrackside(course, palette, pit));
+  yield;
   group.add(createSurroundings(course, pit));
-  group.add(createLandscape(course, palette, pit, planSurroundings(course, pit)));
+  yield;
+  group.add(yield* landscapeSteps(course, palette, pit, planSurroundings(course, pit)));
+  yield;
   const tireWalls = createTireWalls(course);
   if (tireWalls !== null) {
     group.add(tireWalls);

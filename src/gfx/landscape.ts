@@ -21,6 +21,7 @@ import {
   UnsignedByteType,
   Vector3,
 } from 'three';
+import type { Steps } from '../core/steps';
 import type { Course } from '../game/course';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
 import type { Palette } from './palette';
@@ -774,23 +775,27 @@ export function standZones(course: Course, pit: PitLane | null): { x: number; z:
   return zones;
 }
 
-export function createLandscape(
+export function* landscapeSteps(
   course: Course,
   palette: Palette,
   pit: PitLane | null,
   buildings: SurroundingsPlan,
-): Group {
+): Steps<Group> {
   const group = new Group();
   group.name = 'landscape';
   const crowd = planCrowd(course, pit, buildings);
   // 给声音用(`findCrowdSources`),省得再规划一遍。
   group.userData['crowdSources'] = crowdSources(course, pit, crowd);
   const built = [...crowd.zones, ...standZones(course, pit)];
+  yield;
   const trees = createTrees(course, palette, buildings, built);
   group.userData['woodland'] = trees.userData['woodland'];
   group.add(trees);
+  yield;
   group.add(createFences(course, pit));
+  yield;
   group.add(createCrowd(course, crowd));
+  yield;
   group.add(createGrass(course, palette.themeName, pit, crowd.zones));
   // 造的时候还不知道是不是真显卡,留给 `thickenGrass()`。
   group.userData['turf'] = (shade?: (x: number, z: number) => number): Group => createTurf(course, palette.themeName, built, shade);

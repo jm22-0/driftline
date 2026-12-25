@@ -40,6 +40,7 @@ import { RewindOverlay } from './game/rewindOverlay';
 import { loadNumber, loadSwitch, saveNumber, saveSwitch } from './core/preferences';
 import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
+import type { Steps } from './core/steps';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getCuratedTrack } from './game/curatedTracks';
 import { AUDIO, CAR, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SKY, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
@@ -67,9 +68,9 @@ import { Menu } from './game/menu';
 import { PhotoView } from './game/photoView';
 import { ReplayView } from './game/replayView';
 import { initPhysics, isPhysicsReady } from './game/physics';
-import { Stage } from './game/stage';
+import { type Stage, stageSteps } from './game/stage';
 import { warmUp } from './gfx/warmUp';
-import { ALL_STYLES } from './gfx/carStyles';
+import { ALL_STYLES, rivalStyle } from './gfx/carStyles';
 import { preheatCars } from './gfx/craft';
 import { startStagePreview } from './gfx/stagePreview';
 import { dissolve, flyIn, placement } from './start/flyIn';
@@ -296,16 +297,20 @@ function pickShift(natural: number): WeatherShift | null {
 }
 
 /** 赛道、地形、天空:不需要物理引擎的那一半。 */
-async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean): Promise<{ stage: Stage; post: Postprocess }> {
+async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean, alive: () => boolean = () => true): Promise<{ stage: Stage; post: Postprocess } | null> {
   const natural = forecastDamp(seed);
   const shift = rainParam !== null ? null : pickShift(natural);
   const rain = rainParam === null ? rainOf(shift?.peak ?? natural) : clamp(Number(rainParam) || 0, 0, 1);
   const [skyPhoto] = await loadAssets();
   const clouds = rain > 0 && !night ? await loadSkyPhoto(import.meta.env.BASE_URL, 'overcast_soil_puresky') : null;
-  const stage = new Stage(rng, courseKind, night, rain, shift);
+  // 半路没人要了就丢下:还没画过,显存里什么都没有,不用收拾。
+  const stage = await inTurns(stageSteps(rng, courseKind, night, rain, shift), alive);
+  if (stage === null) return null;
   stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer));
   if (woodsParam === '1' || (woodsParam !== '0' && wantsRichShadows(renderer))) {
+    await breathe();
     thickenGrass(stage.scene);
+    await breathe();
     await growWoodland(stage.scene, import.meta.env.BASE_URL);
   }
   if (crowdParam === '1' || (crowdParam !== '0' && wantsRichShadows(renderer))) fillStands(stage.scene, stage.course);
@@ -343,7 +348,9 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
   if (testMode) await physicsReady;
   const renderer = createRenderer(container);
   const rng = new Rng(seed);
-  const { stage, post } = await buildStage(renderer, seed, rng, nightParam);
+  const built = await buildStage(renderer, seed, rng, nightParam);
+  if (built === null) return;
+  const { stage, post } = built;
 
   // 标记打在第一帧**之前**,和 `data-booted` 同一口径:不含着色器编译和
   // 第一次渲染(SwiftShader 上那一步就要一秒多,见下面 `data-booted` 的注释)。
@@ -400,13 +407,19 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     }
     renderer ??= createRenderer(container);
     const rng = new Rng(seed);
-    const { stage, post } = await buildStage(renderer, seed, rng, night);
+    const built = await buildStage(renderer, seed, rng, night, alive);
+    if (built === null) return null;
+    const { stage, post } = built;
     const discard = (): null => {
       release({ post, stage });
       return null;
     };
     await breathe();
     if (!alive()) return discard();
+    // 车库里没来得及做好的车型先一步一步做完,不然全压在 `new World()` 那一下里。
+    const own = ALL_STYLES[car.car];
+    const grid = [own, ...FIRST_LINEUP.map((_, i) => rivalStyle(i, own))];
+    if ((await inTurns(preheatCars(grid), alive)) === null) return discard();
     const world = new World(rng, courseKind, { car, lineup: drawLineup(new Rng(Date.now())), skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar }, stage);
     await breathe();
     if (!alive()) return discard();
@@ -514,6 +527,22 @@ async function preheat(busy: () => boolean): Promise<void> {
 /** 让浏览器喘口气:处理积压的点击、画一帧。 */
 function breathe(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** 连着干多久(毫秒)就让一让。几步小活连着做,不必每步都停。 */
+const TURN_MS = 50;
+
+/** 一步一停地走完;半路 `alive` 说没人要了就丢下,返回 null。 */
+async function inTurns<T>(steps: Steps<T>, alive: () => boolean): Promise<T | null> {
+  let since = performance.now();
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+    if (performance.now() - since < TURN_MS) continue;
+    await breathe();
+    if (!alive()) return null;
+    since = performance.now();
+  }
 }
 
 /** 换赛道时把上一份的显存还回去。共用的贴图被释放也没关系,下次用到 three 会重新上传。 */

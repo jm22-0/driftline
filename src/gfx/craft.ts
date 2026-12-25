@@ -36,6 +36,7 @@ import { addAero } from './carAero';
 import { addLivery, type Livery } from './carLivery';
 import { type CarStyle, PLAYER_STYLE } from './carStyles';
 import { Rng } from '../core/rng';
+import type { Steps } from '../core/steps';
 import type { DamageZones } from '../game/condition';
 import { clamp } from '../core/mathx';
 import { type CarPart, carveParts, hang, splitBumper, strain } from './carParts';
@@ -429,17 +430,22 @@ function splitShell(style: CarStyle, shell: BufferGeometry): [BufferGeometry, Bu
  * 把这些车型要按型号存的网格先做好,一步一步来:每次 `next()` 只做一小块,之间留给界面画一帧。
  * 八台车一口气造完要占住主线程好几秒(慢机器上),点了赛道就卡在那儿。
  */
-export function* preheatCars(styles: Iterable<CarStyle>): Generator<void, void, void> {
+export function* preheatCars(styles: Iterable<CarStyle>): Steps<void> {
   for (const style of styles) {
+    if (preheated.has(style)) continue;
     shells(new BodyShape(style)).forEach((copy) => copy.dispose());
     yield;
     shellsOf(style);
     yield;
     const palette = createPalette(new Rng(1));
     createCraft(new Rng(1), palette, style).dispose();
+    preheated.add(style);
     yield;
   }
 }
+
+/** 已经做好的车型:车库里在后台做了一部分,造赛道时接着做剩下的,不用从头来。 */
+const preheated = new Set<CarStyle>();
 
 const NO_SPOTS: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
 
