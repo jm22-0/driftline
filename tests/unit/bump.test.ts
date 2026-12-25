@@ -73,7 +73,8 @@ describe('只有一辆车', () => {
         }
         const { x, z } = car.velocity;
         car.update(input, FIXED_DT);
-        bumps += car.bumpSpeed > 0 ? 1 : 0;
+        // 真翻了,车壳砸在地上报撞击是对的;这里守的是四轮着地时不误报。
+        bumps += car.bumpSpeed > 0 && !car.tumbling ? 1 : 0;
 
         if (car.wallNormalSpeed > 0) {
           concrete += car.wallSoft ? 0 : 1;

@@ -32,13 +32,13 @@ export interface LapRecord {
  * 赛道生成改过几版。同一个编号换了形状之后,旧圈速是在另一条赛道上跑的:留着的话
  * 最佳成绩永远破不了,新圈也就存不下来。**改了会让同 seed 赛道变样的东西,就把它加一。**
  */
-export const TRACK_REVISION = 2;
+export const TRACK_REVISION = 3;
 
 /**
  * 车辆物理改过几版。幽灵只存输入、靠重算还原,物理一变,旧输入跑出来就是另一条线,
  * 多半一头撞墙。**改了会影响行驶结果的物理或数值,就把它加一。**
  */
-export const GHOST_PHYSICS_REVISION = 7;
+export const GHOST_PHYSICS_REVISION = 8;
 
 /**
  * `InputRecorder.toRecording()` 的输出(`Int8Array`)编码成 base64 字符串。

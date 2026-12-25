@@ -715,26 +715,29 @@ export const TRACK = {
    * 主直道(米):起跑线、维修道、看台都在上面。下限由维修道定 —— 它要起跑线前
    * 220 米、后 170 米,两头还得留给倒圆角。
    */
-  mainStraightMin: 540,
-  mainStraightMax: 760,
+  mainStraightMin: 640,
+  mainStraightMax: 900,
   /** 主直道离原点多远(米)。 */
-  mainStraightDepthMin: 260,
-  mainStraightDepthMax: 400,
+  mainStraightDepthMin: 380,
+  mainStraightDepthMax: 520,
   /** 起跑线在主直道的几成处。 */
   startAlongStraight: 0.57,
 
   /** 主直道以外的顶点数。 */
   minControlPoints: 7,
-  maxControlPoints: 9,
+  maxControlPoints: 10,
   /** 顶点到原点的距离范围(米)。 */
-  minRadius: 190,
-  maxRadius: 610,
+  minRadius: 380,
+  maxRadius: 1080,
   /** 顶点角度相对均分位置的最大抖动(占一格的比例)。 */
-  angleJitter: 0.22,
-  /** 远近摆动至少用掉几成幅度。小了弯都变缓。 */
-  radiusSwingMin: 0.3,
+  angleJitter: 0.34,
+  /**
+   * 远近摆动至少用掉几成幅度。原来是 0.3,配上 0.78 的换边概率,放大到五公里以后每条都像
+   * 一颗星星;真实赛道有连着几个同向的弯。
+   */
+  radiusSwingMin: 0.1,
   /** 下一个顶点换到另一侧(远 ↔ 近)的概率。 */
-  radiusAlternate: 0.78,
+  radiusAlternate: 0.55,
 
   /**
    * 弯心半径 = scale / 转角^power,夹在上下限之间。90 度弯基准约 35 米(平地上
@@ -743,15 +746,15 @@ export const TRACK = {
   cornerRadiusScale: 60,
   cornerRadiusPower: 1.2,
   /** 每个弯自己的半径放大倍数,1 到它之间,偏向小的一头。 */
-  cornerRadiusVariety: 2.8,
+  cornerRadiusVariety: 3.4,
   cornerRadiusMin: 30,
   cornerRadiusMax: 240,
   /** 一个弯的切线段最多占边长的几成。0.5 就没有直道了。 */
   cornerEdgeShare: 0.4,
 
   /** 减速弯:只插在比这更长的直道上(米),横错多少、前后多长。 */
-  chicaneMinStraight: 320,
-  chicaneChance: 0.65,
+  chicaneMinStraight: 480,
+  chicaneChance: 0.5,
   chicaneLength: 52,
   chicaneShift: 30,
 
@@ -760,14 +763,17 @@ export const TRACK = {
   transitionPasses: 6,
 
   /** 起伏的各次谐波幅度(米)。 */
-  reliefAmplitudes: [6, 5, 3.5, 2],
+  reliefAmplitudes: [9, 7.5, 5, 3],
   /** 离主直道多近完全平、多远起伏完整(米)。 */
   reliefFlatNear: 50,
   reliefFlatFar: 330,
 
-  /** 一圈长度范围(米)。 */
-  minLength: 2800,
-  maxLength: 4600,
+  /**
+   * 一圈长度范围(米)。原来是 2800~4600,五条精选平均 3.15 公里,人类觉得短;国际赛车场大多在
+   * 4.5~6 公里。精选的五条另外挑 4.5~5.5 公里的。
+   */
+  minLength: 4300,
+  maxLength: 5900,
   /** 弧长隔开这么远(米)的两段赛道,中心线至少离这么远(米)。两边护墙加场边设施要 40 米上下。 */
   separationArc: 170,
   minSeparation: 72,

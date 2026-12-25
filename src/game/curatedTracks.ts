@@ -12,17 +12,19 @@
  * GP 赛道(4.574 km)的圈速 2:01.9(sport auto 2019 年 4 月的对比测试,经 fastestlaps.com
  * 转录),即 26.65 秒/公里。
  *
- * **五条加起来**等于这个配速 × 总长(15.765 公里);每条各分多少按实测:同一个水平的 AI(难度 1.1)
- * 带着各场自己的天气跑飞驰圈,用时 × 1.051。只按长度分的话弯多的、湿的赛道达不到,直道多的随便破。
+ * **五条加起来**等于这个配速 × 总长(25.689 公里);每条各分多少按实测:同一个水平的 AI(难度 1.1)
+ * 带着各场自己的天气跑飞驰圈,用时 × 1.282。只按长度分的话弯多的、湿的赛道达不到,直道多的随便破。
  * 2026-12 之前的数是按另一条赛道的长度算的(少走了一次 `fork()`),Aso 差了 8 秒。
  *
  * 原来用的是同一台车在纽北的 23.19 秒/公里。纽北是二十公里的高速弯,而赛道生成器重做之后
  * 有了发卡弯和减速弯(第一百一十六节),形状接近霍根海姆这种专用赛车场,纽北配速有几条
  * 根本跑不出来。
  *
+ * 2026-12 赛道从三公里出头加长到五公里左右(人类要求,真实国际赛车场大多 4.5~6 公里),直道占比高了,
+ * AI 比配速快得更多,系数从 1.051 涨到这么大。
+ *
  * **这不是精确预测**:这台车的加速和尾速都比真 A110 强(原因见 `CAR.driveTorque`),赛道
- * 也不是霍根海姆的复刻。量过的落点:最快的对手比目标快一成左右,一个反应慢 0.1 秒、
- * 只会全开全关的模拟键盘手在目标的 −9% ~ +8% 之间。是否合理仍要人类试玩后定。
+ * 也不是霍根海姆的复刻。是否合理仍要人类试玩后定。
  */
 
 export interface CuratedTrack {
@@ -46,11 +48,11 @@ export interface CuratedTrack {
 }
 
 export const CURATED_TRACKS: readonly CuratedTrack[] = [
-  { seed: 110, name: 'Hohenwald Ring', place: 'Black Forest', country: 'Germany', flag: 'de', terrain: 'Highland', theme: '高原岩地', targetLapTime: 85.62 },
-  { seed: 107, name: 'Glen Cairn', place: 'Cairngorms', country: 'Scotland', flag: 'sct', terrain: 'Highland', theme: '高原岩地', targetLapTime: 86.04 },
-  { seed: 135, name: 'Atlas Circuit', place: 'High Atlas', country: 'Morocco', flag: 'ma', terrain: 'Desert', theme: '荒漠', targetLapTime: 83.97 },
-  { seed: 325, name: 'Mojave Speedway', place: 'Mojave Desert', country: 'United States', flag: 'us', terrain: 'Desert', theme: '荒漠', targetLapTime: 82.64 },
-  { seed: 154, name: 'Aso Caldera', place: 'Kyushu', country: 'Japan', flag: 'jp', terrain: 'Volcano', theme: '火山', targetLapTime: 81.87 },
+  { seed: 110, name: 'Hohenwald Ring', place: 'Black Forest', country: 'Germany', flag: 'de', terrain: 'Highland', theme: '高原岩地', targetLapTime: 160.79 },
+  { seed: 107, name: 'Glen Cairn', place: 'Cairngorms', country: 'Scotland', flag: 'sct', terrain: 'Highland', theme: '高原岩地', targetLapTime: 155.53 },
+  { seed: 135, name: 'Atlas Circuit', place: 'High Atlas', country: 'Morocco', flag: 'ma', terrain: 'Desert', theme: '荒漠', targetLapTime: 144.57 },
+  { seed: 325, name: 'Mojave Speedway', place: 'Mojave Desert', country: 'United States', flag: 'us', terrain: 'Desert', theme: '荒漠', targetLapTime: 114.52 },
+  { seed: 154, name: 'Aso Caldera', place: 'Kyushu', country: 'Japan', flag: 'jp', terrain: 'Volcano', theme: '火山', targetLapTime: 109.20 },
 ];
 
 export function getCuratedTrack(seed: number): CuratedTrack | null {
