@@ -95,29 +95,46 @@ function floraFor(theme: string): Flora {
 class TrackDistance {
   static readonly CELL = 10;
   static readonly REACH = 90;
-  private readonly cells = new Map<number, number>();
+  private readonly cells: Float64Array;
+  private readonly x0: number;
+  private readonly z0: number;
+  private readonly cols: number;
+  private readonly rows: number;
   constructor(course: Course) {
     const { CELL, REACH } = TrackDistance;
+    const { samples } = course.layout;
     const span = Math.ceil(REACH / CELL);
-    for (const p of course.layout.samples) {
+    let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const p of samples) {
+      x0 = Math.min(x0, Math.floor(p.x / CELL));
+      x1 = Math.max(x1, Math.floor(p.x / CELL));
+      z0 = Math.min(z0, Math.floor(p.z / CELL));
+      z1 = Math.max(z1, Math.floor(p.z / CELL));
+    }
+    this.x0 = x0 - span;
+    this.z0 = z0 - span;
+    this.cols = x1 - x0 + span * 2 + 1;
+    this.rows = z1 - z0 + span * 2 + 1;
+    const cells = new Float64Array(this.cols * this.rows).fill(Infinity);
+    this.cells = cells;
+    for (const p of samples) {
       const cx = Math.floor(p.x / CELL);
       const cz = Math.floor(p.z / CELL);
       for (let i = cx - span; i <= cx + span; i++) {
         for (let k = cz - span; k <= cz + span; k++) {
           const d = Math.hypot((i + 0.5) * CELL - p.x, (k + 0.5) * CELL - p.z);
           if (d > REACH) continue;
-          const key = TrackDistance.key(i, k);
-          if (d < (this.cells.get(key) ?? Infinity)) this.cells.set(key, d);
+          const cell = (i - this.x0) * this.rows + k - this.z0;
+          if (d < (cells[cell] as number)) cells[cell] = d;
         }
       }
     }
   }
-  private static key(i: number, k: number): number {
-    return (i + 4096) * 8192 + k + 4096;
-  }
   /** 超过 `REACH` 就是 Infinity。 */
   at(x: number, z: number): number {
-    return this.cells.get(TrackDistance.key(Math.floor(x / TrackDistance.CELL), Math.floor(z / TrackDistance.CELL))) ?? Infinity;
+    const i = Math.floor(x / TrackDistance.CELL) - this.x0;
+    const k = Math.floor(z / TrackDistance.CELL) - this.z0;
+    return i < 0 || k < 0 || i >= this.cols || k >= this.rows ? Infinity : (this.cells[i * this.rows + k] as number);
   }
 }
 
@@ -180,15 +197,20 @@ export function planTrees(
       const z = (gz + plantHash(gx, gz, 2)) * TREE_STEP;
       const d = track.at(x, z);
       const inBelt = d < wall + BELT_WIDTH;
+      const roll = plantHash(gx, gz, 4);
       let keep: number;
       if (inBelt) {
         keep = groveNoise(x + 911, z - 377, 38) < 0.24 ? 0.12 : flora.belt;
       } else {
+        if (roll > 0.75) continue;
         // 林子:大尺度噪声决定这片有没有林子,小尺度决定林子边缘的参差。
-        const grove = groveNoise(x, z, 90) * 0.75 + groveNoise(x, z, 23) * 0.25;
+        // 小尺度最多再添四分之一:添满了也不长树的地方占大半,不用再算它。
+        const broad = groveNoise(x, z, 90) * 0.75;
+        if (roll > (broad + 0.25 + 1e-9 - flora.grove) * 3.2) continue;
+        const grove = broad + groveNoise(x, z, 23) * 0.25;
         keep = Math.min(0.75, (grove - flora.grove) * 3.2);
       }
-      if (plantHash(gx, gz, 4) > keep) continue;
+      if (roll > keep) continue;
       const scale = flora.scale * (0.7 + 0.6 * plantHash(gx, gz, 5));
       const crown = CROWN_RADIUS * scale;
       // 量的是到路面(含维修道)外缘的距离:维修道比中心线远得多,树冠会伸到上面去。

@@ -304,8 +304,11 @@ export function hoardingPixels(): Uint8Array {
       for (let k = 0; k < 3; k++) {
         const half = 8 - k * 2.2;
         const cx = w / 2 + dir * (tw / 2 + 60 + k * 30);
-        canvas.fill(panel.ink, (x, y) =>
-          Math.min(half - Math.abs(x - cx - (y - h / 2) * 0.45), size / 2 - Math.abs(y - h / 2)) + 0.5,
+        const lean = half + size / 4 + 2;
+        canvas.fill(
+          panel.ink,
+          (x, y) => Math.min(half - Math.abs(x - cx - (y - h / 2) * 0.45), size / 2 - Math.abs(y - h / 2)) + 0.5,
+          { x0: cx - lean, x1: cx + lean, y0: (h - size) / 2 - 2, y1: (h + size) / 2 + 2 },
         );
       }
     }

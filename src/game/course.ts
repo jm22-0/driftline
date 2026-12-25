@@ -4,7 +4,7 @@ import { cornerRowMask } from './corners';
 import type { GroundHit, GroundQuery } from './groundQuery';
 import { type PitLane, pitLaneWidthAt, pitRowIndex, pitWallAtRow } from './pitLane';
 import { TerrainNoise } from './terrainNoise';
-import type { TrackLayout } from './trackLayout';
+import type { TrackLayout, TrackSample } from './trackLayout';
 import { planTireWalls, tireWallShare } from './tireWalls';
 import { LOOSE_GROUND, TIRE_WALL, TRACK } from './tuning';
 
@@ -22,6 +22,8 @@ const LATERAL_DIVISIONS = 10;
 const PIT_LATERAL_DIVISIONS = 6;
 /** 空间索引的格子边长(米)。 */
 const INDEX_CELL = 24;
+/** `segments` 里一段占几个数。 */
+const SEGMENT_STRIDE = 5;
 /** 路面查询用的近索引覆盖半径(米)。就是原来的压平半径,路面查询的行为一点不变。 */
 const NEAR_INDEX_PAD = 130;
 
@@ -57,6 +59,14 @@ const ARC_LINE_EPSILON = 0.05;
  * `terrainFlattenRadius`(360 米),所以这只出现在离路面很远的地方。
  */
 export const FAR_FROM_SURFACE = 1e4;
+
+/** `Course.survey()` 填的那几样。 */
+export interface GroundSurvey {
+  height: number;
+  corridor: number;
+  edge: number;
+  onTrack: boolean;
+}
 
 export class Course implements GroundQuery {
   readonly layout: TrackLayout;
@@ -107,6 +117,11 @@ export class Course implements GroundQuery {
    */
   private readonly farCellStart: Int32Array;
   private readonly farCellItems: Int32Array;
+  /**
+   * 每一段中心线的起点、方向、长度平方,依次排。找最近段是全局最热的循环(造一次场景
+   * 几十万次,跑起来每辆车每步几十次),从采样对象里逐个取要慢好几倍。
+   */
+  private readonly segments: Float64Array;
 
   /**
    * `pit` 是可选的:传进来就在条带外缘之外再铺一条维修道。
@@ -128,6 +143,14 @@ export class Course implements GroundQuery {
       scale: TRACK.terrainScale,
       amplitude: TRACK.terrainAmplitude,
       octaves: 4,
+    });
+
+    this.segments = new Float64Array(this.rows * SEGMENT_STRIDE);
+    layout.samples.forEach((a, row) => {
+      const b = layout.samples[(row + 1) % this.rows] as TrackSample;
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      this.segments.set([a.x, a.z, abx, abz, abx * abx + abz * abz], row * SEGMENT_STRIDE);
     });
 
     const total = this.rows * this.columns;
@@ -237,6 +260,19 @@ export class Course implements GroundQuery {
   /** 到赛道中心线的水平距离(米),覆盖整个压平走廊;更远返回 Infinity。只在建网格时用。 */
   corridorDistance(x: number, z: number): number {
     return this.nearestRow(x, z, true) < 0 ? Number.POSITIVE_INFINITY : this.nearestDistance;
+  }
+
+  /**
+   * 地形网格每个格点要的四样一次问齐。和 `groundHeightAt()`、`corridorDistance()`、
+   * `surfaceEdgeDistance()`、`sample()` 的 `onTrack` 分开问逐位相同,只是最近段一共找
+   * 两次,不是七次 —— 地形有十几万个格点。
+   */
+  survey(x: number, z: number, out: GroundSurvey): void {
+    const far = this.nearestRow(x, z, true);
+    out.corridor = far < 0 ? Number.POSITIVE_INFINITY : this.nearestDistance;
+    out.height = this.heightFromNearest(far, x, z);
+    out.edge = this.surfaceEdgeDistance(x, z);
+    out.onTrack = this.surfaceOnTrack;
   }
 
   /** 赛道外地形的高度。条带内也能问,用来做路肩到地形的过渡。 */
@@ -374,20 +410,26 @@ export class Course implements GroundQuery {
   surfaceEdgeDistance(x: number, z: number): number {
     const row = this.nearestRow(x, z);
     const a = row >= 0 ? this.layout.samples[row] : undefined;
+    this.surfaceOnTrack = false;
     if (a === undefined) {
       return FAR_FROM_SURFACE;
     }
     const lateral = (x - a.x) * -a.tangentZ + (z - a.z) * a.tangentX;
+    this.surfaceOnTrack = Math.abs(lateral) <= this.outerHalfWidth;
     if (lateral < 0) {
       return -lateral - this.outerHalfWidth;
     }
     const pit = this.pit;
-    const right =
-      pit !== null && pitRowIndex(pit, row) >= 0
-        ? Math.max(this.outerHalfWidth, this.pitOuterAt(row, this.nearestT))
-        : this.outerHalfWidth;
-    return lateral - right;
+    if (pit === null || pitRowIndex(pit, row) < 0) {
+      return lateral - this.outerHalfWidth;
+    }
+    const pitOuter = this.pitOuterAt(row, this.nearestT);
+    this.surfaceOnTrack ||= lateral >= pit.lateralMin && lateral <= pitOuter;
+    return lateral - Math.max(this.outerHalfWidth, pitOuter);
   }
+
+  /** 最近一次 `surfaceEdgeDistance()` 问的那个点,`sample()` 会不会说它在路上。 */
+  private surfaceOnTrack = false;
 
   /**
    * 生成条带的三角面。渲染网格吃这份数据,三角划分与 `sample()` 完全一致。
@@ -521,29 +563,29 @@ export class Course implements GroundQuery {
     const start = starts[cell] ?? 0;
     const end = starts[cell + 1] ?? start;
 
+    const S = this.segments;
+    let bestT = 0;
     for (let k = start; k < end; k++) {
-      const row = items[k] ?? 0;
-      const a = this.layout.samples[row];
-      const b = this.layout.samples[(row + 1) % this.rows];
-      if (a === undefined || b === undefined) {
-        continue;
-      }
-
-      const abx = b.x - a.x;
-      const abz = b.z - a.z;
-      const lenSq = abx * abx + abz * abz;
-      const t = lenSq > 0 ? clamp01(((x - a.x) * abx + (z - a.z) * abz) / lenSq) : 0;
-      const px = a.x + abx * t;
-      const pz = a.z + abz * t;
+      const row = items[k] as number;
+      const o = row * SEGMENT_STRIDE;
+      const ax = S[o] as number;
+      const az = S[o + 1] as number;
+      const abx = S[o + 2] as number;
+      const abz = S[o + 3] as number;
+      const lenSq = S[o + 4] as number;
+      const t = lenSq > 0 ? clamp01(((x - ax) * abx + (z - az) * abz) / lenSq) : 0;
+      const px = ax + abx * t;
+      const pz = az + abz * t;
       const distSq = (x - px) * (x - px) + (z - pz) * (z - pz);
 
       if (distSq < bestDistSq) {
         bestDistSq = distSq;
         bestRow = row;
-        this.nearestT = t;
+        bestT = t;
       }
     }
 
+    this.nearestT = bestT;
     this.nearestDistance = bestRow < 0 ? 0 : Math.sqrt(bestDistSq);
     return bestRow;
   }
@@ -935,63 +977,58 @@ export class Course implements GroundQuery {
   }
 
   private buildIndex(pad: number): { cellStart: Int32Array; cellItems: Int32Array } {
-    const cellCount = this.gridCols * this.gridRows;
-    const counts = new Int32Array(cellCount + 1);
-
-    // 两遍法:先数每格多少项,前缀和定位,再填。省掉每格一个数组的开销。
-    const visit = (callback: (cell: number, row: number) => void): void => {
-      for (let row = 0; row < this.rows; row++) {
-        const nextRow = (row + 1) % this.rows;
-        let minX = Infinity;
-        let maxX = -Infinity;
-        let minZ = Infinity;
-        let maxZ = -Infinity;
-
-        for (let col = 0; col < this.columns; col++) {
-          for (const r of [row, nextRow]) {
-            const index = this.vertexIndex(r, col);
-            const px = this.vx[index] ?? 0;
-            const pz = this.vz[index] ?? 0;
-            minX = Math.min(minX, px);
-            maxX = Math.max(maxX, px);
-            minZ = Math.min(minZ, pz);
-            maxZ = Math.max(maxZ, pz);
-          }
-        }
-
-        // 索引范围要覆盖压平走廊:走廊内的点也得找得到最近的中心线段,
-        // 否则那一圈会掉回裸噪声,压平就断在半路。
-        const x0 = Math.floor((minX - pad - this.gridMinX) / INDEX_CELL);
-        const x1 = Math.floor((maxX + pad - this.gridMinX) / INDEX_CELL);
-        const z0 = Math.floor((minZ - pad - this.gridMinZ) / INDEX_CELL);
-        const z1 = Math.floor((maxZ + pad - this.gridMinZ) / INDEX_CELL);
-
-        for (let cz = z0; cz <= z1; cz++) {
-          for (let cx = x0; cx <= x1; cx++) {
-            if (cx < 0 || cz < 0 || cx >= this.gridCols || cz >= this.gridRows) {
-              continue;
-            }
-            callback(cz * this.gridCols + cx, row);
-          }
+    const { rows, columns, gridCols, gridRows, vx, vz } = this;
+    // 每一段条带够得着哪几格:列起止、行起止。
+    const spans = new Int32Array(rows * 4);
+    for (let row = 0; row < rows; row++) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (let end = 0; end < 2; end++) {
+        const first = this.vertexIndex(row + end, 0);
+        for (let index = first; index < first + columns; index++) {
+          const px = vx[index] as number;
+          const pz = vz[index] as number;
+          minX = Math.min(minX, px);
+          maxX = Math.max(maxX, px);
+          minZ = Math.min(minZ, pz);
+          maxZ = Math.max(maxZ, pz);
         }
       }
-    };
-
-    visit((cell) => {
-      counts[cell + 1] = (counts[cell + 1] ?? 0) + 1;
-    });
-    for (let i = 0; i < cellCount; i++) {
-      counts[i + 1] = (counts[i + 1] ?? 0) + (counts[i] ?? 0);
+      // 索引范围要覆盖压平走廊:走廊内的点也得找得到最近的中心线段,
+      // 否则那一圈会掉回裸噪声,压平就断在半路。
+      spans[row * 4] = Math.max(0, Math.floor((minX - pad - this.gridMinX) / INDEX_CELL));
+      spans[row * 4 + 1] = Math.min(gridCols - 1, Math.floor((maxX + pad - this.gridMinX) / INDEX_CELL));
+      spans[row * 4 + 2] = Math.max(0, Math.floor((minZ - pad - this.gridMinZ) / INDEX_CELL));
+      spans[row * 4 + 3] = Math.min(gridRows - 1, Math.floor((maxZ + pad - this.gridMinZ) / INDEX_CELL));
     }
 
-    const cellStart = Int32Array.from(counts);
-    const cursor = Int32Array.from(counts);
-    const cellItems = new Int32Array(counts[cellCount] ?? 0);
-    visit((cell, row) => {
-      const at = cursor[cell] ?? 0;
-      cellItems[at] = row;
-      cursor[cell] = at + 1;
-    });
+    // 两遍法:先数每格多少项,前缀和定位,再填。省掉每格一个数组的开销。
+    const cellStart = new Int32Array(gridCols * gridRows + 1);
+    for (let row = 0; row < rows; row++) {
+      for (let cz = spans[row * 4 + 2] as number; cz <= (spans[row * 4 + 3] as number); cz++) {
+        for (let cx = spans[row * 4] as number; cx <= (spans[row * 4 + 1] as number); cx++) {
+          const next = cz * gridCols + cx + 1;
+          cellStart[next] = (cellStart[next] as number) + 1;
+        }
+      }
+    }
+    for (let i = 1; i < cellStart.length; i++) {
+      cellStart[i] = (cellStart[i] as number) + (cellStart[i - 1] as number);
+    }
+    const cursor = cellStart.slice();
+    const cellItems = new Int32Array(cellStart[cellStart.length - 1] as number);
+    for (let row = 0; row < rows; row++) {
+      for (let cz = spans[row * 4 + 2] as number; cz <= (spans[row * 4 + 3] as number); cz++) {
+        for (let cx = spans[row * 4] as number; cx <= (spans[row * 4 + 1] as number); cx++) {
+          const cell = cz * gridCols + cx;
+          const at = cursor[cell] as number;
+          cellItems[at] = row;
+          cursor[cell] = at + 1;
+        }
+      }
+    }
 
     return this.pruneIndex(cellStart, cellItems);
   }
@@ -1008,42 +1045,40 @@ export class Course implements GroundQuery {
   ): { cellStart: Int32Array; cellItems: Int32Array } {
     const slack = INDEX_CELL * Math.SQRT2 + 1e-3;
     const starts = new Int32Array(cellStart.length);
-    const distances = new Float64Array(this.rows);
+    const squares = new Float64Array(this.rows);
+    const S = this.segments;
     let write = 0;
     for (let cell = 0; cell + 1 < cellStart.length; cell++) {
       starts[cell] = write;
-      const from = cellStart[cell] ?? 0;
-      const to = cellStart[cell + 1] ?? from;
+      const from = cellStart[cell] as number;
+      const to = cellStart[cell + 1] as number;
       const x = this.gridMinX + ((cell % this.gridCols) + 0.5) * INDEX_CELL;
       const z = this.gridMinZ + (Math.floor(cell / this.gridCols) + 0.5) * INDEX_CELL;
       let best = Infinity;
       for (let k = from; k < to; k++) {
-        const d = this.distanceToSegment(cellItems[k] ?? 0, x, z);
-        distances[k - from] = d;
-        best = Math.min(best, d);
+        const o = (cellItems[k] as number) * SEGMENT_STRIDE;
+        const wx = x - (S[o] as number);
+        const wz = z - (S[o + 1] as number);
+        const abx = S[o + 2] as number;
+        const abz = S[o + 3] as number;
+        const lenSq = S[o + 4] as number;
+        const t = lenSq > 0 ? clamp01((wx * abx + wz * abz) / lenSq) : 0;
+        const dx = wx - abx * t;
+        const dz = wz - abz * t;
+        const square = dx * dx + dz * dz;
+        squares[k - from] = square;
+        best = Math.min(best, square);
       }
+      const reach = Math.sqrt(best) + slack;
       // 原地压缩:写指针永远不超过读指针。保持行号顺序,距离相等时选中的段不变。
       for (let k = from; k < to; k++) {
-        if ((distances[k - from] ?? 0) <= best + slack) {
-          cellItems[write++] = cellItems[k] ?? 0;
+        if ((squares[k - from] as number) <= reach * reach) {
+          cellItems[write++] = cellItems[k] as number;
         }
       }
     }
     starts[cellStart.length - 1] = write;
     return { cellStart: starts, cellItems: cellItems.slice(0, write) };
-  }
-
-  private distanceToSegment(row: number, x: number, z: number): number {
-    const a = this.layout.samples[row];
-    const b = this.layout.samples[(row + 1) % this.rows];
-    if (a === undefined || b === undefined) {
-      return 0;
-    }
-    const abx = b.x - a.x;
-    const abz = b.z - a.z;
-    const lenSq = abx * abx + abz * abz;
-    const t = lenSq > 0 ? clamp01(((x - a.x) * abx + (z - a.z) * abz) / lenSq) : 0;
-    return Math.hypot(x - a.x - abx * t, z - a.z - abz * t);
   }
 }
 

@@ -405,7 +405,7 @@ export function boardPixels(): Uint8Array {
     const c = new SignCanvas(data, w, 0, index * h, w, h);
     c.fill(design.background, () => 1);
     // 底边一条细色带。
-    c.fill(design.accent, (_x, y) => Math.min(y - 7, 12 - y) + 0.5);
+    c.fill(design.accent, (_x, y) => Math.min(y - 7, 12 - y) + 0.5, { y0: 5, y1: 14 });
 
     const size = 34;
     const tw = textWidth(design.text, size);
@@ -416,6 +416,7 @@ export function boardPixels(): Uint8Array {
     // 左边的标志:三种几何图形轮着用,互相错开配色。
     const ex = 48;
     const kind = index % 3;
+    const emblem = { x0: ex - 24, x1: ex + 24, y0: mid - 24, y1: mid + 24 };
     c.fill(design.ink, (x, y) => {
       const dx = x - ex;
       const dy = y - mid;
@@ -423,28 +424,28 @@ export function boardPixels(): Uint8Array {
       if (kind === 0) return Math.min(20 - radius, radius - 13) + 0.5;
       if (kind === 1) return Math.min(18 - Math.abs(dy), 3.4 - Math.abs(((dx + Math.abs(dy) * 0.7 + 60) % 13) - 6.5), 22 - Math.abs(dx)) + 0.5;
       return Math.min(20 - Math.abs(dx) - Math.abs(dy) * 0.9, 20) + 0.5;
-    });
-    if (kind !== 1) c.fill(design.accent, (x, y) => 7 - Math.hypot(x - ex, y - mid) + 0.5);
+    }, emblem);
+    if (kind !== 1) c.fill(design.accent, (x, y) => 7 - Math.hypot(x - ex, y - mid) + 0.5, emblem);
 
     // 右边的速度斜条:越往右越细。字长的那几块放不下就不画。
     if (left + tw < w - 92) {
       for (let k = 0; k < 3; k++) {
         const half = 6.5 - k * 1.8;
         const sx = w - 74 + k * 20;
-        c.fill(k === 0 ? design.ink : design.accent, (x, y) =>
-          Math.min(half - Math.abs(x - sx - (y - mid) * 0.45), 17 - Math.abs(y - mid)) + 0.5,
+        c.fill(
+          k === 0 ? design.ink : design.accent,
+          (x, y) => Math.min(half - Math.abs(x - sx - (y - mid) * 0.45), 17 - Math.abs(y - mid)) + 0.5,
+          { x0: sx - half - 11, x1: sx + half + 11, y0: mid - 20, y1: mid + 20 },
         );
       }
     }
     // 布边折线、四角的扣眼、底下溅上去的灰。没有这点旧,板子像刚打印出来贴上去的。
     c.fill([20, 20, 22], (x, y) => 0.5 * (2.2 - Math.min(x, y, w - x, h - y)));
     for (const [gx, gy] of [[9, 20], [9, h - 9], [w - 9, 20], [w - 9, h - 9]] as const) {
-      c.fill([150, 150, 148], (x, y) => 2.6 - Math.hypot(x - gx, y - gy));
+      c.fill([150, 150, 148], (x, y) => 2.6 - Math.hypot(x - gx, y - gy), { x0: gx - 4, x1: gx + 4, y0: gy - 4, y1: gy + 4 });
     }
-    c.fill([112, 100, 84], (x, y) => {
-      const streak = hash01(Math.floor(x / 9), index, 71) * 0.6 + hash01(Math.floor(x / 31), index, 72) * 0.4;
-      return 0.42 * streak * Math.max(0, 1 - y / 38);
-    });
+    const streaks = Float64Array.from({ length: w }, (_, x) => hash01(Math.floor(x / 9), index, 71) * 0.6 + hash01(Math.floor(x / 31), index, 72) * 0.4);
+    c.fill([112, 100, 84], (x, y) => 0.42 * (streaks[Math.floor(x)] as number) * Math.max(0, 1 - y / 38), { y1: 39 });
   });
   return data;
 }
