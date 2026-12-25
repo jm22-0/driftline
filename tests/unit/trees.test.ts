@@ -21,15 +21,22 @@ describe('树', () => {
     const stands = standZones(course, pit);
     const trees = planTrees(course, '高原岩地', buildings, stands);
     expect(trees).toEqual(planTrees(course, '高原岩地', buildings, stands));
+    // 几百万对,一对一个 `expect` 光断言就要半分钟:先把犯规的收起来,最后断言一次。
+    const bad: string[] = [];
+    let near = 0;
     for (const t of trees) {
       if (t.far) continue;
+      near++;
       const crown = 3 * t.scale;
-      expect(course.surfaceEdgeDistance(t.x, t.z)).toBeGreaterThan(crown);
-      for (const z of stands) expect(Math.hypot(z.x - t.x, z.z - t.z)).toBeGreaterThan(z.r + crown);
+      const at = `(${t.x.toFixed(1)}, ${t.z.toFixed(1)})`;
+      if (!(course.surfaceEdgeDistance(t.x, t.z) > crown)) bad.push(`赛道 ${at}`);
+      for (const z of stands) if (!(Math.hypot(z.x - t.x, z.z - t.z) > z.r + crown)) bad.push(`看台 ${at}`);
       for (const b of [...buildings.offices, ...buildings.sheds]) {
-        expect(Math.hypot(b.x - t.x, b.z - t.z)).toBeGreaterThan(Math.min(b.w, b.d) / 2 + crown);
+        if (!(Math.hypot(b.x - t.x, b.z - t.z) > Math.min(b.w, b.d) / 2 + crown)) bad.push(`楼房 ${at}`);
       }
     }
+    expect(near).toBeGreaterThan(100);
+    expect(bad).toEqual([]);
   });
 
   /** 人类三次说「太空」:以前赛道边经常几百米一棵树都没有。 */

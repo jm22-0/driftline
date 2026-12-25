@@ -33,10 +33,12 @@ describe('幽灵的轨迹', () => {
     const trace = new LapTrace();
     const path: Vector3[] = [];
     for (let i = 0; i < 300; i++) {
-      input.steer = i > 80 && i < 140 ? 0.4 : 0;
+      // 打过去再打回来,别撞墙:撞墙那一步车是一下子弹开的,两格之间插不出来。
+      input.steer = i > 80 && i < 110 ? 0.4 : i >= 110 && i < 140 ? -0.4 : 0;
       trace.record(player);
       path.push(player.position.clone());
       player.update(input, FIXED_DT);
+      expect(player.wallTangentSpeed).toBe(0);
     }
     const data = decodeTrace(encodeBytes(trace.toArray()));
     if (data === null) throw new Error('存取之后读不出来');

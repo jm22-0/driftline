@@ -180,8 +180,13 @@ export class PerfGovernor {
       if (slow && this.before > 0) {
         this.futile = mean > this.before * PERF.futileRatio ? this.futile + 1 : 0;
         if (this.futile === 0) this.origin = this.index;
-        if (this.futile >= PERF.futileTries) {
-          // 画质降了几档都没快:省电模式把刷新锁在 30,或者卡的不是显卡。糊了也白糊,还回去。
+        /*
+         * 「降了没快」还不够下结论:垂直同步把间隔量化成 33、50 毫秒,省下几毫秒在数字上看不出来。
+         * 只有帧间隔齐齐锁在屏幕周期上(省电模式锁 30)才马上认;否则一直降到底,底下也没用才认。
+         */
+        const bottom = this.index === this.levels.length - 1 && this.index !== this.origin;
+        if (this.futile >= PERF.futileTries && (bottom || this.locked(period))) {
+          // 省电模式把刷新锁在 30,或者卡的不是显卡。糊了也白糊,还回去。
           this.trusted = true;
           const moved = this.index !== this.origin;
           this.index = this.origin;
@@ -207,6 +212,14 @@ export class PerfGovernor {
       return this.shift(-1);
     }
     return false;
+  }
+
+  /** 窗口里的帧是不是都锁在屏幕周期上。比三十赫兹还慢的屏没有,那种整齐是带不动。 */
+  private locked(period: number): boolean {
+    if (period > PERF.lockedDisplayMs) return false;
+    let onBeat = 0;
+    for (const ms of this.window) if (ms <= period * PERF.healthyRatio) onBeat++;
+    return onBeat >= this.window.length * PERF.healthyFraction;
   }
 
   /** 换档。`step` 为正 = 降画质。 */

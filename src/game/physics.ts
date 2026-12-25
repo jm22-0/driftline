@@ -252,6 +252,11 @@ export class Physics {
     body.setRotation({ x: qx, y: qy, z: qz, w: qw }, true);
   }
 
+  moveTo(body: RigidBody, x: number, y: number, z: number): void {
+    vecA.x = x; vecA.y = y; vecA.z = z;
+    body.setTranslation(vecA, true);
+  }
+
   /**
    * 摆回从 `read()` 读到过的那个姿态,尽量一位不差。
    *

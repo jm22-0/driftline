@@ -209,7 +209,9 @@ if ( rayState.x > 0.0 ) {
       float film = smoothstep( 0.75 - rayWet * 0.6, 1.0 - rayWet * 0.45, patchy );
       vec3 rayDir = normalize( reflect( - geometryViewDir, normalize( mix( nonPerturbedNormal, geometryNormal, ${f(RAYS.filmGrain)} ) + rainRipple ) ) * mat3( viewMatrix ) );
       rayDir.y = abs( rayDir.y );
-      vec4 traced = rayTrace( rayAt + vec3( 0.0, 0.01, 0.0 ), rayDir, true, rayRange );
+      // 水膜只追车,不走护墙那棵树:路面上弹起来的光线几乎都打不到墙(按生成赛道量过,不到百分之一),
+      // 走一趟却要读几十次贴图,雨天整条路都在读。倒影贴图里本来就有墙。
+      vec4 traced = rayTrace( rayAt + vec3( 0.0, 0.01, 0.0 ), rayDir, false, rayRange );
       if ( traced.a < 1.0 ) {
         // 水面的细波把灯上下拉长,横着几乎不动:沿俯仰方向取几次平均。
         vec3 smear = vec3( 0.0 );
