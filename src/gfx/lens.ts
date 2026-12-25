@@ -78,7 +78,8 @@ export class LensPass extends Pass {
     set(this.probe, 'tDepth', depth);
     set(this.probe, 'aspect', camera.aspect);
     set(this.finish, 'aspect', camera.aspect);
-    this.draw(renderer, this.probe, this.seen, 1 - Math.exp(-this.stepped / LENS.blink));
+    // 拍照时画面上的钟停着,慢慢跟就永远跟不上:直接到位。
+    this.draw(renderer, this.probe, this.seen, this.stepped === 0 ? 1 : 1 - Math.exp(-this.stepped / LENS.blink));
   }
 
   override render(renderer: WebGLRenderer, writeBuffer: WebGLRenderTarget, readBuffer: WebGLRenderTarget): void {

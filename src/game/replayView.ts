@@ -4,15 +4,14 @@
  */
 import { PerspectiveCamera, Vector3 } from 'three';
 import { racerName } from './hudBoard';
-import { element } from './hudDom';
+import { barButton, element } from './hudDom';
+import { keepInsideWalls } from './chaseCamera';
 import { createGroundHit } from './groundQuery';
 import { ReplayClock, createPoseFrame, type PoseFrame } from './replay';
 import type { TrackLayout } from './trackLayout';
 import { REPLAY_TUNING } from './tuning';
 import { TvDirector, type TvShot, type TvSpot } from './tvCameras';
 import type { World } from './world';
-
-const HINT = 'Space pause · 1/2/3 speed · ←/→ 5 s · Tab next car · C camera · Esc results';
 
 export interface ReplayHooks {
   draw(): void;
@@ -57,7 +56,9 @@ export class ReplayView {
   private jumped = true;
   private frame = 0;
   private last = 0;
-  private shownState = '';
+  private shownCar = -1;
+  private shownSecond = -1;
+  private shownSpeed = -1;
   private on = false;
 
   constructor(
@@ -68,8 +69,18 @@ export class ReplayView {
   ) {
     const { track } = world;
     this.director = track === null ? null : new TvDirector(placeTvSpots(track, world.field), (x, z) => this.floor(x, z));
+    const { skipSeconds } = REPLAY_TUNING;
     this.hint.hidden = true;
-    this.hint.append(this.state, element('span', '', HINT));
+    this.hint.append(
+      this.state,
+      barButton('Pause', 'Space', () => this.clock.togglePause()),
+      barButton(`−${skipSeconds} s`, '←', () => this.skip(-skipSeconds)),
+      barButton(`+${skipSeconds} s`, '→', () => this.skip(skipSeconds)),
+      barButton('Speed', '1–3', () => this.clock.nextSpeed()),
+      barButton('Next car', 'Tab', () => this.nextCar()),
+      barButton('Camera', 'C', () => this.nextCamera()),
+      barButton('Results', 'Esc', () => this.exit()),
+    );
     parent.append(this.hint);
   }
 
@@ -156,6 +167,7 @@ export class ReplayView {
     forward.normalize();
     camera.position.copy(car.position).addScaledVector(forward, -REPLAY_TUNING.chaseBack);
     camera.position.y += REPLAY_TUNING.chaseUp;
+    keepInsideWalls(this.world.field, this.probe, car.position, camera.position);
     camera.position.y = Math.max(camera.position.y, this.floor(camera.position.x, camera.position.z) + REPLAY_TUNING.chaseClearance);
     shot.target.copy(car.position).addScaledVector(forward, REPLAY_TUNING.chaseLook);
     shot.target.y += 0.6;
@@ -170,31 +182,44 @@ export class ReplayView {
 
   private tell(): void {
     const { clock } = this;
+    const second = Math.floor(clock.time);
+    const speed = clock.paused ? 0 : clock.speed;
+    if (clock.car === this.shownCar && second === this.shownSecond && speed === this.shownSpeed) return;
+    this.shownCar = clock.car;
+    this.shownSecond = second;
+    this.shownSpeed = speed;
     const who = racerName(clock.car === 0 ? 'player' : `rival${clock.car - 1}`);
-    const seconds = Math.floor(clock.time);
-    const text = `${who} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} · ${clock.paused ? 'Paused' : `${clock.speed}×`}`;
-    if (text === this.shownState) return;
-    this.shownState = text;
-    this.state.textContent = text;
+    this.state.textContent = `${who} · ${Math.floor(second / 60)}:${String(second % 60).padStart(2, '0')} · ${speed === 0 ? 'Paused' : `${speed}×`}`;
+  }
+
+  private skip(seconds: number): void {
+    this.clock.skip(seconds);
+    this.jumped = true;
+  }
+
+  private nextCar(): void {
+    this.clock.nextCar(this.clock.cars);
+    this.jumped = true;
+  }
+
+  private nextCamera(): void {
+    this.tv = !this.tv && this.director !== null;
+    this.jumped = true;
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    const { clock } = this;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
     const speed = ['Digit1', 'Digit2', 'Digit3'].indexOf(event.code);
-    if (speed >= 0) clock.setSpeed(speed);
-    else if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
-      clock.skip(event.code === 'ArrowLeft' ? -REPLAY_TUNING.skipSeconds : REPLAY_TUNING.skipSeconds);
-      this.jumped = true;
-    } else if (event.code === 'Space' || event.code === 'Tab' || event.code === 'KeyC' || event.code === 'Escape') {
+    if (speed >= 0) this.clock.setSpeed(speed);
+    else if (event.code === 'ArrowLeft') this.skip(-REPLAY_TUNING.skipSeconds);
+    else if (event.code === 'ArrowRight') this.skip(REPLAY_TUNING.skipSeconds);
+    else if (event.code === 'Space' || event.code === 'Tab' || event.code === 'KeyC' || event.code === 'Escape') {
       event.preventDefault();
       if (event.repeat) return;
       if (event.code === 'Escape') this.exit();
-      else if (event.code === 'Space') clock.togglePause();
-      else {
-        if (event.code === 'Tab') clock.nextCar(clock.cars);
-        else this.tv = !this.tv && this.director !== null;
-        this.jumped = true;
-      }
+      else if (event.code === 'Space') this.clock.togglePause();
+      else if (event.code === 'Tab') this.nextCar();
+      else this.nextCamera();
     }
   };
 }

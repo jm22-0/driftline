@@ -2145,21 +2145,32 @@ body {
   opacity: 1;
 }
 
-/* 拍照模式:只留画面和底部一行提示,其余 DOM 全部隐藏。 */
+/* 拍照、看录像:只留画面和底部一条提示,其余 DOM 全部隐藏。 */
 #app.is-photo > :not(canvas):not(.photo-hint),
 #app.is-replay > :not(canvas):not(.replay-hint) {
   display: none !important;
 }
 
+/* 不设的话 iPad 会把双指缩放拿去缩放网页。 */
+#app.is-photo canvas {
+  touch-action: none;
+}
+
 .photo-hint {
   position: fixed;
   left: 50%;
-  bottom: 14px;
+  bottom: max(14px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 25;
+  box-sizing: border-box;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 12px;
+  gap: 6px 10px;
+  /* 从正中间量起只剩半个屏幕宽,不写明会挤成好几行。 */
+  width: max-content;
+  max-width: calc(100vw - 24px);
   padding: 6px 12px;
   border-radius: 4px;
   background: rgb(4 6 10 / 45%);
@@ -2167,7 +2178,6 @@ body {
   font-size: 12px;
   line-height: 1.2;
   letter-spacing: 0.02em;
-  white-space: nowrap;
   pointer-events: auto;
 }
 
@@ -2176,20 +2186,53 @@ body {
   display: none;
 }
 
-.photo-save {
+.bar-button {
   padding: 3px 9px;
   border: 1px solid rgb(255 255 255 / 40%);
   border-radius: 3px;
   background: transparent;
   color: inherit;
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
-.photo-save:hover,
-.photo-save:focus-visible {
+.bar-button:hover,
+.bar-button:focus-visible {
   border-color: #fff;
   color: #fff;
+}
+
+.bar-key {
+  margin-right: 0.5em;
+  font-weight: 400;
+  opacity: 0.55;
+}
+
+.for-touch {
+  display: none;
+}
+
+/* 手指点的:没有键盘可提示,按钮要够大。 */
+@media (hover: none) and (pointer: coarse) {
+  .photo-hint {
+    font-size: 15px;
+  }
+
+  .bar-button {
+    min-height: 44px;
+    padding: 0 16px;
+  }
+
+  .bar-key,
+  .for-keys {
+    display: none;
+  }
+
+  .for-touch {
+    display: inline;
+  }
 }
 
 .replay-state {

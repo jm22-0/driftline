@@ -202,7 +202,8 @@ describe('Race 整圈驱动', () => {
     expect(rig.race.laps).toBe(0);
     expect(rig.race.bestLapTime).toBe(0);
 
-    autodrive(rig, 240, 2);
+    // 五公里一圈,自动驾驶要跑两分半。
+    autodrive(rig, 360, 2);
 
     expect(rig.race.laps).toBe(2);
     expect(rig.race.lastLapTime).toBeGreaterThan(20);

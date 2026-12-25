@@ -33,7 +33,7 @@ export function readPhotoKeys(down: ReadonlySet<string>, out: PhotoInput): void 
   out.orbitPitch = axis(down, 'ArrowDown', 'ArrowUp');
   out.panForward = axis(down, 'KeyS', 'KeyW');
   out.panRight = axis(down, 'KeyA', 'KeyD');
-  out.panUp = 0;
+  out.panUp = axis(down, 'KeyF', 'KeyR');
   out.roll = axis(down, 'KeyQ', 'KeyE');
   out.fov = axis(down, 'KeyZ', 'KeyX');
 }
@@ -63,7 +63,7 @@ export class PhotoCamera {
   roll = 0;
   fov: number = REPLAY_TUNING.photoFovDefault;
   private yaw = 0;
-  private pitch = 0.25;
+  private pitch: number = REPLAY_TUNING.photoPitch;
   private distance: number = REPLAY_TUNING.photoDistanceDefault;
   private readonly lastValid = new Vector3();
   private readonly forward = new Vector3();
@@ -76,14 +76,18 @@ export class PhotoCamera {
 
   /** 鼠标拖拽:弧度增量,直接改机位,不经过按键的速度。 */
   orbitBy(yaw: number, pitch: number): void {
-    this.yaw += yaw;
-    this.pitch = clamp(this.pitch + pitch, -0.1, 1.4);
+    this.turn(yaw, pitch);
     this.place();
   }
 
   /** 滚轮:正数拉远。 */
   zoomBy(steps: number): void {
-    this.distance = clamp(this.distance * REPLAY_TUNING.photoZoomFactor ** steps, REPLAY_TUNING.photoDistanceMin, REPLAY_TUNING.photoDistanceMax);
+    this.scaleBy(REPLAY_TUNING.photoZoomFactor ** steps);
+  }
+
+  /** 离车的距离乘上这么多。 */
+  scaleBy(ratio: number): void {
+    this.distance = clamp(this.distance * ratio, REPLAY_TUNING.photoDistanceMin, REPLAY_TUNING.photoDistanceMax);
     this.place();
   }
 
@@ -91,23 +95,29 @@ export class PhotoCamera {
   attach(car: Vector3, yaw: number): void {
     this.target.copy(car);
     this.yaw = yaw;
+    // 车尾可能正顶着墙,一上来的机位就在墙里。先给一个站得住的:车身上方,比墙高。
+    this.lastValid.set(car.x + Math.sin(yaw), car.y + REPLAY_TUNING.photoWallHeight, car.z + Math.cos(yaw));
     this.place();
   }
 
+  private turn(yaw: number, pitch: number): void {
+    this.yaw += yaw;
+    this.pitch = clamp(this.pitch + pitch, REPLAY_TUNING.photoPitchMin, REPLAY_TUNING.photoPitchMax);
+  }
+
   step(input: PhotoInput, dt: number): void {
-    this.yaw += input.orbitYaw * REPLAY_TUNING.photoOrbitSpeed * dt;
-    this.pitch = clamp(this.pitch + input.orbitPitch * REPLAY_TUNING.photoOrbitSpeed * dt, -0.1, 1.4);
-    if (input.zoom !== 0) {
-      this.distance = clamp(this.distance * REPLAY_TUNING.photoZoomFactor ** input.zoom, REPLAY_TUNING.photoDistanceMin, REPLAY_TUNING.photoDistanceMax);
-    }
+    this.turn(input.orbitYaw * REPLAY_TUNING.photoOrbitSpeed * dt, input.orbitPitch * REPLAY_TUNING.photoOrbitSpeed * dt);
+    if (input.zoom !== 0) this.zoomBy(input.zoom);
 
     // 平移按相机朝向走:前后是水平朝向,左右垂直于它,上下只动竖直方向。
     this.forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const speed = REPLAY_TUNING.photoPanSpeed * dt;
+    const before = this.ground(this.target.x, this.target.z);
     this.target.addScaledVector(this.forward, input.panForward * speed);
     this.target.addScaledVector(this.right, input.panRight * speed);
-    this.target.y += input.panUp * speed;
+    // 平着推会一头扎进上坡里:看的那一点跟着地面起伏。
+    this.target.y += input.panUp * speed + this.ground(this.target.x, this.target.z) - before;
 
     this.roll = clamp(this.roll + input.roll * REPLAY_TUNING.photoRollSpeed * dt, -REPLAY_TUNING.photoRollLimit, REPLAY_TUNING.photoRollLimit);
     this.fov = clamp(this.fov + input.fov * REPLAY_TUNING.photoFovSpeed * dt, REPLAY_TUNING.photoFovMin, REPLAY_TUNING.photoFovMax);
@@ -123,7 +133,6 @@ export class PhotoCamera {
       this.target.y + Math.sin(this.pitch) * this.distance,
       this.target.z + Math.cos(this.yaw) * cp * this.distance,
     );
-    if (this.lastValid.lengthSq() === 0) this.lastValid.copy(this.position);
     clampPhotoCamera(this.position, this.lastValid, this.ground, this.blocked);
     if (!this.blocked(this.position.x, this.position.y, this.position.z)) this.lastValid.copy(this.position);
   }
@@ -141,6 +150,7 @@ export function savePhoto(canvas: HTMLCanvasElement, now: number = Date.now()): 
     link.href = url;
     link.download = `driftline-${now}.png`;
     link.click();
-    URL.revokeObjectURL(url);
+    // 浏览器是过一会儿才来读这个地址的,当场收回会存成空文件。
+    window.setTimeout(() => URL.revokeObjectURL(url), 40_000);
   }, 'image/png');
 }

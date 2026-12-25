@@ -95,7 +95,7 @@ describe('PoseTape 与 PosePlayer', () => {
     expect(tape.length).toBe(tape.frames);
   });
 
-  it('默认尺寸按八分钟预留', () => {
+  it('默认尺寸够录整场', () => {
     const tape = new PoseTape(8);
     expect(tape.duration).toBe(0);
     expect(tape.frames * tape.hz).toBeGreaterThanOrEqual(REPLAY_TUNING.maxSeconds);
@@ -107,7 +107,7 @@ describe('ReplayClock', () => {
     const clock = new ReplayClock(10, 2);
     clock.advance(1);
     expect(clock.time).toBeCloseTo(1, 9);
-    clock.cycleSpeed(-1);
+    clock.setSpeed(0);
     clock.advance(1);
     expect(clock.time).toBeCloseTo(1.25, 9);
     clock.togglePause();
@@ -121,6 +121,15 @@ describe('ReplayClock', () => {
     clock.skip(1000);
     expect(clock.ended).toBe(true);
     expect(clock.time).toBe(10);
+    // 一个按钮走遍所有档。
+    clock.setSpeed(0);
+    const seen = REPLAY_TUNING.speeds.map(() => {
+      const { speed } = clock;
+      clock.nextSpeed();
+      return speed;
+    });
+    expect(seen).toEqual(REPLAY_TUNING.speeds);
+    expect(clock.speed).toBe(REPLAY_TUNING.speeds[0]);
   });
 });
 
@@ -181,6 +190,42 @@ describe('拍照模式的夹紧', () => {
       expect(camera.fov).toBeLessThanOrEqual(REPLAY_TUNING.photoFovMax);
       expect(Math.abs(camera.roll)).toBeLessThanOrEqual(REPLAY_TUNING.photoRollLimit + 1e-9);
     }
+  });
+
+  it('滚轮往后拉远、往前拉近,一格只变一点点', () => {
+    const camera = new PhotoCamera(() => 0, () => false);
+    const car = new Vector3(5, 0.5, 5);
+    camera.attach(car, 0);
+    const near = camera.position.distanceTo(car);
+    camera.zoomBy(1);
+    const far = camera.position.distanceTo(car);
+    expect(far).toBeGreaterThan(near);
+    expect(far).toBeLessThan(near * 1.2);
+    camera.zoomBy(-1);
+    expect(camera.position.distanceTo(car)).toBeCloseTo(near, 6);
+  });
+
+  it('换个地方再拍,车尾顶着墙:镜头在这辆车旁边,不是上一张照片那儿', () => {
+    // 车尾后面两米就是墙,高得翻不过去。
+    const camera = new PhotoCamera(() => 0, (x) => x > 2);
+    camera.attach(new Vector3(-400, 0.5, 0), -Math.PI / 2);
+    const car = new Vector3(0, 0.5, 300);
+    camera.attach(car, Math.PI / 2);
+    expect(camera.position.distanceTo(car)).toBeLessThan(6);
+  });
+
+  it('往坡上推,看的那一点跟着地面走,不会钻到地底下', () => {
+    const slope = (_x: number, z: number): number => -z * 0.2;
+    const camera = new PhotoCamera(slope, () => false);
+    camera.attach(new Vector3(0, 0.5, 0), 0);
+    const input = createPhotoInput();
+    readPhotoKeys(new Set(['KeyW']), input);
+    for (let i = 0; i < 300; i++) camera.step(input, 1 / 60);
+    expect(camera.target.z).toBeLessThan(-40);
+    expect(camera.target.y - slope(camera.target.x, camera.target.z)).toBeCloseTo(0.5, 6);
+    readPhotoKeys(new Set(['KeyR']), input);
+    camera.step(input, 1 / 60);
+    expect(camera.target.y - slope(camera.target.x, camera.target.z)).toBeGreaterThan(0.5);
   });
 
   it('clampPhotoCamera 直接夹:低于地面抬起,穿墙回退', () => {

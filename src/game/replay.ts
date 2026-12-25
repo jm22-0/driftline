@@ -230,10 +230,9 @@ export class ReplayClock {
     this.speedIndex = clamp(index, 0, REPLAY_TUNING.speeds.length - 1);
   }
 
-  /** 在档位之间前后切换,到头就停在两端。 */
-  cycleSpeed(direction: 1 | -1): void {
-    const last = REPLAY_TUNING.speeds.length - 1;
-    this.speedIndex = clamp(this.speedIndex + direction, 0, last);
+  /** 换下一档,最快的后面接最慢的:只有一个按钮的时候也走得遍。 */
+  nextSpeed(): void {
+    this.speedIndex = (this.speedIndex + 1) % REPLAY_TUNING.speeds.length;
   }
 
   nextCar(count: number): void {

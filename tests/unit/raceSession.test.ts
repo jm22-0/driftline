@@ -124,6 +124,28 @@ describe('RaceSession 完赛', () => {
     expect(session.resultOf('rival')?.time).toBe(0);
   });
 
+  it('玩家还在跑就接着等,冲线之后照常收;一直不来也有个头', () => {
+    const wait = (session: RaceSession, standings: Standings, seconds: number): void => {
+      for (let t = 0; t < seconds; t += DT) session.update(DT, standings);
+    };
+    const { session, standings } = running();
+    advanceTo(standings, [LENGTH * 0.3, LENGTH * 2 + 10]);
+    session.update(DT, standings);
+    wait(session, standings, RACE_FORMAT.playerGrace - 5);
+    expect(session.phase).toBe('running');
+    advanceTo(standings, [LENGTH * 2 + 10, LENGTH * 2 + 20]);
+    session.update(DT, standings);
+    expect(session.phase).toBe('finished');
+    expect(session.resultOf('player')?.time).toBeGreaterThan(0);
+
+    const lost = running();
+    advanceTo(lost.standings, [LENGTH * 0.3, LENGTH * 2 + 10]);
+    lost.session.update(DT, lost.standings);
+    wait(lost.session, lost.standings, RACE_FORMAT.playerGrace + 0.2);
+    expect(lost.session.phase).toBe('finished');
+    expect(lost.session.resultOf('player')?.time).toBe(0);
+  });
+
   it('完赛之后不会被重复记录', () => {
     const { session, standings } = running();
     advanceTo(standings, [LENGTH * 2 + 10, 0]);

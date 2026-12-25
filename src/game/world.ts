@@ -322,6 +322,9 @@ export class World {
   /** 赛后看的录像。不要就是 null。 */
   readonly replay: RaceReplay | null;
   private replayCamera: PerspectiveCamera | null = null;
+  /** 录像放到哪一秒了;没在放是 null。天气要照着它走,不然从头到尾都是冲线那一刻的天。 */
+  private replayTime: number | null = null;
+  private photoCamera: PerspectiveCamera | null = null;
   /** 看录像时收起来的、和特意亮出来的,各自原来是什么样。 */
   private readonly replayed: [Object3D, boolean][] = [];
   private podium: Podium | null = null;
@@ -517,7 +520,7 @@ export class World {
 
   /** 发车之后多少秒。冲线之后钟停了,雨也就保持那样。 */
   private get raceSeconds(): number {
-    return this.session?.elapsed ?? 0;
+    return Math.min(this.replayTime ?? Infinity, this.session?.elapsed ?? 0);
   }
 
   private changeWeather(): void {
@@ -543,7 +546,7 @@ export class World {
   private presentRain(seconds: number): void {
     if (this.rain === null) return;
     this.cockpit?.wetMirrors(this.raining, seconds);
-    const moving = this.replayCamera === null && (this.preset === 'chase' || this.preset === COCKPIT_PRESET);
+    const moving = this.replayCamera === null && this.photoCamera === null && (this.preset === 'chase' || this.preset === COCKPIT_PRESET);
     const { shift } = this;
     if (shift === null) {
       this.rain.update(seconds, this.camera, moving ? this.vehicle.velocity : STILL);
@@ -856,6 +859,7 @@ export class World {
   }
 
   get camera(): PerspectiveCamera {
+    if (this.photoCamera !== null) return this.photoCamera;
     if (this.replayCamera !== null) return this.replayCamera;
     if (this.show !== null) return this.showCamera;
     if (this.preset === 'chase') return this.chase.camera;
@@ -1700,6 +1704,7 @@ export class World {
   presentReplay(time: number, focus: number): void {
     const { replay } = this;
     if (replay === null) return;
+    this.replayTime = time;
     let heavy = false;
     for (let n = 0; n < this.crafts.length; n++) {
       // 钣金一帧只重算一辆,先轮到镜头里那辆。
@@ -1735,6 +1740,7 @@ export class World {
   endReplay(): void {
     if (this.replayCamera === null) return;
     this.replayCamera = null;
+    this.replayTime = null;
     for (const [node, visible] of this.replayed) node.visible = visible;
     this.replayed.length = 0;
     this.crafts.forEach((craft, i) => {
@@ -1746,6 +1752,22 @@ export class World {
     });
     this.cockpit?.show(this.preset === COCKPIT_PRESET && this.show === null);
     this.present(1);
+  }
+
+  /** 拍照的镜头绕着谁转:领奖的时候玩家的车可能还停在发车格上,没上台。 */
+  get photoSubject(): Vector3 {
+    return this.show === 'podium' ? this.stageAnchor.position : this.vehicle.position;
+  }
+
+  /** 拍照:世界停着,换一台相机看。从车外看就不能再用第一人称那套内饰。null = 还给比赛。 */
+  lookThrough(camera: PerspectiveCamera | null): void {
+    this.photoCamera = camera;
+    this.cockpit?.show(camera === null && this.preset === COCKPIT_PRESET && this.show === null);
+  }
+
+  /** 雨幕是跟着镜头走的一块:世界停着、只有镜头在动的时候也得挪。 */
+  recentreRain(): void {
+    this.presentRain(SCENE_MOTION.time.value);
   }
 
   setCameraPreset(preset: string): void {

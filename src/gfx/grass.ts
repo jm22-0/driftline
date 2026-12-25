@@ -22,6 +22,7 @@ import type { Course } from '../game/course';
 import { createGroundHit } from '../game/groundQuery';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
 import { PLANTS } from '../game/tuning';
+import { vanish } from './detail';
 import { grassTint, photoGrass, photoGrassMaterial } from './photoPlants';
 import { GRAVEL_WIDTH } from './terrainMesh';
 
@@ -284,6 +285,7 @@ export function createTurf(
     mesh.userData['cutout'] = true;
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
+    vanish(mesh, PLANTS.turfReach, false);
     group.add(mesh);
   }
   return group;

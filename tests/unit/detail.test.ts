@@ -1,7 +1,7 @@
 import { BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, SphereGeometry, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DETAIL } from '../../src/game/tuning';
-import { coarser, DetailSwitch, splitInstances } from '../../src/gfx/detail';
+import { coarser, DetailSwitch, splitInstances, vanish } from '../../src/gfx/detail';
 
 describe('远近两种精度', () => {
   it('粗网格面少得多、外形不变,而且和原来的共用顶点', () => {
@@ -49,6 +49,38 @@ describe('远近两种精度', () => {
     });
     expect(seen[0]).toBe(before);
     expect(new Set(seen).size).toBe(3);
+    // 长焦把一百米外的车拉到眼前,就得用完整的。
+    detail.begin(new Vector3(0, 0, 100), 0.1);
+    expect(shape(rival)).toBe(before);
+    detail.end();
+  });
+
+  it('太远的整块不画,画完放回来;草按真实距离收,长焦拉不回来', () => {
+    const block = (zoomable: boolean): InstancedMesh => {
+      const mesh = new InstancedMesh(new BoxGeometry(), undefined, 1);
+      mesh.setMatrixAt(0, new Matrix4());
+      vanish(mesh, 100, zoomable);
+      return mesh;
+    };
+    const [grass, log] = [block(false), block(true)];
+    const detail = new DetailSwitch();
+    detail.addStill(new Group().add(grass, log));
+    const seen = (z: number, nearer?: number): boolean[] => {
+      detail.begin(new Vector3(0, 0, z), nearer);
+      const now = [grass.visible, log.visible];
+      detail.end();
+      expect([grass.visible, log.visible]).toEqual([true, true]);
+      return now;
+    };
+    expect(seen(50)).toEqual([true, true]);
+    expect(seen(200)).toEqual([false, false]);
+    expect(seen(200, 0.2)).toEqual([false, true]);
+  });
+
+  it('隔得老远的两堆不会切进同一块', () => {
+    const whole = new InstancedMesh(new BoxGeometry(), undefined, 6);
+    [0, 1, 2, 500, 501, 502].forEach((x, i) => whole.setMatrixAt(i, new Matrix4().makeTranslation(x, 0, 0)));
+    expect(splitInstances(whole, 24, 60, 0).map((piece) => piece.count)).toEqual([3, 3]);
   });
 
   it('切开的实例和总账共用内存:往总账里写,对应那一块跟着变', () => {

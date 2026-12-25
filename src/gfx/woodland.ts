@@ -6,7 +6,7 @@ import {
 import { plantHash } from '../core/hash';
 import type { Course } from '../game/course';
 import { DETAIL, WOODLAND } from '../game/tuning';
-import { castWith, coarser, farther, splitInstances } from './detail';
+import { castWith, coarser, farther, splitInstances, vanish } from './detail';
 import { tuftGeometry } from './grass';
 import type { TreeSpot } from './landscape';
 import { photoGrassMaterial, type PhotoGrass } from './photoPlants';
@@ -286,6 +286,7 @@ function plantUndergrowth(course: Course, theme: string, photo: PhotoGrass, plan
     mesh.userData['cutout'] = true;
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
+    vanish(mesh, WOODLAND.reach, false);
     group.add(mesh);
   }
   return group;
@@ -317,6 +318,7 @@ function layDeadwood(course: Course, models: readonly Log[], wood: readonly Dead
       piece.name = 'deadwood';
       castWith(piece, rough, 1);
       farther(piece, DETAIL.woodFrom, rough);
+      vanish(piece, DETAIL.woodReach, true);
       group.add(piece);
     }
   });

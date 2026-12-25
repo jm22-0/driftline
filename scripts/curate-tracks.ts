@@ -67,6 +67,8 @@ async function main(): Promise<void> {
   for (let seed = 1; seed <= args.range; seed++) {
     const rng = new Rng(seed);
     const palette = createPalette(rng.fork());
+    // `Stage` 在这里给大气抽走一次,少走这一次量的就是另一条赛道。
+    rng.fork();
     const layout = generateTrack(rng.fork());
     if (layout.attempts !== 1) {
       continue;
@@ -133,6 +135,7 @@ async function main(): Promise<void> {
 function runAutopilotLap(seed: number): number | null {
   const rng = new Rng(seed);
   createPalette(rng.fork());
+  rng.fork();
   const layout = generateTrack(rng.fork());
   const course = new Course(layout, rng.fork());
   const physics = new Physics();

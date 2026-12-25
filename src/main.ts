@@ -42,7 +42,7 @@ import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REWIND, SKY, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
+import { AUDIO, CAR, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SKY, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -66,9 +66,6 @@ import { CAMERA } from './game/tuning';
 import { Menu } from './game/menu';
 import { PhotoView } from './game/photoView';
 import { ReplayView } from './game/replayView';
-
-/** 护墙的大致高度(米):拍照模式下低于它的墙外位置视为墙里。 */
-const PHOTO_WALL_HEIGHT = 3;
 import { initPhysics, isPhysicsReady } from './game/physics';
 import { Stage } from './game/stage';
 import { warmUp } from './gfx/warmUp';
@@ -586,7 +583,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         getCuratedTrack(seed),
         world.pitLane,
         world.liveries.map(hudColor),
-        () => replay?.enter(),
+        // 暂停菜单盖在上面时还能用键盘按到它。
+        () => {
+          if (menu?.isOpen !== true) replay?.enter();
+        },
       );
   // 每帧就地改写,不在渲染路径上分配对象。
   const hudCar = {
@@ -882,15 +882,20 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
   let raysAfford = true;
   const applyRays = (): void => world.setRayTracing(raysOn && raysAfford);
   applyRays();
-  const applyLevel = (level: PerfLevel): void => {
+  const applySharpness = (level: PerfLevel): void => {
     renderer.setPixelRatio(basePixelRatio() * level.scale);
     post.setEffectsEnabled(level.post);
+    // setPixelRatio 只改倍率,不会重建渲染目标 —— 尺寸要再走一遍。
+    resize();
+  };
+  let usualLevel: PerfLevel = PERF.levels[0];
+  const applyLevel = (level: PerfLevel): void => {
+    usualLevel = level;
     raysAfford = level.rays === true;
     post.setShafts(level.lite !== true);
     world.detail.bias = level.lite === true ? DETAIL.liteBias : 1;
     applyRays();
-    // setPixelRatio 只改倍率,不会重建渲染目标 —— 尺寸要再走一遍。
-    resize();
+    applySharpness(level);
   };
   if (forcedQuality !== null) {
     applyLevel(PERF.levels[forcedQuality] as PerfLevel);
@@ -904,8 +909,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
 
 
   // 倒影和后视镜都是画面里的贴图,要赶在整帧之前画好。
+  const usualLens = Math.tan((CAMERA.fovBase * Math.PI) / 360);
   const draw = (camera: PerspectiveCamera = world.camera): void => {
-    world.detail.begin(camera.position);
+    // 转播镜头是长焦,把远处的车拉到眼前:网格粗细按拉近之后的距离挑。
+    world.detail.begin(camera.position, Math.min(1, Math.tan((camera.fov * Math.PI) / 360) / usualLens));
     try {
       world.renderReflections(renderer, testMode);
       world.renderMirrors(renderer);
@@ -915,20 +922,31 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     }
   };
 
+  /** 换成一台不跟着车跑的镜头:径向模糊和热浪都是照着比赛镜头算的,对不上。 */
+  const calmBlur = (wheelBlur: number): void => {
+    post.setMotionBlur(0, 0.5, 0.5, 0);
+    post.setObjectMotionBlur(wheelBlur);
+    post.setHeatHaze([], 0);
+  };
+  const lookFreely = (on: boolean): void => {
+    if (mouseLook !== null) mouseLook.enabled = on;
+  };
+  const cut = (): void => {
+    post.forgetFrames();
+    post.rememberMotion(world.camera);
+  };
+
   const replay = world.replay === null ? null : new ReplayView(container, renderer.domElement, world, {
     draw: () => draw(),
-    cut: () => {
-      post.forgetFrames();
-      post.rememberMotion(world.camera);
-    },
+    cut,
     enter: () => {
       loop.stop();
       audio?.hold(true);
-      // 径向模糊是给跟着车跑的镜头的,热浪跟着真车走,录像里都对不上。
-      post.setMotionBlur(0, 0.5, 0.5, 0);
-      post.setHeatHaze([], 0);
+      lookFreely(false);
+      calmBlur(1);
     },
     exit: () => {
+      lookFreely(true);
       audio?.hold(false);
       if (testMode) draw();
       else loop.start();
@@ -1005,10 +1023,33 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       // 墙在走廊两侧:走廊外、又低于墙顶高度的点算墙里。
       (x, y, z) => {
         world.field.sample(x, z, probe);
-        return (probe.lateral < probe.wallLeft || probe.lateral > probe.wallRight) && y < probe.height + PHOTO_WALL_HEIGHT;
+        return (probe.lateral < probe.wallLeft || probe.lateral > probe.wallRight) && y < probe.height + REPLAY_TUNING.photoWallHeight;
       },
-      (camera) => draw(camera),
-      () => pause(),
+      {
+        draw: () => {
+          world.recentreRain();
+          draw();
+        },
+        enter: (camera) => {
+          world.lookThrough(camera);
+          // 停着拍,不用赶帧率:分辨率回到最高。它会把每一级都打开,所以放在关模糊之前。
+          applySharpness(PERF.levels[0]);
+          lookFreely(false);
+          calmBlur(0);
+          cut();
+        },
+        exit: () => {
+          lookFreely(true);
+          world.lookThrough(null);
+          world.recentreRain();
+          applySharpness(usualLevel);
+          calmBlur(0);
+          cut();
+          pause();
+          // 菜单后面垫的还是最后一张照片,换回比赛的画面。
+          draw();
+        },
+      },
     );
     const pause = (): void => {
       loop.stop();
@@ -1041,7 +1082,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         },
         onPhotoMode: () => {
           menu?.hide();
-          photo.enter(world.vehicle.position, world.camera);
+          photo.enter(world.photoSubject, world.camera);
         },
         onRestart: () => {
           // 开始按钮自己解锁一次,不指望 pointerdown 冒泡到 window 那个监听器
@@ -1144,6 +1185,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     });
 
     window.addEventListener('pointerdown', (event) => {
+      if (photo.active || replay?.active === true) return;
       // 触屏没有回车:点那行提示就跳过。
       if (world.forming && event.target instanceof Element && event.target.closest('.hud-flagline') !== null) skipFormation();
       else skipShow();

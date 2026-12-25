@@ -413,8 +413,8 @@ export const WEATHER_SHIFT = {
   startChance: 0.3,
   stopChance: 0.35,
   lateChance: 0.3,
-  /** 在哪一段时间里变:一场三四分钟,前面留出看清起跑的工夫,后面留出感觉得到的工夫。 */
-  window: [40, 110],
+  /** 在哪一段时间里变:一场四到六分钟,前面留出看清起跑的工夫,后面留出感觉得到的工夫。 */
+  window: [55, 150],
   /** 半路下起来的雨,路面最后有多湿。 */
   peak: [0.6, 0.85],
   /** 雨从没有到最大(或者反过来)要多久。 */
@@ -810,7 +810,7 @@ export const TRACK = {
 
   /**
    * 一圈长度范围(米)。原来是 2800~4600,五条精选平均 3.15 公里,人类觉得短;国际赛车场大多在
-   * 4.5~6 公里。精选的五条另外挑 4.5~5.5 公里的。
+   * 4.5~6 公里。精选的五条是 4.46~5.75 公里。
    */
   minLength: 4300,
   maxLength: 5900,
@@ -915,7 +915,7 @@ export const TRACK = {
    */
   startMaxGrade: 0.012,
 
-  /** 检查点数量。出界重置回最近的那个。 */
+  /** 检查点数量。出界重置回最近的那个。再密的话,哪一小段整个是冲出去滑过的,那一圈就不算了。 */
   checkpointCount: 24,
   /** 离中心线超过这个距离就算出界。给了半宽之外的缓冲,压到路肩不会被立刻拽回去。 */
   outOfBoundsMargin: 9,
@@ -1064,6 +1064,8 @@ export const DETAIL = {
   tireSlack: 30,
   woodCell: 0.06,
   woodFrom: 25,
+  /** 倒木离镜头多远就不画了(米):那么远只剩一两个像素。 */
+  woodReach: 200,
 } as const;
 
 /** 自动曝光和镜头光晕(`gfx/lens.ts`)。 */
@@ -2018,8 +2020,7 @@ export const FUEL = {
   /**
    * 满油门满转的额外流量(升/秒)。
    *
-   * 校准目标:按精选赛道 ~52 秒/3 km 的圈速,全力跑一圈约 1.1 L
-   * (≈2.8 km/L)。改这个值要回头核 `raceFuelLitres()` 算出来的起步油量
+   * 校准目标:全力跑约 2.8 km/L。精选赛道一圈 4.5~5.7 公里,烧 1.4~1.8 L。改这个值要回头核 `raceFuelLitres()` 算出来的起步油量
    * 还够不够跑完。
    */
   peakFlowPerSecond: 0.0315,
@@ -2229,7 +2230,7 @@ export const RACE_FORMAT = {
   /**
    * 一场比赛跑几圈。
    *
-   * 3 圈:按精选赛道 70~75 秒的目标单圈算,一局 3.5~4 分钟——够长到能打出
+   * 3 圈:头车 4~6 分钟跑完,照目标时间跑的玩家 5.5~8 分钟——够长到能打出
    * 名次变化,又短到输了愿意再来一把。
    */
   lapCount: 3,
@@ -2257,6 +2258,8 @@ export const RACE_FORMAT = {
    * 没有它的话,一辆被撞出赛道、慢慢爬回来的车能让结算画面一直等下去。
    */
   finishGrace: 20,
+  /** 玩家自己还没冲线时最多等多久(秒)。照目标时间跑,五条赛道上比头车晚 76~132 秒。 */
+  playerGrace: 150,
 } as const;
 
 /**
@@ -3200,8 +3203,8 @@ export const AUDIO = {
  */
 
 export const HUD_TUNING = {
-  /** 分段 delta 在界面上高亮显示的保持时间(秒)。 */
-  deltaHoldTime: 3.5,
+  /** 分段 delta 在界面上高亮显示的保持时间(秒)。五公里的赛道上两个检查点隔 4.6~6.7 秒,够留到下一个。 */
+  deltaHoldTime: 7,
   /** 操作提示,左下角和暂停菜单共用一份。 */
   controlsHelp: 'W Throttle · S Brake / Reverse · A/D Steer · Space Brake · R Rewind · C Camera · L Driving Line · Click + Mouse Look · Esc Menu',
   /**
@@ -3796,7 +3799,7 @@ export const SAFETY_CAR = {
    * 跑一圈,不然出事时它刚过出口的话就永远等不到:赛道从三公里加长到五公里时一起放大的。
    */
   decideWithin: 55,
-  reach: 2400,
+  reach: 3100,
   /** 停在隔离墙末端之前多远。 */
   parkBefore: 14,
   /** 从维修道并到赛道中间用多长一段路。 */
@@ -3879,10 +3882,10 @@ export const REPLAY_TUNING = {
   /** 录像采样率(Hz)。20 Hz 配上插值,车身看着是顺的,内存也小。 */
   sampleHz: 20,
   /**
-   * 三圈、每圈约 5 公里要跑 6 到 7 分钟,慢的更久,按 10 分钟预留(八辆车约 10 MB)。满了就停录、不循环覆盖:循环覆盖会丢掉
-   * 开头,回放时一半的车从半路冒出来,比没有更糟。
+   * 三圈、每圈约 5 公里要跑 6 到 7 分钟,安全车出动、进站换胎还要再加几分钟,按 15 分钟预留(八辆车约 16 MB)。
+   * 满了就停录、不循环覆盖:循环覆盖会丢掉开头,回放时一半的车从半路冒出来,比没有更糟。
    */
-  maxSeconds: 600,
+  maxSeconds: 900,
   /** 回放倍速档位。 */
   speeds: [0.25, 1, 2] as readonly number[],
   /** 跳转的步长(秒)。 */
@@ -3920,7 +3923,10 @@ export const REPLAY_TUNING = {
   teleportSpeed: 140,
   /** 损伤分区数:前、后、左、右、车顶。与 `DamageZones` 的字段一一对应。 */
   damageZones: 5,
-  /** 拍照模式:视场角、距离、离地、转速。 */
+  /** 拍照模式:视场角、俯仰(弧度)、距离、离地、转速。 */
+  photoPitch: 0.25,
+  photoPitchMin: -0.1,
+  photoPitchMax: 1.4,
   photoFovMin: 20,
   photoFovMax: 90,
   photoFovDefault: 50,
@@ -3928,9 +3934,15 @@ export const REPLAY_TUNING = {
   photoDistanceMax: 60,
   photoDistanceDefault: 12,
   photoClearance: 0.8,
+  /** 墙有多高(米)。走廊以外、比这矮的地方不让镜头去。 */
+  photoWallHeight: 3,
   photoOrbitSpeed: 1.6,
+  /** 拖拽时每像素转多少弧度。 */
+  photoDrag: 0.005,
   photoPanSpeed: 12,
-  photoZoomFactor: 0.9,
+  /** 滚一格拉远到几倍。滚轮走这么多像素算一格:触控板一次只报几个像素,按次数算会一下滚到头。 */
+  photoZoomFactor: 1.1,
+  photoWheelStep: 100,
   photoRollSpeed: 0.8,
   photoRollLimit: 0.6,
   photoFovSpeed: 40,
