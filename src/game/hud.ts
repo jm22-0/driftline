@@ -216,7 +216,7 @@ export class Hud {
     this.lapPanel.hidden = true;
     this.pitBanner = element('div', 'hud-pit-banner');
     this.pitBanner.hidden = true;
-    this.pitBanner.addEventListener('click', () => this.onTyre?.());
+    this.pitBanner.onclick = () => this.onTyre?.();
     this.tyreMarker = element('div', 'hud-tyre');
     this.countdownEl = element('div', 'hud-countdown');
     this.countdownEl.hidden = true;
@@ -333,8 +333,8 @@ export class Hud {
    * 是"你太快了",不是"可以停了"。
    */
   private updatePit(pit: PitStatus): void {
-    const next = pit.offerTyre === true && pit.phase !== 'servicing' ? `NEXT ${(pit.nextTyre ?? 'dry').toUpperCase()} [T]` : '';
-    const marker = (pit.tyre ?? 'dry').toUpperCase();
+    const next = pit.offerTyre === true && pit.phase !== 'servicing' ? (pit.nextTyre === 'wet' ? 'NEXT WET [T]' : 'NEXT DRY [T]') : '';
+    const marker = pit.tyre === 'wet' ? 'WET' : 'DRY';
     if (marker !== this.tyreMarker.textContent) this.tyreMarker.textContent = marker;
     const status =
       pit.phase === 'servicing'

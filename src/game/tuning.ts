@@ -294,10 +294,10 @@ export const REWIND = {
 
 /** 大弯提示,实现见 `game/cornerHints.ts` 和 `game/hudCorner.ts`。 */
 export const CORNER_HINT = {
-  /** 曲率(1/米)过这条线算在拐;同方向的两段隔这么近(米)算一个弯;转过这么多度才提示。 */
+  /** 曲率(1/米)过这条线算在拐;同方向的两段隔这么近(米)算一个弯;转过这么多度才提示。五公里的赛道上按 45 度算,有一条整圈只有三处。 */
   curvature: 0.005,
   joinGap: 24,
-  minDegrees: 45,
+  minDegrees: 35,
   /** 提前几秒的路程出现,最近、最远多少米;弯里拐过几成就收起来。 */
   seconds: 3.6,
   minAhead: 70,

@@ -89,7 +89,8 @@ if ( nightOn > 0.0 ) {
     vec3 away = nightPos - lamp.xyz;
     float ahead;
     float power = beamPower( lamp, aim, away, ahead );
-    if ( power <= 0.0 ) continue;
+    // 大灯放宽放远以后,指数衰减的尾巴铺满车前整个画面:暗到看不出来的就不走整套光照。
+    if ( power <= 0.002 ) continue;
     nightLight.color = beamColour * power;
     #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
       if ( receiveShadow ) nightLight.color *= beamShade( i, ${SHADED_AT}, ahead );

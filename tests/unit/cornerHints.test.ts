@@ -60,8 +60,12 @@ describe('大弯提示', () => {
 
   it('每条精选赛道:有大弯,度数合理,图案画在框里', () => {
     for (const { seed, name } of CURATED_TRACKS) {
-      const corners = findCorners(generateTrack(new Rng(seed)));
-      expect(corners.length, name).toBeGreaterThan(3);
+      // `Stage` 造赛道之前给配色和大气各分走一次,少走一次就是另一条赛道。
+      const rng = new Rng(seed);
+      rng.fork();
+      rng.fork();
+      const corners = findCorners(generateTrack(rng.fork()));
+      expect(corners.length, `${name} ${corners.map((c) => c.degrees).join()}`).toBeGreaterThan(3);
       for (const c of corners) {
         expect(c.degrees).toBeGreaterThanOrEqual(CORNER_HINT.minDegrees);
         expect(c.degrees).toBeLessThanOrEqual(230);

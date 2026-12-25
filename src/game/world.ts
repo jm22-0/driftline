@@ -1470,7 +1470,7 @@ export class World {
       // RacingPilot 自己会跳过 `other === vehicle`,不用在这里剔除自己。
       pilot.drive(rival, input, rivalOpponents);
       if (this.crew !== null && this.session !== null && !this.forming) {
-        const laps = this.standings?.rowOf(`rival${i}`)?.laps ?? 0;
+        const laps = this.standings?.rows[i + 1]?.laps ?? 0;
         const racing = this.session.phase === 'running' && pilot.escort === null;
         this.crew.drive(i, rival, input, rivalOpponents, dt, laps, this.session.totalLaps, this.tyreDamp, racing, this.safety);
       }
