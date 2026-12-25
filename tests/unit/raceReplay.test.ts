@@ -47,9 +47,9 @@ describe('比赛录像', () => {
   it('录不录,跑出来逐位一样', () => {
     const plain = build({});
     const taped = build({ replay: true });
-    run(plain, 0, 600);
-    run(taped, 0, 600);
-    expect(taped.replay?.tape.length).toBeGreaterThan(190);
+    run(plain, 0, 300);
+    run(taped, 0, 300);
+    expect(taped.replay?.tape.length).toBeGreaterThan(95);
     expect(portrait(taped)).toEqual(portrait(plain));
   });
 

@@ -1672,115 +1672,115 @@
  "rivalPit": [
   [
    "One of the others has called in at the pits, and that changes the picture.",
-   0.9
+   0.4
   ],
   [
    "Into the pit lane goes a rival. Let's see how quick that stop is.",
-   0.9
+   0.5
   ],
   [
    "A rival has just dived into the pits. That's a gamble, isn't it?",
-   0.8
+   0.5
   ],
   [
    "Pit stop for one of the rivals! They've made the call, and they're committed.",
-   0.9
+   0.7
   ],
   [
    "A rival has pulled in, and the mechanics have work to do.",
-   0.8
+   0.4
   ],
   [
    "Pitting now, one of the rivals. Let's see whether it's the right call.",
-   0.8
+   0.4
   ]
  ],
  "playerPit": [
   [
    "In for a stop now. Let's see how fast those mechanics are today.",
-   0.9
+   0.5
   ],
   [
-   "You've pulled in, and they're already on the jacks. Not a moment wasted.",
-   0.9
+   "They've pulled in, and the crew are all over it. Not a moment wasted.",
+   0.7
   ],
   [
-   "Into the box, and the wheel guns are going. Hold your breath.",
-   0.9
+   "Into the box, and the clock is running. Hold your breath.",
+   0.7
   ],
   [
    "That's a stop with a plan behind it. Let's hope it pays off.",
-   0.8
+   0.4
   ]
  ],
  "wetTyres": [
   [
    "Wet tyres go on! That's the right call with water about.",
-   0.9
+   0.7
   ],
   [
    "Wets on! Now let's see the grip.",
-   0.8
+   0.7
   ],
   [
-   "Stopping for wet tyres. Better late than sliding into the barrier.",
-   0.9
+   "On go the wets. Better that than sliding into the barrier.",
+   0.5
   ],
   [
    "That's the right rubber for a wet surface. Good decision.",
-   0.9
+   0.4
   ]
  ],
  "dryTyres": [
   [
-   "Back to slicks! They've decided it's time for dry rubber.",
-   0.9
+   "On to slicks! They've decided it's time for dry rubber.",
+   0.7
   ],
   [
-   "Slicks are back on, and you can almost hear the sigh of relief.",
-   0.8
+   "Slicks are on, and you can almost hear the sigh of relief.",
+   0.5
   ],
   [
    "They've switched to dry tyres. Conditions are looking much kinder now.",
-   0.9
+   0.4
   ],
   [
    "Dry tyres on. Let's see if the call was right.",
-   0.8
+   0.4
   ],
   [
    "Out with the wets, and a clean set of dry tyres. Let's see that grip.",
-   0.9
+   0.5
   ]
  ],
  "wrongTyres": [
   [
    "Still out on the wet tyres, and the track is drying fast beneath them.",
-   0.9
+   0.4
   ],
   [
    "They've stayed out on the wets. That's a big gamble on a drying track.",
-   0.9
+   0.5
   ],
   [
    "Slicks would be so much quicker now, but they're staying out, aren't they?",
-   0.9
+   0.5
   ],
   [
    "Wrong tyres, and no stop yet. This could really cost them.",
-   0.8
+   0.5
   ],
   [
    "Still out there on the wrong rubber. Every lap that passes hurts them.",
-   0.9
+   0.4
   ],
   [
    "Staying out on the wets is brave, but the surface is turning dry.",
-   0.8
+   0.4
   ],
   [
    "If the track keeps drying like this, they'll pay for that decision.",
-   0.8
+   0.3
   ]
  ],
  "insidePass": [
@@ -1793,7 +1793,7 @@
    0.9
   ],
   [
-   "Nose in on the inside! I don't think they're giving that one back.",
+   "Nose in on the inside! They're not backing out of this one.",
    0.9
   ],
   [
@@ -1805,11 +1805,11 @@
    0.9
   ],
   [
-   "Dive down the inside, and it's stuck. Brilliantly brave.",
+   "Dive down the inside! Will it stick? Brilliantly brave.",
    0.9
   ],
   [
-   "Later and later on the brakes, and the nose is through. Superb.",
+   "Later and later on the brakes, and down the inside they go!",
    0.9
   ]
  ],
@@ -1820,15 +1820,15 @@
   ],
   [
    "Holding the inside line! That's hard, unforgiving defending.",
-   0.9
+   0.8
   ],
   [
    "They've covered the inside, and the chasing car has nowhere to go.",
-   0.9
+   0.7
   ],
   [
    "Closing the door on the inside. That's fair, but only just.",
-   0.8
+   0.5
   ],
   [
    "Stay on the inside! They're not moving over, not one bit.",
@@ -1840,141 +1840,141 @@
   ],
   [
    "They're tucked up on the inside, and the attacker will have to back out.",
-   0.8
+   0.5
   ],
   [
    "The inside is shut, and the attacker is going to have to wait.",
-   0.8
+   0.5
   ]
  ],
  "failedPass": [
   [
-   "Hard attempt, but there's no room, and the attacker has to back off.",
-   0.9
+   "Brave attempt, but there's no room, and the attacker has to back off.",
+   0.7
   ],
   [
-   "That one didn't come off. They're shuffled back into the pack.",
-   0.9
+   "That one didn't come off. They'll have to tuck in and try again.",
+   0.5
   ],
   [
-   "Almost! They got their nose alongside, but it wasn't quite enough.",
-   0.9
+   "Almost! They had a look, but the gap was never quite there.",
+   0.8
   ],
   [
    "Oh, that's a failed move! They had a go, and the gap closed again.",
-   0.9
+   0.8
   ],
   [
-   "The dive didn't work, and now they're stuck behind for another lap.",
-   0.8
+   "The dive didn't work, and they're still stuck behind.",
+   0.5
   ],
   [
    "Too optimistic there. They've had to lift and tuck back in.",
-   0.8
+   0.5
   ],
   [
    "The attempt has fizzled out, and the car ahead is still ahead.",
-   0.8
+   0.4
   ],
   [
    "A go that came up short. Back to waiting for the next chance.",
-   0.8
+   0.4
   ]
  ],
  "unforced": [
   [
-   "Wide! Way wide, and that's a huge chunk of time gone.",
+   "One of the others has gone wide! Way wide, and that's a chunk of time gone.",
    0.9
   ],
   [
-   "That's an unforced error, and it's a costly one on this circuit.",
-   0.9
+   "That's an unforced error from a rival, and a costly one.",
+   0.5
   ],
   [
-   "Too much speed into the corner, and the car simply runs on.",
-   0.9
+   "One of the rivals is off the road! It's all gone a bit agricultural.",
+   0.7
   ],
   [
-   "Off the line all on their own, and the damage to that lap is done.",
-   0.8
+   "Off the road all on their own, one of the rivals, and that lap is ruined.",
+   0.5
   ],
   [
-   "Nobody forced that mistake, and it'll be ringing in their ears.",
-   0.8
+   "Nobody touched that car. The mistake is all their own.",
+   0.5
   ]
  ],
  "coldTyres": [
   [
    "Cold rubber on the first lap, so the drivers have to be patient.",
-   0.9
+   0.4
   ],
   [
    "Cold tyres mean nervous corners. Expect a few slides on the opening lap.",
-   0.8
+   0.4
   ],
   [
    "The rubber is still cold, so the early laps are all about patience.",
-   0.8
+   0.3
   ],
   [
    "Not much grip yet. Every corner is a lesson in cold tyres.",
-   0.8
+   0.4
   ],
   [
    "They're tiptoeing into the first few corners on cold rubber.",
-   0.8
+   0.4
   ]
  ],
  "overheat": [
   [
    "Tyres are overheating now, and the grip is falling away fast.",
-   0.9
+   0.5
   ],
   [
    "Too hot! The rubber is going off, and they can feel it through the wheel.",
-   0.9
+   0.8
   ],
   [
    "Overheated tyres, and that's a warning sign for the rest of the stint.",
-   0.8
+   0.4
   ],
   [
    "They're pushing too hard, and the tyres are cooking under the car.",
-   0.8
+   0.5
   ],
   [
    "That's a set of tyres in trouble. They're sliding more with every corner.",
-   0.9
+   0.5
   ],
   [
    "Hot rubber and no grip left. They'll have to back off for a lap.",
-   0.8
+   0.5
   ],
   [
    "Over temperature, and now the balance is going. Careful now.",
-   0.8
+   0.5
   ]
  ],
  "dryLine": [
   [
    "There's a dry line starting to appear, and everyone will want to be on it.",
-   0.9
+   0.5
   ],
   [
    "Time to hunt for the dry line. It's a narrow strip, mind.",
-   0.9
+   0.4
   ],
   [
    "Stick to the dry line, because the rest of the track is still wet.",
-   0.9
+   0.4
   ],
   [
-   "Look at the shine on that dry line. That's where the grip is.",
-   0.9
+   "See that dull grey strip? That's the dry line, and that's the grip.",
+   0.5
   ],
   [
    "The dry line is the place to be. Everywhere else is a gamble.",
-   0.8
+   0.4
   ]
  ],
  "aquaplane": [
@@ -2002,19 +2002,19 @@
  "damagePull": [
   [
    "That car has taken a big knock, and now it wants to go one way.",
-   0.9
+   0.5
   ],
   [
    "That hit has done something. The car just won't run straight.",
-   0.8
+   0.5
   ],
   [
    "Damage on that car, and it's pulling badly. They'll have to nurse it.",
-   0.9
+   0.5
   ],
   [
    "Pulling to one side now, and it's a fight through every corner.",
-   0.8
+   0.5
   ]
  ],
  "roofRun": [
@@ -2027,7 +2027,7 @@
    0.9
   ],
   [
-   "Upside down and still running! That's a surprise I didn't expect.",
+   "Upside down and still running! Now that I did not expect.",
    0.9
   ],
   [
@@ -2042,23 +2042,23 @@
  "darkSection": [
   [
    "We're into the dark section now, and the headlights are doing all the work.",
-   0.9
+   0.4
   ],
   [
-   "Unlit corner ahead, and the drivers are relying on their headlights.",
-   0.9
+   "No lamps along here, so the drivers are relying on their headlights.",
+   0.4
   ],
   [
    "Into the blackness, with nothing but the beams to show the way.",
-   0.9
+   0.5
   ],
   [
    "A very narrow pool of light from the headlights, and nothing else.",
-   0.8
+   0.3
   ],
   [
    "Into the dark they go, and the headlights are all that's left.",
-   0.8
+   0.4
   ]
  ]
 }

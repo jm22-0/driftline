@@ -3790,12 +3790,12 @@
     [
      "partner",
      "That's a proper long lap, isn't it?",
-     0.8
+     0.5
     ],
     [
      "lead",
      "It is, and there's room for every kind of mistake in it.",
-     0.7
+     0.3
     ]
    ]
   },
@@ -3805,12 +3805,12 @@
     [
      "partner",
      "How do they keep their focus over a lap like this?",
-     0.7
+     0.5
     ],
     [
      "lead",
      "Small targets. You chop it up into corners and take one at a time.",
-     0.7
+     0.3
     ]
    ]
   },
@@ -3820,12 +3820,12 @@
     [
      "partner",
      "A lap this long! Who's counting the minutes?",
-     0.7
+     0.5
     ],
     [
      "lead",
      "Probably everybody in the pits, and most of the fans too.",
-     0.6
+     0.4
     ]
    ]
   },
@@ -3835,12 +3835,12 @@
     [
      "partner",
      "Does the track look different when the sun goes down?",
-     0.8
+     0.5
     ],
     [
      "lead",
      "Completely. Depth goes, and the edges become guesswork.",
-     0.7
+     0.3
     ]
    ]
   },
@@ -3850,12 +3850,12 @@
     [
      "partner",
      "How much do the headlights really help at night?",
-     0.7
+     0.4
     ],
     [
      "lead",
-     "More than you'd think, but only in the light they throw.",
-     0.7
+     "More than you'd think, but you can only see as far as they reach.",
+     0.3
     ]
    ]
   },
@@ -3865,12 +3865,12 @@
     [
      "partner",
      "Are the drivers nervous racing in the dark?",
-     0.7
+     0.4
     ],
     [
      "lead",
      "A little, yes. Respect for the dark is no bad thing.",
-     0.7
+     0.3
     ]
    ]
   },
@@ -3880,12 +3880,12 @@
     [
      "partner",
      "Night races look so magical from the stands.",
-     0.8
+     0.5
     ],
     [
      "lead",
      "They are magical. It's a lot harder than it looks, believe me.",
-     0.7
+     0.4
     ]
    ]
   },
@@ -3895,12 +3895,12 @@
     [
      "partner",
      "Early stop or late stop, what would you do?",
-     0.7
+     0.4
     ],
     [
      "lead",
      "Early, I'd say, if the car's hurting. There's no prize for waiting.",
-     0.7
+     0.4
     ]
    ]
   },
@@ -3909,13 +3909,13 @@
    "lines": [
     [
      "partner",
-     "What's the best plan when the rain stops?",
-     0.7
+     "Say it rains, and then it stops. What's the plan?",
+     0.5
     ],
     [
      "lead",
      "Keep an eye on the dry line, and don't rush the tyre change.",
-     0.7
+     0.3
     ]
    ]
   },
@@ -3925,12 +3925,12 @@
     [
      "partner",
      "Is a longer stint always the better option?",
-     0.7
+     0.4
     ],
     [
      "lead",
      "Not always. The tyres wear, and then the lap times fall away.",
-     0.7
+     0.3
     ]
    ]
   },
@@ -3940,12 +3940,12 @@
     [
      "partner",
      "Would you risk the wrong tyres for track position?",
-     0.7
+     0.5
     ],
     [
      "lead",
-     "Only if you're very sure the track is about to dry out.",
-     0.7
+     "Only if you're very sure the weather's about to turn.",
+     0.3
     ]
    ]
   }
