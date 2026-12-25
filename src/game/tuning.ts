@@ -2710,6 +2710,35 @@ export const RACING_AI = {
   makeRoomAside: 2,
   makeRoomTime: 1.2,
   /**
+   * 绕开路上停着的车(`RacingPilot.watchHazard()`)。离它 `hazardSteer` + 车速 ×
+   * `hazardSteerTime` 米就开始往旁边挪,瞄点离它 `hazardGap` 米;空当差一米按多挪
+   * `hazardTight` 米算。
+   */
+  hazardSteer: 25,
+  hazardSteerTime: 1.6,
+  hazardGap: 4,
+  hazardTight: 4,
+  /** 起步阶段自己开到这么快(米/秒)了,前面还停着的才算;停在路边外这么多米以内也算。 */
+  hazardLaunch: 10,
+  hazardVerge: 1,
+  /** 被撞动之后再当它停着多久(秒);它跑到这么快(米/秒)就是自己开走了。 */
+  hazardMemory: 3,
+  hazardShoved: 14,
+  /**
+   * 横向离它 `hazardTouch` 米只许爬行,`rivalLateralGap` 米可以开 `hazardSpeed`(米/秒),
+   * 再远每米多 `hazardSpeedPerMetre`。为它刹车只用 `hazardBrake` 成力,留着抓地打方向。
+   */
+  hazardTouch: 2.4,
+  hazardSpeed: 22,
+  hazardSpeedPerMetre: 8,
+  hazardBrake: 0.75,
+  /** 刹不住、只能打方向躲的时候,方向打满就松掉几成刹车;横向至少错开这么多米才算躲得过。 */
+  hazardRelease: 0.6,
+  hazardGlance: 1,
+  /** 离它这么近(米)就不再超车;已经并排的,靠后那辆比前面的慢这么多(米/秒)。 */
+  hazardFile: 45,
+  hazardYield: 3,
+  /**
    * 弧长差在这个范围内(米,车长 4.2)算并排:不限速,但瞄点照样让开对方。
    */
   rivalAlongside: 4.5,

@@ -16,6 +16,8 @@ describe('停在路上的玩家', () => {
     [135, 40, 0, 0],
     [135, 90, 0, 3],
     [135, 160, 1.5, 0],
+    [107, 194, 0, 0],
+    [154, 348, 0, 0],
   ])('seed %i 第 %i 行:七辆对手都绕过去,不推着走', { timeout: 120_000 }, (seed, row, turn, lateral) => {
     const world = new World(new Rng(seed), 'race', { skipCountdown: true });
     const input = createInputFrame();
