@@ -356,7 +356,11 @@ function drawLens(): Uint8Array {
       let nearest = 9;
       let near = sites[0];
       for (const site of sites) {
-        const d = Math.hypot(wrap(site.x - u), wrap(site.y - v));
+        const dx = wrap(site.x - u);
+        const dy = wrap(site.y - v);
+        // 先比平方,只有可能更近的才开方(留一点余量,相差无几的照旧由开方定)。
+        if (dx * dx + dy * dy > nearest * nearest * (1 + 1e-9)) continue;
+        const d = Math.hypot(dx, dy);
         if (d < nearest) {
           nearest = d;
           near = site;
@@ -370,8 +374,11 @@ function drawLens(): Uint8Array {
         if (site === near) continue;
         const cx = wrap(site.x - u);
         const cy = wrap(site.y - v);
-        const length = Math.hypot(cx - nx, cy - ny);
-        edge = Math.min(edge, ((cx + nx) * (cx - nx) + (cy + ny) * (cy - ny)) / (2 * length));
+        const dx = cx - nx;
+        const dy = cy - ny;
+        const twice = (cx + nx) * dx + (cy + ny) * dy;
+        if (twice > 2 * (edge + 1e-9) * Math.sqrt(dx * dx + dy * dy)) continue;
+        edge = Math.min(edge, twice / (2 * Math.hypot(dx, dy)));
       }
       const line = clamp(1.6 - edge * size, 0, 1);
       const o = (y * size + x) * 4;

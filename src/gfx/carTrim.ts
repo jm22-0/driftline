@@ -162,9 +162,13 @@ function seamPixels(shape: BodyShape): Uint8Array {
           if (channel !== 2 && v > (limit[i] as number)) continue;
           const z = (i + 0.5) * du - Z_SPAN / 2;
           const t = Math.min(1, Math.max(0, ((z - az) * ez + (v - av) * ev) / len));
-          const d = Math.hypot(z - az - ez * t, v - av - ev * t);
+          const along = z - az - ez * t;
+          const across = v - av - ev * t;
           const o = (j * TEX_W + i) * 4 + channel;
-          const value = Math.round(Math.min(1, d / REACH) * 255);
+          // 比已经写进去的还远:一条缝分几十段,框叠着框,大半像素到这儿就够了,不用开方。
+          const held = ((data[o] as number) / 255) * REACH;
+          if (along * along + across * across >= held * held) continue;
+          const value = Math.round(Math.min(1, Math.hypot(along, across) / REACH) * 255);
           if (value < (data[o] as number)) data[o] = value;
         }
       }
