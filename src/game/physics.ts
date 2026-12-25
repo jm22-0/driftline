@@ -1,5 +1,6 @@
 import type { RigidBody, World as RapierWorld } from '@dimforge/rapier3d-compat';
 import { FIXED_DT } from '../core/loop';
+import { type Hull, collide, createHull, outline } from './carContact';
 import { VEHICLE } from './tuning';
 
 /**
@@ -92,19 +93,7 @@ export interface ChassisSpec {
   width: number;
   height: number;
   length: number;
-  /** 车间碰撞的弹性/摩擦系数,决定权见 `tuning.ts` 的 `CAR.collisionRestitution/Friction`。 */
-  restitution: number;
-  friction: number;
 }
-
-/*
- * 车身碰撞体的碰撞组:只和别的车身碰撞体互相作用。Rapier 把交互组打包成一个
- * u32 —— 低 16 位是「归属的组」,高 16 位是「允许交互的组过滤器」——
- * 两半填同一个 bit,车与车互相看得见,和以后任何新增的碰撞体(比如护栏若
- * 真的改用引擎碰撞体实现)都不会意外撞上。
- */
-const VEHICLE_GROUP = 0b1;
-const VEHICLE_COLLISION_GROUPS = (VEHICLE_GROUP << 16) | VEHICLE_GROUP;
 
 /*
  * 每帧路径上的临时量。Rapier 的 API 吃普通对象字面量,而这些调用每帧发生
@@ -113,9 +102,12 @@ const VEHICLE_COLLISION_GROUPS = (VEHICLE_GROUP << 16) | VEHICLE_GROUP;
 const vecA = { x: 0, y: 0, z: 0 };
 const vecB = { x: 0, y: 0, z: 0 };
 const turn = { x: 0, y: 0, z: 0, w: 1 };
+const seen = createBodyState();
 
 export class Physics {
   private readonly world: RapierWorld;
+  private readonly bodies: RigidBody[] = [];
+  private readonly hulls: Hull[] = [];
 
   constructor() {
     if (!ready) {
@@ -134,9 +126,8 @@ export class Physics {
    * `docs/HANDOFF.md` 第四节不变量 1),换成引擎的三角网碰撞体反而会引入
    * 两套面。这条不变量管的只是**地面**这一条查询路径。
    *
-   * 车身质量和惯量继续显式给(不从碰撞体推导)——这也更可控:惯量是手感
-   * 的一部分,不该是几何体的副产物。所以下面挂的车间碰撞体密度设成 0,
-   * 只提供形状和碰撞响应,不再叠加一份引擎推出来的质量。
+   * 车和车的接触也不挂,见 `carContact.ts`。质量和惯量显式给:惯量是手感的一部分,
+   * 不该是几何体的副产物。
    */
   /**
    * 改车身质量(燃油烧掉之后车会变轻,见 `game/fuel.ts`)。
@@ -156,32 +147,59 @@ export class Physics {
         .setCanSleep(false),
     );
 
-    const { mass, width, height, length, restitution, friction } = spec;
+    const { mass } = spec;
     setChassisMass(body, spec, mass);
 
-    this.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(width / 2, height / 2, length / 2)
-        .setDensity(0)
-        .setRestitution(restitution)
-        .setFriction(friction)
-        .setCollisionGroups(VEHICLE_COLLISION_GROUPS),
-      body,
-    );
-
+    this.enlist(body, mass);
     return body;
   }
 
   /** 不受力、按给定位置走的车身:别的车撞上去是实的。安全车用。 */
-  createEscort(spec: ChassisSpec): RigidBody {
+  createEscort(): RigidBody {
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
-    this.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(spec.width / 2, spec.height / 2, spec.length / 2)
-        .setRestitution(spec.restitution)
-        .setFriction(spec.friction)
-        .setCollisionGroups(VEHICLE_COLLISION_GROUPS),
-      body,
-    );
+    this.enlist(body, Infinity);
     return body;
+  }
+
+  private enlist(body: RigidBody, mass: number): void {
+    const hull = createHull();
+    hull.mass = mass;
+    this.bodies.push(body);
+    this.hulls.push(hull);
+  }
+
+  /** 这辆车挨撞的结果,`step()` 之后读。 */
+  hullOf(body: RigidBody): Hull {
+    const hull = this.hulls[this.bodies.indexOf(body)];
+    if (hull === undefined) throw new Error('这个刚体不是车');
+    return hull;
+  }
+
+  /** 车碰车:在引擎推进之前把这一步的冲量加上去。 */
+  private collideCars(): void {
+    const { bodies, hulls } = this;
+    if (bodies.length < 2) return;
+    for (let i = 0; i < bodies.length; i++) {
+      const hull = hulls[i] as Hull;
+      const s = this.read(bodies[i] as RigidBody, seen);
+      hull.x = s.x; hull.y = s.y; hull.z = s.z;
+      hull.qx = s.qx; hull.qy = s.qy; hull.qz = s.qz; hull.qw = s.qw;
+      hull.vx = s.vx; hull.vy = s.vy; hull.vz = s.vz; hull.wy = s.wy;
+      if (hull.mass !== Infinity) hull.mass = (bodies[i] as RigidBody).mass();
+      outline(hull);
+    }
+    collide(hulls, FIXED_DT);
+    for (let i = 0; i < bodies.length; i++) {
+      const hull = hulls[i] as Hull;
+      const size = Math.hypot(hull.jx, hull.jz);
+      if (size === 0 || hull.mass === Infinity) continue;
+      const body = bodies[i] as RigidBody;
+      const low = hull.low / size;
+      vecA.x = hull.jx; vecA.y = 0; vecA.z = hull.jz;
+      body.applyImpulse(vecA, true);
+      vecB.x = -low * hull.jz; vecB.y = hull.spin; vecB.z = low * hull.jx;
+      body.applyTorqueImpulse(vecB, true);
+    }
   }
 
   /** `jump`:瞬移过去(停着、刚倒完带),不当成这一步的位移。 */
@@ -280,26 +298,6 @@ export class Physics {
   }
 
   /**
-   * 假如这一步什么都没碰到,`before` 的线速度会变成多少。只读,给「有没有被撞」用。
-   *
-   * 引擎里能碰到车的只有别的车,所以实际速度和它的差就是车间接触给的,没碰到时
-   * 只剩单精度舍入(实测单车 115200 步最大 1.6e-5 m/s)。
-   *
-   * 不直接问引擎的接触冲量(`contactImpulse()`):撞完的下一步它还会报出一份冲量,
-   * 而那一步速度其实没变 —— 1 m/s 的追尾,第二份和第一份一样大。
-   *
-   * **只能在 `step()` 之后、`resetForces()` 之前调**:力的累加器 `step()` 不清,
-   * 而改过的质量要等 `step()` 才生效。
-   */
-  freeVelocity(body: RigidBody, before: BodyState, out: { x: number; y: number; z: number }): void {
-    body.userForce(vecA);
-    const perForce = FIXED_DT / body.mass();
-    out.x = before.vx + vecA.x * perForce;
-    out.y = before.vy + vecA.y * perForce - VEHICLE.gravity * FIXED_DT;
-    out.z = before.vz + vecA.z * perForce;
-  }
-
-  /**
    * 清掉上一步累积的力和力矩。**每帧施力之前必须先调它。**
    *
    * Rapier 的 `addForce` / `addForceAtPoint` 是**持续力**:加进去之后会一直
@@ -315,6 +313,7 @@ export class Physics {
 
   /** 推进一个固定步。**dt 不是参数** —— 见类注释。 */
   step(): void {
+    this.collideCars();
     this.world.step();
   }
 

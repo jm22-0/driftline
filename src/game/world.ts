@@ -79,7 +79,7 @@ import { LapTrace } from './lapTrace';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -946,7 +946,7 @@ export class World {
     // 第一次出动、或者玩家进了维修道才造碰撞体:用不上它的比赛,物理世界和没有这台车时一样。
     if (safety.gone === 0 && this.safetyBody === null && !this.vehicle.inPit) return;
     const jump = this.safetyBody === null || Math.abs(safety.gone - this.safetyPrev) > 2;
-    this.safetyBody ??= this.physics.createEscort({ mass: CAR.mass, width: CAR.bodyWidth, height: CAR.bodyHeight, length: CAR.bodyLength, restitution: CAR.collisionRestitution, friction: CAR.collisionFriction });
+    this.safetyBody ??= this.physics.createEscort();
     const pose = this.poseSafetyCar(safety.gone);
     this.physics.moveEscort(this.safetyBody, safetyPosition.x, safetyPosition.y, safetyPosition.z, pose, jump);
   }
@@ -1041,7 +1041,7 @@ export class World {
   }
 
   private createRewind(history: number): Rewind {
-    const vehicle = ['physics', 'body', 'field', 'chassisSpec'];
+    const vehicle = ['physics', 'body', 'hull', 'field', 'chassisSpec'];
     const camera = ['camera', 'field', 'lookYaw', 'lookPitch'];
     const fine = new StateTape(history);
     fine.pick(this, [
@@ -1258,8 +1258,7 @@ export class World {
      * 所有车先 applyForces(),物理世界只 step() 一次,再所有车 readState() ——
      * 这正是 vehicle.ts 拆分 update() 时预留的模式(见那边的类注释),
      * 现在真的用上了第二辆车。玩家和对手共享同一个 this.physics,
-     * 车间碰撞靠 Physics.createChassis() 挂的碰撞体自然发生,不用在这里
-     * 额外处理。
+     * 车间碰撞在 `Physics.step()` 里算(`carContact.ts`),不用在这里额外处理。
      */
     // 尾流要在所有车都还没施力之前算好——它读的是上一帧读回来的位置,
     // 和「所有车先 applyForces 再统一 step」那条模式一致。
@@ -1301,6 +1300,9 @@ export class World {
     for (const rival of this.rivals) {
       rival.readState(dt);
     }
+    // 空场地没有赛道可回收,翻了就地扶正。
+    const { vehicle } = this;
+    if (this.track === null && vehicle.restTime >= ROLLOVER.rightAfter) vehicle.reset(vehicle.position.x, vehicle.position.z, vehicle.heading);
   }
 
   /**

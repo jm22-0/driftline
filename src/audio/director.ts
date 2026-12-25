@@ -157,7 +157,7 @@ export class AudioDirector {
     this.wind.update(speed01, this.bus.context);
     // 撞击是事件、刮擦是状态,两条独立喂:正面撞进去只有撞击,贴着墙磨过去只有刮擦,
     // 斜着撞两个都有。轮胎墙是橡胶,刮不出金属声。
-    this.scrape.update(vehicle.wallSoft ? 0 : vehicle.wallTangentSpeed, this.bus.context);
+    this.scrape.update(Math.max(vehicle.wallSoft ? 0 : vehicle.wallTangentSpeed, vehicle.hullSlide), this.bus.context);
     if (vehicle.wallNormalSpeed > 0) {
       this.impact.play(vehicle.wallNormalSpeed, vehicle.wallTangentSpeed, vehicle.wallSoft);
     }

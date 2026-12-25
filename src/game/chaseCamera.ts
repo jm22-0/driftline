@@ -105,7 +105,7 @@ export class ChaseCamera {
     const fovGain = this.reducedMotion ? CAMERA.fovGain * CAMERA.reducedMotionFovScale : CAMERA.fovGain;
     this.fov = damp(this.fov, CAMERA.fovBase + fovGain * speed01, CAMERA.fovLambda, dt);
 
-    const targetRoll = this.reducedMotion
+    const targetRoll = this.reducedMotion || vehicle.tumbling
       ? 0
       : clamp(
           -vehicle.yawRate * vehicle.groundSpeed * CAMERA.rollPerLateralAccel,
@@ -177,7 +177,9 @@ export class ChaseCamera {
   }
 
   private computeDesired(vehicle: Vehicle): void {
-    forward.set(Math.sin(vehicle.yaw), 0, Math.cos(vehicle.yaw));
+    // 头朝下翻过去的那一瞬间 `yaw` 会掉头,镜头不能跟着甩。
+    const facing = vehicle.tumbling ? vehicle.heading : vehicle.yaw;
+    forward.set(Math.sin(facing), 0, Math.cos(facing));
 
     /*
      * 相机相对车的偏移。自由视角就是把这个偏移**绕着车**转:先绕世界 Y 轴
