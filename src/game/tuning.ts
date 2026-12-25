@@ -2627,6 +2627,30 @@ export const TEMPERAMENT = {
   lapseSpeed: 24,
 } as const;
 
+/** 对手之间的缠斗:超车、防守、跑大。 */
+export const RACECRAFT = {
+  /** 尾流里提前抽头:自己能快过前车的部分(米/秒,封顶)乘这个时间,加在抽头距离上。 */
+  slingSurplus: 8,
+  slingTime: 1,
+  /** 提前抽头要求前面至少这么长(米)是直的。 */
+  slingClear: 180,
+  /** 刹车区里离前车还有这么远(米)就放弃这次超车,并在这么多秒内不再尝试。 */
+  abortGap: 9,
+  abortHold: 1.5,
+  /** 目标速度比车速低这么多(米/秒)算进了刹车区。 */
+  brakingMargin: 1,
+  /** 并排且占着内侧时刹车预算的倍数;多远内的弯算数;横向差多少(米)才算内侧。 */
+  insideBrake: 1.04,
+  insideCorner: 150,
+  insideGap: 1,
+  /** 犯错里跑大占几成(其余刹晚、丢油门对半分);瞄点往弯外偏多少米、持续几秒。 */
+  wideShare: 0.34,
+  wideShift: 1.8,
+  wideTime: [0.6, 1.2],
+  /** 被咬着时错的幅度倍数。 */
+  pressedSize: 1.4,
+} as const;
+
 /**
  * 引擎声(HANDOFF 第一百零九节)。波形由 `audio/synth.ts` 合成,播放逻辑在
  * `audio/engine.ts`。参照的是 A110 那台直列四缸涡轮增压。

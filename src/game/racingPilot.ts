@@ -2,7 +2,7 @@ import { FIXED_DT } from '../core/loop';
 import { clamp, lerp, normalize01 } from '../core/mathx';
 import type { InputFrame } from '../core/input';
 import { type Temperament, lapseChance, temperamentOf, toss } from './temperament';
-import { CAR, RACING_AI, SAFETY_CAR, TEMPERAMENT } from './tuning';
+import { CAR, RACECRAFT, RACING_AI, SAFETY_CAR, TEMPERAMENT } from './tuning';
 import { type RacingLine, cornerSpeed, habitLine, parallelCurvature, racingLine } from './racingLine';
 import type { TrackLayout } from './trackLayout';
 import type { Vehicle } from './vehicle';
@@ -88,6 +88,11 @@ export class RacingPilot {
   private lapseRest = 0;
   private lateSteps = 0;
   private liftSteps = 0;
+  /** 跑大还剩几步、往哪一侧甩(瞄点偏移的正负)。 */
+  private wideSteps = 0;
+  private wideSide = 0;
+  /** 放弃超车之后这几步内不再抽头,免得在刹车区里一进一出。 */
+  private abortSteps = 0;
 
   /** 正在超哪辆、从它哪一侧(瞄点偏移的正负,0 = 没在超)。 */
   private passing: Vehicle | null = null;
@@ -120,6 +125,8 @@ export class RacingPilot {
     this.lapseRest = 0;
     this.lateSteps = 0;
     this.liftSteps = 0;
+    this.wideSteps = 0;
+    this.abortSteps = 0;
   }
 
   drive(vehicle: Vehicle, out: InputFrame, rivals: readonly Vehicle[] = []): void {
@@ -190,10 +197,25 @@ export class RacingPilot {
     this.passSide = committed && blocker !== null ? Math.sign(offset + blocker.lateral) : 0;
     this.passing = committed ? blocker : null;
 
+    // 到刹车区还没探进去就收回来:从车屁股后面硬插进弯只会撞上。
+    if (this.abortSteps > 0) this.abortSteps--;
+    if (committed && blocker !== null && this.escort === null && (this.abortSteps > 0 || this.noRoomToPass(vehicle, blocker, blockerAhead))) {
+      if (this.abortSteps === 0) this.abortSteps = Math.round(RACECRAFT.abortHold / FIXED_DT);
+      committed = false;
+      offset = this.leaveRoom(vehicle, rivals, clamp(this.line.offset[aheadIdx] ?? 0, -this.lineRoom, this.lineRoom));
+      this.passSide = 0;
+      this.passing = null;
+    }
+
     const chaser = this.temper === null || launching ? null : this.chaser(vehicle, rivals);
     if (this.escort !== null && !committed) offset = this.leaveRoom(vehicle, rivals, Number.isNaN(this.escort.offset) ? offset : this.escort.offset);
-    else if (!committed) offset = this.leaveRoom(vehicle, rivals, this.guard(vehicle, chaser, here, offset));
+    else if (!committed) offset = this.leaveRoom(vehicle, rivals, this.guard(vehicle, chaser, rivals, here, offset));
     else if (this.temper !== null) brakeAccel *= lerp(TEMPERAMENT.boldBrake[0], TEMPERAMENT.boldBrake[1], this.temper.bold);
+    if (this.temper !== null && this.escort === null && this.holdsInside(vehicle, rivals)) brakeAccel *= RACECRAFT.insideBrake;
+    if (this.wideSteps > 0) {
+      this.wideSteps--;
+      if (!committed) offset = this.leaveRoom(vehicle, rivals, clamp(offset + this.wideSide * RACECRAFT.wideShift, -this.lineRoom, this.lineRoom));
+    }
 
     // ── 2. 目标速度:朝前扫,取所有前方弯所允许的最小当前速度 ──
     // 离开走线之后跑的弧更急。超车是要一路并排过去的;只是被挤开的话,往前开一段就并回来了。
@@ -273,7 +295,7 @@ export class RacingPilot {
       out.airBrake = clamp((-margin - RACING_AI.coastBand) * RACING_AI.brakePerSpeed, 0, 1);
     }
     // 前面紧跟着车时不犯错:刹晚了就是追尾。
-    if (this.temper !== null && this.escort === null) this.lapse(this.temper, out, speed, chaser !== null, !launching && (blocker === null || blockerAhead > TEMPERAMENT.lapseClear));
+    if (this.temper !== null && this.escort === null) this.lapse(vehicle, this.temper, out, speed, chaser !== null, !launching && (blocker === null || blockerAhead > TEMPERAMENT.lapseClear));
   }
 
   /** 身后离得最近、而且追得上来的那辆。 */
@@ -291,17 +313,23 @@ export class RacingPilot {
     return nearest;
   }
 
-  /** 直道末尾后面有车跟着:先占住下一个弯的内侧。返回改过的瞄点偏移。 */
-  private guard(vehicle: Vehicle, chaser: Vehicle | null, here: number, offset: number): number {
+  /**
+   * 直道末尾后面有车跟着:刹车区之前挪一次,占住下一个弯的内侧,一直守到进弯。
+   * 返回改过的瞄点偏移。追的车一时够不着也不撒手,否则就成了画龙。
+   */
+  private guard(vehicle: Vehicle, chaser: Vehicle | null, rivals: readonly Vehicle[], here: number, offset: number): number {
     const T = TEMPERAMENT;
     const guard = this.temper?.guard ?? 0;
-    if (chaser === null || guard < T.guardFrom || (this.line.curvature[here] ?? 0) > RACING_AI.passMaxCurvature) {
+    if ((this.line.curvature[here] ?? 0) > RACING_AI.passMaxCurvature) {
       this.guardSide = 0;
       return offset;
     }
     if (this.guardSide === 0) {
+      if (chaser === null || guard < T.guardFrom) return offset;
       const inside = this.insideAhead(vehicle, T.guardCorner);
       if (inside === 0 || (vehicle.lateral - chaser.lateral) * inside > T.guardTaken) return offset;
+      // 已经开始刹车、或者身边已经并上了人,这时再横过去就是撞人。
+      if (this.freePace(vehicle) < vehicle.groundSpeed - RACECRAFT.brakingMargin || this.overlapped(vehicle, rivals)) return offset;
       this.guardSide = inside;
     }
     const shift = lerp(T.guardShift[0], T.guardShift[1], normalize01(guard, T.guardFrom, 1)) * this.lineRoom;
@@ -309,8 +337,35 @@ export class RacingPilot {
     return this.guardSide > 0 ? Math.max(offset, shift) : Math.min(offset, -shift);
   }
 
+  private overlapped(vehicle: Vehicle, rivals: readonly Vehicle[]): boolean {
+    for (const other of rivals) {
+      if (other === vehicle) continue;
+      if (Math.abs(this.arcAhead(vehicle, other, this.layout.totalLength)) <= RACING_AI.rivalAlongside) return true;
+    }
+    return false;
+  }
+
+  /** 并排进弯而且自己在内侧:刹车点可以比外侧那辆晚一点。 */
+  private holdsInside(vehicle: Vehicle, rivals: readonly Vehicle[]): boolean {
+    let inside: number | null = null;
+    for (const other of rivals) {
+      if (other === vehicle || Math.abs(this.arcAhead(vehicle, other, this.layout.totalLength)) > RACING_AI.rivalAlongside) continue;
+      inside ??= this.insideAhead(vehicle, RACECRAFT.insideCorner);
+      // `lateral` 和瞄点偏移反号。
+      if ((other.lateral - vehicle.lateral) * inside > RACECRAFT.insideGap) return true;
+    }
+    return false;
+  }
+
+  /** 已经到刹车区、离前车还差得远:这次超不成了。停着或慢得多的车照样要绕。 */
+  private noRoomToPass(vehicle: Vehicle, blocker: Vehicle, ahead: number): boolean {
+    if (ahead <= RACECRAFT.abortGap) return false;
+    if (blocker.groundSpeed < Math.max(vehicle.groundSpeed, RACING_AI.passSlowFloor) * RACING_AI.passSlowRatio) return false;
+    return this.freePace(vehicle) < vehicle.groundSpeed - RACECRAFT.brakingMargin;
+  }
+
   /** 人会犯错:快到刹车点了掷一次,掷中就刹晚,或者出弯丢一脚油门。 */
-  private lapse(temper: Temperament, out: InputFrame, speed: number, pressed: boolean, clear: boolean): void {
+  private lapse(vehicle: Vehicle, temper: Temperament, out: InputFrame, speed: number, pressed: boolean, clear: boolean): void {
     const T = TEMPERAMENT;
     if (this.lapseRest > 0) this.lapseRest--;
     else if (clear && out.airBrake > 0.15 && speed > T.lapseSpeed) {
@@ -318,8 +373,14 @@ export class RacingPilot {
       const roll = this.driver * 101 + this.luck * 7919;
       const n = this.corners++;
       if (toss(roll, n * 3) < lapseChance(temper, pressed)) {
-        const size = toss(roll, n * 3 + 1);
-        if (toss(roll, n * 3 + 2) < 0.5) this.lateSteps = Math.round(lerp(T.lapseLate[0], T.lapseLate[1], size) / FIXED_DT);
+        // 被咬着的时候错得也更大。
+        const size = Math.min(1, toss(roll, n * 3 + 1) * (pressed ? RACECRAFT.pressedSize : 1));
+        const kind = toss(roll, n * 3 + 2);
+        const inside = kind < RACECRAFT.wideShare ? this.insideAhead(vehicle, RACECRAFT.insideCorner) : 0;
+        if (inside !== 0) {
+          this.wideSide = -inside;
+          this.wideSteps = Math.round(lerp(RACECRAFT.wideTime[0], RACECRAFT.wideTime[1], size) / FIXED_DT);
+        } else if (kind < (1 + RACECRAFT.wideShare) / 2) this.lateSteps = Math.round(lerp(T.lapseLate[0], T.lapseLate[1], size) / FIXED_DT);
         else this.liftSteps = Math.round(lerp(T.lapseLift[0], T.lapseLift[1], size) / FIXED_DT);
       }
     }
@@ -652,19 +713,24 @@ export class RacingPilot {
     // 隔着几十米就挪出去没有意义,只是白白开在走线外面。
     const reachScale = this.temper === null ? 1 : lerp(TEMPERAMENT.boldReach[0], TEMPERAMENT.boldReach[1], this.temper.bold);
     const start = RACING_AI.passStart + Math.max(0, vehicle.groundSpeed - blocker.groundSpeed) * RACING_AI.passStartTime;
-    if (ahead > start * reachScale) {
+    // 吸着尾流时两车车速几乎一样,抽头距离要看自己本来能快多少,等贴上了再出去就来不及了。
+    const surplus = clamp(this.freePace(vehicle) - blocker.groundSpeed, 0, RACECRAFT.slingSurplus);
+    if (ahead > (start + surplus * RACECRAFT.slingTime) * reachScale) {
       return false;
     }
     if (
+      ahead <= start * reachScale &&
       blocker.groundSpeed <
-      Math.min(this.freePace(vehicle), vehicle.groundSpeed + RACING_AI.passReach) * RACING_AI.passPaceRatio
+        Math.min(this.freePace(vehicle), vehicle.groundSpeed + RACING_AI.passReach) * RACING_AI.passPaceRatio
     ) {
       return true;
     }
     const { samples, spacing } = this.layout;
     const count = samples.length;
     const here = ((Math.floor(vehicle.arc / spacing) % count) + count) % count;
-    const reach = (RACING_AI.passClearBase + vehicle.groundSpeed * RACING_AI.passClearTime) / spacing;
+    // 提前抽头要多在走线外面跑一段,直道不够长反而亏。
+    const clear = ahead > start * reachScale ? RACECRAFT.slingClear : 0;
+    const reach = Math.max(clear, RACING_AI.passClearBase + vehicle.groundSpeed * RACING_AI.passClearTime) / spacing;
     for (let i = 0; i < reach; i++) {
       if ((this.line.curvature[(here + i) % count] ?? 0) > RACING_AI.passMaxCurvature) {
         return false;
