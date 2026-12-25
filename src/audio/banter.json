@@ -859,7 +859,7 @@
     ],
     [
      "partner",
-     "You're wearing a sixty four cap.",
+     "You're wearing one of the team caps.",
      0.6
     ],
     [
@@ -1144,7 +1144,7 @@
    "lines": [
     [
      "lead",
-     "The sixty four is setting the pace, and everyone else has to answer it.",
+     "Our leader is setting the pace, and everyone else has to answer it.",
      0.5
     ],
     [
@@ -1179,7 +1179,7 @@
    "lines": [
     [
      "partner",
-     "Plenty of cars ahead of the sixty four. I call that opportunity!",
+     "Plenty of cars still to catch from back here. I call that opportunity!",
      0.8
     ],
     [
@@ -1269,7 +1269,7 @@
    "lines": [
     [
      "lead",
-     "So, eight cars, and the sixty four starts right at the back of the grid.",
+     "So, eight cars, and the one to watch starts right at the back of the grid.",
      0.6
     ],
     [
@@ -1284,7 +1284,7 @@
     ],
     [
      "partner",
-     "Then we'd better get a move on! I want to see the sixty four in that fight!",
+     "Then we'd better get a move on! I want to see that last car in the fight!",
      0.8
     ]
    ]
@@ -1304,7 +1304,7 @@
     ],
     [
      "partner",
-     "And from the very back of the grid. The sixty four likes doing it the hard way!",
+     "And from the very back of the grid. Talk about doing it the hard way!",
      0.8
     ]
    ]
@@ -2384,7 +2384,7 @@
     ],
     [
      "partner",
-     "And the sixty four starts from the very back, so we're going to see some overtaking!",
+     "And our challenger starts from the very back, so we're going to see some overtaking!",
      0.7
     ],
     [
@@ -3948,6 +3948,321 @@
      0.3
     ]
    ]
+  },
+  "techLoad": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "What's actually happening when they brake that hard, George?",
+     0.5
+    ],
+    [
+     "lead",
+     "The weight goes forward. The front tyres get more load, so they get more grip.",
+     0.4
+    ],
+    [
+     "partner",
+     "And the back goes light! So that's why it wriggles!",
+     0.7
+    ],
+    [
+     "lead",
+     "Exactly why. Ask it to turn as well, and the rear wants to overtake the front.",
+     0.4
+    ],
+    [
+     "partner",
+     "I've seen that happen. It never looks deliberate!",
+     0.7
+    ]
+   ]
+  },
+  "techTrail": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "That's trail braking. Off the brakes gradually, right down to the apex.",
+     0.4
+    ],
+    [
+     "partner",
+     "And it keeps the nose pinned, so the car turns!",
+     0.6
+    ]
+   ]
+  },
+  "techCircle": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "So why can't they brake and turn at full force?",
+     0.5
+    ],
+    [
+     "lead",
+     "A tyre only has so much grip to spend. Spend it on braking, and there's less for turning.",
+     0.4
+    ],
+    [
+     "partner",
+     "Like pocket money!",
+     0.7
+    ],
+    [
+     "lead",
+     "Just like pocket money. The quick drivers spend every last penny, all the way round the corner.",
+     0.4
+    ],
+    [
+     "partner",
+     "And the greedy ones end up in the gravel!",
+     0.8
+    ]
+   ]
+  },
+  "techExit": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "A bad exit costs you twice. Once in the corner, and then all the way down the straight.",
+     0.4
+    ],
+    [
+     "partner",
+     "So the corner before the straight is the big one!",
+     0.6
+    ],
+    [
+     "lead",
+     "It is. That's the one the engineers will be looking at on the data.",
+     0.4
+    ]
+   ]
+  },
+  "techApex": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "George, early apex or late apex?",
+     0.5
+    ],
+    [
+     "lead",
+     "Late, nearly always. Straighten the exit, and you can get on the power sooner.",
+     0.4
+    ],
+    [
+     "partner",
+     "Patience on the way in, then. Not my strong point!",
+     0.6
+    ]
+   ]
+  },
+  "techDiff": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "A limited slip differential, Kate. It stops the inside wheel spinning the power away.",
+     0.4
+    ],
+    [
+     "partner",
+     "So both rear tyres pull their weight. I like that!",
+     0.6
+    ],
+    [
+     "lead",
+     "And you hear it when it isn't enough. The revs flare, and the car goes nowhere.",
+     0.4
+    ],
+    [
+     "partner",
+     "Can they adjust it?",
+     0.5
+    ],
+    [
+     "lead",
+     "In the garage, yes. Lock it more for traction, and you give away a little turn in.",
+     0.4
+    ]
+   ]
+  },
+  "techLift": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "Lift off suddenly mid corner, and the weight goes forward and the rear goes light.",
+     0.4
+    ],
+    [
+     "partner",
+     "Lift-off oversteer! It's bitten everyone at least once.",
+     0.7
+    ],
+    [
+     "lead",
+     "The cure is not to panic. Keep a little throttle on, and look where you want to go.",
+     0.4
+    ]
+   ]
+  },
+  "techTow": {
+   "when": "back",
+   "lines": [
+    [
+     "partner",
+     "How close do you need to be to feel the slipstream?",
+     0.5
+    ],
+    [
+     "lead",
+     "A few car lengths. The car in front punches the hole, and you drive through it.",
+     0.4
+    ],
+    [
+     "partner",
+     "And then you pop out and send it down the inside!",
+     0.8
+    ]
+   ]
+  },
+  "techUndercut": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "What's the undercut, for anyone new?",
+     0.5
+    ],
+    [
+     "lead",
+     "You stop first, and use the fresh tyres to go quicker while the other car is still on old ones.",
+     0.4
+    ],
+    [
+     "partner",
+     "So you overtake them without ever seeing them. Sneaky!",
+     0.7
+    ],
+    [
+     "lead",
+     "It only works if the out lap is quick. Cold tyres can throw it all away.",
+     0.4
+    ],
+    [
+     "partner",
+     "And if you stay out longer instead?",
+     0.5
+    ],
+    [
+     "lead",
+     "That's the overcut. You bet on clear road and a light car.",
+     0.4
+    ]
+   ]
+  },
+  "techBalance": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "Understeer, the front gives up first. Oversteer, it's the rear.",
+     0.4
+    ],
+    [
+     "partner",
+     "One's boring, and one's terrifying!",
+     0.8
+    ]
+   ]
+  },
+  "techCarcass": {
+   "when": "any",
+   "lines": [
+    [
+     "lead",
+     "There's the temperature on the surface of the tyre, and then there's the heat deep inside it.",
+     0.3
+    ],
+    [
+     "partner",
+     "And one slide only cooks the surface?",
+     0.5
+    ],
+    [
+     "lead",
+     "Exactly. The surface cools again in a corner or two. The core takes much longer.",
+     0.3
+    ],
+    [
+     "partner",
+     "So how do they get it back?",
+     0.5
+    ],
+    [
+     "lead",
+     "Smooth steering, early lifts, and a bit of patience. Half a lap, perhaps a whole one.",
+     0.3
+    ]
+   ]
+  },
+  "techRevs": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Why do they blip the throttle on the way down the gears?",
+     0.5
+    ],
+    [
+     "lead",
+     "To match the revs. Otherwise the rear wheels snatch, and the back can step out.",
+     0.4
+    ],
+    [
+     "partner",
+     "And it sounds brilliant!",
+     0.8
+    ]
+   ]
+  },
+  "techClean": {
+   "when": "lead",
+   "lines": [
+    [
+     "partner",
+     "What does clean air really give the leader?",
+     0.5
+    ],
+    [
+     "lead",
+     "Full downforce, cooler brakes, cooler tyres. Everything works the way it was designed to.",
+     0.4
+    ]
+   ]
+  },
+  "techNight": {
+   "when": "night",
+   "lines": [
+    [
+     "lead",
+     "Cooler track at night, Kate. The engine likes the denser air, but the tyres are harder to warm.",
+     0.4
+    ],
+    [
+     "partner",
+     "So quick on the straights, and careful in the corners!",
+     0.6
+    ]
+   ]
   }
  },
  "backLead": [
@@ -3988,7 +4303,7 @@
  ],
  "gridRe": [
   [
-   "And the sixty four goes from the very back. Plenty of cars to pass today.",
+   "And our challenger goes from the very back. Plenty of cars to pass today.",
    0.4
   ],
   [

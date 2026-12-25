@@ -68,14 +68,61 @@ interface Turn {
 
 interface Call {
   readonly group: LineGroup;
+  /** 说得出是谁的那一组;报名字的时候换成它,接话、叫声还照 `group` 来。 */
+  readonly named?: LineGroup;
   /** 越大越急。比正在说的急得多,就打断它。 */
   readonly urgency: number;
   /** 排队排过这么多秒就不说了,不给就按急的程度查 `stale`。带着它的是锦上添花的小事,不许挤掉一样急的正事。 */
   readonly keep?: number;
 }
 
+/** 说这件事时能叫出对手名字的那一组。 */
+function namedGroup(moment: Moment): string | null {
+  switch (moment.kind) {
+    case 'place':
+      // 抢到第一说的是「领跑了」,超的是谁不要紧。
+      return moment.by < 0 ? 'passed' : moment.position === 1 ? null : 'pass';
+    case 'battle':
+      return moment.ahead ? 'hunt' : 'hunted';
+    case 'side':
+      return 'beside';
+    case 'rivalPit':
+      return 'stop';
+    case 'unforced':
+      return 'off';
+    case 'rivalRoll':
+      return 'over';
+    default:
+      return null;
+  }
+}
+
+/** 说玩家的事,前面可以先喊一声几号车、什么车。 */
+const ABOUT_PLAYER: ReadonlySet<LineGroup> = new Set<LineGroup>(['place1', 'place2', 'place3', 'gain', 'lostLead', 'lost', 'crash', 'wide', 'roll', 'pitIn', 'best', 'stuck', 'charge', 'finish1', 'finish2', 'finish3', 'finish']);
+
+/** 玩家开的是几号、哪款车。 */
+export interface CallSign {
+  readonly number: number;
+  readonly car: string;
+}
+
+/** 这场用不上的录音不下载:不在场的车手、别的号码、别的车型。 */
+function wanted(name: string, lineup: readonly number[], player: CallSign): boolean {
+  const driver = /^(?:rival|leader|pole|winner|pass|passed|hunt|hunted|beside|stop|off|over)(\d+)-/.exec(name);
+  if (driver !== null) return lineup.includes(Number(driver[1]));
+  if (/^number\d/.test(name)) return name.startsWith(`number${player.number}-`);
+  return !/^car[A-Z]/.test(name) || name.startsWith(`car${player.car}-`);
+}
+
 /** 这件事该说哪一组、有多急。`lineup`:几号对手由谁开,录音是按人录的。 */
 export function callFor(moment: Moment, lineup: readonly number[] = FIRST_LINEUP): Call | null {
+  const call = plainCall(moment, lineup);
+  const group = namedGroup(moment);
+  if (call === null || group === null || !('car' in moment) || moment.car === undefined) return call;
+  return { ...call, named: `${group}${lineup[moment.car] ?? moment.car}` as LineGroup };
+}
+
+function plainCall(moment: Moment, lineup: readonly number[]): Call | null {
   switch (moment.kind) {
     case 'start':
       return { group: 'start', urgency: 3 };
@@ -210,6 +257,8 @@ export class Commentator {
     /** 哪条赛道(种子);没写过词的赛道用通用的招呼。 */
     private readonly place = 0,
     private readonly lineup: readonly number[] = FIRST_LINEUP,
+    /** 不给就不喊玩家的号码。 */
+    private readonly player: CallSign | null = null,
   ) {
     this.patience = partner === null ? RACE_CALL.idleAfter : RACE_CALL.chatAfter[1];
   }
@@ -244,6 +293,7 @@ export class Commentator {
     this.chatting = false;
     // 冲线那几句还没说完就排在后面。
     this.script.push({ who: 'lead', name: this.clip('podium', LINE_COUNTS.podium), alone: true });
+    if (winner < 0 && this.player !== null) this.script.push({ who: 'lead', name: `number${this.player.number}-0`, alone: true });
     this.script.push({ who: 'lead', name: winner < 0 ? this.clip('winnerYou', LINE_COUNTS.winnerYou) : `winner${this.lineup[winner] ?? winner}-0`, alone: true });
     if (this.partner !== null) this.script.push({ who: 'partner', name: this.clip('podiumRe', banter.podiumRe.length) });
   }
@@ -268,7 +318,7 @@ export class Commentator {
       this.chatting = false;
       this.parked = [];
     }
-    const call = callFor(moment, this.lineup);
+    const call = this.introduce(callFor(moment, this.lineup));
     // 整组都没录音的事不能占排队的位子,否则会挤掉说得出来的。
     if (call === null || this.mute(call.group)) return;
     const breathing = (this.rest > 0 || this.recovery > 0) && call.urgency < RACE_CALL.urgent;
@@ -277,6 +327,14 @@ export class Commentator {
       this.waiting = call;
       this.age = 0;
     }
+  }
+
+  /** 多半报名字,偶尔用不带名字的那几句换换口味。 */
+  private introduce(call: Call | null): Call | null {
+    if (call?.named === undefined) return call;
+    const share = call.group === 'place2' || call.group === 'place3' || call.group === 'lostLead' ? RACE_CALL.nameTop : RACE_CALL.name;
+    const { named: _, ...plain } = call;
+    return this.rng.next() < share && !this.mute(call.named) ? call : plain;
   }
 
   /** 新来的这件能不能顶掉正排着的那件。一样急的以新的为准,但锦上添花的顶不掉正事。 */
@@ -367,7 +425,8 @@ export class Commentator {
   /** 只在没人说话的时候调。 */
   private speak(call: Call): void {
     const { group } = call;
-    const report: Turn = { who: 'lead', name: this.clip(group, LINE_COUNTS[group]), alone: true };
+    const line = call.named ?? group;
+    const report: Turn = { who: 'lead', name: this.clip(line, LINE_COUNTS[line]), alone: true };
     // 缺这一句就整件事不说:不换别的句子,也不留下没头没脑的叫声和接话。
     if (this.lacks(report)) return;
     if (this.chatting && this.script.length > 0) {
@@ -383,12 +442,30 @@ export class Commentator {
       this.rest = 0;
       this.script.push(report);
       this.owed = true;
-    } else this.utter(report);
+    } else {
+      const sign = this.callSign(group);
+      if (sign === null) this.utter(report);
+      else {
+        this.utter(sign);
+        this.rest = C.signGap;
+        this.script.push(report);
+        this.owed = true;
+      }
+    }
     if (this.partner === null || this.airtime > RACE_CALL.crowded.reply) return;
     const replies = REPLIES[group]?.length ?? 0;
     if (replies === 0 || this.rng.next() >= C.reply) return;
     this.script.push({ who: 'partner', name: this.clip(`re-${group}`, replies) });
     if (this.rng.next() < C.answer) this.script.push({ who: 'lead', name: this.clip('acks', banter.acks.length) });
+  }
+
+  /** 「二十七号!」「是那台 Korva!」:不先说一声,听的人不知道后面那句讲的是哪台车。 */
+  private callSign(group: LineGroup): Turn | null {
+    if (this.player === null || !ABOUT_PLAYER.has(group) || this.rng.next() >= RACE_CALL.sign) return null;
+    const car = `car${this.player.car}` as LineGroup;
+    const byCar = LINE_COUNTS[car] !== undefined && this.rng.next() < RACE_CALL.signCar;
+    const sign: Turn = { who: 'lead', name: byCar ? this.clip(car, LINE_COUNTS[car]) : `number${this.player.number}-0`, alone: true };
+    return this.lacks(sign) ? null : sign;
   }
 
   /** 挑一段没聊过的;都聊过了从最早那段重来。刚才被打断的先聊完。 */
@@ -562,14 +639,15 @@ export class RecordedVoice implements Mouth {
  * 备好两个人的录音。起跑、撞车、叫声要当场就响,先解好;别的只下载,几条几条地来 ——
  * 两百多个文件一起要的话,会把赛道自己的贴图挤到后面。
  */
-export function prepareVoices(samples: { load(name: string): Promise<AudioBuffer | null>; fetch(name: string): Promise<unknown> }): ReadonlyMap<string, AudioBuffer> {
+export function prepareVoices(samples: { load(name: string): Promise<AudioBuffer | null>; fetch(name: string): Promise<unknown> }, lineup: readonly number[], player: CallSign): ReadonlyMap<string, AudioBuffer> {
   const ready = new Map<string, AudioBuffer>();
-  const urgent = /^(start|crash|shouts|cheers|wide|slide)-/;
-  const queue = CLIPS.filter((name) => !urgent.test(name));
+  const urgent = /^(start|crash|shouts|cheers|wide|slide|number\d+|car[A-Z_]+)-/;
+  const mine = CLIPS.filter((name) => wanted(name, lineup, player));
+  const queue = mine.filter((name) => !urgent.test(name));
   const pull = async (): Promise<void> => {
     for (let name = queue.shift(); name !== undefined; name = queue.shift()) await samples.fetch(`voice/${name}`);
   };
-  const first = CLIPS.filter((name) => urgent.test(name)).map(async (name) => {
+  const first = mine.filter((name) => urgent.test(name)).map(async (name) => {
     const buffer = await samples.load(`voice/${name}`);
     if (buffer !== null) ready.set(`voice/${name}`, buffer);
   });

@@ -27,7 +27,7 @@
  ],
  "place1": [
   [
-   "Into the lead! Oh, that's sensational! The sixty four car hits the front!",
+   "Into the lead! Oh, that's sensational! Straight to the front!",
    1
   ],
   [
@@ -35,15 +35,15 @@
    1
   ],
   [
-   "There it is! There it is! The sixty four car leads the race!",
+   "There it is! There it is! That's the lead of the race!",
    1
   ],
   [
-   "From hunter to hunted! The sixty four takes the lead!",
+   "From hunter to hunted! That's the lead!",
    0.9
   ],
   [
-   "And the sixty four takes the lead! Would you believe it? From the very back of the grid!",
+   "And that's the lead! Would you believe it? From the very back of the grid!",
    0.9
   ],
   [
@@ -93,7 +93,7 @@
    0.8
   ],
   [
-   "Through goes the sixty four! Brilliantly done!",
+   "And through they go! Brilliantly done!",
    0.9
   ],
   [
@@ -135,6 +135,14 @@
   [
    "And up they go, one more place. Quietly, very quietly, this is a lovely drive.",
    0.5
+  ],
+  [
+   "Better traction off the corner, and that's where the pass was made!",
+   0.8
+  ],
+  [
+   "Out-braked them! Later on the pedal, and still made the apex!",
+   0.9
   ]
  ],
  "lostLead": [
@@ -147,7 +155,7 @@
    0.9
   ],
   [
-   "Oh, the lead is gone! The sixty four has been passed!",
+   "Oh, the lead is gone! They've been passed!",
    0.9
   ],
   [
@@ -165,7 +173,7 @@
    0.4
   ],
   [
-   "The sixty four is passed! Can the driver fight back?",
+   "And they've been passed! Can the driver fight back?",
    0.7
   ],
   [
@@ -173,11 +181,11 @@
    0.4
   ],
   [
-   "And back comes the other car! Position lost for the sixty four!",
+   "And back comes the other car! That's the position lost!",
    0.8
   ],
   [
-   "Swamped into the corner! The sixty four drops a place!",
+   "Swamped into the corner! That's a place dropped!",
    0.8
   ],
   [
@@ -187,6 +195,14 @@
   [
    "Oh, they've been mugged there! Absolutely mugged!",
    0.9
+  ],
+  [
+   "Compromised the exit there, and the car behind made it count.",
+   0.4
+  ],
+  [
+   "Slow off the corner, and you pay for that all the way down the straight.",
+   0.4
   ]
  ],
  "crash": [
@@ -199,7 +215,7 @@
    1
   ],
   [
-   "Oh no! The sixty four is in the barriers!",
+   "Oh no! They're in the barriers!",
    1
   ],
   [
@@ -221,6 +237,10 @@
   [
    "It's gone! It's gone! Oh, what an impact!",
    0.9
+  ],
+  [
+   "Into the barrier! That could be suspension damage, that could be aero, that could be everything!",
+   1
   ]
  ],
  "knock": [
@@ -469,7 +489,7 @@
    0.7
   ],
   [
-   "The sixty four is right on the tail here. Waiting for a mistake.",
+   "Right on the tail here. Waiting for a mistake.",
    0.5
   ],
   [
@@ -491,11 +511,27 @@
   [
    "It's cat and mouse now! And I wouldn't like to say which one's the mouse!",
    0.9
+  ],
+  [
+   "Right in the slipstream now. Less drag, more speed, and a chance under braking.",
+   0.7
+  ],
+  [
+   "Watch the exit here. Get the traction down, and the run is on.",
+   0.6
+  ],
+  [
+   "In the tow, and closing. The braking zone is where this gets decided.",
+   0.7
+  ],
+  [
+   "Following this closely costs front downforce. The car will want to push wide in the corners.",
+   0.5
   ]
  ],
  "chased": [
   [
-   "There's a car all over the back of the sixty four!",
+   "There's a car all over the back of them!",
    0.7
   ],
   [
@@ -503,7 +539,7 @@
    0.4
   ],
   [
-   "Mirrors full of headlights for the sixty four! Defend, defend!",
+   "Mirrors full of headlights! Defend, defend!",
    0.9
   ],
   [
@@ -511,7 +547,7 @@
    0.8
   ],
   [
-   "There's a queue forming behind the sixty four, and nobody in it is feeling patient.",
+   "There's a queue forming behind, and nobody in it is feeling patient.",
    0.5
   ],
   [
@@ -519,8 +555,16 @@
    0.8
   ],
   [
-   "They're looking left, they're looking right. The sixty four has to cover everything!",
+   "They're looking left, they're looking right. There's everything to cover here!",
    0.8
+  ],
+  [
+   "The car behind has the tow. A good exit here is the best defence.",
+   0.7
+  ],
+  [
+   "Cover the inside, brake in a straight line, and make them go the long way round.",
+   0.6
   ]
  ],
  "lap": [
@@ -569,11 +613,15 @@
   [
    "One more time around! Leave nothing behind!",
    0.9
+  ],
+  [
+   "Final lap! Nothing left to save now. Use all the tyre, use all the road!",
+   0.9
   ]
  ],
  "finish1": [
   [
-   "Across the line! The sixty four wins it! What a race! What a drive!",
+   "Across the line! They win it! What a race! What a drive!",
    1
   ],
   [
@@ -581,11 +629,11 @@
    1
   ],
   [
-   "Victory! Victory for the sixty four! Listen to that crowd!",
+   "Victory! Victory! Listen to that crowd!",
    1
   ],
   [
-   "They've done it! They've only gone and done it! The sixty four wins!",
+   "They've done it! They've only gone and done it! They win!",
    0.9
   ],
   [
@@ -623,7 +671,7 @@
  ],
  "finish": [
   [
-   "And the sixty four takes the flag. Not the result they wanted, but a proper fight.",
+   "And there's the flag. Not the result they wanted, but a proper fight.",
    0.4
   ],
   [
@@ -635,7 +683,7 @@
    0.5
   ],
   [
-   "Over the line. A tough day at the office for the sixty four.",
+   "Over the line. A tough day at the office, that one.",
    0.4
   ],
   [
@@ -671,6 +719,14 @@
   [
    "This is what you dream about as a child. Out front, on your own.",
    0.25
+  ],
+  [
+   "Clean air out in front. The car has all its downforce, and the tyres stay happier.",
+   0.3
+  ],
+  [
+   "No dirty air to deal with out there. Just hit the braking markers, and repeat.",
+   0.3
   ]
  ],
  "idle": [
@@ -729,6 +785,26 @@
   [
    "They're braking at the very last moment now. The very last moment.",
    0.35
+  ],
+  [
+   "Brake in a straight line, release the pedal, turn in. That release is where the lap time lives.",
+   0.3
+  ],
+  [
+   "Look at the weight transfer under braking. The nose dips, and the front tyres load up.",
+   0.3
+  ],
+  [
+   "Slow in, fast out. Sacrifice a little on entry, and gain it all back down the straight.",
+   0.3
+  ],
+  [
+   "Late apex here. It opens up the exit, so the throttle goes down sooner.",
+   0.3
+  ],
+  [
+   "Mid corner now, waiting on the front tyres. Go to the throttle too soon, and it just washes wide.",
+   0.3
   ]
  ],
  "night": [
@@ -759,7 +835,7 @@
  ],
  "wide": [
   [
-   "Wide! The sixty four runs out of road!",
+   "Wide! They've run out of road!",
    1
   ],
   [
@@ -775,8 +851,16 @@
    0.9
   ],
   [
-   "Whoops. A little bit of gardening for the sixty four.",
+   "Whoops. A little bit of gardening there.",
    0.5
+  ],
+  [
+   "Understeer! The front just washes away, and it runs wide!",
+   0.9
+  ],
+  [
+   "Missed the braking point, and missed the apex! Off the racing line!",
+   0.9
   ]
  ],
  "slide": [
@@ -794,6 +878,14 @@
   ],
   [
    "Oh! Oh! Caught it! How on earth did they catch that?",
+   0.9
+  ],
+  [
+   "Oversteer! Big oversteer! And a lovely bit of opposite lock to catch it!",
+   1
+  ],
+  [
+   "The rear lets go on the throttle! Too much torque, not enough grip!",
    0.9
   ]
  ],
@@ -817,11 +909,15 @@
   [
    "My word, that's quick! Hang on tight!",
    0.9
+  ],
+  [
+   "Top gear, flat on the throttle! It's all about drag from here!",
+   0.9
   ]
  ],
  "pitIn": [
   [
-   "Into the pit lane comes the sixty four! This could decide everything!",
+   "Into the pit lane they come! This could decide everything!",
    0.8
   ],
   [
@@ -861,11 +957,15 @@
   [
    "That was a tidy stop. Now, go and make it count!",
    0.7
+  ],
+  [
+   "Out of the pits on fresh tyres. The out lap is all about getting heat into them.",
+   0.6
   ]
  ],
  "best": [
   [
-   "That's the best lap yet from the sixty four! They're flying!",
+   "That's their best lap yet! They're flying!",
    1
   ],
   [
@@ -873,7 +973,7 @@
    0.9
   ],
   [
-   "Purple! That's the best we've seen from the sixty four all day!",
+   "Purple! That's the best we've seen from them all day!",
    0.9
   ],
   [
@@ -883,6 +983,10 @@
   [
    "Faster again! They keep finding time!",
    0.9
+  ],
+  [
+   "Personal best! Hit every braking point, hit every apex!",
+   1
   ]
  ],
  "side": [
@@ -908,6 +1012,10 @@
   ],
   [
    "Still there! Still alongside! Who blinks first?",
+   1
+  ],
+  [
+   "Side by side through the braking zone! Who's got the grip on that line?",
    1
   ]
  ],
@@ -1123,7 +1231,7 @@
  ],
  "stuck": [
   [
-   "The sixty four has stopped! Come on, get it going again!",
+   "They've stopped! Come on, get it going again!",
    0.9
   ],
   [
@@ -1139,7 +1247,7 @@
    0.9
   ],
   [
-   "It's all gone quiet on board the sixty four. Reverse, perhaps?",
+   "It's all gone quiet on board. Reverse, perhaps?",
    0.5
   ]
  ],
@@ -1167,7 +1275,7 @@
    0.9
   ],
   [
-   "There are pieces missing from the sixty four, and it just keeps going!",
+   "There are pieces missing from that car, and it just keeps going!",
    0.9
   ],
   [
@@ -1185,11 +1293,11 @@
  ],
  "fuel": [
   [
-   "The sixty four is running low on fuel. They'll have to think about a stop.",
+   "They're running low on fuel. They'll have to think about a stop.",
    0.5
   ],
   [
-   "The fuel light's on in the sixty four. That's a worry.",
+   "The fuel light's on. That's a worry.",
    0.5
   ],
   [
@@ -1219,7 +1327,7 @@
    1
   ],
   [
-   "Past another one! Somebody has lit the fuse on the sixty four!",
+   "Past another one! Somebody has lit the fuse on that car!",
    0.9
   ]
  ],
@@ -1513,15 +1621,15 @@
  ],
  "winnerYou": [
   [
-   "And on the top step, the sixty four! What a day to remember!",
+   "And on the top step, our winner! What a day to remember!",
    0.9
   ],
   [
-   "The sixty four on the top step! Lift that trophy high, you've earned it!",
+   "There they are on the top step! Lift that trophy high, you've earned it!",
    0.9
   ],
   [
-   "Back of the grid to the top step! That's the sixty four, ladies and gentlemen!",
+   "Back of the grid to the top step! Your winner, ladies and gentlemen!",
    0.9
   ]
  ],
@@ -1599,7 +1707,7 @@
  ],
  "roll": [
   [
-   "Oh my word! It's over! The sixty four is upside down!",
+   "Oh my word! It's over! They're upside down!",
    1
   ],
   [
@@ -1611,7 +1719,7 @@
    1
   ],
   [
-   "That's a barrel roll! The sixty four has gone over!",
+   "That's a barrel roll! They've gone right over!",
    1
   ],
   [
@@ -1653,6 +1761,10 @@
   [
    "It's raining! And nobody here is on wet tyres!",
    0.9
+  ],
+  [
+   "The grip is dropping by the second now. Longer braking zones, and gentle with the throttle.",
+   0.7
   ]
  ],
  "rainStop": [
@@ -1711,6 +1823,10 @@
   [
    "That's a stop with a plan behind it. Let's hope it pays off.",
    0.4
+  ],
+  [
+   "Hit the marks, don't stall it. A second lost in the box is a second lost on the road.",
+   0.5
   ]
  ],
  "wetTyres": [
@@ -1729,6 +1845,10 @@
   [
    "That's the right rubber for a wet surface. Good decision.",
    0.4
+  ],
+  [
+   "Wets are on. Those grooves pump the water out from under the car.",
+   0.5
   ]
  ],
  "dryTyres": [
@@ -1750,6 +1870,10 @@
   ],
   [
    "Out with the wets, and a clean set of dry tyres. Let's see that grip.",
+   0.5
+  ],
+  [
+   "Slicks on. No grooves, more rubber on the road, and more grip once they're warm.",
    0.5
   ]
  ],
@@ -1781,6 +1905,10 @@
   [
    "If the track keeps drying like this, they'll pay for that decision.",
    0.3
+  ],
+  [
+   "They're on the wrong compound for this. No grip on turn in, no traction on the way out.",
+   0.5
   ]
  ],
  "insidePass": [
@@ -1810,6 +1938,14 @@
   ],
   [
    "Later and later on the brakes, and down the inside they go!",
+   0.9
+  ],
+  [
+   "Up the inside under braking! It tightens the line, but the corner is theirs!",
+   1
+  ],
+  [
+   "Late on the brakes, nose to the apex! That's a textbook block pass!",
    0.9
   ]
  ],
@@ -1845,6 +1981,14 @@
   [
    "The inside is shut, and the attacker is going to have to wait.",
    0.5
+  ],
+  [
+   "They've covered the inside. That's a tighter entry, and it'll cost them on the exit.",
+   0.7
+  ],
+  [
+   "Defensive line into the corner. Watch for the cutback!",
+   0.8
   ]
  ],
  "failedPass": [
@@ -1879,6 +2023,14 @@
   [
    "A go that came up short. Back to waiting for the next chance.",
    0.4
+  ],
+  [
+   "Too deep on the brakes. Missed the apex, lost the exit, and the move is gone.",
+   0.7
+  ],
+  [
+   "Couldn't get it stopped on the dirty side of the track. That one's going to have to wait.",
+   0.6
   ]
  ],
  "unforced": [
@@ -1901,6 +2053,14 @@
   [
    "Nobody touched that car. The mistake is all their own.",
    0.5
+  ],
+  [
+   "One of the others has missed the apex! Too much speed on entry!",
+   0.9
+  ],
+  [
+   "Too greedy on the throttle, and the rear steps out! One of the others is off the line!",
+   0.9
   ]
  ],
  "coldTyres": [
@@ -1922,6 +2082,14 @@
   ],
   [
    "They're tiptoeing into the first few corners on cold rubber.",
+   0.4
+  ],
+  [
+   "These tyres are below their working window. No bite on turn in, so be gentle.",
+   0.4
+  ],
+  [
+   "Cold fronts, so expect some understeer until the temperature comes up.",
    0.4
   ]
  ],
@@ -1953,6 +2121,14 @@
   [
    "Over temperature, and now the balance is going. Careful now.",
    0.5
+  ],
+  [
+   "The surface temperature is too high now. Ease off the slip, and the grip will come back.",
+   0.5
+  ],
+  [
+   "That's thermal degradation. The more they slide, the hotter it gets, the more they slide.",
+   0.5
   ]
  ],
  "dryLine": [
@@ -1975,6 +2151,10 @@
   [
    "The dry line is the place to be. Everywhere else is a gamble.",
    0.4
+  ],
+  [
+   "The racing line is drying first. Step off it, and the grip falls away.",
+   0.5
   ]
  ],
  "aquaplane": [
@@ -1997,6 +2177,10 @@
   [
    "The water has taken control, and now they're just along for the ride.",
    0.8
+  ],
+  [
+   "Standing water! The tread can't clear it, and the car just floats!",
+   1
   ]
  ],
  "damagePull": [
@@ -2014,6 +2198,10 @@
   ],
   [
    "Pulling to one side now, and it's a fight through every corner.",
+   0.5
+  ],
+  [
+   "The steering is bent. It pulls to one side, so every straight needs a correction.",
    0.5
   ]
  ],
@@ -2059,6 +2247,1846 @@
   [
    "Into the dark they go, and the headlights are all that's left.",
    0.4
+  ]
+ ],
+ "pass0": [
+  [
+   "Past Keller! Another place gained!",
+   0.9
+  ],
+  [
+   "Gone! Straight past Keller!",
+   0.95
+  ]
+ ],
+ "pass1": [
+  [
+   "Sato is passed! Lovely move!",
+   0.85
+  ],
+  [
+   "Sato left the door open, and that's all it took!",
+   0.8
+  ]
+ ],
+ "pass2": [
+  [
+   "Through on Moretti! That was brave!",
+   0.9
+  ],
+  [
+   "Around Moretti, and away!",
+   0.85
+  ]
+ ],
+ "pass3": [
+  [
+   "That's Lindqvist dealt with! Who's next?",
+   0.8
+  ],
+  [
+   "Lindqvist had no answer to that!",
+   0.85
+  ]
+ ],
+ "pass4": [
+  [
+   "Gone! Straight past Duarte!",
+   0.95
+  ],
+  [
+   "Past Duarte! Another place gained!",
+   0.9
+  ]
+ ],
+ "pass5": [
+  [
+   "Novak left the door open, and that's all it took!",
+   0.8
+  ],
+  [
+   "Novak is passed! Lovely move!",
+   0.85
+  ]
+ ],
+ "pass6": [
+  [
+   "Around Bellamy, and away!",
+   0.85
+  ],
+  [
+   "Through on Bellamy! That was brave!",
+   0.9
+  ]
+ ],
+ "pass7": [
+  [
+   "De Wit had no answer to that!",
+   0.85
+  ],
+  [
+   "That's de Wit dealt with! Who's next?",
+   0.8
+  ]
+ ],
+ "pass8": [
+  [
+   "Past Huber! Another place gained!",
+   0.9
+  ],
+  [
+   "Gone! Straight past Huber!",
+   0.95
+  ]
+ ],
+ "pass9": [
+  [
+   "Laine is passed! Lovely move!",
+   0.85
+  ],
+  [
+   "Laine left the door open, and that's all it took!",
+   0.8
+  ]
+ ],
+ "pass10": [
+  [
+   "Through on Maes! That was brave!",
+   0.9
+  ],
+  [
+   "Around Maes, and away!",
+   0.85
+  ]
+ ],
+ "pass11": [
+  [
+   "That's Zielinski dealt with! Who's next?",
+   0.8
+  ],
+  [
+   "Zielinski had no answer to that!",
+   0.85
+  ]
+ ],
+ "pass12": [
+  [
+   "Gone! Straight past Brennan!",
+   0.95
+  ],
+  [
+   "Past Brennan! Another place gained!",
+   0.9
+  ]
+ ],
+ "pass13": [
+  [
+   "Holm left the door open, and that's all it took!",
+   0.8
+  ],
+  [
+   "Holm is passed! Lovely move!",
+   0.85
+  ]
+ ],
+ "pass14": [
+  [
+   "Around Dahl, and away!",
+   0.85
+  ],
+  [
+   "Through on Dahl! That was brave!",
+   0.9
+  ]
+ ],
+ "pass15": [
+  [
+   "Farkas had no answer to that!",
+   0.85
+  ],
+  [
+   "That's Farkas dealt with! Who's next?",
+   0.8
+  ]
+ ],
+ "pass16": [
+  [
+   "Past Carter! Another place gained!",
+   0.9
+  ],
+  [
+   "Gone! Straight past Carter!",
+   0.95
+  ]
+ ],
+ "pass17": [
+  [
+   "Ortega is passed! Lovely move!",
+   0.85
+  ],
+  [
+   "Ortega left the door open, and that's all it took!",
+   0.8
+  ]
+ ],
+ "pass18": [
+  [
+   "Through on Murray! That was brave!",
+   0.9
+  ],
+  [
+   "Around Murray, and away!",
+   0.85
+  ]
+ ],
+ "pass19": [
+  [
+   "That's Benali dealt with! Who's next?",
+   0.8
+  ],
+  [
+   "Benali had no answer to that!",
+   0.85
+  ]
+ ],
+ "pass20": [
+  [
+   "Gone! Straight past Laurent!",
+   0.95
+  ],
+  [
+   "Past Laurent! Another place gained!",
+   0.9
+  ]
+ ],
+ "passed0": [
+  [
+   "Keller goes through! A place lost.",
+   0.75
+  ],
+  [
+   "Here's Keller, and that's the place gone!",
+   0.8
+  ]
+ ],
+ "passed1": [
+  [
+   "And Sato sneaks past!",
+   0.75
+  ],
+  [
+   "Sato gets the better of them there.",
+   0.6
+  ]
+ ],
+ "passed2": [
+  [
+   "Oh, Moretti has done it! Moretti takes the place!",
+   0.85
+  ],
+  [
+   "Past comes Moretti! Now, fight back!",
+   0.85
+  ]
+ ],
+ "passed3": [
+  [
+   "Here's Lindqvist, and that's the place gone!",
+   0.8
+  ],
+  [
+   "Lindqvist goes through! A place lost.",
+   0.75
+  ]
+ ],
+ "passed4": [
+  [
+   "Duarte gets the better of them there.",
+   0.6
+  ],
+  [
+   "And Duarte sneaks past!",
+   0.75
+  ]
+ ],
+ "passed5": [
+  [
+   "Past comes Novak! Now, fight back!",
+   0.85
+  ],
+  [
+   "Oh, Novak has done it! Novak takes the place!",
+   0.85
+  ]
+ ],
+ "passed6": [
+  [
+   "Bellamy goes through! A place lost.",
+   0.75
+  ],
+  [
+   "Here's Bellamy, and that's the place gone!",
+   0.8
+  ]
+ ],
+ "passed7": [
+  [
+   "And de Wit sneaks past!",
+   0.75
+  ],
+  [
+   "De Wit gets the better of them there.",
+   0.6
+  ]
+ ],
+ "passed8": [
+  [
+   "Oh, Huber has done it! Huber takes the place!",
+   0.85
+  ],
+  [
+   "Past comes Huber! Now, fight back!",
+   0.85
+  ]
+ ],
+ "passed9": [
+  [
+   "Here's Laine, and that's the place gone!",
+   0.8
+  ],
+  [
+   "Laine goes through! A place lost.",
+   0.75
+  ]
+ ],
+ "passed10": [
+  [
+   "Maes gets the better of them there.",
+   0.6
+  ],
+  [
+   "And Maes sneaks past!",
+   0.75
+  ]
+ ],
+ "passed11": [
+  [
+   "Past comes Zielinski! Now, fight back!",
+   0.85
+  ],
+  [
+   "Oh, Zielinski has done it! Zielinski takes the place!",
+   0.85
+  ]
+ ],
+ "passed12": [
+  [
+   "Brennan goes through! A place lost.",
+   0.75
+  ],
+  [
+   "Here's Brennan, and that's the place gone!",
+   0.8
+  ]
+ ],
+ "passed13": [
+  [
+   "And Holm sneaks past!",
+   0.75
+  ],
+  [
+   "Holm gets the better of them there.",
+   0.6
+  ]
+ ],
+ "passed14": [
+  [
+   "Oh, Dahl has done it! Dahl takes the place!",
+   0.85
+  ],
+  [
+   "Past comes Dahl! Now, fight back!",
+   0.85
+  ]
+ ],
+ "passed15": [
+  [
+   "Here's Farkas, and that's the place gone!",
+   0.8
+  ],
+  [
+   "Farkas goes through! A place lost.",
+   0.75
+  ]
+ ],
+ "passed16": [
+  [
+   "Carter gets the better of them there.",
+   0.6
+  ],
+  [
+   "And Carter sneaks past!",
+   0.75
+  ]
+ ],
+ "passed17": [
+  [
+   "Past comes Ortega! Now, fight back!",
+   0.85
+  ],
+  [
+   "Oh, Ortega has done it! Ortega takes the place!",
+   0.85
+  ]
+ ],
+ "passed18": [
+  [
+   "Murray goes through! A place lost.",
+   0.75
+  ],
+  [
+   "Here's Murray, and that's the place gone!",
+   0.8
+  ]
+ ],
+ "passed19": [
+  [
+   "And Benali sneaks past!",
+   0.75
+  ],
+  [
+   "Benali gets the better of them there.",
+   0.6
+  ]
+ ],
+ "passed20": [
+  [
+   "Oh, Laurent has done it! Laurent takes the place!",
+   0.85
+  ],
+  [
+   "Past comes Laurent! Now, fight back!",
+   0.85
+  ]
+ ],
+ "hunt0": [
+  [
+   "It's Keller in front, and Keller is under pressure!",
+   0.75
+  ]
+ ],
+ "hunt1": [
+  [
+   "Right on the tail of Sato now!",
+   0.8
+  ]
+ ],
+ "hunt2": [
+  [
+   "Moretti is just ahead, and that gap is tiny!",
+   0.75
+  ]
+ ],
+ "hunt3": [
+  [
+   "Lindqvist can hear them coming!",
+   0.75
+  ]
+ ],
+ "hunt4": [
+  [
+   "Only Duarte in the way now. How do you get past Duarte?",
+   0.65
+  ]
+ ],
+ "hunt5": [
+  [
+   "Closing on Novak! Closing, closing!",
+   0.85
+  ]
+ ],
+ "hunt6": [
+  [
+   "It's Bellamy in front, and Bellamy is under pressure!",
+   0.75
+  ]
+ ],
+ "hunt7": [
+  [
+   "Right on the tail of de Wit now!",
+   0.8
+  ]
+ ],
+ "hunt8": [
+  [
+   "Huber is just ahead, and that gap is tiny!",
+   0.75
+  ]
+ ],
+ "hunt9": [
+  [
+   "Laine can hear them coming!",
+   0.75
+  ]
+ ],
+ "hunt10": [
+  [
+   "Only Maes in the way now. How do you get past Maes?",
+   0.65
+  ]
+ ],
+ "hunt11": [
+  [
+   "Closing on Zielinski! Closing, closing!",
+   0.85
+  ]
+ ],
+ "hunt12": [
+  [
+   "It's Brennan in front, and Brennan is under pressure!",
+   0.75
+  ]
+ ],
+ "hunt13": [
+  [
+   "Right on the tail of Holm now!",
+   0.8
+  ]
+ ],
+ "hunt14": [
+  [
+   "Dahl is just ahead, and that gap is tiny!",
+   0.75
+  ]
+ ],
+ "hunt15": [
+  [
+   "Farkas can hear them coming!",
+   0.75
+  ]
+ ],
+ "hunt16": [
+  [
+   "Only Carter in the way now. How do you get past Carter?",
+   0.65
+  ]
+ ],
+ "hunt17": [
+  [
+   "Closing on Ortega! Closing, closing!",
+   0.85
+  ]
+ ],
+ "hunt18": [
+  [
+   "It's Murray in front, and Murray is under pressure!",
+   0.75
+  ]
+ ],
+ "hunt19": [
+  [
+   "Right on the tail of Benali now!",
+   0.8
+  ]
+ ],
+ "hunt20": [
+  [
+   "Laurent is just ahead, and that gap is tiny!",
+   0.75
+  ]
+ ],
+ "hunted0": [
+  [
+   "Keller is right behind, and looking for a way past!",
+   0.8
+  ]
+ ],
+ "hunted1": [
+  [
+   "Here comes Sato! Mirrors full of Sato!",
+   0.85
+  ]
+ ],
+ "hunted2": [
+  [
+   "Moretti wants this place, and wants it badly!",
+   0.75
+  ]
+ ],
+ "hunted3": [
+  [
+   "Watch out for Lindqvist! That gap has vanished!",
+   0.85
+  ]
+ ],
+ "hunted4": [
+  [
+   "Duarte is all over the back of them!",
+   0.85
+  ]
+ ],
+ "hunted5": [
+  [
+   "Novak is right behind, and looking for a way past!",
+   0.8
+  ]
+ ],
+ "hunted6": [
+  [
+   "Here comes Bellamy! Mirrors full of Bellamy!",
+   0.85
+  ]
+ ],
+ "hunted7": [
+  [
+   "De Wit wants this place, and wants it badly!",
+   0.75
+  ]
+ ],
+ "hunted8": [
+  [
+   "Watch out for Huber! That gap has vanished!",
+   0.85
+  ]
+ ],
+ "hunted9": [
+  [
+   "Laine is all over the back of them!",
+   0.85
+  ]
+ ],
+ "hunted10": [
+  [
+   "Maes is right behind, and looking for a way past!",
+   0.8
+  ]
+ ],
+ "hunted11": [
+  [
+   "Here comes Zielinski! Mirrors full of Zielinski!",
+   0.85
+  ]
+ ],
+ "hunted12": [
+  [
+   "Brennan wants this place, and wants it badly!",
+   0.75
+  ]
+ ],
+ "hunted13": [
+  [
+   "Watch out for Holm! That gap has vanished!",
+   0.85
+  ]
+ ],
+ "hunted14": [
+  [
+   "Dahl is all over the back of them!",
+   0.85
+  ]
+ ],
+ "hunted15": [
+  [
+   "Farkas is right behind, and looking for a way past!",
+   0.8
+  ]
+ ],
+ "hunted16": [
+  [
+   "Here comes Carter! Mirrors full of Carter!",
+   0.85
+  ]
+ ],
+ "hunted17": [
+  [
+   "Ortega wants this place, and wants it badly!",
+   0.75
+  ]
+ ],
+ "hunted18": [
+  [
+   "Watch out for Murray! That gap has vanished!",
+   0.85
+  ]
+ ],
+ "hunted19": [
+  [
+   "Benali is all over the back of them!",
+   0.85
+  ]
+ ],
+ "hunted20": [
+  [
+   "Laurent is right behind, and looking for a way past!",
+   0.8
+  ]
+ ],
+ "beside0": [
+  [
+   "Side by side with Keller!",
+   0.95
+  ]
+ ],
+ "beside1": [
+  [
+   "Sato alongside! Neither of them is lifting!",
+   0.95
+  ]
+ ],
+ "beside2": [
+  [
+   "Door to door with Moretti! There's no room here!",
+   0.95
+  ]
+ ],
+ "beside3": [
+  [
+   "Wheel to wheel with Lindqvist! Who blinks first?",
+   0.9
+  ]
+ ],
+ "beside4": [
+  [
+   "Side by side with Duarte!",
+   0.95
+  ]
+ ],
+ "beside5": [
+  [
+   "Novak alongside! Neither of them is lifting!",
+   0.95
+  ]
+ ],
+ "beside6": [
+  [
+   "Door to door with Bellamy! There's no room here!",
+   0.95
+  ]
+ ],
+ "beside7": [
+  [
+   "Wheel to wheel with de Wit! Who blinks first?",
+   0.9
+  ]
+ ],
+ "beside8": [
+  [
+   "Side by side with Huber!",
+   0.95
+  ]
+ ],
+ "beside9": [
+  [
+   "Laine alongside! Neither of them is lifting!",
+   0.95
+  ]
+ ],
+ "beside10": [
+  [
+   "Door to door with Maes! There's no room here!",
+   0.95
+  ]
+ ],
+ "beside11": [
+  [
+   "Wheel to wheel with Zielinski! Who blinks first?",
+   0.9
+  ]
+ ],
+ "beside12": [
+  [
+   "Side by side with Brennan!",
+   0.95
+  ]
+ ],
+ "beside13": [
+  [
+   "Holm alongside! Neither of them is lifting!",
+   0.95
+  ]
+ ],
+ "beside14": [
+  [
+   "Door to door with Dahl! There's no room here!",
+   0.95
+  ]
+ ],
+ "beside15": [
+  [
+   "Wheel to wheel with Farkas! Who blinks first?",
+   0.9
+  ]
+ ],
+ "beside16": [
+  [
+   "Side by side with Carter!",
+   0.95
+  ]
+ ],
+ "beside17": [
+  [
+   "Ortega alongside! Neither of them is lifting!",
+   0.95
+  ]
+ ],
+ "beside18": [
+  [
+   "Door to door with Murray! There's no room here!",
+   0.95
+  ]
+ ],
+ "beside19": [
+  [
+   "Wheel to wheel with Benali! Who blinks first?",
+   0.9
+  ]
+ ],
+ "beside20": [
+  [
+   "Side by side with Laurent!",
+   0.95
+  ]
+ ],
+ "stop0": [
+  [
+   "Keller is into the pits!",
+   0.7
+  ]
+ ],
+ "stop1": [
+  [
+   "Sato has called in for a stop.",
+   0.55
+  ]
+ ],
+ "stop2": [
+  [
+   "Pit stop for Moretti! Let's see how quick that is.",
+   0.65
+  ]
+ ],
+ "stop3": [
+  [
+   "And in comes Lindqvist. That changes the picture.",
+   0.6
+  ]
+ ],
+ "stop4": [
+  [
+   "Duarte is into the pits!",
+   0.7
+  ]
+ ],
+ "stop5": [
+  [
+   "Novak has called in for a stop.",
+   0.55
+  ]
+ ],
+ "stop6": [
+  [
+   "Pit stop for Bellamy! Let's see how quick that is.",
+   0.65
+  ]
+ ],
+ "stop7": [
+  [
+   "And in comes de Wit. That changes the picture.",
+   0.6
+  ]
+ ],
+ "stop8": [
+  [
+   "Huber is into the pits!",
+   0.7
+  ]
+ ],
+ "stop9": [
+  [
+   "Laine has called in for a stop.",
+   0.55
+  ]
+ ],
+ "stop10": [
+  [
+   "Pit stop for Maes! Let's see how quick that is.",
+   0.65
+  ]
+ ],
+ "stop11": [
+  [
+   "And in comes Zielinski. That changes the picture.",
+   0.6
+  ]
+ ],
+ "stop12": [
+  [
+   "Brennan is into the pits!",
+   0.7
+  ]
+ ],
+ "stop13": [
+  [
+   "Holm has called in for a stop.",
+   0.55
+  ]
+ ],
+ "stop14": [
+  [
+   "Pit stop for Dahl! Let's see how quick that is.",
+   0.65
+  ]
+ ],
+ "stop15": [
+  [
+   "And in comes Farkas. That changes the picture.",
+   0.6
+  ]
+ ],
+ "stop16": [
+  [
+   "Carter is into the pits!",
+   0.7
+  ]
+ ],
+ "stop17": [
+  [
+   "Ortega has called in for a stop.",
+   0.55
+  ]
+ ],
+ "stop18": [
+  [
+   "Pit stop for Murray! Let's see how quick that is.",
+   0.65
+  ]
+ ],
+ "stop19": [
+  [
+   "And in comes Benali. That changes the picture.",
+   0.6
+  ]
+ ],
+ "stop20": [
+  [
+   "Laurent is into the pits!",
+   0.7
+  ]
+ ],
+ "off0": [
+  [
+   "Keller has gone wide! Way wide!",
+   0.85
+  ]
+ ],
+ "off1": [
+  [
+   "Sato is off the road! That's a mistake!",
+   0.85
+  ]
+ ],
+ "off2": [
+  [
+   "Oh, Moretti has run out of road there!",
+   0.85
+  ]
+ ],
+ "off3": [
+  [
+   "A big error from Lindqvist, and a costly one!",
+   0.8
+  ]
+ ],
+ "off4": [
+  [
+   "Duarte has gone wide! Way wide!",
+   0.85
+  ]
+ ],
+ "off5": [
+  [
+   "Novak is off the road! That's a mistake!",
+   0.85
+  ]
+ ],
+ "off6": [
+  [
+   "Oh, Bellamy has run out of road there!",
+   0.85
+  ]
+ ],
+ "off7": [
+  [
+   "A big error from de Wit, and a costly one!",
+   0.8
+  ]
+ ],
+ "off8": [
+  [
+   "Huber has gone wide! Way wide!",
+   0.85
+  ]
+ ],
+ "off9": [
+  [
+   "Laine is off the road! That's a mistake!",
+   0.85
+  ]
+ ],
+ "off10": [
+  [
+   "Oh, Maes has run out of road there!",
+   0.85
+  ]
+ ],
+ "off11": [
+  [
+   "A big error from Zielinski, and a costly one!",
+   0.8
+  ]
+ ],
+ "off12": [
+  [
+   "Brennan has gone wide! Way wide!",
+   0.85
+  ]
+ ],
+ "off13": [
+  [
+   "Holm is off the road! That's a mistake!",
+   0.85
+  ]
+ ],
+ "off14": [
+  [
+   "Oh, Dahl has run out of road there!",
+   0.85
+  ]
+ ],
+ "off15": [
+  [
+   "A big error from Farkas, and a costly one!",
+   0.8
+  ]
+ ],
+ "off16": [
+  [
+   "Carter has gone wide! Way wide!",
+   0.85
+  ]
+ ],
+ "off17": [
+  [
+   "Ortega is off the road! That's a mistake!",
+   0.85
+  ]
+ ],
+ "off18": [
+  [
+   "Oh, Murray has run out of road there!",
+   0.85
+  ]
+ ],
+ "off19": [
+  [
+   "A big error from Benali, and a costly one!",
+   0.8
+  ]
+ ],
+ "off20": [
+  [
+   "Laurent has gone wide! Way wide!",
+   0.85
+  ]
+ ],
+ "over0": [
+  [
+   "Keller is over! Keller is upside down!",
+   1
+  ]
+ ],
+ "over1": [
+  [
+   "Oh my word, Sato has rolled it!",
+   1
+  ]
+ ],
+ "over2": [
+  [
+   "That's Moretti on the roof! What a crash!",
+   1
+  ]
+ ],
+ "over3": [
+  [
+   "Lindqvist has flipped! It's gone completely over!",
+   1
+  ]
+ ],
+ "over4": [
+  [
+   "Duarte is over! Duarte is upside down!",
+   1
+  ]
+ ],
+ "over5": [
+  [
+   "Oh my word, Novak has rolled it!",
+   1
+  ]
+ ],
+ "over6": [
+  [
+   "That's Bellamy on the roof! What a crash!",
+   1
+  ]
+ ],
+ "over7": [
+  [
+   "De Wit has flipped! It's gone completely over!",
+   1
+  ]
+ ],
+ "over8": [
+  [
+   "Huber is over! Huber is upside down!",
+   1
+  ]
+ ],
+ "over9": [
+  [
+   "Oh my word, Laine has rolled it!",
+   1
+  ]
+ ],
+ "over10": [
+  [
+   "That's Maes on the roof! What a crash!",
+   1
+  ]
+ ],
+ "over11": [
+  [
+   "Zielinski has flipped! It's gone completely over!",
+   1
+  ]
+ ],
+ "over12": [
+  [
+   "Brennan is over! Brennan is upside down!",
+   1
+  ]
+ ],
+ "over13": [
+  [
+   "Oh my word, Holm has rolled it!",
+   1
+  ]
+ ],
+ "over14": [
+  [
+   "That's Dahl on the roof! What a crash!",
+   1
+  ]
+ ],
+ "over15": [
+  [
+   "Farkas has flipped! It's gone completely over!",
+   1
+  ]
+ ],
+ "over16": [
+  [
+   "Carter is over! Carter is upside down!",
+   1
+  ]
+ ],
+ "over17": [
+  [
+   "Oh my word, Ortega has rolled it!",
+   1
+  ]
+ ],
+ "over18": [
+  [
+   "That's Murray on the roof! What a crash!",
+   1
+  ]
+ ],
+ "over19": [
+  [
+   "Benali has flipped! It's gone completely over!",
+   1
+  ]
+ ],
+ "over20": [
+  [
+   "Laurent is over! Laurent is upside down!",
+   1
+  ]
+ ],
+ "number1": [
+  [
+   "Number one!",
+   0.85
+  ]
+ ],
+ "number2": [
+  [
+   "Number two!",
+   0.85
+  ]
+ ],
+ "number3": [
+  [
+   "Number three!",
+   0.85
+  ]
+ ],
+ "number4": [
+  [
+   "Number four!",
+   0.85
+  ]
+ ],
+ "number5": [
+  [
+   "Number five!",
+   0.85
+  ]
+ ],
+ "number6": [
+  [
+   "Number six!",
+   0.85
+  ]
+ ],
+ "number7": [
+  [
+   "Number seven!",
+   0.85
+  ]
+ ],
+ "number8": [
+  [
+   "Number eight!",
+   0.85
+  ]
+ ],
+ "number9": [
+  [
+   "Number nine!",
+   0.85
+  ]
+ ],
+ "number10": [
+  [
+   "Number ten!",
+   0.85
+  ]
+ ],
+ "number11": [
+  [
+   "Number eleven!",
+   0.85
+  ]
+ ],
+ "number12": [
+  [
+   "Number twelve!",
+   0.85
+  ]
+ ],
+ "number13": [
+  [
+   "Number thirteen!",
+   0.85
+  ]
+ ],
+ "number14": [
+  [
+   "Number fourteen!",
+   0.85
+  ]
+ ],
+ "number15": [
+  [
+   "Number fifteen!",
+   0.85
+  ]
+ ],
+ "number16": [
+  [
+   "Number sixteen!",
+   0.85
+  ]
+ ],
+ "number17": [
+  [
+   "Number seventeen!",
+   0.85
+  ]
+ ],
+ "number18": [
+  [
+   "Number eighteen!",
+   0.85
+  ]
+ ],
+ "number19": [
+  [
+   "Number nineteen!",
+   0.85
+  ]
+ ],
+ "number20": [
+  [
+   "Number twenty!",
+   0.85
+  ]
+ ],
+ "number21": [
+  [
+   "Number twenty one!",
+   0.85
+  ]
+ ],
+ "number22": [
+  [
+   "Number twenty two!",
+   0.85
+  ]
+ ],
+ "number23": [
+  [
+   "Number twenty three!",
+   0.85
+  ]
+ ],
+ "number24": [
+  [
+   "Number twenty four!",
+   0.85
+  ]
+ ],
+ "number25": [
+  [
+   "Number twenty five!",
+   0.85
+  ]
+ ],
+ "number26": [
+  [
+   "Number twenty six!",
+   0.85
+  ]
+ ],
+ "number27": [
+  [
+   "Number twenty seven!",
+   0.85
+  ]
+ ],
+ "number28": [
+  [
+   "Number twenty eight!",
+   0.85
+  ]
+ ],
+ "number29": [
+  [
+   "Number twenty nine!",
+   0.85
+  ]
+ ],
+ "number30": [
+  [
+   "Number thirty!",
+   0.85
+  ]
+ ],
+ "number31": [
+  [
+   "Number thirty one!",
+   0.85
+  ]
+ ],
+ "number32": [
+  [
+   "Number thirty two!",
+   0.85
+  ]
+ ],
+ "number33": [
+  [
+   "Number thirty three!",
+   0.85
+  ]
+ ],
+ "number34": [
+  [
+   "Number thirty four!",
+   0.85
+  ]
+ ],
+ "number35": [
+  [
+   "Number thirty five!",
+   0.85
+  ]
+ ],
+ "number36": [
+  [
+   "Number thirty six!",
+   0.85
+  ]
+ ],
+ "number37": [
+  [
+   "Number thirty seven!",
+   0.85
+  ]
+ ],
+ "number38": [
+  [
+   "Number thirty eight!",
+   0.85
+  ]
+ ],
+ "number39": [
+  [
+   "Number thirty nine!",
+   0.85
+  ]
+ ],
+ "number40": [
+  [
+   "Number forty!",
+   0.85
+  ]
+ ],
+ "number41": [
+  [
+   "Number forty one!",
+   0.85
+  ]
+ ],
+ "number42": [
+  [
+   "Number forty two!",
+   0.85
+  ]
+ ],
+ "number43": [
+  [
+   "Number forty three!",
+   0.85
+  ]
+ ],
+ "number44": [
+  [
+   "Number forty four!",
+   0.85
+  ]
+ ],
+ "number45": [
+  [
+   "Number forty five!",
+   0.85
+  ]
+ ],
+ "number46": [
+  [
+   "Number forty six!",
+   0.85
+  ]
+ ],
+ "number47": [
+  [
+   "Number forty seven!",
+   0.85
+  ]
+ ],
+ "number48": [
+  [
+   "Number forty eight!",
+   0.85
+  ]
+ ],
+ "number49": [
+  [
+   "Number forty nine!",
+   0.85
+  ]
+ ],
+ "number50": [
+  [
+   "Number fifty!",
+   0.85
+  ]
+ ],
+ "number51": [
+  [
+   "Number fifty one!",
+   0.85
+  ]
+ ],
+ "number52": [
+  [
+   "Number fifty two!",
+   0.85
+  ]
+ ],
+ "number53": [
+  [
+   "Number fifty three!",
+   0.85
+  ]
+ ],
+ "number54": [
+  [
+   "Number fifty four!",
+   0.85
+  ]
+ ],
+ "number55": [
+  [
+   "Number fifty five!",
+   0.85
+  ]
+ ],
+ "number56": [
+  [
+   "Number fifty six!",
+   0.85
+  ]
+ ],
+ "number57": [
+  [
+   "Number fifty seven!",
+   0.85
+  ]
+ ],
+ "number58": [
+  [
+   "Number fifty eight!",
+   0.85
+  ]
+ ],
+ "number59": [
+  [
+   "Number fifty nine!",
+   0.85
+  ]
+ ],
+ "number60": [
+  [
+   "Number sixty!",
+   0.85
+  ]
+ ],
+ "number61": [
+  [
+   "Number sixty one!",
+   0.85
+  ]
+ ],
+ "number62": [
+  [
+   "Number sixty two!",
+   0.85
+  ]
+ ],
+ "number63": [
+  [
+   "Number sixty three!",
+   0.85
+  ]
+ ],
+ "number64": [
+  [
+   "Number sixty four!",
+   0.85
+  ]
+ ],
+ "number65": [
+  [
+   "Number sixty five!",
+   0.85
+  ]
+ ],
+ "number66": [
+  [
+   "Number sixty six!",
+   0.85
+  ]
+ ],
+ "number67": [
+  [
+   "Number sixty seven!",
+   0.85
+  ]
+ ],
+ "number68": [
+  [
+   "Number sixty eight!",
+   0.85
+  ]
+ ],
+ "number69": [
+  [
+   "Number sixty nine!",
+   0.85
+  ]
+ ],
+ "number70": [
+  [
+   "Number seventy!",
+   0.85
+  ]
+ ],
+ "number71": [
+  [
+   "Number seventy one!",
+   0.85
+  ]
+ ],
+ "number72": [
+  [
+   "Number seventy two!",
+   0.85
+  ]
+ ],
+ "number73": [
+  [
+   "Number seventy three!",
+   0.85
+  ]
+ ],
+ "number74": [
+  [
+   "Number seventy four!",
+   0.85
+  ]
+ ],
+ "number75": [
+  [
+   "Number seventy five!",
+   0.85
+  ]
+ ],
+ "number76": [
+  [
+   "Number seventy six!",
+   0.85
+  ]
+ ],
+ "number77": [
+  [
+   "Number seventy seven!",
+   0.85
+  ]
+ ],
+ "number78": [
+  [
+   "Number seventy eight!",
+   0.85
+  ]
+ ],
+ "number79": [
+  [
+   "Number seventy nine!",
+   0.85
+  ]
+ ],
+ "number80": [
+  [
+   "Number eighty!",
+   0.85
+  ]
+ ],
+ "number81": [
+  [
+   "Number eighty one!",
+   0.85
+  ]
+ ],
+ "number82": [
+  [
+   "Number eighty two!",
+   0.85
+  ]
+ ],
+ "number83": [
+  [
+   "Number eighty three!",
+   0.85
+  ]
+ ],
+ "number84": [
+  [
+   "Number eighty four!",
+   0.85
+  ]
+ ],
+ "number85": [
+  [
+   "Number eighty five!",
+   0.85
+  ]
+ ],
+ "number86": [
+  [
+   "Number eighty six!",
+   0.85
+  ]
+ ],
+ "number87": [
+  [
+   "Number eighty seven!",
+   0.85
+  ]
+ ],
+ "number88": [
+  [
+   "Number eighty eight!",
+   0.85
+  ]
+ ],
+ "number89": [
+  [
+   "Number eighty nine!",
+   0.85
+  ]
+ ],
+ "number90": [
+  [
+   "Number ninety!",
+   0.85
+  ]
+ ],
+ "number91": [
+  [
+   "Number ninety one!",
+   0.85
+  ]
+ ],
+ "number92": [
+  [
+   "Number ninety two!",
+   0.85
+  ]
+ ],
+ "number93": [
+  [
+   "Number ninety three!",
+   0.85
+  ]
+ ],
+ "number94": [
+  [
+   "Number ninety four!",
+   0.85
+  ]
+ ],
+ "number95": [
+  [
+   "Number ninety five!",
+   0.85
+  ]
+ ],
+ "number96": [
+  [
+   "Number ninety six!",
+   0.85
+  ]
+ ],
+ "number97": [
+  [
+   "Number ninety seven!",
+   0.85
+  ]
+ ],
+ "number98": [
+  [
+   "Number ninety eight!",
+   0.85
+  ]
+ ],
+ "number99": [
+  [
+   "Number ninety nine!",
+   0.85
+  ]
+ ],
+ "carMID": [
+  [
+   "It's the Aurel!",
+   0.85
+  ],
+  [
+   "Look at the Aurel!",
+   0.85
+  ]
+ ],
+ "carMID_TRACK": [
+  [
+   "It's the Korva!",
+   0.85
+  ],
+  [
+   "Look at the Korva!",
+   0.85
+  ]
+ ],
+ "carGT": [
+  [
+   "It's the Tessen!",
+   0.85
+  ],
+  [
+   "Look at the Tessen!",
+   0.85
+  ]
+ ],
+ "carWEDGE": [
+  [
+   "It's the Vespro!",
+   0.85
+  ],
+  [
+   "Look at the Vespro!",
+   0.85
+  ]
+ ],
+ "carCLASSIC": [
+  [
+   "It's the Reiter!",
+   0.85
+  ],
+  [
+   "Look at the Reiter!",
+   0.85
+  ]
+ ],
+ "carHATCH": [
+  [
+   "It's the Lund!",
+   0.85
+  ],
+  [
+   "Look at the Lund!",
+   0.85
+  ]
+ ],
+ "carSALOON": [
+  [
+   "It's the Halden!",
+   0.85
+  ],
+  [
+   "Look at the Halden!",
+   0.85
   ]
  ]
 }

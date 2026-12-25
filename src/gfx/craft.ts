@@ -243,7 +243,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   group.add(crackPane);
   const disposeAero = style.aero === true ? addAero(group, { paint, trim }) : null;
   if (disposeAero === null) addAeroKit(group, shape, trim);
-  const disposeRear = addRear(group, shape, { trim, paint, tailLamp }, palette.craftHull);
+  const disposeRear = addRear(group, shape, { trim, paint, tailLamp }, palette.craftHull, livery?.number);
 
   mergeSmallParts(group);
   const model = rain === null ? style : wetModel(style);

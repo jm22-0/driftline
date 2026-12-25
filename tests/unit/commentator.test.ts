@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { CAR_MODELS } from '../../src/game/garage';
 import { CLIPS, Commentator, type LineGroup, type Mouth, callFor } from '../../src/audio/commentator';
 import banter from '../../src/audio/banter.json';
 import lines from '../../src/audio/commentary.json';
@@ -34,6 +35,26 @@ describe('解说员', () => {
       const surname = name.slice(3).toLowerCase();
       for (const [text] of [...lines[group], ...lines[lead]]) expect(String(text).toLowerCase()).toContain(surname);
     });
+  });
+
+  it('平时的事也叫得出名字:超车、被超、咬住、被追、并排、进站、冲出去、翻车', () => {
+    const at = (moment: Parameters<typeof callFor>[0], driver: number): LineGroup => callFor(moment, [driver])?.named as LineGroup;
+    RIVAL_NAMES.forEach((name, i) => {
+      const surname = name.slice(3).toLowerCase();
+      for (const moment of [
+        { kind: 'place', position: 5, by: 1, car: 0 }, { kind: 'place', position: 5, by: -1, car: 0 },
+        { kind: 'battle', ahead: true, car: 0 }, { kind: 'battle', ahead: false, car: 0 },
+        { kind: 'side', car: 0 }, { kind: 'rivalPit', car: 0 }, { kind: 'unforced', car: 0 }, { kind: 'rivalRoll', car: 0 },
+      ] as const) for (const [text] of lines[at(moment, i)]) expect(String(text).toLowerCase()).toContain(surname);
+    });
+    // 不知道是谁就用不带名字的那几句。
+    expect(callFor({ kind: 'side' })?.named).toBeUndefined();
+  });
+
+  it('玩家的号码是自己选的:1 到 99 都叫得出,词里不写死任何一个', () => {
+    for (let n = 1; n <= 99; n++) expect(CLIPS).toContain(`number${n}-0`);
+    for (const { id } of CAR_MODELS) expect(CLIPS).toContain(`car${id}-0`);
+    for (const [group, list] of Object.entries(lines)) if (!/^number\d/.test(group)) for (const [text] of list) expect(String(text)).not.toMatch(/sixty four/i);
   });
 
   it('一次只说一句:说着的时候来的事排队,过了气就不说', () => {
@@ -147,12 +168,16 @@ describe('两个人一起解说', () => {
   });
 
   it('热闹:一分钟没出事也说个不停,两个人都开口,聊天的句子按顺序', () => {
-    const { said, run } = pair();
-    run(60);
-    expect(said.length).toBeGreaterThan(12);
-    expect(said.some((s) => s.startsWith('K '))).toBe(true);
-    const steps = said.filter((s) => s.includes('talk-')).map((s) => Number(s.split('-').at(-1)));
-    steps.forEach((k, i) => expect(k === 0 || k === (steps[i - 1] ?? 0) + 1).toBe(true));
+    // 一个种子只抽到五六段对谈,加几段词就换一批,所以看平均。
+    const counts = Array.from({ length: 40 }, (_, seed) => {
+      const { said, run } = pair(110, false, seed + 1);
+      run(60);
+      expect(said.some((s) => s.startsWith('K '))).toBe(true);
+      const steps = said.filter((s) => s.includes('talk-')).map((s) => Number(s.split('-').at(-1)));
+      steps.forEach((k, i) => expect(k === 0 || k === (steps[i - 1] ?? 0) + 1).toBe(true));
+      return said.length;
+    });
+    expect(counts.reduce((sum, n) => sum + n, 0) / counts.length).toBeGreaterThan(12);
   });
 
   it('安全车带队时先聊安全车,放行之后不再聊', () => {
