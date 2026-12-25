@@ -132,6 +132,8 @@ export class Hud {
     pitLane: PitLane | null = null,
     /** 每辆车的代表色(CSS 颜色),与 `HudFrame.cars` 同序。 */
     colors: readonly string[] = [],
+    /** 结算画面上的「Replay」。不给就没有这个按钮。 */
+    onReplay: (() => void) | null = null,
   ) {
     this.root = element('div', this.rootClass());
     this.root.id = 'readout';
@@ -219,6 +221,16 @@ export class Hud {
       this.resultsBody,
       element('div', 'hud-results-hint', 'Press Esc for the menu'),
     );
+    if (onReplay !== null) {
+      const replay = element('button', 'hud-results-replay', 'Replay');
+      replay.type = 'button';
+      replay.addEventListener('click', () => {
+        // 不留焦点:看录像时空格是暂停,别又点一次。
+        replay.blur();
+        onReplay();
+      });
+      this.resultsEl.append(replay);
+    }
 
     this.root.append(
       this.tags.element,

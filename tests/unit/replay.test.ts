@@ -17,6 +17,8 @@ function fakeCar(t: number, index: number): PoseSource {
     brake: 0,
     suspension: Object.freeze([0.3, 0.31, 0.29, 0.3]),
     damage: Object.freeze([0.1 * index, 0, 0, 0, 0]),
+    roll: Object.freeze([(t * 150) % (Math.PI * 2), 0, 0, 0]),
+    spin: Object.freeze([150, 0, 0, 0]),
   });
 }
 

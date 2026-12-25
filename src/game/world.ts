@@ -64,6 +64,8 @@ import { Race } from './race';
 import { Blimp } from '../gfx/blimp';
 import { StateTape } from '../core/stateTape';
 import { Rain } from '../gfx/rain';
+import { RaceReplay } from './raceReplay';
+import type { PoseFrame } from './replay';
 import { Rewind } from './rewind';
 import { toss } from './temperament';
 import { type ShowKind, filmGrid, filmPodium, filming } from './raceShow';
@@ -306,6 +308,11 @@ export class World {
   private show: ShowKind | null = null;
   private showTime = 0;
   private readonly showCamera: PerspectiveCamera;
+  /** 赛后看的录像。不要就是 null。 */
+  readonly replay: RaceReplay | null;
+  private replayCamera: PerspectiveCamera | null = null;
+  /** 看录像时收起来的、和特意亮出来的,各自原来是什么样。 */
+  private readonly replayed: [Object3D, boolean][] = [];
   private podium: Podium | null = null;
   /** 领奖台在哪儿、正面朝哪儿。 */
   private readonly stageAnchor = { position: new Vector3(), yaw: 0 };
@@ -319,7 +326,7 @@ export class World {
   constructor(
     rng: Rng,
     kind: CourseKind = 'race',
-    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; safety?: boolean } = {},
+    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; replay?: boolean; safety?: boolean } = {},
     stage: Stage = new Stage(rng, kind),
   ) {
     if (stage.kind !== kind) {
@@ -461,6 +468,7 @@ export class World {
     const tires = this.scene.getObjectByName('tire-walls');
     if (tires instanceof InstancedMesh && this.course !== null) this.tires = new LooseTires(tires, this.course, history > 0);
     this.rewind = history > 0 ? this.createRewind(history) : null;
+    this.replay = options.replay === true && this.track !== null ? new RaceReplay(this.cars, this.controls) : null;
     if (this.rainfall > 0) {
       this.rain = new Rain(this.rainfall, this.field, this.sprayTint(1));
       this.scene.add(this.rain.group);
@@ -519,7 +527,7 @@ export class World {
   private presentRain(seconds: number): void {
     if (this.rain === null) return;
     this.cockpit?.wetMirrors(this.raining, seconds);
-    const moving = this.preset === 'chase' || this.preset === COCKPIT_PRESET;
+    const moving = this.replayCamera === null && (this.preset === 'chase' || this.preset === COCKPIT_PRESET);
     const { shift } = this;
     if (shift === null) {
       this.rain.update(seconds, this.camera, moving ? this.vehicle.velocity : STILL);
@@ -560,6 +568,7 @@ export class World {
     this.lastDamage.length = 0;
     this.effects?.clear();
     this.rewind?.clear();
+    this.replay?.clear();
     this.race?.reset();
     this.control?.reset();
     this.safety?.reset();
@@ -661,6 +670,7 @@ export class World {
     const entryRow = ((lane.entryRow - Math.round(60 / spacing)) % samples.length +
       samples.length) % samples.length;
     this.rewind?.clear();
+    this.replay?.clear();
     const row = where === 'box' ? Math.floor(centre.arc / spacing) % samples.length : entryRow;
     const lateral = where === 'box' ? centre.lateral : 0;
     const sample = samples[row];
@@ -785,6 +795,7 @@ export class World {
   }
 
   get camera(): PerspectiveCamera {
+    if (this.replayCamera !== null) return this.replayCamera;
     if (this.show !== null) return this.showCamera;
     if (this.preset === 'chase') return this.chase.camera;
     return this.preset === COCKPIT_PRESET ? this.cockpitCamera.camera : this.fixedCamera;
@@ -967,6 +978,7 @@ export class World {
       this.recordedLength = this.recorder.length;
       this.rewind.record();
     }
+    if (!untimed && this.session !== null) this.replay?.record(this.session.elapsed, this.session.phase === 'finished', dt);
   }
 
   /** 安全车或暖胎圈期间,告诉每个对手最多开多快。 */
@@ -1233,7 +1245,7 @@ export class World {
       break;
     }
     this.rays.clearLoose();
-    for (const [part, root] of this.debris?.near(this.craft.group.position) ?? []) {
+    for (const [part, root] of (this.replayCamera === null ? this.debris?.near(this.craft.group.position) : null) ?? []) {
       if (!this.rays.addLoose(part, root.position, root.quaternion)) break;
     }
     for (let i = 0; i < this.crafts.length; i++) {
@@ -1576,6 +1588,75 @@ export class World {
       this.updateFixedCamera(shownPosition);
     }
     this.presentRain(SCENE_MOTION.time.value);
+  }
+
+  /** 开始看录像。烟、胎印、碎片、领奖台都是比赛末尾的样子,和录像对不上,先收起来。 */
+  beginReplay(camera: PerspectiveCamera): void {
+    this.replayCamera = camera;
+    this.cockpit?.show(false);
+    const stage = [this.effects?.group, this.debris?.group, this.podium?.group, this.drivingLine?.mesh, this.safetyModel?.craft.group, this.ghost?.craft.group, ...this.smokes.map((smoke) => smoke.points)];
+    for (const node of stage) if (node !== undefined) this.stow(node, false);
+    for (const craft of this.crafts) {
+      this.stow(craft.group, true);
+      seatDriver(craft.interior, true);
+    }
+  }
+
+  private stow(node: Object3D, visible: boolean): void {
+    this.replayed.push([node, node.visible]);
+    node.visible = visible;
+  }
+
+  /** 照 `replay.frames` 摆一帧。只动模型,真车和物理都不碰。`focus` 是镜头跟着的那辆。 */
+  presentReplay(time: number, focus: number): void {
+    const { replay } = this;
+    if (replay === null) return;
+    let heavy = false;
+    for (let n = 0; n < this.crafts.length; n++) {
+      // 钣金一帧只重算一辆,先轮到镜头里那辆。
+      const i = (focus + n) % this.crafts.length;
+      const craft = this.crafts[i] as Craft;
+      const pose = replay.frames[i] as PoseFrame;
+      craft.group.position.copy(pose.position);
+      craft.group.quaternion.copy(pose.quaternion);
+      if (!heavy) heavy = craft.setDamage(replay.zones[i] as DamageZones, this.cars[i]?.condition.spots);
+      craft.fallen.length = 0;
+      craft.setBrakeGlow(pose.brake);
+      craft.setThrust(pose.throttle * CRAFT.thrustThrottleWeight + normalize01(pose.speed, 0, REFERENCE_TOP_SPEED) * CRAFT.thrustSpeedWeight);
+      const wheels = (this.cars[i] as Vehicle).wheelViews;
+      let ride = 0;
+      for (let w = 0; w < wheels.length; w++) {
+        const length = pose.suspension[w] ?? 0;
+        ride += length / wheels.length;
+        craft.setWheel(w, length, wheels[w]?.steered === true ? pose.steer : 0, pose.roll[w] ?? 0);
+      }
+      setCarGround(i, craft.group.position, craft.group.quaternion, ride);
+    }
+    this.presentBeams();
+    const centre = (replay.frames[focus] as PoseFrame).position;
+    this.atmosphere.followShadow(centre.x, centre.y, centre.z);
+    this.presentRays();
+    SCENE_MOTION.time.value = this.sceneTime + time;
+    SCENE_MOTION.focus.value.copy(centre);
+    this.blimp?.update(SCENE_MOTION.time.value);
+    this.presentRain(SCENE_MOTION.time.value);
+  }
+
+  /** 看完了:照真实状态重摆一遍。 */
+  endReplay(): void {
+    if (this.replayCamera === null) return;
+    this.replayCamera = null;
+    for (const [node, visible] of this.replayed) node.visible = visible;
+    this.replayed.length = 0;
+    this.crafts.forEach((craft, i) => {
+      if (this.show === 'podium') seatDriver(craft.interior, !craft.group.visible);
+      // 赶在 `present()` 之前:那边会把重新掉下来的零件再往赛道上扔一次。
+      const { zones, spots } = (this.cars[i] as Vehicle).condition;
+      craft.setDamage(zones, spots);
+      craft.fallen.length = 0;
+    });
+    this.cockpit?.show(this.preset === COCKPIT_PRESET && this.show === null);
+    this.present(1);
   }
 
   setCameraPreset(preset: string): void {

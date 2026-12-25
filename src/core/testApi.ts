@@ -31,6 +31,8 @@ export interface DriftlineTestApi {
   playShow(kind: 'grid' | 'podium', seconds: number): void;
   /** 按下、松开倒带键。要 `?rewind=1`,测试模式默认不录。 */
   setRewind(held: boolean): void;
+  /** 打开录像回放,之后用真按键操作。要 `?replay=1`。返回有没有录到东西。 */
+  openReplay(): boolean;
   /** M1 新增:把载具放回出生点并清空输入。让一次页面加载能跑多个场景。 */
   reset(): void;
   /**

@@ -65,6 +65,7 @@ import { MouseLook } from './core/mouseLook';
 import { CAMERA } from './game/tuning';
 import { Menu } from './game/menu';
 import { PhotoView } from './game/photoView';
+import { ReplayView } from './game/replayView';
 
 /** 护墙的大致高度(米):拍照模式下低于它的墙外位置视为墙里。 */
 const PHOTO_WALL_HEIGHT = 3;
@@ -159,6 +160,7 @@ const carParam: CarChoice | null = params.has('car') || params.has('paint') || p
   ? parseCar(Object.fromEntries(params))
   : testMode ? DEFAULT_CAR : null;
 const rewindWanted = !testMode || params.get('rewind') === '1';
+const replayWanted = !testMode || params.get('replay') === '1';
 /** 安全车和暖胎圈。测试模式的赛程、画面基线都是没有它们时定的。 */
 const wantsSafetyCar = params.has('sc') ? params.get('sc') === '1' : !testMode;
 const forceTouch = params.get('touch') === '1';
@@ -363,7 +365,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
 
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
-  const world = new World(rng, courseKind, { car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, rays: wantsRays(renderer), rewind: rewindWanted, safety: wantsSafetyCar }, stage);
+  const world = new World(rng, courseKind, { car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar }, stage);
   await boot(container, { seed, rng, renderer, stage, post, world }, null);
 }
 
@@ -408,7 +410,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     };
     await breathe();
     if (!alive()) return discard();
-    const world = new World(rng, courseKind, { car, lineup: drawLineup(new Rng(Date.now())), skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted, safety: wantsSafetyCar }, stage);
+    const world = new World(rng, courseKind, { car, lineup: drawLineup(new Rng(Date.now())), skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar }, stage);
     await breathe();
     if (!alive()) return discard();
     // 着色器按「画进渲染目标」编译,和后处理链里真正用的那一套才对得上。
@@ -584,6 +586,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         getCuratedTrack(seed),
         world.pitLane,
         world.liveries.map(hudColor),
+        () => replay?.enter(),
       );
   // 每帧就地改写,不在渲染路径上分配对象。
   const hudCar = {
@@ -908,6 +911,26 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     }
   };
 
+  const replay = world.replay === null ? null : new ReplayView(container, renderer.domElement, world, {
+    draw: () => draw(),
+    cut: () => {
+      post.forgetFrames();
+      post.rememberMotion(world.camera);
+    },
+    enter: () => {
+      loop.stop();
+      audio?.hold(true);
+      // 径向模糊是给跟着车跑的镜头的,热浪跟着真车走,录像里都对不上。
+      post.setMotionBlur(0, 0.5, 0.5, 0);
+      post.setHeatHaze([], 0);
+    },
+    exit: () => {
+      audio?.hold(false);
+      if (testMode) draw();
+      else loop.start();
+    },
+  });
+
   // 速度缓冲只画标记过的子树。
   post.markMoving(world.movingGroups);
   post.drawLate(world.airborne);
@@ -1078,12 +1101,12 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     };
 
     openMenu = () => {
-      if (!arriving && menu?.isOpen !== true) pause();
+      if (!arriving && menu?.isOpen !== true && replay?.active !== true) pause();
     };
 
     window.addEventListener('keydown', (event) => {
       // 镜头还在飞:这时按键是「跳过」,不是切机位、开菜单。
-      if (arriving || photo.active) return;
+      if (arriving || photo.active || replay?.active === true) return;
       if (world.showing === 'grid' && event.code !== 'Escape') {
         skipShow();
         return;
@@ -1194,6 +1217,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         draw();
       },
       setRewind: (held) => holdRewind(held),
+      openReplay: () => replay?.enter() ?? false,
       reset: () => {
         scripted.reset();
         world.spawnAtStart();

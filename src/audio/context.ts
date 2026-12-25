@@ -160,6 +160,10 @@ export class AudioBus {
     this.over.gain.setTargetAtTime(0, this.context.currentTime, 0.12);
   }
 
+  fadeIn(): void {
+    this.applyGain();
+  }
+
   /** 倒带时把赛道上的声音压低。 */
   duck(on: boolean): void {
     this.master.gain.setTargetAtTime(on ? REWIND_SOUND.duck : 1, this.context.currentTime, on ? 0.08 : 0.25);

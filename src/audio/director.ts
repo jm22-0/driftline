@@ -300,6 +300,12 @@ export class AudioDirector {
     this.bus.fadeOut();
   }
 
+  /** 看录像时整个静音。不走 `setMuted`:那个会存成玩家的设置。 */
+  hold(on: boolean): void {
+    if (on) this.fadeOut();
+    else this.bus.fadeIn();
+  }
+
   setMuted(muted: boolean): void {
     this.bus.setMuted(muted);
   }

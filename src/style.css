@@ -2137,7 +2137,8 @@ body {
 }
 
 /* 拍照模式:只留画面和底部一行提示,其余 DOM 全部隐藏。 */
-#app.is-photo > :not(canvas):not(.photo-hint) {
+#app.is-photo > :not(canvas):not(.photo-hint),
+#app.is-replay > :not(canvas):not(.replay-hint) {
   display: none !important;
 }
 
@@ -2160,6 +2161,11 @@ body {
   pointer-events: auto;
 }
 
+/* 上面的 display 会盖掉 `hidden` 属性,不写这条提示就一直挂在画面上。 */
+.photo-hint[hidden] {
+  display: none;
+}
+
 .photo-save {
   padding: 3px 9px;
   border: 1px solid rgb(255 255 255 / 40%);
@@ -2174,4 +2180,29 @@ body {
 .photo-save:focus-visible {
   border-color: #fff;
   color: #fff;
+}
+
+.replay-state {
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 结算面板在不收点击的 HUD 层里,按钮自己打开。 */
+.hud-results-replay {
+  margin-top: 0.9em;
+  padding: 0.5em 1.3em;
+  border: 1px solid rgb(255 255 255 / 45%);
+  background: transparent;
+  color: var(--hud-white);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.hud-results-replay:hover,
+.hud-results-replay:focus-visible {
+  background: var(--hud-white);
+  color: #0b0d12;
 }

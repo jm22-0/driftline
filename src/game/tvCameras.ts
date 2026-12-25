@@ -6,7 +6,7 @@
  * 机位点应该从赛道采样点里挑出来(路边、弯外侧),这里不假设赛道形状。
  * 这个模块只管「选哪个机位、镜头怎么对准、离地多高」,都是纯数学,可以单测。
  */
-import { clamp, lerp } from '../core/mathx';
+import { clamp } from '../core/mathx';
 import type { Vector3 } from 'three';
 import { REPLAY_TUNING } from './tuning';
 
@@ -39,11 +39,19 @@ export class TvDirector {
     return this.current;
   }
 
+  /** 跳转、换车之后重新挑机位。 */
+  reset(): void {
+    this.current = -1;
+    this.nextCut = 0;
+  }
+
   /**
+   * `ahead` 是车马上要到的地方,不给就按车现在的位置挑。
+   *
    * 每 `cutSeconds` 切一次,或者车已经离当前机位太远(看不清了)就立刻切。
    * 切的时候挑离车最近的机位,但不挑刚用过的那个,免得镜头老是钉在同一处。
    */
-  update(time: number, car: Vector3, shot: TvShot): void {
+  update(time: number, car: Vector3, shot: TvShot, ahead: Vector3 = car): void {
     if (this.spots.length === 0) {
       shot.position.set(car.x, car.y + REPLAY_TUNING.tvHeight, car.z);
       shot.target.copy(car);
@@ -52,7 +60,7 @@ export class TvDirector {
     }
     const stale = this.current < 0 || (this.spots[this.current] !== undefined && distance2d(this.spots[this.current] as TvSpot, car) > REPLAY_TUNING.tvRange);
     if (stale || time >= this.nextCut) {
-      this.current = this.nearest(car, this.current);
+      this.current = this.choose(car, ahead);
       this.nextCut = time + REPLAY_TUNING.cutSeconds;
     }
 
@@ -63,9 +71,18 @@ export class TvDirector {
     shot.position.set(spot.x, y, spot.z);
     shot.target.set(car.x, car.y + 1, car.z);
 
-    // 离得远就收窄视场角(长焦),离得近放宽,车始终占得住画面。
-    const far = clamp((distance2d(spot, car) - REPLAY_TUNING.tvZoomStep) / (REPLAY_TUNING.tvRange - REPLAY_TUNING.tvZoomStep), 0, 1);
-    shot.fov = lerp(REPLAY_TUNING.tvFovWide, REPLAY_TUNING.tvFovTight, far);
+    const away = Math.max(1, shot.position.distanceTo(shot.target));
+    shot.fov = clamp((Math.atan(REPLAY_TUNING.tvFrame / 2 / away) * 360) / Math.PI, REPLAY_TUNING.tvFovTight, REPLAY_TUNING.tvFovWide);
+  }
+
+  /** 车迎着来的那个机位;它还拍不到车就退而挑离车最近的,不然下一帧又得切走。 */
+  private choose(car: Vector3, ahead: Vector3): number {
+    const coming = this.nearest(ahead, this.current);
+    if (distance2d(this.spots[coming] as TvSpot, car) <= REPLAY_TUNING.tvRange) return coming;
+    const close = this.nearest(car, this.current);
+    const now = this.spots[this.current];
+    if (now !== undefined && distance2d(now, car) < distance2d(this.spots[close] as TvSpot, car)) return this.current;
+    return close;
   }
 
   private nearest(car: Vector3, avoid: number): number {
