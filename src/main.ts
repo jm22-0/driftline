@@ -14,7 +14,7 @@ import {
   HalfFloatType,
   type Material,
   Mesh,
-  PCFSoftShadowMap,
+  PCFShadowMap,
   PerspectiveCamera,
   Points,
   type Scene,
@@ -67,6 +67,8 @@ import { Menu } from './game/menu';
 import { initPhysics, isPhysicsReady } from './game/physics';
 import { Stage } from './game/stage';
 import { warmUp } from './gfx/warmUp';
+import { ALL_STYLES } from './gfx/carStyles';
+import { preheatCars } from './gfx/craft';
 import { startStagePreview } from './gfx/stagePreview';
 import { dissolve, flyIn, placement } from './start/flyIn';
 import { type Choice, StartScreen } from './start/startScreen';
@@ -251,7 +253,10 @@ function createRenderer(container: HTMLDivElement): WebGLRenderer {
   renderer.toneMappingExposure = exposure;
   renderer.shadowMap.enabled = true;
   // PCF soft:硬阴影边缘在低仰角太阳下像贴纸,而 VSM 在 SwiftShader 上不稳。
-  renderer.shadowMap.type = PCFSoftShadowMap;
+  // 出错信息要停下来等显卡编完才拿得到,一个程序等一次;截图测试和开发时才要。
+  renderer.debug.checkShaderErrors = testMode || import.meta.env.DEV;
+  // 别用 PCFSoft:three 第一次画影子时会把它换成这个,之前预编译的着色器就全白编了。
+  renderer.shadowMap.type = PCFShadowMap;
   container.append(renderer.domElement);
   return renderer;
 }
@@ -451,6 +456,8 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   }, { car: carParam ?? loadCar(), carReady: loadCarKit(), skipGarage: takeFlag(SKIP_GARAGE) });
   document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
 
+  void preheat(() => leaving || current !== null);
+
   const choice = await screen.chosen;
   // 让界面先动起来再占主线程。
   await new Promise((resolve) => setTimeout(resolve, 60));
@@ -478,6 +485,26 @@ function takeFlag(name: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** 玩家在车库和地球上看的时候,把每种车先做好。`busy` 之后让给造赛道。 */
+async function preheat(busy: () => boolean): Promise<void> {
+  let touched = 0;
+  const touch = (): void => {
+    touched = performance.now();
+  };
+  const events = ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const;
+  for (const name of events) window.addEventListener(name, touch, { passive: true });
+  await loadCarKit();
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  const steps = preheatCars(Object.values(ALL_STYLES));
+  while (!busy()) {
+    // 手还在动就等一等,别在拖车转的时候顿一下;一直动也不能一直等。
+    for (let i = 0; i < 8 && performance.now() - touched < 250; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    if (steps.next().done === true) break;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+  for (const name of events) window.removeEventListener(name, touch);
 }
 
 /** 让浏览器喘口气:处理积压的点击、画一帧。 */
