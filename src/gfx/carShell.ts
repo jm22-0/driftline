@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, Uint16BufferAttribute, Uint32BufferAttribute } from 'three';
 import { CAR } from '../game/tuning';
 
 /*
@@ -108,6 +108,8 @@ export interface Region {
   readonly part: Part | typeof HOLE;
   /** 负 = 里面。`band` 给了就取零线两侧各半个宽度的一条细带(缝线)。 */
   readonly field: (p: ShellPoint) => number;
+  /** `field` 的下界,要比它便宜得多:全车几万个点,绝大多数光看下界就知道离得远。 */
+  readonly bound?: (p: ShellPoint) => number;
   readonly band?: number;
   /** 只在这几种材质上切;默认只切车漆。 */
   readonly on?: readonly Part[];
@@ -121,27 +123,85 @@ export interface Region {
 
 const STRIDE = 7;
 
-class Shell {
-  readonly v: number[] = [];
-  readonly tris: number[] = [];
-  readonly parts: number[] = [];
+/** 两个编号合成一条边的键;编号不到四百万,双精度装得下。 */
+export const EDGE_BASE = 4194304;
+export const edgeKey = (a: number, b: number): number => (a < b ? a * EDGE_BASE + b : b * EDGE_BASE + a);
 
-  add(...p: number[]): number {
-    for (const c of p) this.v.push(c);
-    return this.v.length / STRIDE - 1;
+/** 顶点编号装进索引。和 three 自己从普通数组建的一样:有编号到了 65535 才用 32 位。 */
+export function indexAttribute(values: Uint32Array): BufferAttribute {
+  return values.some((i) => i >= 65535) ? new Uint32BufferAttribute(values, 1) : new Uint16BufferAttribute(values, 1);
+}
+
+/** 侧壁的材质编号另加这个数:输出时用平面法线。沿用车壳的平滑法线,凹口看起来还是平的。 */
+const WALL = 100;
+
+/** 下界和真值之间留的余量(米):两条路各自舍入,差的是最后几位。 */
+const MARGIN = 1e-9;
+
+/** 顶点上的场值知道多少:没算、只有下界、准的。 */
+const enum Known {
+  Nothing,
+  Bound,
+  Exact,
+}
+
+/**
+ * 切割中的网格。七种车一共要切几百刀,每刀都扫一遍全车,所以放在类型化数组里、
+ * 自己管容量:普通数组光是扩容和回收就占掉三成时间。
+ */
+class Shell {
+  v = new Float64Array(STRIDE << 14);
+  vertices = 0;
+  tris = new Int32Array(3 << 15);
+  parts = new Int16Array(1 << 15);
+  /** 每个三角形最长边的四成,负的是还没量。 */
+  private span = new Float64Array(1 << 15).fill(-1);
+  triangles = 0;
+  /** 正在切的那个区域在每个顶点上的值。 */
+  f = new Float64Array(1 << 14);
+  known = new Uint8Array(1 << 14);
+  /** 每个顶点挂着哪些三角形的角,链表;存的是角的编号加一,0 是没有了。 */
+  private first = new Int32Array(1 << 14);
+  private next = new Int32Array(3 << 15);
+
+  private room(): number {
+    const i = this.vertices++;
+    if (i >= this.f.length) {
+      this.v = grown(this.v, new Float64Array(this.v.length * 2));
+      this.f = grown(this.f, new Float64Array(this.f.length * 2));
+      this.known = grown(this.known, new Uint8Array(this.known.length * 2));
+      this.first = grown(this.first, new Int32Array(this.first.length * 2));
+    }
+    return i;
+  }
+
+  add(x: number, y: number, z: number, nx: number, ny: number, nz: number, h: number): number {
+    const i = this.room();
+    const { v } = this;
+    const o = i * STRIDE;
+    v[o] = x;
+    v[o + 1] = y;
+    v[o + 2] = z;
+    v[o + 3] = nx;
+    v[o + 4] = ny;
+    v[o + 5] = nz;
+    v[o + 6] = h;
+    return i;
   }
 
   lerp(a: number, b: number, t: number): number {
-    const out: number[] = [];
+    const i = this.room();
+    const { v } = this;
+    const o = i * STRIDE;
     for (let c = 0; c < STRIDE; c++) {
-      const va = this.v[a * STRIDE + c] as number;
-      out.push(va + ((this.v[b * STRIDE + c] as number) - va) * t);
+      const va = v[a * STRIDE + c] as number;
+      v[o + c] = va + ((v[b * STRIDE + c] as number) - va) * t;
     }
-    const l = Math.hypot(out[3] as number, out[4] as number, out[5] as number) || 1;
-    out[3] = (out[3] as number) / l;
-    out[4] = (out[4] as number) / l;
-    out[5] = (out[5] as number) / l;
-    return this.add(...out);
+    const l = Math.hypot(v[o + 3] as number, v[o + 4] as number, v[o + 5] as number) || 1;
+    v[o + 3] = (v[o + 3] as number) / l;
+    v[o + 4] = (v[o + 4] as number) / l;
+    v[o + 5] = (v[o + 5] as number) / l;
+    return i;
   }
 
   edge(a: number, b: number): number {
@@ -152,66 +212,139 @@ class Shell {
     return Math.sqrt(x * x + y * y + z * z);
   }
 
-  /** 第 t 个三角形换成几个小的:第一个留在原位,其余接在末尾,材质不变。 */
-  replace(t: number, ...ids: number[]): void {
-    this.tris[t * 3] = ids[0] as number;
-    this.tris[t * 3 + 1] = ids[1] as number;
-    this.tris[t * 3 + 2] = ids[2] as number;
-    for (let i = 3; i < ids.length; i++) this.tris.push(ids[i] as number);
-    for (let i = 3; i < ids.length; i += 3) this.parts.push(this.parts[t] as number);
+  /** 离轮廓比这更远的三角形,`subdivide()` 不会动它的任何一条边。 */
+  reach(t: number): number {
+    let r = this.span[t] as number;
+    if (r < 0) {
+      const a = this.tris[t * 3] as number;
+      const b = this.tris[t * 3 + 1] as number;
+      const c = this.tris[t * 3 + 2] as number;
+      r = Math.max(this.edge(a, b), this.edge(b, c), this.edge(c, a)) * REACH;
+      this.span[t] = r;
+    }
+    return r;
   }
+
+  triangle(a: number, b: number, c: number, part: number): void {
+    const t = this.triangles++;
+    if (t >= this.parts.length) {
+      this.tris = grown(this.tris, new Int32Array(this.tris.length * 2));
+      this.parts = grown(this.parts, new Int16Array(this.parts.length * 2));
+      this.span = grown(this.span, new Float64Array(this.span.length * 2).fill(-1));
+      this.next = grown(this.next, new Int32Array(this.next.length * 2));
+    }
+    this.parts[t] = part;
+    this.fill(t, a, b, c);
+  }
+
+  /** 三角形换成另外三个顶点,材质不变。 */
+  put(t: number, a: number, b: number, c: number): void {
+    const { tris, first, next } = this;
+    for (let corner = t * 3; corner < t * 3 + 3; corner++) {
+      const i = tris[corner] as number;
+      let at = first[i] as number;
+      if (at === corner + 1) {
+        first[i] = next[corner] as number;
+        continue;
+      }
+      while (next[at - 1] !== corner + 1) at = next[at - 1] as number;
+      next[at - 1] = next[corner] as number;
+    }
+    this.fill(t, a, b, c);
+  }
+
+  private fill(t: number, a: number, b: number, c: number): void {
+    this.hang(t * 3, a);
+    this.hang(t * 3 + 1, b);
+    this.hang(t * 3 + 2, c);
+    this.span[t] = -1;
+  }
+
+  private hang(corner: number, i: number): void {
+    this.tris[corner] = i;
+    this.next[corner] = this.first[i] as number;
+    this.first[i] = corner + 1;
+  }
+
+  /** 带着 `a`、`b` 这条边的三角形,编号放进 `out`。 */
+  sharing(a: number, b: number, out: Set<number>): void {
+    const { tris, first, next } = this;
+    for (let at = first[a] as number; at !== 0; at = next[at - 1] as number) {
+      const t = Math.floor((at - 1) / 3);
+      if (tris[t * 3] === b || tris[t * 3 + 1] === b || tris[t * 3 + 2] === b) out.add(t);
+    }
+  }
+}
+
+function grown<T extends Float64Array | Int32Array | Int16Array | Uint8Array>(from: T, to: T): T {
+  to.set(from);
+  return to;
 }
 
 const probe: ShellPoint = { x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, h: 0 };
 
-function evaluate(shell: Shell, field: Region['field'], from: number, out: number[]): void {
+function pointAt(shell: Shell, i: number): ShellPoint {
   const { v } = shell;
-  for (let i = from; i < v.length / STRIDE; i++) {
-    const o = i * STRIDE;
-    probe.x = v[o] as number;
-    probe.y = v[o + 1] as number;
-    probe.z = v[o + 2] as number;
-    probe.nx = v[o + 3] as number;
-    probe.ny = v[o + 4] as number;
-    probe.nz = v[o + 5] as number;
-    probe.h = v[o + 6] as number;
-    out[i] = field(probe);
-  }
+  const o = i * STRIDE;
+  probe.x = v[o] as number;
+  probe.y = v[o + 1] as number;
+  probe.z = v[o + 2] as number;
+  probe.nx = v[o + 3] as number;
+  probe.ny = v[o + 4] as number;
+  probe.nz = v[o + 5] as number;
+  probe.h = v[o + 6] as number;
+  return probe;
 }
 
-const EDGE_BASE = 4194304;
-const edgeKey = (a: number, b: number): number => (a < b ? a * EDGE_BASE + b : b * EDGE_BASE + a);
+function exact(shell: Shell, region: Region, i: number): number {
+  if (shell.known[i] !== Known.Exact) {
+    shell.f[i] = region.field(pointAt(shell, i));
+    shell.known[i] = Known.Exact;
+  }
+  return shell.f[i] as number;
+}
+
+/** 值或者它的下界:离得远的点有下界就够了。 */
+function atLeast(shell: Shell, region: Region, i: number): number {
+  if (shell.known[i] === Known.Nothing && region.bound !== undefined) {
+    const low = region.bound(pointAt(shell, i));
+    if (low > FAR) {
+      shell.f[i] = low;
+      shell.known[i] = Known.Bound;
+    }
+  }
+  return shell.known[i] === Known.Nothing ? exact(shell, region, i) : (shell.f[i] as number);
+}
 
 /**
- * 把点插到已有的边上:`mids` 里有的边都断开,**不管三角形属于哪种材质**。
+ * 把点插到已有的边上:`mids` 里有的边都断开,**不管三角形属于哪种材质**。返回换过的那些(原位的)。
  *
  * 只切要切的那种材质的话,邻区的长边对着这边的两条短边,撞变形时就裂开一道缝。
  */
-function insertMidpoints(shell: Shell, mids: ReadonlyMap<number, number>): void {
-  if (mids.size === 0) return;
-  // 先按顶点筛一遍:绝大多数三角形离轮廓很远,逐边查表要占掉一半的生成时间。
-  const touched = new Uint8Array(shell.v.length / STRIDE);
-  for (const key of mids.keys()) {
-    touched[Math.floor(key / EDGE_BASE)] = 1;
-    touched[key % EDGE_BASE] = 1;
-  }
-  const { tris, parts } = shell;
+function insertMidpoints(shell: Shell, mids: ReadonlyMap<number, number>): number[] {
+  // 顺着断开的边找三角形,不扫全车:断的只有轮廓上那几百条。
+  const hit = new Set<number>();
+  for (const key of mids.keys()) shell.sharing(Math.floor(key / EDGE_BASE), key % EDGE_BASE, hit);
+  // 新三角形接在末尾,先后跟着原来的编号走。
+  const changed = [...hit].sort((p, q) => p - q);
   const mid = (p: number, q: number): number => mids.get(edgeKey(p, q)) as number;
-  for (let t = 0, count = parts.length; t < count; t++) {
-    let a = tris[t * 3] as number;
-    let b = tris[t * 3 + 1] as number;
-    let c = tris[t * 3 + 2] as number;
-    if ((touched[a] as number) + (touched[b] as number) + (touched[c] as number) < 2) continue;
+  for (const t of changed) {
+    let a = shell.tris[t * 3] as number;
+    let b = shell.tris[t * 3 + 1] as number;
+    let c = shell.tris[t * 3 + 2] as number;
     const s0 = mids.has(edgeKey(a, b));
     const s1 = mids.has(edgeKey(b, c));
     const s2 = mids.has(edgeKey(c, a));
     const n = Number(s0) + Number(s1) + Number(s2);
-    if (n === 0) continue;
+    const part = shell.parts[t] as number;
     if (n === 3) {
       const ab = mid(a, b);
       const bc = mid(b, c);
       const ca = mid(c, a);
-      shell.replace(t, a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+      shell.put(t, a, ab, ca);
+      shell.triangle(ab, b, bc, part);
+      shell.triangle(ca, bc, c, part);
+      shell.triangle(ab, bc, ca, part);
       continue;
     }
     // 转到「ab 要切」(切一条),或「ab、bc 要切」(切两条)。
@@ -219,42 +352,57 @@ function insertMidpoints(shell: Shell, mids: ReadonlyMap<number, number>): void 
     else if (n === 1 ? s2 : !s1) [a, b, c] = [c, a, b];
     const ab = mid(a, b);
     if (n === 1) {
-      shell.replace(t, a, ab, c, ab, b, c);
+      shell.put(t, a, ab, c);
+      shell.triangle(ab, b, c, part);
     } else {
       const bc = mid(b, c);
-      shell.replace(t, ab, b, bc, a, ab, bc, a, bc, c);
+      shell.put(t, ab, b, bc);
+      shell.triangle(a, ab, bc, part);
+      shell.triangle(a, bc, c, part);
     }
   }
+  return changed;
 }
 
+/** 轮廓离一条边比边长的这么多倍还远,这条边就不用细分。 */
+const REACH = 0.4;
+
 /** 把轮廓附近的长边对半切,小图形才切得圆。 */
-function subdivide(shell: Shell, f: number[], field: Region['field'], size: number, on: readonly Part[]): void {
+function subdivide(shell: Shell, region: Region, near: readonly number[], size: number, on: Uint8Array): void {
+  let list = near;
   for (let pass = 0; pass < 5; pass++) {
     const mids = new Map<number, number>();
-    const count = shell.v.length / STRIDE;
-    for (let t = 0; t < shell.parts.length; t++) {
-      if (!on.includes(shell.parts[t] as number)) continue;
+    const count = shell.vertices;
+    for (const t of list) {
+      if (on[(shell.parts[t] as number) + 1] === 0) continue;
       for (let k = 0; k < 3; k++) {
         const a = shell.tris[t * 3 + k] as number;
         const b = shell.tris[t * 3 + ((k + 1) % 3)] as number;
-        const fa = f[a] as number;
-        const fb = f[b] as number;
+        const fa = shell.f[a] as number;
+        const fb = shell.f[b] as number;
         const l = shell.edge(a, b);
         // 只管轮廓穿过的边和紧挨着的边,再远的细分了也看不出来,白占面数。
-        if (l <= size || (fa * fb > 0 && Math.min(Math.abs(fa), Math.abs(fb)) > l * 0.4)) continue;
+        if (l <= size || (fa * fb > 0 && Math.min(Math.abs(fa), Math.abs(fb)) > l * REACH)) continue;
         const key = edgeKey(a, b);
         if (mids.has(key)) continue;
         mids.set(key, shell.lerp(Math.min(a, b), Math.max(a, b), 0.5));
       }
     }
     if (mids.size === 0) return;
-    insertMidpoints(shell, mids);
-    evaluate(shell, field, count, f);
+    const before = shell.triangles;
+    const next = insertMidpoints(shell, mids);
+    for (let i = count; i < shell.vertices; i++) {
+      shell.known[i] = Known.Nothing;
+      exact(shell, region, i);
+    }
+    // 这一遍没切的边下一遍也不会切(两头的值都没变),所以只看刚换过的三角形。
+    for (let t = before; t < shell.triangles; t++) next.push(t);
+    list = next;
   }
 }
 
 /** 沿 `f = level` 把三角形切开;每个切点按边缓存,两侧共用。 */
-function splitAt(shell: Shell, f: number[], level: number, on: readonly Part[]): void {
+function splitAt(shell: Shell, near: readonly number[], level: number): void {
   const cuts = new Map<number, number>();
   const cut = (a: number, b: number): number => {
     const lo = Math.min(a, b);
@@ -262,20 +410,20 @@ function splitAt(shell: Shell, f: number[], level: number, on: readonly Part[]):
     const key = edgeKey(lo, hi);
     let m = cuts.get(key);
     if (m === undefined) {
-      const fa = (f[lo] as number) - level;
-      const fb = (f[hi] as number) - level;
+      const fa = (shell.f[lo] as number) - level;
+      const fb = (shell.f[hi] as number) - level;
       m = shell.lerp(lo, hi, fa / (fa - fb));
-      f[m] = level;
+      shell.f[m] = level;
+      shell.known[m] = Known.Exact;
       cuts.set(key, m);
     }
     return m;
   };
   const side = (i: number): number => {
-    const d = (f[i] as number) - level;
+    const d = (shell.f[i] as number) - level;
     return Math.abs(d) < 1e-6 ? 0 : Math.sign(d);
   };
-  for (let t = 0, count = shell.parts.length; t < count; t++) {
-    if (!on.includes(shell.parts[t] as number)) continue;
+  for (const t of near) {
     let a = shell.tris[t * 3] as number;
     let b = shell.tris[t * 3 + 1] as number;
     let c = shell.tris[t * 3 + 2] as number;
@@ -283,12 +431,14 @@ function splitAt(shell: Shell, f: number[], level: number, on: readonly Part[]):
     const sb = side(b);
     const sc = side(c);
     if (Math.min(sa, sb, sc) >= 0 || Math.max(sa, sb, sc) <= 0) continue;
+    const part = shell.parts[t] as number;
     if (sa === 0 || sb === 0 || sc === 0) {
       // 一个顶点正好在线上:转到 a,只切对边。
       if (sb === 0) [a, b, c] = [b, c, a];
       else if (sc === 0) [a, b, c] = [c, a, b];
       const m = cut(b, c);
-      shell.replace(t, a, b, m, a, m, c);
+      shell.put(t, a, b, m);
+      shell.triangle(a, m, c, part);
       continue;
     }
     // 落单的那个顶点转到 a。
@@ -296,7 +446,9 @@ function splitAt(shell: Shell, f: number[], level: number, on: readonly Part[]):
     else if (sc !== sa && sc !== sb) [a, b, c] = [c, a, b];
     const ab = cut(a, b);
     const ca = cut(c, a);
-    shell.replace(t, a, ab, ca, ab, b, c, ab, c, ca);
+    shell.put(t, a, ab, ca);
+    shell.triangle(ab, b, c, part);
+    shell.triangle(ab, c, ca, part);
   }
   // 切过的边已经不在自己这边了,剩下还带着它们的只有邻区。
   insertMidpoints(shell, cuts);
@@ -304,30 +456,68 @@ function splitAt(shell: Shell, f: number[], level: number, on: readonly Part[]):
 
 const PAINT_ONLY: readonly Part[] = [Part.Paint];
 
+/** 下界到了这么远(米)才拿它顶替真值;再近就老实算,省得回头又要算一遍。 */
+const FAR = 0.03;
+
+/**
+ * 这一刀够得着的三角形,从小到大。
+ *
+ * 其余的三个顶点都在外面、而且离轮廓比最长边的四成还远:细分、切开、换材质三步都不会碰它们,
+ * 挨着的邻居也不会(同一条边两边算出来的一样)。一刀往往只动几百个三角形,全车有几万个。
+ */
+function reachable(shell: Shell, region: Region, on: Uint8Array, clear: number): number[] {
+  const near: number[] = [];
+  shell.known.fill(Known.Nothing, 0, shell.vertices);
+  const whole = region.detail === undefined;
+  const { tris, parts } = shell;
+  for (let t = 0, count = shell.triangles; t < count; t++) {
+    if (on[(parts[t] as number) + 1] === 0) continue;
+    const a = tris[t * 3] as number;
+    const b = tris[t * 3 + 1] as number;
+    const c = tris[t * 3 + 2] as number;
+    const low = Math.min(atLeast(shell, region, a), atLeast(shell, region, b), atLeast(shell, region, c));
+    if (low > clear && (whole || low > shell.reach(t) + MARGIN)) continue;
+    const sure = Math.min(exact(shell, region, a), exact(shell, region, b), exact(shell, region, c));
+    if (sure > clear && (whole || sure > shell.reach(t) + MARGIN)) continue;
+    near.push(t);
+  }
+  return near;
+}
+
 function carve(shell: Shell, region: Region): void {
-  const on = region.on ?? PAINT_ONLY;
-  const f: number[] = [];
-  evaluate(shell, region.field, 0, f);
+  // 下标是材质编号加一:洞是 -1。
+  const on = new Uint8Array(WALL + PART_COUNT + 1);
+  for (const part of region.on ?? PAINT_ONLY) on[part + 1] = 1;
   const half = region.band === undefined ? 0 : region.band / 2;
-  if (region.detail !== undefined) subdivide(shell, f, region.field, region.detail, on);
-  if (half > 0) splitAt(shell, f, -half, on);
-  splitAt(shell, f, half, on);
+  const near = reachable(shell, region, on, half + 2e-6);
+  let seen = shell.triangles;
+  // 换出来的新三角形接在末尾,编号仍然从小到大。
+  const follow = (): void => {
+    for (; seen < shell.triangles; seen++) if (on[(shell.parts[seen] as number) + 1] === 1) near.push(seen);
+  };
+  if (region.detail !== undefined) {
+    subdivide(shell, region, near, region.detail, on);
+    follow();
+  }
+  if (half > 0) {
+    splitAt(shell, near, -half);
+    follow();
+  }
+  splitAt(shell, near, half);
+  follow();
+  const { f, tris, parts } = shell;
   const inside: number[] = [];
-  for (let t = 0; t < shell.parts.length; t++) {
-    if (!on.includes(shell.parts[t] as number)) continue;
-    const a = f[shell.tris[t * 3] as number] as number;
-    const b = f[shell.tris[t * 3 + 1] as number] as number;
-    const c = f[shell.tris[t * 3 + 2] as number] as number;
+  for (const t of near) {
+    const a = f[tris[t * 3] as number] as number;
+    const b = f[tris[t * 3 + 1] as number] as number;
+    const c = f[tris[t * 3 + 2] as number] as number;
     const m = (a + b + c) / 3;
     if (half > 0 ? Math.abs(m) >= half : m >= 0) continue;
-    shell.parts[t] = region.part;
+    parts[t] = region.part;
     inside.push(t);
   }
   if (region.recess !== undefined) sink(shell, inside, region.recess, region.recessAxis ?? 2);
 }
-
-/** 侧壁的材质编号另加这个数:输出时用平面法线。沿用车壳的平滑法线,凹口看起来还是平的。 */
-const WALL = 100;
 
 /** 把一片三角形往车里推 `depth`,边界上补侧壁。格栅因此真的有深度。 */
 function sink(shell: Shell, inside: readonly number[], depth: number, axis: 0 | 1 | 2): void {
@@ -335,9 +525,11 @@ function sink(shell: Shell, inside: readonly number[], depth: number, axis: 0 | 
   const push = (i: number): number => {
     let m = moved.get(i);
     if (m === undefined) {
-      const p = shell.v.slice(i * STRIDE, i * STRIDE + STRIDE);
-      p[axis] = (p[axis] as number) - Math.sign(p[axis] as number) * depth;
-      m = shell.add(...p);
+      const { x, y, z, nx, ny, nz, h } = pointAt(shell, i);
+      m = shell.add(x, y, z, nx, ny, nz, h);
+      const at = m * STRIDE + axis;
+      const p = shell.v[at] as number;
+      shell.v[at] = p - Math.sign(p) * depth;
       moved.set(i, m);
     }
     return m;
@@ -353,11 +545,11 @@ function sink(shell: Shell, inside: readonly number[], depth: number, axis: 0 | 
     }
   }
   for (const [a, b] of edges.values()) {
-    shell.tris.push(a, b, push(b), a, push(b), push(a));
-    shell.parts.push(Part.Trim + WALL, Part.Trim + WALL);
+    shell.triangle(a, b, push(b), Part.Trim + WALL);
+    shell.triangle(a, push(b), push(a), Part.Trim + WALL);
   }
   for (const t of inside) {
-    for (let k = 0; k < 3; k++) shell.tris[t * 3 + k] = push(shell.tris[t * 3 + k] as number);
+    shell.put(t, push(shell.tris[t * 3] as number), push(shell.tris[t * 3 + 1] as number), push(shell.tris[t * 3 + 2] as number));
   }
 }
 
@@ -372,7 +564,14 @@ export type RingPoint = readonly [number, number, number];
 export function shellGeometry(rings: readonly (readonly RingPoint[])[], regions: readonly Region[]): BufferGeometry {
   const size = (rings[0] as readonly RingPoint[]).length;
   const position = new Float32Array(rings.length * size * 3);
-  rings.forEach((ring, i) => ring.forEach((p, k) => position.set(p, (i * size + k) * 3)));
+  let filled = 0;
+  for (const ring of rings) {
+    for (const p of ring) {
+      position[filled++] = p[0];
+      position[filled++] = p[1];
+      position[filled++] = p[2];
+    }
+  }
   const index: number[] = [];
   // 端面收到一点上的那一圈只留一个顶点,不然同一处有几十个法线各异的点。
   const collapsed = rings.map((ring) => {
@@ -394,7 +593,7 @@ export function shellGeometry(rings: readonly (readonly RingPoint[])[], regions:
   smooth.setAttribute('position', new BufferAttribute(position, 3));
   smooth.setIndex(index);
   smooth.computeVertexNormals();
-  const normal = smooth.getAttribute('normal');
+  const normal = smooth.getAttribute('normal').array;
 
   const shell = new Shell();
   for (let i = 0; i < rings.length * size; i++) {
@@ -403,9 +602,9 @@ export function shellGeometry(rings: readonly (readonly RingPoint[])[], regions:
       position[i * 3] as number,
       position[i * 3 + 1] as number,
       position[i * 3 + 2] as number,
-      normal.getX(i),
-      normal.getY(i),
-      normal.getZ(i),
+      normal[i * 3] as number,
+      normal[i * 3 + 1] as number,
+      normal[i * 3 + 2] as number,
       k <= size / 2 ? k : size - k,
     );
   }
@@ -414,7 +613,8 @@ export function shellGeometry(rings: readonly (readonly RingPoint[])[], regions:
    * 两个点还是两个编号,网格从那儿断成两半,往里推的格栅会沿断口长出一道斜着的侧壁,
    * 车漆上则漏出一串亮点。所以先把重合的点并成一个。
    */
-  const same = Array.from({ length: rings.length * size }, (_, i) => i);
+  const same = new Int32Array(rings.length * size);
+  for (let i = 0; i < same.length; i++) same[i] = i;
   const root = (i: number): number => {
     let r = i;
     while (same[r] !== r) r = same[r] as number;
@@ -433,10 +633,11 @@ export function shellGeometry(rings: readonly (readonly RingPoint[])[], regions:
     }
   }
   for (let t = 0; t < index.length; t += 3) {
-    const [a, b, c] = [root(index[t] as number), root(index[t + 1] as number), root(index[t + 2] as number)];
+    const a = root(index[t] as number);
+    const b = root(index[t + 1] as number);
+    const c = root(index[t + 2] as number);
     if (a === b || b === c || c === a) continue;
-    shell.tris.push(a, b, c);
-    shell.parts.push(Part.Paint);
+    shell.triangle(a, b, c, Part.Paint);
   }
   smooth.dispose();
   for (const region of regions) carve(shell, region);
@@ -445,54 +646,71 @@ export function shellGeometry(rings: readonly (readonly RingPoint[])[], regions:
 
 /** 每个材质组各留一份顶点:uv 按材质不同,边界两侧法线相同,看不出接缝。 */
 function emit(shell: Shell): BufferGeometry {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const index: number[] = [];
+  const { v, tris, parts } = shell;
+  const corners = shell.triangles * 3;
+  const positions = new Float32Array(corners * 3);
+  const normals = new Float32Array(corners * 3);
+  const uvs = new Float32Array(corners * 2);
+  const index = new Uint32Array(corners);
+  let used = 0;
+  let filled = 0;
+  const vertex = (x: number, y: number, z: number, nx: number, ny: number, nz: number, front: boolean): void => {
+    positions[used * 3] = x;
+    positions[used * 3 + 1] = y;
+    positions[used * 3 + 2] = z;
+    normals[used * 3] = nx;
+    normals[used * 3 + 1] = ny;
+    normals[used * 3 + 2] = nz;
+    // uv 按米。车头车尾的格栅从正面看,其余从侧面看。
+    uvs[used * 2] = front ? x : z;
+    uvs[used * 2 + 1] = front ? y : y + Math.abs(x);
+    used++;
+  };
   const geometry = new BufferGeometry();
+  // 顶点在这一组里的编号加一,0 是还没用过。
+  const slot = new Int32Array(shell.vertices);
+  const groups: number[][] = Array.from({ length: PART_COUNT }, () => []);
+  for (let t = 0; t < shell.triangles; t++) {
+    const code = parts[t] as number;
+    if (code !== HOLE) (groups[code % WALL] as number[]).push(t);
+  }
   for (let part = 0; part < PART_COUNT; part++) {
-    const start = index.length;
-    const used = new Map<number, number>();
-    for (let t = 0; t < shell.parts.length; t++) {
-      const code = shell.parts[t] as number;
-      if (code === part + WALL) {
-        const c = [0, 1, 2].map((k) => shell.v.slice((shell.tris[t * 3 + k] as number) * STRIDE, (shell.tris[t * 3 + k] as number) * STRIDE + 3));
-        const [a, b, d] = c as [number[], number[], number[]];
-        const u = [0, 1, 2].map((i) => (b[i] as number) - (a[i] as number)) as [number, number, number];
-        const w = [0, 1, 2].map((i) => (d[i] as number) - (a[i] as number)) as [number, number, number];
-        const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]] as const;
-        const l = Math.hypot(...n) || 1;
-        for (const q of c) {
-          const [x, y, z] = q as [number, number, number];
-          index.push(positions.length / 3);
-          positions.push(x, y, z);
-          normals.push(n[0] / l, n[1] / l, n[2] / l);
-          uvs.push(z, y + Math.abs(x));
+    const start = filled;
+    slot.fill(0);
+    for (const t of groups[part] as number[]) {
+      if (parts[t] !== part) {
+        const a = (tris[t * 3] as number) * STRIDE;
+        const b = (tris[t * 3 + 1] as number) * STRIDE;
+        const d = (tris[t * 3 + 2] as number) * STRIDE;
+        const [ax, ay, az] = [v[a] as number, v[a + 1] as number, v[a + 2] as number];
+        const [ux, uy, uz] = [(v[b] as number) - ax, (v[b + 1] as number) - ay, (v[b + 2] as number) - az];
+        const [wx, wy, wz] = [(v[d] as number) - ax, (v[d + 1] as number) - ay, (v[d + 2] as number) - az];
+        const nx = uy * wz - uz * wy;
+        const ny = uz * wx - ux * wz;
+        const nz = ux * wy - uy * wx;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        for (const o of [a, b, d]) {
+          index[filled++] = used;
+          vertex(v[o] as number, v[o + 1] as number, v[o + 2] as number, nx / l, ny / l, nz / l, false);
         }
         continue;
       }
-      if (code !== part) continue;
       for (let k = 0; k < 3; k++) {
-        const i = shell.tris[t * 3 + k] as number;
-        let m = used.get(i);
-        if (m === undefined) {
-          m = positions.length / 3;
-          used.set(i, m);
-          const [x, y, z, nx, ny, nz] = shell.v.slice(i * STRIDE, i * STRIDE + 6) as [number, number, number, number, number, number];
-          positions.push(x, y, z);
-          normals.push(nx, ny, nz);
-          // uv 按米。车头车尾的格栅从正面看,其余从侧面看。
-          if (part === Part.Grille && Math.abs(nz) > 0.5) uvs.push(x, y);
-          else uvs.push(z, y + Math.abs(x));
+        const i = tris[t * 3 + k] as number;
+        if (slot[i] === 0) {
+          const o = i * STRIDE;
+          const nz = v[o + 5] as number;
+          vertex(v[o] as number, v[o + 1] as number, v[o + 2] as number, v[o + 3] as number, v[o + 4] as number, nz, part === Part.Grille && Math.abs(nz) > 0.5);
+          slot[i] = used;
         }
-        index.push(m);
+        index[filled++] = (slot[i] as number) - 1;
       }
     }
-    if (index.length > start) geometry.addGroup(start, index.length - start, part);
+    if (filled > start) geometry.addGroup(start, filled - start, part);
   }
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
-  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
-  geometry.setIndex(index);
+  geometry.setAttribute('position', new BufferAttribute(positions.slice(0, used * 3), 3));
+  geometry.setAttribute('normal', new BufferAttribute(normals.slice(0, used * 3), 3));
+  geometry.setAttribute('uv', new BufferAttribute(uvs.slice(0, used * 2), 2));
+  geometry.setIndex(indexAttribute(index.subarray(0, filled)));
   return geometry;
 }

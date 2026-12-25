@@ -274,43 +274,79 @@ export function addSeams(paint: MeshStandardMaterial, shape: BodyShape): void {
 /** 查车壳表面:把三角形按 (u, v) 分桶,取该处最靠外的 w。 */
 class Surface {
   private static readonly CELL = 0.06;
-  private readonly cells = new Map<number, number[]>();
-  private readonly tris: number[] = [];
+  private readonly tris: Float32Array;
+  private uFrom = Infinity;
+  private vFrom = Infinity;
+  private rows = 0;
+  /** 第 `c` 格里的三角形排在 `items` 的 `starts[c]` 到 `starts[c + 1]`。 */
+  private readonly starts: Int32Array;
+  private readonly items: Int32Array;
 
+  /*
+   * 两张壳一共十几万个三角形,每种车各扫两遍,而真来查的点只有几百个:
+   * 装格子不给每个三角形分配对象,先数后填。
+   */
   constructor(geometries: readonly BufferGeometry[], u: number, v: number, w: number) {
+    const T = new Float32Array(geometries.reduce((sum, g) => sum + (g.getIndex()?.count ?? 0), 0) * 3);
+    this.tris = T;
+    let filled = 0;
     for (const g of geometries) {
       const position = g.getAttribute('position').array;
       const index = g.getIndex()?.array ?? [];
-      for (let t = 0; t < index.length; t += 3) {
-        const at = this.tris.length;
-        for (let k = 0; k < 3; k++) {
-          const o = (index[t + k] as number) * 3;
-          this.tris.push(position[o + u] as number, position[o + v] as number, position[o + w] as number);
-        }
-        const c = this.tris.slice(at);
-        const span = (a: number): [number, number] => {
-          const all = [c[a] as number, c[a + 3] as number, c[a + 6] as number];
-          return [Math.floor(Math.min(...all) / Surface.CELL), Math.floor(Math.max(...all) / Surface.CELL)];
-        };
-        const [u0, u1] = span(0);
-        const [v0, v1] = span(1);
-        for (let i = u0; i <= u1; i++) {
-          for (let j = v0; j <= v1; j++) {
-            const key = i * 1000 + j;
-            const list = this.cells.get(key);
-            if (list === undefined) this.cells.set(key, [at]);
-            else list.push(at);
-          }
-        }
+      for (let t = 0; t < index.length; t++) {
+        const o = (index[t] as number) * 3;
+        T[filled++] = position[o + u] as number;
+        T[filled++] = position[o + v] as number;
+        T[filled++] = position[o + w] as number;
       }
     }
+    const count = T.length / 9;
+    /** 每个三角形占哪几格:u 起止、v 起止。 */
+    const spans = new Int32Array(count * 4);
+    let uTo = -Infinity;
+    let vTo = -Infinity;
+    for (let t = 0; t < count; t++) {
+      for (let a = 0; a < 2; a++) {
+        const p = T[t * 9 + a] as number;
+        const q = T[t * 9 + 3 + a] as number;
+        const r = T[t * 9 + 6 + a] as number;
+        spans[t * 4 + a * 2] = Math.floor(Math.min(p, q, r) / Surface.CELL);
+        spans[t * 4 + a * 2 + 1] = Math.floor(Math.max(p, q, r) / Surface.CELL);
+      }
+      this.uFrom = Math.min(this.uFrom, spans[t * 4] as number);
+      uTo = Math.max(uTo, spans[t * 4 + 1] as number);
+      this.vFrom = Math.min(this.vFrom, spans[t * 4 + 2] as number);
+      vTo = Math.max(vTo, spans[t * 4 + 3] as number);
+    }
+    this.rows = Math.max(0, vTo - this.vFrom + 1);
+    this.starts = new Int32Array(Math.max(0, uTo - this.uFrom + 1) * this.rows + 1);
+    const each = (visit: (cell: number, t: number) => void): void => {
+      for (let t = 0; t < count; t++) {
+        for (let i = spans[t * 4] as number; i <= (spans[t * 4 + 1] as number); i++) {
+          for (let j = spans[t * 4 + 2] as number; j <= (spans[t * 4 + 3] as number); j++) visit((i - this.uFrom) * this.rows + j - this.vFrom, t);
+        }
+      }
+    };
+    const { starts } = this;
+    each((cell) => (starts[cell + 1] = (starts[cell + 1] as number) + 1));
+    for (let c = 1; c < starts.length; c++) starts[c] = (starts[c] as number) + (starts[c - 1] as number);
+    const items = new Int32Array(starts[starts.length - 1] as number);
+    this.items = items;
+    const cursor = starts.slice();
+    each((cell, t) => {
+      items[cursor[cell] as number] = t * 9;
+      cursor[cell] = (cursor[cell] as number) + 1;
+    });
   }
 
   at(u: number, v: number, fallback: number): number {
     const T = this.tris;
     let best = -Infinity;
-    const key = Math.floor(u / Surface.CELL) * 1000 + Math.floor(v / Surface.CELL);
-    for (const o of this.cells.get(key) ?? []) {
+    const row = Math.floor(v / Surface.CELL) - this.vFrom;
+    const cell = (Math.floor(u / Surface.CELL) - this.uFrom) * this.rows + row;
+    if (!(row >= 0 && row < this.rows && cell >= 0 && cell + 1 < this.starts.length)) return fallback;
+    for (let k = this.starts[cell] as number; k < (this.starts[cell + 1] as number); k++) {
+      const o = this.items[k] as number;
       const ax = T[o] as number;
       const ay = T[o + 1] as number;
       const bx = (T[o + 3] as number) - ax;

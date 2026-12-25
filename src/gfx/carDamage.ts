@@ -4,6 +4,7 @@ import { clamp } from '../core/mathx';
 import type { DamageZones } from '../game/condition';
 import { CAR, DAMAGE_LOOK } from '../game/tuning';
 import { WHEEL_Y } from './carBody';
+import { edgeKey, indexAttribute } from './carShell';
 
 /*
  * 车身变形。
@@ -188,82 +189,126 @@ const EPS = 0.006;
 export function refineGeometry(geometry: BufferGeometry, maxEdge: number): void {
   const names = ['position', 'normal', 'uv'].filter((n) => geometry.getAttribute(n) !== undefined);
   const sizes = names.map((n) => geometry.getAttribute(n).itemSize);
-  const data = names.map((n) => Array.from(geometry.getAttribute(n).array as Float32Array));
-  const pos = data[0] as number[];
+  // 中点按双精度往下接着算,最后才落回单精度:中途舍入的话,两侧各算各的边会差一位。
+  const data = names.map((n) => Float64Array.from(geometry.getAttribute(n).array));
   const source = geometry.getIndex();
   if (source === null) return;
   const groups = geometry.groups.length > 0 ? geometry.groups : [{ start: 0, count: source.count, materialIndex: 0 }];
-  let parts = groups.map((g) => Array.from(source.array.slice(g.start, g.start + g.count)));
-  const mids = new Map<string, number>();
-  const long = (a: number, b: number): boolean =>
-    Math.hypot(
-      (pos[a * 3] as number) - (pos[b * 3] as number),
-      (pos[a * 3 + 1] as number) - (pos[b * 3 + 1] as number),
-      (pos[a * 3 + 2] as number) - (pos[b * 3 + 2] as number),
-    ) > maxEdge;
+  let vertices = geometry.getAttribute('position').count;
+  const mids = new Map<number, number>();
+  // 平方和离门槛远就不用真去开方;贴着门槛的才按 `Math.hypot` 定,切法差一条边整张网格就变了。
+  const [surely, hardly] = [maxEdge * maxEdge * (1 + 1e-12), maxEdge * maxEdge * (1 - 1e-12)];
+  const long = (a: number, b: number): boolean => {
+    const pos = data[0] as Float64Array;
+    const x = (pos[a * 3] as number) - (pos[b * 3] as number);
+    const y = (pos[a * 3 + 1] as number) - (pos[b * 3 + 1] as number);
+    const z = (pos[a * 3 + 2] as number) - (pos[b * 3 + 2] as number);
+    const square = x * x + y * y + z * z;
+    return square > surely || (square >= hardly && Math.hypot(x, y, z) > maxEdge);
+  };
   const mid = (a: number, b: number): number => {
-    const key = a < b ? `${a},${b}` : `${b},${a}`;
-    let index = mids.get(key);
-    if (index === undefined) {
-      index = pos.length / 3;
-      data.forEach((d, i) => {
-        const size = sizes[i] as number;
-        for (let c = 0; c < size; c++) d.push(((d[a * size + c] as number) + (d[b * size + c] as number)) / 2);
-      });
-      mids.set(key, index);
+    const key = edgeKey(a, b);
+    const known = mids.get(key);
+    if (known !== undefined) return known;
+    const index = vertices++;
+    for (let i = 0; i < data.length; i++) {
+      const size = sizes[i] as number;
+      let d = data[i] as Float64Array;
+      if ((index + 1) * size > d.length) {
+        const wider = new Float64Array(d.length * 2);
+        wider.set(d);
+        data[i] = d = wider;
+      }
+      for (let c = 0; c < size; c++) d[index * size + c] = ((d[a * size + c] as number) + (d[b * size + c] as number)) / 2;
     }
+    mids.set(key, index);
     return index;
   };
-  for (let pass = 0; pass < 12; pass++) {
-    let changed = false;
-    parts = parts.map((tris) => {
-      const next: number[] = [];
-      for (let t = 0; t < tris.length; t += 3) {
-        let a = tris[t] as number;
-        let b = tris[t + 1] as number;
-        let c = tris[t + 2] as number;
-        const split = [long(a, b), long(b, c), long(c, a)];
-        const count = split.filter(Boolean).length;
-        if (count === 0) {
-          next.push(a, b, c);
-          continue;
-        }
-        changed = true;
-        if (count === 3) {
-          const ab = mid(a, b);
-          const bc = mid(b, c);
-          const ca = mid(c, a);
-          next.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
-          continue;
-        }
-        // 轮换顶点顺序(绕序不变),让要切的边落在固定位置。
-        const first = count === 1 ? split.indexOf(true) : (split.indexOf(false) + 1) % 3;
-        if (first === 1) [a, b, c] = [b, c, a];
-        else if (first === 2) [a, b, c] = [c, a, b];
-        const ab = mid(a, b);
-        if (count === 1) {
-          next.push(a, ab, c, ab, b, c);
-        } else {
-          const bc = mid(b, c);
-          next.push(ab, b, bc, a, ab, bc, a, bc, c);
-        }
-      }
-      return next;
-    });
-    if (!changed) break;
+  let parts = groups.map((g): Batch => {
+    const tris = Int32Array.from(source.array.slice(g.start, g.start + g.count));
+    return { tris, short: new Uint8Array(Math.ceil(tris.length / 3)), used: tris.length, open: Math.ceil(tris.length / 3) };
+  });
+  for (let pass = 0; pass < 12 && parts.some((part) => part.open > 0); pass++) {
+    parts = parts.map((part) => halve(part, long, mid));
   }
   names.forEach((n, i) => {
-    geometry.setAttribute(n, new BufferAttribute(new Float32Array(data[i] as number[]), sizes[i] as number));
+    const size = sizes[i] as number;
+    geometry.setAttribute(n, new BufferAttribute(new Float32Array((data[i] as Float64Array).subarray(0, vertices * size)), size));
   });
-  const index: number[] = [];
   const hadGroups = geometry.groups.length > 0;
   const materialIndices = groups.map((g) => g.materialIndex ?? 0);
   geometry.clearGroups();
-  parts.forEach((tris, i) => {
-    if (hadGroups) geometry.addGroup(index.length, tris.length, materialIndices[i]);
-    for (const v of tris) index.push(v);
+  const index = new Uint32Array(parts.reduce((sum, part) => sum + part.used, 0));
+  let at = 0;
+  parts.forEach(({ tris, used }, i) => {
+    if (hadGroups) geometry.addGroup(at, used, materialIndices[i]);
+    index.set(tris.subarray(0, used), at);
+    at += used;
   });
-  geometry.setIndex(index);
+  geometry.setIndex(indexAttribute(index));
+}
+
+/** 一组材质的三角形。三条边都够短的(`short`)以后不会再变,后面几遍照抄。 */
+interface Batch {
+  readonly tris: Int32Array;
+  readonly short: Uint8Array;
+  readonly used: number;
+  /** 还没确认够短的有几个。 */
+  readonly open: number;
+}
+
+/** 所有三角形过一遍,长边对半切。新三角形留在原来的位置上。 */
+function halve({ tris, short, used, open }: Batch, long: (a: number, b: number) => boolean, mid: (a: number, b: number) => number): Batch {
+  const count = Math.ceil(used / 3);
+  const next = new Int32Array((count + open * 3) * 3);
+  const done = new Uint8Array(count + open * 3);
+  let o = 0;
+  let left = 0;
+  const push = (a: number, b: number, c: number): void => {
+    next[o] = a;
+    next[o + 1] = b;
+    next[o + 2] = c;
+    o += 3;
+  };
+  for (let t = 0; t < count; t++) {
+    let a = tris[t * 3] as number;
+    let b = tris[t * 3 + 1] as number;
+    let c = tris[t * 3 + 2] as number;
+    const ab = short[t] === 0 && long(a, b);
+    const bc = short[t] === 0 && long(b, c);
+    const ca = short[t] === 0 && long(c, a);
+    const cuts = Number(ab) + Number(bc) + Number(ca);
+    if (cuts === 0) {
+      done[o / 3] = 1;
+      push(a, b, c);
+      continue;
+    }
+    left += cuts + 1;
+    if (cuts === 3) {
+      const p0 = mid(a, b);
+      const p1 = mid(b, c);
+      const p2 = mid(c, a);
+      push(a, p0, p2);
+      push(p0, b, p1);
+      push(p2, p1, c);
+      push(p0, p1, p2);
+      continue;
+    }
+    // 轮换顶点顺序(绕序不变),让要切的边落在固定位置。
+    if (cuts === 1 ? bc : !ab) [a, b, c] = [b, c, a];
+    else if (cuts === 1 ? ca : !bc) [a, b, c] = [c, a, b];
+    const p0 = mid(a, b);
+    if (cuts === 1) {
+      push(a, p0, c);
+      push(p0, b, c);
+    } else {
+      const p1 = mid(b, c);
+      push(p0, b, p1);
+      push(a, p0, p1);
+      push(a, p1, c);
+    }
+  }
+  return { tris: next, short: done, used: o, open: left };
 }
 
 /**

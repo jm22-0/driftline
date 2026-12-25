@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, Group, type Material, Mesh, Vector3 } 
 import { clamp } from '../core/mathx';
 import type { DamageZones } from '../game/condition';
 import { DAMAGE_LOOK, PART_BREAK } from '../game/tuning';
+import { edgeKey, indexAttribute } from './carShell';
 
 /*
  * 会掉的零件:尾翼、前唇、前保险杠、翼片、后视镜、侧裙、扩散器、车牌。
@@ -94,35 +95,55 @@ function sortTriangles(mesh: Mesh): Int8Array | null {
   return Int8Array.from({ length: corners / 3 }, (_, t) => part.get(root(corner(t * 3))) ?? -1);
 }
 
-function copyVertices(source: BufferGeometry, map: ReadonlyMap<number, number>, out: BufferGeometry): void {
-  for (const [name, attribute] of Object.entries(source.attributes)) {
-    const size = attribute.itemSize;
-    const data = new Float32Array(map.size * size);
-    for (const [from, to] of map) for (let c = 0; c < size; c++) data[to * size + c] = attribute.getComponent(from, c);
-    out.setAttribute(name, new BufferAttribute(data, size));
+/** 挑一部分三角形出来单独成网格:用到的顶点按先后重新编号。 */
+class Picked {
+  /** 旧编号 → 新编号加一,0 是还没用过。 */
+  private readonly slot: Int32Array;
+  /** 新编号 → 旧编号。 */
+  private readonly from: Int32Array;
+  private readonly triangles: Uint32Array;
+  private vertices = 0;
+  corners = 0;
+
+  constructor(private readonly source: BufferGeometry, corners: number) {
+    const count = source.getAttribute('position').count;
+    this.slot = new Int32Array(count);
+    this.from = new Int32Array(count);
+    this.triangles = new Uint32Array(corners);
+  }
+
+  add(from: number): void {
+    if (this.slot[from] === 0) {
+      this.from[this.vertices++] = from;
+      this.slot[from] = this.vertices;
+    }
+    this.triangles[this.corners++] = (this.slot[from] as number) - 1;
+  }
+
+  build(out: BufferGeometry): BufferGeometry {
+    const { from, vertices } = this;
+    for (const [name, attribute] of Object.entries(this.source.attributes)) {
+      const size = attribute.itemSize;
+      const old = attribute.array;
+      const data = new Float32Array(vertices * size);
+      for (let i = 0, o = 0; i < vertices; i++) {
+        for (let c = 0, at = (from[i] as number) * size; c < size; c++) data[o++] = old[at++] as number;
+      }
+      out.setAttribute(name, new BufferAttribute(data, size));
+    }
+    out.setIndex(indexAttribute(this.triangles.subarray(0, this.corners)));
+    return out;
   }
 }
 
 function pick(source: BufferGeometry, sorted: Int8Array, want: number): BufferGeometry {
-  const index = source.getIndex();
-  const map = new Map<number, number>();
-  const triangles: number[] = [];
-  sorted.forEach((which, t) => {
-    if (which !== want) return;
-    for (let c = 0; c < 3; c++) {
-      const from = index === null ? t * 3 + c : index.getX(t * 3 + c);
-      let to = map.get(from);
-      if (to === undefined) {
-        to = map.size;
-        map.set(from, to);
-      }
-      triangles.push(to);
-    }
-  });
-  const out = new BufferGeometry();
-  copyVertices(source, map, out);
-  out.setIndex(triangles);
-  return out;
+  const index = source.getIndex()?.array;
+  const picked = new Picked(source, sorted.length * 3);
+  for (let t = 0; t < sorted.length; t++) {
+    if (sorted[t] !== want) continue;
+    for (let c = t * 3; c < t * 3 + 3; c++) picked.add(index === undefined ? c : (index[c] as number));
+  }
+  return picked.build(new BufferGeometry());
 }
 
 const sorting = new WeakMap<object, (Int8Array | null)[]>();
@@ -211,92 +232,102 @@ const BUMPER_TOP = 0.09;
 function cutPlane(source: BufferGeometry, axis: 1 | 2, value: number): BufferGeometry {
   const index = source.getIndex();
   if (index === null) return source;
-  const names = Object.keys(source.attributes);
-  const sizes = names.map((name) => source.getAttribute(name).itemSize);
-  const data = names.map((name) => Array.from(source.getAttribute(name).array as Float32Array));
-  const position = data[names.indexOf('position')] as number[];
+  const old = index.array;
+  const position = source.getAttribute('position').array;
   const side = (v: number): number => (position[v * 3 + axis] as number) - value;
-  const made = new Map<string, number>();
+  const groups = source.groups.length > 0 ? source.groups : [{ start: 0, count: index.count, materialIndex: 0 }];
+  /** 新顶点依次在哪条边(两个旧编号)的几成处。 */
+  const made: [number, number, number][] = [];
+  const known = new Map<number, number>();
+  const first = source.getAttribute('position').count;
   const cross = (a: number, b: number): number => {
-    const key = a < b ? `${a},${b}` : `${b},${a}`;
-    let v = made.get(key);
+    const key = edgeKey(a, b);
+    let v = known.get(key);
     if (v === undefined) {
-      v = position.length / 3;
-      const t = side(a) / (side(a) - side(b));
-      data.forEach((d, i) => {
-        const size = sizes[i] as number;
-        for (let c = 0; c < size; c++) d.push((d[a * size + c] as number) * (1 - t) + (d[b * size + c] as number) * t);
-      });
-      made.set(key, v);
+      v = first + made.length;
+      made.push([a, b, side(a) / (side(a) - side(b))]);
+      known.set(key, v);
     }
     return v;
   };
-  const triangles: number[] = [];
+  const triangles = new Uint32Array(groups.reduce((sum, group) => sum + group.count, 0) * 3);
+  let filled = 0;
+  const push = (a: number, b: number, c: number): void => {
+    triangles[filled++] = a;
+    triangles[filled++] = b;
+    triangles[filled++] = c;
+  };
   const out = new BufferGeometry();
-  const groups = source.groups.length > 0 ? source.groups : [{ start: 0, count: index.count, materialIndex: 0 }];
   for (const group of groups) {
-    const start = triangles.length;
+    const start = filled;
     for (let i = group.start; i < group.start + group.count; i += 3) {
-      const v = [index.getX(i), index.getX(i + 1), index.getX(i + 2)] as const;
-      const above = v.filter((k) => side(k) > 1e-5).length;
-      const below = v.filter((k) => side(k) < -1e-5).length;
-      // 落单的那个顶点转到最前面,绕序不变。有顶点正好在平面上时不切,挨着的三角形也是同一个判断。
-      const lone = above === 1 && below === 2 ? v.findIndex((k) => side(k) > 0) : above === 2 && below === 1 ? v.findIndex((k) => side(k) < 0) : -1;
-      if (lone < 0) {
-        triangles.push(...v);
+      let a = old[i] as number;
+      let b = old[i + 1] as number;
+      let c = old[i + 2] as number;
+      const [sa, sb, sc] = [side(a), side(b), side(c)];
+      const above = Number(sa > 1e-5) + Number(sb > 1e-5) + Number(sc > 1e-5);
+      const below = Number(sa < -1e-5) + Number(sb < -1e-5) + Number(sc < -1e-5);
+      if (above + below < 3 || above === 0 || below === 0) {
+        push(a, b, c);
         continue;
       }
-      const a = v[lone] as number;
-      const b = v[(lone + 1) % 3] as number;
-      const c = v[(lone + 2) % 3] as number;
+      // 落单的那个顶点转到最前面,绕序不变。有顶点正好在平面上时不切,挨着的三角形也是同一个判断。
+      const lone = above === 1 ? 1 : -1;
+      if (sb * lone > 0) [a, b, c] = [b, c, a];
+      else if (sc * lone > 0) [a, b, c] = [c, a, b];
       const ab = cross(a, b);
       const ca = cross(c, a);
-      triangles.push(a, ab, ca, ab, b, c, ab, c, ca);
+      push(a, ab, ca);
+      push(ab, b, c);
+      push(ab, c, ca);
     }
-    out.addGroup(start, triangles.length - start, group.materialIndex);
+    out.addGroup(start, filled - start, group.materialIndex);
   }
-  names.forEach((name, i) => out.setAttribute(name, new BufferAttribute(new Float32Array(data[i] as number[]), sizes[i] as number)));
-  out.setIndex(triangles);
+  for (const [name, attribute] of Object.entries(source.attributes)) {
+    const size = attribute.itemSize;
+    const from = attribute.array;
+    const data = new Float32Array((first + made.length) * size);
+    data.set(from);
+    made.forEach(([a, b, t], i) => {
+      for (let c = 0; c < size; c++) data[(first + i) * size + c] = (from[a * size + c] as number) * (1 - t) + (from[b * size + c] as number) * t;
+    });
+    out.setAttribute(name, new BufferAttribute(data, size));
+  }
+  out.setIndex(indexAttribute(triangles.subarray(0, filled)));
   return out;
-}
-
-/** 车壳上属于前保险杠的三角形:轮拱以前、大灯以下。 */
-function onBumper(position: BufferAttribute, a: number, b: number, c: number): boolean {
-  const y = (position.getY(a) + position.getY(b) + position.getY(c)) / 3;
-  const z = (position.getZ(a) + position.getZ(b) + position.getZ(c)) / 3;
-  return z > BUMPER_BACK && y < BUMPER_TOP;
 }
 
 /** 把车壳切成 [其余, 前保险杠],材质分组不变。法线是切之前平均好的,接缝看不出来。 */
 export function splitBumper(whole: BufferGeometry): [BufferGeometry, BufferGeometry] {
   const shell = cutPlane(cutPlane(whole, 1, BUMPER_TOP), 2, BUMPER_BACK);
-  const position = shell.getAttribute('position') as BufferAttribute;
-  const index = shell.getIndex();
-  const groups = shell.groups.length > 0 ? shell.groups : [{ start: 0, count: index?.count ?? position.count, materialIndex: 0 }];
-  const corner = (i: number): number => (index === null ? i : index.getX(i));
-  const half = (want: boolean): BufferGeometry => {
-    const map = new Map<number, number>();
-    const triangles: number[] = [];
+  const position = shell.getAttribute('position');
+  const at = position.array;
+  const index = shell.getIndex()?.array;
+  const corners = index?.length ?? position.count;
+  const groups = shell.groups.length > 0 ? shell.groups : [{ start: 0, count: corners, materialIndex: 0 }];
+  const corner = (i: number): number => (index === undefined ? i : (index[i] as number));
+  /** 车壳上属于前保险杠的三角形:轮拱以前、大灯以下。 */
+  const front = new Uint8Array(corners / 3);
+  for (let t = 0; t < front.length; t++) {
+    const a = corner(t * 3) * 3;
+    const b = corner(t * 3 + 1) * 3;
+    const c = corner(t * 3 + 2) * 3;
+    const y = ((at[a + 1] as number) + (at[b + 1] as number) + (at[c + 1] as number)) / 3;
+    const z = ((at[a + 2] as number) + (at[b + 2] as number) + (at[c + 2] as number)) / 3;
+    front[t] = z > BUMPER_BACK && y < BUMPER_TOP ? 1 : 0;
+  }
+  const half = (want: number): BufferGeometry => {
+    const picked = new Picked(shell, corners);
     const out = new BufferGeometry();
     for (const group of groups) {
-      const start = triangles.length;
+      const start = picked.corners;
       for (let i = group.start; i < group.start + group.count; i += 3) {
-        if (onBumper(position, corner(i), corner(i + 1), corner(i + 2)) !== want) continue;
-        for (let c = 0; c < 3; c++) {
-          const from = corner(i + c);
-          let to = map.get(from);
-          if (to === undefined) {
-            to = map.size;
-            map.set(from, to);
-          }
-          triangles.push(to);
-        }
+        if (front[i / 3] !== want) continue;
+        for (let c = i; c < i + 3; c++) picked.add(corner(c));
       }
-      if (triangles.length > start) out.addGroup(start, triangles.length - start, group.materialIndex);
+      if (picked.corners > start) out.addGroup(start, picked.corners - start, group.materialIndex);
     }
-    copyVertices(shell, map, out);
-    out.setIndex(triangles);
-    return out;
+    return picked.build(out);
   };
-  return [half(false), half(true)];
+  return [half(0), half(1)];
 }
