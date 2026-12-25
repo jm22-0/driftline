@@ -680,7 +680,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    * `AudioContext` 起不来,建了也是空跑。`rng.fork()` 排在 World 已经
    * 消耗完的那些 fork 之后,不影响赛道/地形/配色的既有随机数序列。
    */
-  const audio = testMode ? null : new AudioDirector(rng.fork(), findCrowdSources(stage.trackMesh), { night: stage.night, base: import.meta.env.BASE_URL, place: seed, lineup: world.lineup });
+  const audio = testMode ? null : new AudioDirector(rng.fork(), findCrowdSources(stage.trackMesh), { night: stage.night, base: import.meta.env.BASE_URL, place: seed, lineup: world.lineup, player: { number: world.car.number, car: world.car.car } });
 
   /*
    * 鼠标自由视角。测试模式不构造——`?test=1` 下不该有任何监听器改动相机,

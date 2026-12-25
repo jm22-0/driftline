@@ -3,14 +3,14 @@ import { LIMITED_TOP_SPEED, RACE_CALL } from '../game/tuning';
 /** 比赛里值得喊一声的事。观众和解说都听它。 */
 export type Moment =
   | { readonly kind: 'start' }
-  /** 玩家的名次变了,而且守住了一小会儿。`by` 正的是往前。 */
-  | { readonly kind: 'place'; readonly position: number; readonly by: number }
+  /** 玩家的名次变了,而且守住了一小会儿。`by` 正的是往前。`car`:和谁换的,第几号对手;下面几件也一样。 */
+  | { readonly kind: 'place'; readonly position: number; readonly by: number; readonly car?: number }
   /** 玩家撞了。`hard` 0..1。 */
   | { readonly kind: 'crash'; readonly hard: number }
   /** 对手撞了。`car` 是第几辆(从 0 数)。 */
   | { readonly kind: 'rivalCrash'; readonly car: number; readonly hard: number }
   /** 玩家和前车或后车贴了好一阵。 */
-  | { readonly kind: 'battle'; readonly ahead: boolean }
+  | { readonly kind: 'battle'; readonly ahead: boolean; readonly car?: number }
   /** 玩家开始第几圈(从 2 数),`last` 是最后一圈。 */
   | { readonly kind: 'lap'; readonly lap: number; readonly last: boolean }
   | { readonly kind: 'finish'; readonly position: number }
@@ -19,7 +19,7 @@ export type Moment =
   /** 几秒里连过几台车。 */
   | { readonly kind: 'charge' }
   /** 和旁边的车并排。 */
-  | { readonly kind: 'side' }
+  | { readonly kind: 'side'; readonly car?: number }
   /** 最后一圈的后半圈。 */
   | { readonly kind: 'stretch' }
   /** 刚倒过带。 */
@@ -27,14 +27,21 @@ export type Moment =
   /** 暖胎圈开始、安全车出动、安全车这圈回去、恢复比赛。 */
   | { readonly kind: 'formation' | 'safety' | 'safetyIn' | 'restart' }
   /** 冲出赛道、甩尾、油门到底、停在路上、进站、出站、刷新最佳圈、车快散架、快没油。 */
-  | { readonly kind: 'roll' | 'rivalRoll' | 'rainStart' | 'rainStop' }
+  | { readonly kind: 'roll' | 'rainStart' | 'rainStop' }
+  | { readonly kind: 'rivalRoll' | 'rivalPit' | 'unforced'; readonly car?: number }
   | { readonly kind: 'wide' | 'slide' | 'flat' | 'stuck' | 'pitIn' | 'pitOut' | 'best' | 'wreck' | 'fuel' }
-  /** 对手进站、玩家停进车位开始作业、换上雨胎 / 干胎、路干了还穿着雨胎。 */
-  | { readonly kind: 'rivalPit' | 'playerPit' | 'wetTyres' | 'dryTyres' | 'wrongTyres' }
-  /** 内线超车、守住内线、超车没成、对手自己冲出去。 */
-  | { readonly kind: Duel | 'unforced' }
+  /** 玩家停进车位开始作业、换上雨胎 / 干胎、路干了还穿着雨胎。 */
+  | { readonly kind: 'playerPit' | 'wetTyres' | 'dryTyres' | 'wrongTyres' }
+  /** 内线超车、守住内线、超车没成。 */
+  | { readonly kind: Duel }
   /** 胎冷、胎过热、干线出现、水滑、车被撞歪、翻着还在跑、开进没灯的路段。 */
   | { readonly kind: 'coldTyres' | 'overheat' | 'dryLine' | 'aquaplane' | 'damagePull' | 'roofRun' | 'darkSection' };
+
+/** 第几名是几号对手;那个位置是玩家、或者没有车,就不给。 */
+function rivalAt(scene: MomentScene, position: number): { readonly car?: number } {
+  const row = scene.standings?.rows.findIndex((r) => r.position === position) ?? -1;
+  return row > 0 ? { car: row - 1 } : {};
+}
 
 /** AI 超车逻辑判出来的缠斗动作。 */
 export type Duel = 'insidePass' | 'defendInside' | 'failedPass';
@@ -179,7 +186,7 @@ export class RaceMoments {
     const queued = this.follow(scene.safety?.phase ?? 'none');
     this.crashes(player, rivals, dt);
     this.sky(scene.raining ?? 0);
-    this.driving(player, row, queued, dt);
+    this.driving(scene, player, row, queued, dt);
     this.tyres(scene, player, row.laps, dt);
     this.incidents(scene, player, rivals, queued, dt);
     this.front(scene, dt);
@@ -220,7 +227,7 @@ export class RaceMoments {
       if (this.chargeFrom - this.told >= C.chargePlaces && this.told > 3) {
         this.chargeFrom = this.told;
         this.tell({ kind: 'charge' });
-      } else this.tell({ kind: 'place', position: this.told, by });
+      } else this.tell({ kind: 'place', position: this.told, by, ...rivalAt(scene, this.told + (by > 0 ? 1 : -1)) });
     }
 
     const ahead = row.position > 1 && row.gapToAhead < C.battleGap;
@@ -229,7 +236,7 @@ export class RaceMoments {
     this.fight = !queued && (ahead || behind) ? this.fight + dt : 0;
     if (this.fight >= C.battleSeconds && this.quiet === 0) {
       this.quiet = C.battleEvery;
-      this.tell({ kind: 'battle', ahead });
+      this.tell({ kind: 'battle', ahead, ...rivalAt(scene, row.position + (ahead ? -1 : 1)) });
     }
   }
 
@@ -367,7 +374,7 @@ export class RaceMoments {
 
       const entered = inPit && this.pitted[i] === false;
       this.pitted[i] = inPit;
-      if (entered && settled && this.due('rivalPit', true, 0, E.rivalPit, dt)) this.tell({ kind: 'rivalPit' });
+      if (entered && settled && this.due('rivalPit', true, 0, E.rivalPit, dt)) this.tell({ kind: 'rivalPit', car: i });
 
       const out = !inPit && (car.looseShare ?? 0) > C.offRoad;
       const before = this.astray[i];
@@ -379,7 +386,7 @@ export class RaceMoments {
       const fair = settled && !queued && car.overturned !== true && speed > C.wideSpeed;
       const gone = !out || this.clock < (this.touched[i] ?? 0) ? 0 : fair ? was + dt : was;
       this.astray[i] = gone;
-      if (was < C.astray && gone >= C.astray && this.sees(scene, i) && this.due('unforced', true, 0, E.unforced, dt)) this.tell({ kind: 'unforced' });
+      if (was < C.astray && gone >= C.astray && this.sees(scene, i) && this.due('unforced', true, 0, E.unforced, dt)) this.tell({ kind: 'unforced', car: i });
     }
     if (this.once('roofRun', roofing, true, 1.2, E.roofRun, dt)) this.tell({ kind: 'roofRun' });
   }
@@ -403,7 +410,7 @@ export class RaceMoments {
   }
 
   /** 玩家自己开出来的场面。 */
-  private driving(player: MomentPlayer, row: MomentRow, queued: boolean, dt: number): void {
+  private driving(scene: MomentScene, player: MomentPlayer, row: MomentRow, queued: boolean, dt: number): void {
     const C = RACE_CALL;
     const { groundSpeed: speed, inPit } = player;
     if (inPit !== this.inPit) {
@@ -418,7 +425,10 @@ export class RaceMoments {
     if (this.due('flat', speed > LIMITED_TOP_SPEED * C.flatShare, 2.5, 70, dt)) this.tell({ kind: 'flat' });
     if (this.due('stuck', this.clock > C.settle && !inPit && speed < 1, 3.5, 30, dt)) this.tell({ kind: 'stuck' });
     const beside = (row.position > 1 && row.gapToAhead < C.sideGap) || (row.gapToBehind > 0 && row.gapToBehind < C.sideGap);
-    if (this.due('side', this.clock > C.settle && speed > C.wideSpeed && beside && !queued, 1.2, 26, dt)) this.tell({ kind: 'side' });
+    if (this.due('side', this.clock > C.settle && speed > C.wideSpeed && beside && !queued, 1.2, 26, dt)) {
+      const front = row.position > 1 && row.gapToAhead < C.sideGap;
+      this.tell({ kind: 'side', ...rivalAt(scene, row.position + (front ? -1 : 1)) });
+    }
     if (this.due('wreck', player.condition.damage > C.wreck, 2, 90, dt)) this.tell({ kind: 'wreck' });
     if (this.due('fuel', player.fuel.fraction < C.lowFuel, 1, 90, dt)) this.tell({ kind: 'fuel' });
   }
@@ -446,7 +456,8 @@ export class RaceMoments {
   private crashes(player: MomentCar, rivals: readonly MomentCar[], dt: number): void {
     const C = RACE_CALL;
     if (this.due('roll', player.overturned === true, 0, C.rollEvery, dt)) this.tell({ kind: 'roll' });
-    if (this.due('rivalRoll', rivals.some((car) => car.overturned === true), 0, C.rollEvery, dt)) this.tell({ kind: 'rivalRoll' });
+    const over = rivals.findIndex((car) => car.overturned === true);
+    if (this.due('rivalRoll', over >= 0, 0, C.rollEvery, dt)) this.tell({ kind: 'rivalRoll', car: over });
     for (let i = 0; i <= rivals.length; i++) {
       const left = Math.max(0, (this.cooldown[i] ?? 0) - dt);
       this.cooldown[i] = left;

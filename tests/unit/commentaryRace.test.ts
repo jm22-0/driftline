@@ -129,7 +129,8 @@ function listen(seed: number, busy: number) {
   const mouth: Mouth = {
     talking: false,
     say: (name) => {
-      count(spoken, name.replace(/^voice\/|-\d+$/g, ''));
+      // 报了名字的那几句(`stop7`、`off7`)说的是同一件事。
+      count(spoken, name.replace(/^voice\/|-\d+$/g, '').replace(/^stop\d+$/, 'rivalPit').replace(/^off\d+$/, 'unforced'));
       return SECONDS.get(name) ?? 2.4;
     },
     stop: () => {},

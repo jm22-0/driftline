@@ -864,14 +864,15 @@ export function addRear(
   shape: BodyShape,
   shared: { readonly trim: Material; readonly paint: Material; readonly tailLamp: Material },
   hull: Color,
+  raceNumber?: number,
 ): () => void {
   let list = masters.get(shape.style);
   if (list === undefined) {
     list = rearPieces(shape);
     masters.set(shape.style, list);
   }
-  // 号码从车漆颜色算:同一台车(和它的幽灵)永远同号,不用多传发车位进来。
-  const number = 1 + ((hull.getHex() * 7) % 98);
+  // 车身上印了号就跟着它;幽灵、安全车没有号,从车漆颜色算一个固定的。
+  const number = raceNumber ?? 1 + ((hull.getHex() * 7) % 98);
   const textures: DataTexture[] = [];
   const own = (t: DataTexture): DataTexture => {
     textures.push(t);

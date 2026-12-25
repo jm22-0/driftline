@@ -202,7 +202,10 @@ class Actor:
         return self.throat.run(None, {'speech_tokens': speech, 'speaker_embeddings': speaker, 'speaker_features': features})[0].reshape(-1)
 
 
-NUMBERS = {'1': 'one', '2': 'two', '3': 'three', '9': 'nine', '10': 'ten', '20': 'twenty', '25': 'twentyfive', '40': 'forty', '50': 'fifty', '64': 'sixtyfour'}
+ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split()
+TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split()
+# 听写会把数字写成 27;缺一个就会把念对的当成念错,白念好几遍。
+NUMBERS = {str(n): ONES[n] if n < 20 else TENS[n // 10 - 2] + (ONES[n % 10] if n % 10 else '') for n in range(100)}
 
 
 def plain(text: str) -> str:

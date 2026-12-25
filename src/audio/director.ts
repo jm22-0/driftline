@@ -3,8 +3,9 @@ import { FIXED_DT } from '../core/loop';
 import { normalize01 } from '../core/mathx';
 import type { Rng } from '../core/rng';
 import { CROWD_SOUND, ENGINE_SOUND, GEARBOX, LIMITED_TOP_SPEED, RACE_CALL, REFERENCE_TOP_SPEED } from '../game/tuning';
+import { FIRST_LINEUP } from '../game/drivers';
 import type { Vehicle } from '../game/vehicle';
-import { type Caption, Commentator, RecordedVoice, prepareVoices } from './commentator';
+import { type CallSign, type Caption, Commentator, RecordedVoice, prepareVoices } from './commentator';
 import { AudioBus, loadCommentary, saveCommentary } from './context';
 import { CrowdMood, CrowdSound, type CrowdSource, loopRecording } from './crowd';
 import { CabinAlerts, type CabinReadings, CabinSound } from './cabin';
@@ -84,7 +85,7 @@ export class AudioDirector {
     rpm: 0, gear: 0, throttle: 0, fuel: 1, brakeHeat: 0, tyreWear: 0, damage: 0, inPit: false, pitPhase: 'idle', laps: 0, best: false, countdown: 0,
   };
 
-  constructor(rng: Rng, crowdSources: readonly CrowdSource[] = [], options: { readonly night: boolean; readonly base: string; readonly place: number; readonly lineup?: readonly number[] }) {
+  constructor(rng: Rng, crowdSources: readonly CrowdSource[] = [], options: { readonly night: boolean; readonly base: string; readonly place: number; readonly lineup?: readonly number[]; readonly player: CallSign }) {
     this.bus = new AudioBus();
     this.engine = new EngineSound(this.bus, rng.fork());
     this.wind = new WindNoise(this.bus, rng.fork());
@@ -101,10 +102,10 @@ export class AudioDirector {
     void this.crowd.useRecordings(samples);
     void this.engine.useRecordings(samples, this.bus.context);
     void this.rivals.useRecordings(samples, this.bus.context);
-    const clips = prepareVoices(samples);
+    const clips = prepareVoices(samples, options.lineup ?? FIRST_LINEUP, options.player);
     this.voice = new RecordedVoice(this.bus.context, this.bus.booth, samples, clips, -RACE_CALL.pan);
     this.partner = new RecordedVoice(this.bus.context, this.bus.booth, samples, clips, RACE_CALL.pan);
-    this.commentator = new Commentator(this.voice, this.dice, options.night, this.partner, options.place, options.lineup);
+    this.commentator = new Commentator(this.voice, this.dice, options.night, this.partner, options.place, options.lineup, options.player);
     this.cabin = new CabinSound(this.bus);
     this.rewindSound = new RewindSound(this.bus, rng.fork());
     this.rain = new RainSound(this.bus, rng.fork());
