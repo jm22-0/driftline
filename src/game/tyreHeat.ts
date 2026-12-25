@@ -28,10 +28,29 @@ export function tyreGripFactor(celsius: number): number {
 export class TyreHeat {
   front: number = TYRE_HEAT.warmStartC;
   rear: number = TYRE_HEAT.warmStartC;
+  /** 装着的这种胎,工作窗口比干胎高多少度(干胎 0,雨胎是负的)。跟着胎走,也要进磁带。 */
+  windowShift = 0;
 
   /** 整车抓地缩放:两条轴的平均。μ 是整车一个数,分前后轮没有意义。 */
   get gripScale(): number {
-    return (tyreGripFactor(this.front) + tyreGripFactor(this.rear)) / 2;
+    return (tyreGripFactor(this.dryFront) + tyreGripFactor(this.dryRear)) / 2;
+  }
+
+  /** 折算成干胎的胎温:曲线、仪表的冷热色只认干胎那一套窗口。 */
+  get dryFront(): number {
+    return this.front - this.windowShift;
+  }
+
+  get dryRear(): number {
+    return this.rear - this.windowShift;
+  }
+
+  /** 装上另一种胎。胎温跟着窗口平移:暖过的胎还是暖过的,冷的还是冷的。 */
+  suit(windowShift: number): void {
+    const delta = windowShift - this.windowShift;
+    this.windowShift = windowShift;
+    this.front += delta;
+    this.rear += delta;
   }
 
   /**
@@ -64,14 +83,14 @@ export class TyreHeat {
 
   /** 发车。有暖胎圈就是窗口中央,没有就是微凉(约 0.97)。 */
   startRace(warmed: boolean): void {
-    const t = warmed ? TYRE_HEAT.warmStartC : TYRE_HEAT.coolStartC;
+    const t = (warmed ? TYRE_HEAT.warmStartC : TYRE_HEAT.coolStartC) + this.windowShift;
     this.front = t;
     this.rear = t;
   }
 
   /** 进站换新胎:保温毯上的温度。 */
   fitFresh(): void {
-    this.front = TYRE_HEAT.blanketC;
-    this.rear = TYRE_HEAT.blanketC;
+    this.front = TYRE_HEAT.blanketC + this.windowShift;
+    this.rear = this.front;
   }
 }

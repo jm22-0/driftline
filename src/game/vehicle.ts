@@ -24,6 +24,7 @@ import {
   ROLLOVER,
   TIRE,
   TIRE_WALL,
+  TYRE_HEAT,
   WALL_HIT,
   IMPACT_TILT,
   TRACTION,
@@ -429,6 +430,7 @@ export class Vehicle {
     this.tyre = kind;
     this.tyreGrip = tyreGripScale(kind, this.damp);
     this.tyreWear = tyreWearScale(kind, this.damp);
+    this.tyres.suit(kind === 'wet' ? TYRE_HEAT.wetWindowShiftC : 0);
   }
 
   get gripScale(): number {

@@ -791,8 +791,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         hudCar.reverse = world.drivenInput.reverse;
         hudCar.fuel = car.fuel.fraction;
         hudCar.tireWear = car.condition.tireWear;
-        hudCar.tyreFront = car.tyres.front;
-        hudCar.tyreRear = car.tyres.rear;
+        hudCar.tyreFront = car.tyres.dryFront;
+        hudCar.tyreRear = car.tyres.dryRear;
         hudCar.brakeHeat = car.condition.brakeHeat;
         hudCar.damageTotal = car.condition.damage;
         hudCar.steerPull = car.condition.steerPull;
