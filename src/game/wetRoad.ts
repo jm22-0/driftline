@@ -153,8 +153,7 @@ export function roadWetness(out: RoadWetness, damp: number, shift: WeatherShift 
 
 /** 离赛线 `lineDist` 米的那一点湿度:赛线上是 `lineDamp`,离得远了过渡到 `offDamp`。 */
 export function localDamp(lineDist: number, w: RoadWetness): number {
-  const [near, far] = WET_ROAD.lineBand;
-  return w.lineDamp + (w.offDamp - w.lineDamp) * smoothstep(near, far, lineDist);
+  return w.lineDamp + (w.offDamp - w.lineDamp) * smoothstep(WET_ROAD.lineBand[0], WET_ROAD.lineBand[1], lineDist);
 }
 
 /**

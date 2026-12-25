@@ -154,10 +154,10 @@ export class PitCrew {
 
     const pulling = state.stage === 'in' ? toBox < PIT_AI.pullIn : toBox > -2;
     // 引道是楔形的:沿着张开的那条边走,没张开的地方贴着赛道右缘。
-    const ahead = car.arc + PIT_AI.lookAhead;
+    const ahead = car.arc + (state.stage === 'in' && toBox > PIT_AI.pullIn * 4 ? Math.max(PIT_AI.lookAhead, speed * PIT_AI.lookAheadTime) : PIT_AI.lookAhead);
     const width = pitLaneWidthAt(lane, rowAtArc(lane, ahead));
     const open = lane.lateralMin + width - 1.5;
-    const lateral = pulling && toBox > -4 ? boxSide : clamp(open, lane.lateralMin - 1.5, fast);
+    const lateral = pulling && toBox > -4 ? boxSide : clamp(open, lane.lateralMin - PIT_AI.entryClear, fast);
     this.steer(car, ahead, lateral, out);
 
     let target = PIT.speedLimit * PIT_AI.speedShare;
