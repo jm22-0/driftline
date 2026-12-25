@@ -1,5 +1,5 @@
 import type { TrackLayout } from './trackLayout';
-import { RACING_AI, TRACK } from './tuning';
+import { RACING_AI, ROLLOVER, TRACK } from './tuning';
 import type { Vehicle } from './vehicle';
 
 /**
@@ -74,6 +74,12 @@ export class TrackRecovery {
     const outside =
       !vehicle.onTrack &&
       Math.abs(vehicle.lateral) > this.layout.halfWidth + TRACK.outOfBoundsMargin;
+
+    // 翻过去躺住了,自己起不来:就近扶正,不送回检查点 —— 翻车本身已经丢了好几秒。
+    if (vehicle.restTime >= ROLLOVER.rightAfter) {
+      this.respawn(vehicle, outside ? respawnArc : vehicle.arc, others);
+      return true;
+    }
 
     if (!outside) {
       this.offTrackTime = 0;

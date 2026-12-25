@@ -172,6 +172,7 @@ export class CarEffects {
     if (!car.wallSoft && along > 5) sparks += CAR_EFFECTS.sparksPerMetre * along * dt;
     const fresh = memory.impact === 0;
     if (fresh && !car.wallSoft && hit > 2) sparks += CAR_EFFECTS.sparksPerImpact * hit;
+    if (car.hullSlide > 3 && car.looseShare < 0.5) sparks += CAR_EFFECTS.sparksPerMetre * car.hullSlide * dt;
     if (fresh && bump > 1.5) sparks += CAR_EFFECTS.sparksPerImpact * bump * 0.7;
     if (sparks <= 0 && !(fresh && hit > 3)) return;
     if (hit > 2 || bump > 1.5) memory.impact = 0.12;

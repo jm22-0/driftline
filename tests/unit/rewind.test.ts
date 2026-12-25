@@ -63,7 +63,7 @@ describe('倒带', () => {
 
   it('车身姿态摆回去:平常的转法一位不差,翻滚时也只差最后几位', () => {
     const physics = new Physics();
-    const body = physics.createChassis({ mass: 1200, width: 1.8, height: 1, length: 4.2, restitution: 0.1, friction: 0.5 });
+    const body = physics.createChassis({ mass: 1200, width: 1.8, height: 1, length: 4.2 });
     const seen = createBodyState();
     const back = createBodyState();
     const rng = new Rng(9);

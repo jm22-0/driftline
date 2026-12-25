@@ -3,6 +3,7 @@ import type { InputFrame } from '../core/input';
 import { FIXED_DT } from '../core/loop';
 import { clamp, damp, lerp, normalize01 } from '../core/mathx';
 import { type GroundHit, type GroundQuery, createGroundHit } from './groundQuery';
+import type { Hull } from './carContact';
 import { type BodyState, type ChassisSpec, type Physics, createBodyState } from './physics';
 import { type TireForce, type TireState, tireForce } from './tire';
 import {
@@ -20,6 +21,7 @@ import {
   CONDITION,
   LIMITED_TOP_SPEED,
   LOOSE_GROUND,
+  ROLLOVER,
   TIRE,
   TIRE_WALL,
   WALL_HIT,
@@ -270,13 +272,23 @@ export class Vehicle {
   /** 陷在轮胎里这一下已经报过多重的撞击(m/s):一次撞进去只算一次损伤、响一声。 */
   private tireHeard = 0;
   /**
-   * 这一步里速度被别的车撞变了多少(m/s),没撞是 0。只给音效用,不回馈物理。
-   *
-   * 不能直接看速度一步变了多少:高速甩尾、颠簸把悬挂压实时,光是自己的轮胎力一步
-   * 就能到 1.4 m/s,比轻碰还大。所以先扣掉自己施的力,剩下的只可能是车间接触给的
-   * (撞墙不经过引擎,在这之后单独处理)。一直挤着不算撞,由 `CAR.bumpThreshold` 挡掉。
+   * 刚挨了多重的一下(m/s),没撞是 0:别的车撞过来速度会变多少,或者翻车时车身砸在地上多快。
+   * 一次撞击只在碰上的那一步报,一直挤着不算撞(`CAR.bumpThreshold`)。只给音效、损伤用,不回馈物理。
    */
   bumpSpeed = 0;
+  /** 最近挨的那一下有多重,慢慢忘掉:压溃要好几步,不能一步报一次。 */
+  private bumpHeard = 0;
+  /** 正在翻。 */
+  tumbling = false;
+  /** 车身在地上蹭的速度(m/s),没蹭着是 0。 */
+  hullSlide = 0;
+  /** 翻着躺住多久了(秒)。 */
+  restTime = 0;
+  /** 车头朝哪。翻过去的时候 `yaw` 会突然掉头,镜头跟这个。 */
+  heading = 0;
+  private hullHit = 0;
+  private hullForward = 0;
+  private hullLeft = 0;
   /** 侧向速度,**正值 = 向驾驶员右手边滑**。漂移感就看它。 */
   lateralSpeed = 0;
   /** 当前前轮转角(弧度),正 = 左。 */
@@ -317,6 +329,8 @@ export class Vehicle {
   private readonly field: GroundQuery;
   private readonly physics: Physics;
   private readonly body: ReturnType<Physics['createChassis']>;
+  /** 别的车撞过来的结果。 */
+  private readonly hull: Hull;
   private readonly state: BodyState = createBodyState();
   private readonly hit: GroundHit = createGroundHit();
   private readonly wheels: Wheel[];
@@ -356,10 +370,9 @@ export class Vehicle {
       width: CAR.bodyWidth,
       height: CAR.bodyHeight,
       length: CAR.bodyLength,
-      restitution: CAR.collisionRestitution,
-      friction: CAR.collisionFriction,
     };
     this.body = physics.createChassis(this.chassisSpec);
+    this.hull = physics.hullOf(this.body);
     // 起步就是带着油的,质量得先算进去,否则第一帧的悬挂静态压缩会偏。
     this.syncMass();
 
@@ -489,6 +502,11 @@ export class Vehicle {
     this.tireDepth = 0;
     this.tireHeard = 0;
     this.bumpSpeed = 0;
+    this.bumpHeard = 0;
+    this.tumbling = false;
+    this.hullSlide = 0;
+    this.restTime = 0;
+    this.heading = yaw;
     this.grounded = true;
     this.clearance = rideHeight;
     this.onTrack = this.hit.onTrack;
@@ -1040,8 +1058,10 @@ export class Vehicle {
     this.gripSaturation = saturation;
     this.lateralGripAccel = Math.abs(totalLateralForce) / CAR.mass;
 
+    this.plough();
+    this.touchGround();
     if (!this.grounded) {
-      const airDamp = Math.max(0, 1 - 10.0 * dt);
+      const airDamp = Math.max(0, 1 - (this.tumbling ? ROLLOVER.airDamp : 10.0) * dt);
       this.physics.setVelocity(
         this.body,
         s.vx,
@@ -1090,20 +1110,22 @@ export class Vehicle {
    */
   readState(dt: number): void {
     const s = this.state;
-    // 这时 `s` 还是 `applyForces()` 读到的那一份,正好是这一步的起点速度。
-    this.physics.freeVelocity(this.body, s, scratch);
     this.physics.read(this.body, s);
-    const kick = Math.hypot(s.vx - scratch.x, s.vy - scratch.y, s.vz - scratch.z);
-    this.bumpSpeed = kick > CAR.bumpThreshold ? kick : 0;
     this.writeBack();
-    // 撞击来自速度突变的反方向,即「无碰撞时该有的速度 − 实际速度」。
     // 必须赶在 `resolveWall()` 复用 `scratch` 之前投到车身轴上。
-    scratch.x -= s.vx;
-    scratch.y -= s.vy;
-    scratch.z -= s.vz;
-    const bumpFromForward = scratch.dot(chassisForward);
-    const bumpFromLeft = scratch.dot(chassisLeft);
-    if (kick > IMPACT_TILT.bumpFrom) this.jolt(-scratch.x, -scratch.z, IMPACT_TILT.betweenCars);
+    scratch.set(this.hull.fromX, 0, this.hull.fromZ);
+    let bumpFromForward = scratch.dot(chassisForward);
+    let bumpFromLeft = scratch.dot(chassisLeft);
+    let kick = this.hull.hit;
+    const landed = this.hullHit > kick;
+    if (landed) {
+      kick = this.hullHit;
+      bumpFromForward = this.hullForward;
+      bumpFromLeft = this.hullLeft;
+    }
+    this.bumpSpeed = kick > CAR.bumpThreshold && kick > this.bumpHeard + CAR.bumpThreshold ? kick : 0;
+    this.bumpHeard = Math.max(kick, this.bumpHeard * TIRE_HEARD_KEEP);
+    this.watchRoll(dt);
     this.resolveWall();
 
     /*
@@ -1125,7 +1147,8 @@ export class Vehicle {
       this.wallFromLeft,
       this.wallSoft ? CONDITION.damageSoftScale : 1,
     );
-    this.condition.addImpact(this.bumpSpeed, bumpFromForward, bumpFromLeft);
+    // 翻滚时整车的分量砸在一个角上,同样的速度比四四方方撞一下坏得多。
+    this.condition.addImpact(this.bumpSpeed * (landed ? ROLLOVER.hurt : 1), bumpFromForward, bumpFromLeft);
 
     // 诊断探针的整车帧采样(read 之后才算数),只复写预分配槽,见 diagnostics.ts。
     frameSlot.x = this.state.x;
@@ -1141,6 +1164,80 @@ export class Vehicle {
     frameSlot.yaw = this._yaw;
     frameSlot.yawRate = this.yawRate;
     commitFrame();
+  }
+
+  /**
+   * 高速横着冲进碎石:轮子犁进去、前面堆起一道坎,能把车绊翻。正常开和甩尾够不着这个横向速度。
+   * 合力加在质心正下方的地面上:按每个轮子分开加,前后吃得不一样深就把车拧着打转。
+   */
+  private plough(): void {
+    const R = ROLLOVER;
+    const dug = clamp((Math.abs(this.lateralSpeed) - R.digFrom) / R.digRange, 0, 1);
+    if (dug === 0) return;
+    let sunk = 1;
+    let load = 0;
+    let height = 0;
+    for (const wheel of contexts) {
+      if (!wheel.grounded) continue;
+      sunk = Math.min(sunk, wheel.loose);
+      load += wheel.load;
+      height += wheel.contactY * wheel.load;
+    }
+    if (load === 0) return;
+    const force = -Math.sign(this.lateralSpeed) * R.dig * dug * sunk * load;
+    const s = this.state;
+    this.physics.addForceAtPoint(this.body, chassisLeft.x * force, 0, chassisLeft.z * force, s.x, height / load, s.z);
+  }
+
+  /** 车身外壳碰地。平着开的时候一个点都够不着地(门槛那四个点翻了才算)。 */
+  private touchGround(): void {
+    const R = ROLLOVER;
+    const s = this.state;
+    this.hullHit = 0;
+    this.hullSlide = 0;
+    const sills = chassisUp.y < R.tipped;
+    for (const point of HULL_POINTS) {
+      if (point.sill && !sills) continue;
+      arm.set(point.x, point.y, point.z).applyQuaternion(spin);
+      attach.set(arm.x + s.x, arm.y + s.y, arm.z + s.z);
+      this.field.sample(attach.x, attach.z, this.hit);
+      const depth = (this.hit.height - attach.y) * this.hit.normalY;
+      if (!(depth > 0)) continue;
+      normal.set(this.hit.normalX, this.hit.normalY, this.hit.normalZ);
+      pointVelocity.set(s.wx, s.wy, s.wz).cross(arm);
+      pointVelocity.x += s.vx;
+      pointVelocity.y += s.vy;
+      pointVelocity.z += s.vz;
+      const down = -pointVelocity.dot(normal);
+      const load = Math.max(0, Math.min(R.loadMax, R.stiffness * depth + R.damping * down));
+      pointVelocity.addScaledVector(normal, down);
+      const slide = pointVelocity.length();
+      const grip = (lerp(R.friction, R.looseFriction, this.hit.loose) * load * Math.tanh(slide / 0.4)) / Math.max(slide, 1e-3);
+      this.physics.addForceAtPoint(
+        this.body,
+        normal.x * load - pointVelocity.x * grip,
+        normal.y * load - pointVelocity.y * grip,
+        normal.z * load - pointVelocity.z * grip,
+        attach.x, attach.y, attach.z,
+      );
+      this.hullSlide = Math.max(this.hullSlide, slide);
+      if (down > this.hullHit) {
+        this.hullHit = down;
+        this.hullForward = point.z / CAR.bodyLength;
+        this.hullLeft = point.x / CAR.bodyWidth;
+      }
+    }
+  }
+
+  /** 盯着车是不是在翻、翻完躺了多久。 */
+  private watchRoll(dt: number): void {
+    const R = ROLLOVER;
+    const s = this.state;
+    const rolling = Math.abs(s.wx * chassisForward.x + s.wy * chassisForward.y + s.wz * chassisForward.z);
+    const struck = this.hull.hit > R.from;
+    if (chassisUp.y < R.tipped || (rolling > R.spin && (struck || chassisUp.y < R.leaning))) this.tumbling = true;
+    else if (this.grounded && chassisUp.y > R.settled && rolling < R.calm) this.tumbling = false;
+    this.restTime = chassisUp.y < R.lying && this.speed < R.still ? this.restTime + dt : 0;
   }
 
   /** 从刚体姿态取出车身三轴。 */
@@ -1264,6 +1361,7 @@ export class Vehicle {
     // 偏航角由车头的水平投影反解,和 forward = (sin yaw, 0, cos yaw) 一致。
     this._yaw = Math.atan2(chassisForward.x, chassisForward.z);
     this.yawRate = s.wy;
+    if (chassisUp.y > 0.35) this.heading = this._yaw;
 
     this.field.sample(s.x, s.z, this.hit);
     this.clearance = s.y - this.hit.height;
@@ -1389,20 +1487,23 @@ export class Vehicle {
    * 水平方向的速度被撞掉 `(dvx, dvz)` 之后,车身的点头、侧倾和离地(见 `IMPACT_TILT`),
    * 连同已经改好的 `velocity` 和 `state.wy` 一起写回刚体。
    */
-  private jolt(dvx: number, dvz: number, share: number): void {
+  private jolt(dvx: number, dvz: number): void {
     const s = this.state;
-    const height = IMPACT_TILT.height * share;
-    const { pitchMax, rollMax, hop, hopMax } = IMPACT_TILT;
+    const { height, pitchMax, hop, hopMax } = IMPACT_TILT;
     const along = dvx * chassisForward.x + dvz * chassisForward.z;
     const across = dvx * chassisLeft.x + dvz * chassisLeft.z;
     const pitch = (-along * height * 12) / (CAR.bodyLength ** 2 + CAR.bodyHeight ** 2);
     const roll = (across * height * 12) / (CAR.bodyWidth ** 2 + CAR.bodyHeight ** 2);
+    // 侧面狠狠拍上去的会翻;再轻的只歪一下。
+    const rollMax = Math.min(ROLLOVER.max, IMPACT_TILT.rollMax + ROLLOVER.gain * Math.max(0, Math.abs(across) - ROLLOVER.wallFrom));
+    const limit = Math.max(pitchMax, rollMax);
+    if (Math.abs(across) > ROLLOVER.wallFrom) this.tumbling = true;
     const nod = pitch / (1 + Math.abs(pitch) / pitchMax);
     const lean = roll / (1 + Math.abs(roll) / rollMax);
     // 已经离地的不再往上加:贴着墙连撞几步会一级一级把车顶上天。
-    if (this.grounded) this.velocity.y += Math.min(hopMax, hop * share * Math.hypot(dvx, dvz));
-    s.wx = clampRate(s.wx, chassisLeft.x * nod + chassisForward.x * lean);
-    s.wz = clampRate(s.wz, chassisLeft.z * nod + chassisForward.z * lean);
+    if (this.grounded) this.velocity.y += Math.min(hopMax, hop * Math.hypot(dvx, dvz));
+    s.wx = clampRate(s.wx, chassisLeft.x * nod + chassisForward.x * lean, limit);
+    s.wz = clampRate(s.wz, chassisLeft.z * nod + chassisForward.z * lean, limit);
     this.physics.setVelocity(this.body, this.velocity.x, this.velocity.y, this.velocity.z, s.wx, s.wy, s.wz);
   }
 
@@ -1479,7 +1580,7 @@ export class Vehicle {
     wy = clamp(wy, -spinLimit, spinLimit);
 
     s.wy = wy;
-    this.jolt((push * nx + drag * tx) / mass, (push * nz + drag * tz) / mass, 1);
+    this.jolt((push * nx + drag * tx) / mass, (push * nz + drag * tz) / mass);
     return Math.max(0, intoWall) / Math.sqrt(inverseN * mass);
   }
 
@@ -1505,11 +1606,26 @@ export function wallReach(noseToWall: number): number {
   return reach;
 }
 
-/** 加一份角速度,但结果不超过 `IMPACT_TILT.pitchMax`:连着几下撞击不会叠成翻车。 */
-function clampRate(now: number, add: number): number {
-  const limit = Math.max(Math.abs(now), IMPACT_TILT.pitchMax);
+/** 加一份角速度,但结果不超过 `most`:连着几下轻的不会叠成翻车。 */
+function clampRate(now: number, add: number, most: number): number {
+  const limit = Math.max(Math.abs(now), most);
   return clamp(now + add, -limit, limit);
 }
+
+/**
+ * 车身外壳上会碰地的点(米,从质心算):门槛、腰线、车顶。左右前后对称。
+ * 车顶比车身窄,所以侧翻时先躺在腰线上,再滚到顶上。
+ */
+const HULL_POINTS = [
+  { x: 0.84, y: -0.2, front: 1.9, back: -1.9, sill: true },
+  { x: 0.9, y: 0.3, front: 1.95, back: -2.0, sill: false },
+  { x: 0.56, y: 0.8, front: 0.35, back: -0.95, sill: false },
+].flatMap(({ x, y, front, back, sill }) => [
+  { x, y, z: front, sill },
+  { x: -x, y, z: front, sill },
+  { x, y, z: back, sill },
+  { x: -x, y, z: back, sill },
+]);
 
 /** 撞轮胎的动静每一步忘掉一点:约 0.3 秒之后再撞才算新的一下。 */
 const TIRE_HEARD_KEEP = Math.exp(-FIXED_DT / 0.3);
