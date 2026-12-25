@@ -57,15 +57,19 @@ describe('weatherGripScale', () => {
     expect(wet).toBeLessThan(dry);
   });
 
-  it('**天气最多只准拿走一成抓地** —— 再多就进了 AI 会塌陷的区间', () => {
-    // 扫一遍所有可能的组合,任何一种都不许跌破下限。
+  it('路面温度最多拿走一成抓地 —— 干路上没有轮胎可换,再多就只剩难开', () => {
     for (let t = -20; t <= 90; t += 5) {
-      for (const damp of [0, 0.5, 1]) {
-        const scale = weatherGripScale({ airTempC: 20, trackTempC: t, damp });
-        expect(scale, `路温 ${t}°C 湿度 ${damp}`).toBeGreaterThanOrEqual(WEATHER.gripFloor);
-      }
+      expect(weatherGripScale({ airTempC: 20, trackTempC: t, damp: 0 }), `路温 ${t}°C`).toBeGreaterThanOrEqual(WEATHER.gripFloor);
     }
     expect(WEATHER.gripFloor).toBeGreaterThanOrEqual(0.85);
+  });
+
+  it('湿滑照真实的湿沥青:湿透时是干路的六到八成,而且冷也叠得上去', () => {
+    const at = (trackTempC: number, damp: number): number => weatherGripScale({ airTempC: 20, trackTempC, damp });
+    const share = at(WEATHER.optimalTrackC, 1) / at(WEATHER.optimalTrackC, 0);
+    expect(share).toBeGreaterThanOrEqual(0.6);
+    expect(share).toBeLessThanOrEqual(0.78);
+    for (let t = -20; t <= 90; t += 5) expect(at(t, 1) / at(t, 0), `路温 ${t}°C`).toBeCloseTo(share, 9);
   });
 });
 

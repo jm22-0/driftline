@@ -72,6 +72,7 @@ describe('场面', () => {
   it('起步先守住自己那条道,不一窝蜂往走线上挤', () => {
     for (const seed of [7, 42, 135]) {
       const world = new World(new Rng(seed), 'race', { skipCountdown: true });
+      const { damp } = (world as unknown as { weather: { damp: number } }).weather;
       const input = createInputFrame();
       const grid = world.rivals.map((r) => r.lateral);
       let bumps = 0;
@@ -82,8 +83,8 @@ describe('场面', () => {
       expect(bumps, `seed ${seed}`).toBe(0);
       world.rivals.forEach((rival, i) => {
         expect(Math.abs(rival.lateral - (grid[i] ?? 0)), `seed ${seed} 第 ${i} 台`).toBeLessThan(1);
-        // 都是全油门出去的,没有谁还趴在原地。
-        expect(rival.groundSpeed, `seed ${seed} 第 ${i} 台`).toBeGreaterThan(30);
+        // 都是全油门出去的,没有谁还趴在原地。湿路上起步本来就慢。
+        expect(rival.groundSpeed, `seed ${seed} 第 ${i} 台`).toBeGreaterThan(damp > 0 ? 30 * rival.gripScale : 30);
       });
     }
   });

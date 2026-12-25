@@ -141,6 +141,8 @@ export class PitCrew {
     const fast = (lane.lateralMin + lane.boxLateralMin) / 2;
     const boxSide = (lane.boxLateralMin + lane.lateralMax) / 2;
     const speed = car.groundSpeed;
+    // 湿路上刹不住那么狠:照干路的刹车点进引道,车会推着头蹭上隔离墙。
+    const grip = Math.min(1, car.planGrip);
     const wasServicing = state.stage === 'service';
 
     if (state.stage !== 'out') {
@@ -180,10 +182,11 @@ export class PitCrew {
     }
     if (state.stage !== 'in' || toEntry < PIT_AI.steerMetres) this.steer(car, ahead, lateral, out);
 
-    let target = PIT.speedLimit * PIT_AI.speedShare;
+    // 引道那一下拐进去、再拐直,弯速跟着抓地的平方根走。
+    let target = PIT.speedLimit * PIT_AI.speedShare * Math.sqrt(grip);
     const approaching = state.stage === 'in' && toEntry > 0 && toEntry <= PIT_AI.decideMetres;
-    if (approaching) target = Math.sqrt(target * target + 2 * PIT_AI.approachBrake * toEntry);
-    if (state.stage === 'in') target = Math.min(target, toBox < 0.8 ? 0 : Math.max(1.5, Math.sqrt(2 * PIT_AI.brake * toBox)));
+    if (approaching) target = Math.sqrt(target * target + 2 * PIT_AI.approachBrake * grip * toEntry);
+    if (state.stage === 'in') target = Math.min(target, toBox < 0.8 ? 0 : Math.max(1.5, Math.sqrt(2 * PIT_AI.brake * grip * toBox)));
     let held = false;
     for (const other of others) {
       if (other === car) continue;
@@ -192,12 +195,12 @@ export class PitCrew {
       if (state.stage === 'out' && car.lateral > lane.boxLateralMin && speed < 3 && other.groundSpeed > 3 && other.inPit && gap < PIT_AI.followGap && gap > -PIT_AI.releaseBehind) held = true;
       // 从车位拐出来的时候,前面那个车位里停着的车不挡路,从它旁边过得去。
       if (state.stage === 'out' && other.groundSpeed < 1 && other.lateral > lane.boxLateralMin) continue;
-      target = Math.min(target, this.queueCap(gap, other.lateral - car.lateral));
+      target = Math.min(target, this.queueCap(gap, other.lateral - car.lateral, grip));
     }
     if (safety?.active === true) {
       const gap = this.signed(safety.arc - car.arc);
       if (state.stage === 'out' && car.lateral > lane.boxLateralMin && speed < 3 && safety.speed > 3 && safety.lateral > lane.lateralMin && gap < PIT_AI.followGap && gap > -PIT_AI.releaseBehind) held = true;
-      target = Math.min(target, this.queueCap(gap, safety.lateral - car.lateral));
+      target = Math.min(target, this.queueCap(gap, safety.lateral - car.lateral, grip));
     }
     if (held) target = 0;
 
@@ -217,9 +220,9 @@ export class PitCrew {
   }
 
   /** 前面 `gap` 米、横向差 `aside` 米有车时还能开多快。 */
-  private queueCap(gap: number, aside: number): number {
+  private queueCap(gap: number, aside: number, grip: number): number {
     if (gap <= 0 || gap >= PIT_AI.followSight || Math.abs(aside) >= PIT_AI.followAside) return Infinity;
-    return Math.sqrt(2 * PIT_AI.brake * Math.max(0, gap - PIT_AI.followGap));
+    return Math.sqrt(2 * PIT_AI.brake * grip * Math.max(0, gap - PIT_AI.followGap));
   }
 
   /** 后面几秒之内有没有更快的车要过来。 */
