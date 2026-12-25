@@ -53,11 +53,11 @@ describe('拼图阴影', () => {
     expect(run(true, false).rects).toHaveLength(1);
   });
 
-  it('夜里最近的五辆亮着的大灯有影子,撞灭的和太远的没有', () => {
+  it('夜里只有自己的大灯投影:后车的灯不往自己车前投黑斑,撞灭了就没有', () => {
     const beams = new Float32Array(64);
-    for (let i = 0; i < 8; i++) beams.set([300 + i * 5, 5, -200, i === 1 ? 0 : 100, 0, 0, 1, 0], i * 8);
-    beams[7 * 8] = 300 + SHADOWS.beamWithin + 10;
-    const { lights } = run(true, true, beams);
-    expect(lights.slice(2).map((light) => light.position.x)).toEqual([300, 310, 315, 320, 325]);
+    for (let i = 0; i < 8; i++) beams.set([300 - i * 5, 5, -200, 100, 0, 0, 1, 0], i * 8);
+    expect(run(true, true, beams).lights.slice(2).map((light) => light.position.x)).toEqual([300]);
+    beams[3] = 0;
+    expect(run(true, true, beams).lights).toHaveLength(2);
   });
 });

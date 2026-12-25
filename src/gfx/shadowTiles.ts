@@ -13,7 +13,7 @@ import { lookOf, type ShadowReach } from './detail';
  * 代码,只有第一块清空整张图(`installShadowTiles`)。
  */
 
-const MAX = 7;
+const MAX = 3;
 const BEAMS = 8;
 
 /** 世界坐标 → 拼好的图里的位置和深度。 */
@@ -129,9 +129,11 @@ export class ShadowTiles {
     }
     this.suns = this.tiles.length;
     if (rich && night) {
-      // 自己的大灯占一整格,别人的四盏分一格。
+      /*
+       * 只有自己的大灯投影。后车的灯会把自己这辆车投成一大块硬边的黑斑,正好落在车头前面,
+       * 车一颠就跟着晃 —— 真车的灯是两盏有大小的灯,影子是糊的,一个点光源做不出来。
+       */
       this.add(0, new Vector4(0, 1, 1, 1), size);
-      for (let i = 0; i < 4; i++) this.add(0, new Vector4(1 + (i % 2) / 2, 1 + Math.floor(i / 2) / 2, 0.5, 0.5), size);
     }
   }
 
@@ -174,7 +176,7 @@ export class ShadowTiles {
     for (let i = 0; i < this.suns; i++) if (i !== farTile || drawFar) this.aimSun(this.tiles[i] as Tile);
     let used = this.suns;
     if (this.frame++ % REGATHER === 0) this.gather(scene);
-    if (this.tiles.length > this.suns) used = this.aimBeams();
+    if (this.tiles.length > this.suns) used = this.aimBeam();
 
     const first = this.tiles[0] as Tile;
     // three 每画一盏灯都先清空整张图。只清要画的那一格,最远那块没轮到时才留得住。
@@ -257,29 +259,16 @@ export class ShadowTiles {
     light.updateMatrixWorld();
   }
 
-  /** 自己的大灯,加上离得最近的四辆。返回一共用了几块。 */
-  private aimBeams(): number {
-    let tile = this.suns;
-    while (tile < this.tiles.length) {
-      let pick = -1;
-      let best: number = SHADOWS.beamWithin;
-      for (let i = 0; i < BEAMS; i++) {
-        if ((this.beams[i * 8 + 3] as number) <= 0 || beamTiles[i] !== -1) continue;
-        const far = Math.hypot((this.beams[i * 8] as number) - this.centre.x, (this.beams[i * 8 + 2] as number) - this.centre.z);
-        if (far < best) {
-          best = far;
-          pick = i;
-        }
-      }
-      if (pick < 0) break;
-      const { light } = this.tiles[tile] as Tile;
-      light.position.fromArray(this.beams, pick * 8);
-      light.target.position.fromArray(this.beams, pick * 8 + 4).add(light.position);
-      light.target.updateMatrixWorld();
-      light.updateMatrixWorld();
-      beamTiles[pick] = tile++;
-    }
-    return tile;
+  /** 自己的大灯(第 0 辆)。撞灭了就没有。返回一共用了几块。 */
+  private aimBeam(): number {
+    if ((this.beams[3] as number) <= 0) return this.suns;
+    const { light } = this.tiles[this.suns] as Tile;
+    light.position.fromArray(this.beams, 0);
+    light.target.position.fromArray(this.beams, 4).add(light.position);
+    light.target.updateMatrixWorld();
+    light.updateMatrixWorld();
+    beamTiles[0] = this.suns;
+    return this.suns + 1;
   }
 
   private publish(i: number): void {

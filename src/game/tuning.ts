@@ -1035,11 +1035,10 @@ export const SHADOWS = {
   depth: 1400,
   /** 影子边缘虚化多少米:太阳不是一个点。 */
   blur: 0.035,
-  /** 大灯阴影的张角(度)、离灯多近的东西不算(灯壳自己)、多远以内的对手才有。 */
+  /** 大灯阴影的张角(度)、离灯多近的东西不算(灯壳自己)。 */
   beamWide: 116,
   beamHigh: 56,
   beamNear: 0.5,
-  beamWithin: 110,
 } as const;
 
 /** 远近两种精度(`gfx/detail.ts`)。 */
