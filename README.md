@@ -1,46 +1,64 @@
 # driftline
 
-写实风格的反重力计时赛。跑在浏览器里,three.js + TypeScript。
+浏览器里跑的写实向赛车计时赛。TypeScript + three.js,物理用 Rapier,四轮 raycast 与轮胎模型自写。
 
-**零二进制资产** —— 赛道、地形、载具、贴图、音效全部由代码程序化生成,仓库里只有文本文件。
+🎮 **[在线试玩](https://jm22-0.github.io/driftline/)**
 
-🎮 **[在线试玩](https://johannmyh-22.github.io/driftline/)**(M0 部署后可用)
+## 游戏内容
 
-## 状态
+- **赛道**:由 seed 程序化生成的闭环赛道,带护墙、起跑线、维修区、赛道外的程序化地形与场景。
+- **比赛流程**:编队、倒计时发车、跑完指定圈数后结算(`src/game/raceSession.ts`)。
+  安全车与名次表、检查点与圈计时同样在代码里。
+- **倒带**:按住 R 把整个赛场倒回去,松开后从停下的那一格接着跑。
+- **幽灵与记录**:赛道的圈速和操作记录保存在浏览器本地(`src/game/records.ts`)。
+- **车辆**:车库里可选车型、涂装、号码与设计;车身、轮胎、内饰全部由代码生成。
+- **天气与时段**:雨量由 seed 决定,可以半路变天;支持夜赛(`?night=1`)。
+- **画面**:大气天空、IBL、阴影、程序化 PBR 材质,后处理链由 `src/gfx/postprocess.ts` 组织。
+- **音频**:Web Audio 程序化合成,包括引擎、轮胎摩擦、风声、撞击、观众与解说。
+- **操作方式**:键盘、鼠标自由视角(指针锁定)、触屏控件。
 
-M3(视觉写实化)进行中:大气散射天空 + IBL + ACES、程序化 PBR 贴图与写实配色、
-太阳阴影与车漆材质、混凝土护墙、后处理链(bloom / SMAA / 暗角)。
-**还没有速度感表现(速度线、尾焰)、也没有多套时段与天气主题。**
-
-视觉方向在 2026-08 由人类从「低多边形」改定为「写实」,天花板见 [CLAUDE.md](CLAUDE.md)
-的「视觉方向」一节:材质与光照按实拍要求,**造型受限于程序化生成**。
-
-M2(赛道生成)已合并:由 seed 生成带侧倾的闭环赛道、护墙与起跑线、赛道外程序化
-地形、检查点与圈计时、出界重置。**还没有分段 delta / 小地图 / 菜单 / 幽灵回放**
-—— 那些属于 M4。
-M1(手感)已合并:悬浮载具、输入层与输入录制、跟随相机。
-M0(骨架与验证回路)已合并:固定步长主循环、seeded PRNG、`?test=1` 确定性步进接口、
-Playwright 无头截图与冒烟测试。
-
-路线图见 [docs/PLAN.md](docs/PLAN.md),接手这个项目请先读
-[docs/HANDOFF.md](docs/HANDOFF.md) —— 里面记着几个「不会报错但会让项目慢慢烂掉」
-的不变量,以及这个项目已经踩过的坑。
+路线与进度见 [docs/PLAN.md](docs/PLAN.md),接手前请先读 [docs/HANDOFF.md](docs/HANDOFF.md)。
 
 ## 操作
 
 | 键 | 作用 |
 |---|---|
 | `W` / `↑` | 油门 |
-| `S` / `↓` | 倒车 |
+| `S` / `↓` | 倒车 / 刹车(菜单里写作「刹车、倒车」) |
 | `A` `D` / `←` `→` | 转向 |
-| `Space` / `Shift` | 空气刹(减速 + 增加抓地,用来刹车入弯) |
+| `Space` / `Shift` | 刹车 |
+| `R`(按住) | 倒带 |
+| `C` | 切换第一人称 / 追车视角 |
+| `L` | 显示 / 隐藏行车线 |
+| `Enter` | 跳过编队 |
+| `Esc` | 暂停 / 继续 |
 
-`?course=flat` 可以切回 M1 那块带跳台的平地 —— 没有赛道干扰,调手感更干净。
-`?post=none` 关掉整条后处理链,`?post=bloom,vignette` 只留其中几级 —— 画面出问题时
-一级一级排掉,比盯着成片猜快得多。
+- 鼠标:点击画面进入指针锁定后移动鼠标转动视角,松手会自动回正;`Esc` 退出锁定并暂停。
+- 赛前的开场镜头和发车画面,点击画面或按键即可跳过。
+- 触屏设备会显示触控层;桌面上可用 `?touch=1` 强制打开。
 
-手感与赛道数值全部集中在 [`src/game/tuning.ts`](src/game/tuning.ts),调参只改那一个文件。
-`tests/unit/vehicle.test.ts` 里的断言区间就是当前调校的实测值,改了 tuning 要回去同步。
+## 网址参数
+
+以下参数都是调试和截图用的开关,定稿的数值仍只在 `src/game/tuning.ts`。
+
+| 参数 | 作用 |
+|---|---|
+| `seed=N` | 指定赛道种子;带了 `seed`、`course`、`pit` 或 `test` 任一项就跳过启动界面直接进入 |
+| `course=flat` | 换成没有赛道的平地,调手感用 |
+| `pit=1` / `pit=entry` | 把车放在维修区车位 / 维修区入口前 |
+| `test=1` | 确定性测试模式:关闭实时主循环与本地存档,由外部逐帧推进 |
+| `night=1` | 夜赛 |
+| `post=none` / `post=a,b` | 关掉全部后处理,或只保留列出的环节(`ao`、`haze`、`motion`、`objmotion`、`bloom`、`smaa`、`vignette`) |
+| `exposure=`、`bloom=` | 覆盖曝光与泛光强度 |
+| `quality=N` | 把画质锁定在第 N 档,不再自动调整 |
+| `rt=0/1`、`shadows=`、`taa=`、`lens=`、`shafts=` | 反射光追、阴影、时间抗锯齿、镜头效果、光柱的开关;未指定时按设备能力决定 |
+| `crowd=`、`woods=` | 观众与树林的开关 |
+| `rain=0..1` | 硬性指定降雨量 |
+| `shift=start@N`、`shift=stop@N`、`shift=none` | 指定比赛中途的变天 / 放晴,或关掉变天 |
+| `sc=0/1` | 关闭 / 开启安全车 |
+| `rewind=1` | 测试模式下也开启倒带 |
+| `touch=1` | 强制显示触控控件 |
+| `car`、`paint`、`number`、`design` | 指定车型、涂装、号码与设计,覆盖车库里的选择 |
 
 ## 开发
 
@@ -51,48 +69,50 @@ npm run dev
 
 | 命令 | 作用 |
 |---|---|
-| `npm run dev` | 开发服务器 |
-| `npm run typecheck` | 类型检查 |
-| `npm run build` | 生产构建 |
-| `npm run test` | 单元测试 |
-| `npm run test:visual` | 无头截图冒烟测试 |
-| `npm run shoot` | 生成截图到 `tests/visual/__output__/` |
-| `npm run perf` | 量每帧渲染成本(见下) |
+| `npm run dev` | 本地开发服务器 |
+| `npm run build` | 生产构建到 `dist/` |
+| `npm run preview` | 预览构建产物 |
+| `npm run typecheck` | `tsc --noEmit` 类型检查 |
+| `npm run test` | 单元测试(vitest) |
+| `npm run test:visual` | 无头截图冒烟测试(Playwright) |
+| `npm run shoot` | 无头截图到 `tests/visual/__output__/`,支持 `--seed`、`--camera`、`--frames`、`--throttle`、`--steer`、`--brake`、`--out`、`--no-build`,见 `scripts/shoot.ts` |
+| `npm run perf` | 量每帧渲染成本(`scripts/perf.ts`) |
+| `npm run curate-tracks` | 精选赛道相关的脚本(`scripts/curate-tracks.ts`) |
+| `npm run loadtime` | 首屏加载耗时(`scripts/loadtime.ts`) |
+| `npm run zoom`、`spin-probe`、`drift-probe`、`crowd-probe` | 调试用探针脚本,见 `scripts/` |
 
-`shoot` 可以带参数:
+截图与单元测试都依赖确定性步进:同一 seed、同一输入逐帧结果一致。
+无头环境用 SwiftShader 软件渲染,截图只做粗粒度回归,不做像素比对。
 
-```bash
-npm run shoot -- --seed=7 --frames=240 --steer=0.8 --out=turn.png
-npm run shoot -- --camera=side --throttle=0     # 静止侧视,看载具本身
-npm run shoot -- --no-build                     # 复用现有 dist,连拍时省掉重复构建
+## 目录
+
+```
+src/
+  core/    循环、时间、输入、PRNG、鼠标视角、画质调节
+  game/    玩法:车辆、轮胎、赛道、比赛流程、HUD、调参 tuning.ts
+  gfx/     程序化几何、材质、天空、后处理
+  audio/   Web Audio 合成器与解说
+  start/   启动界面(地球仪、场地、车库)
+  main.ts  入口与网址参数
+tests/     unit(vitest)与 visual(Playwright 截图)
+scripts/   截图、性能、探针等命令行脚本
+tools/     素材生成工具,按类别分目录(blender、earth、figures、plants、sound)
+public/    运行时加载的素材,来源登记在各目录的 SOURCES.md
+docs/      路线图 PLAN.md、交接记录 HANDOFF.md
 ```
 
-机位:`chase`(玩家视角,默认)/ `side` / `front` / `top` / `map`(俯瞰整条赛道)。
-`--throttle` / `--steer` / `--brake` 是步进期间一直保持的操作输入。
-`--extra=post=none` 把查询串透传给页面,用来对比单级后处理的效果。
+## 素材规则
 
-### 量每帧成本
+仓库以文本为主,素材遵守 [CLAUDE.md](CLAUDE.md) 的约定:
 
-`shoot` 和冒烟测试的墙钟时间**量不出**每帧渲染成本 —— `advance(n)` 走 n 个物理步之后
-只渲染一帧,那两个数字里绝大部分是构建、启动和场景生成。`npm run perf` 改成逐帧
-`advance(1)`,再用一次截图强制结算 GL 队列:
-
-```bash
-npm run perf                                    # 默认配置
-npm run perf -- --no-build --extra=post=none    # 和关掉后处理对比
-```
-
-SwiftShader 是软件渲染,绝对值和真机没有可比性,有意义的是**同机器上改动前后的比值**。
-
-## 设计约束
-
-CI runner 没有 GPU,所以游戏支持**确定性手动步进**:`?test=1&seed=N` 会关掉实时主循环,
-改由测试代码逐帧推进,再用 SwiftShader 软件渲染截图。这让自动化流程能真正"看到"画面,
-而不只是确认编译通过。细节见 [CLAUDE.md](CLAUDE.md)。
-
-Playwright 固定在 `~1.63.0`(Chromium 构建号 1243):每个 Playwright 版本绑定一个 Chromium 构建号,
-浮到最新会让本地与 CI 拿到不同的渲染器版本,截图基线就没法比。升级请连同
-截图一起复核。
+- 几何体、程序化贴图、音效合成都由代码生成,不引入素材文件。
+- 允许的例外,每个文件都要在同目录的 `SOURCES.md` 登记来源:
+  - CC0 的实拍贴图、HDRI、录音;
+  - 自己用 Blender 建的模型,生成脚本放在 `tools/blender/`;
+  - 一款开源字体(Saira Semi Condensed,SIL OFL 1.1),许可全文随附。
+- 物理引擎 Rapier 以 npm 依赖形式安装,wasm 内联在 JS 里,构建产物输出到 `dist/`。
+- 车身不使用现成车模,由 `src/gfx/carBody.ts` 生成。
+- 加载失败的素材都要能退回程序化版本。
 
 ## License
 
