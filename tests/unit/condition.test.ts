@@ -122,10 +122,10 @@ describe('CarCondition', () => {
       return c;
     };
     const full = hit(1, 0).zones.front;
-    expect(hit(1, 0).zones).toEqual({ front: full, rear: 0, left: 0, right: 0 });
-    expect(hit(-1, 0).zones).toEqual({ front: 0, rear: full, left: 0, right: 0 });
-    expect(hit(0, 1).zones).toEqual({ front: 0, rear: 0, left: full, right: 0 });
-    expect(hit(0, -1).zones).toEqual({ front: 0, rear: 0, left: 0, right: full });
+    expect(hit(1, 0).zones).toEqual({ front: full, rear: 0, left: 0, right: 0, roof: 0 });
+    expect(hit(-1, 0).zones).toEqual({ front: 0, rear: full, left: 0, right: 0, roof: 0 });
+    expect(hit(0, 1).zones).toEqual({ front: 0, rear: 0, left: full, right: 0, roof: 0 });
+    expect(hit(0, -1).zones).toEqual({ front: 0, rear: 0, left: 0, right: full, roof: 0 });
     const diagonal = hit(Math.SQRT1_2, -Math.SQRT1_2).zones;
     expect(diagonal.front).toBeCloseTo(full / 2, 9);
     expect(diagonal.right).toBeCloseTo(full / 2, 9);

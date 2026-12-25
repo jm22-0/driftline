@@ -331,6 +331,7 @@ export class Cockpit {
   private readonly wheel = new Group();
   private readonly arms: Arm[] = [];
   private readonly mirrors: Mirror[] = [];
+  private readonly mirrorRain = { value: new Vector2() };
   private readonly materials: MeshPhysicalMaterial[] = [];
   private readonly surroundings = new Quaternion();
   private readonly turned = new Quaternion();
@@ -468,11 +469,57 @@ export class Cockpit {
     const target = new WebGLRenderTarget(pixels, Math.round((pixels * h) / w), { type: HalfFloatType, samples: 4 });
     const material = new MeshBasicMaterial({ map: target.texture, side: DoubleSide });
     material.color.setScalar(COCKPIT.mirrorTint);
+    if (outward !== 0) this.rainOnMirror(material, w, h);
     const mesh = new Mesh(geometry, material);
     mesh.applyMatrix4(at);
     this.group.add(mesh);
     const camera = new PerspectiveCamera(fov, w / h, 0.2, 700);
     return { mesh, target, camera, eye, turn: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), outward) };
+  }
+
+  /** 外后视镜的镜片上挂水珠:每颗把倒影掰弯一点,边上一圈暗。车内镜淋不到。 */
+  private rainOnMirror(material: MeshBasicMaterial, w: number, h: number): void {
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms['mirrorRain'] = this.mirrorRain;
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          /* glsl */ `#include <common>
+          // (雨多大, 秒)
+          uniform vec2 mirrorRain;
+          float dropHash(vec2 p) {
+            vec3 q = fract(vec3(p.xyx) * 0.1031);
+            q += dot(q, q.yzx + 33.33);
+            return fract((q.x + q.y) * q.z);
+          }
+          // xy 是往哪边掰,z 是盖住没有。
+          vec3 mirrorDrops(vec2 p, float size, float keep, float seed) {
+            vec2 q = p / size;
+            vec2 cell = floor(q);
+            float slot = dropHash(cell + seed);
+            if (slot > keep * min(1.0, mirrorRain.x * 1.6)) return vec3(0.0);
+            float beat = floor(mirrorRain.y * 0.16 + slot * 9.0);
+            vec2 mid = vec2(dropHash(cell + beat + seed), dropHash(cell - beat + seed + 5.0));
+            vec2 d = (fract(q) - (0.4 + 0.2 * mid)) / (0.18 + 0.2 * mid.x);
+            float l = length(d);
+            return vec3(d, 1.0 - smoothstep(0.85, 1.0, l));
+          }`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          /* glsl */ `vec2 onGlass = (vMapUv - 0.5) * vec2(${(2 * w).toFixed(4)}, ${(2 * h).toFixed(4)});
+          vec3 big = mirrorDrops(onGlass + vec2(0.0, mirrorRain.y * 0.0012), 0.0105, 0.4, 3.0);
+          vec3 bead = big.z > 0.02 ? big : mirrorDrops(onGlass, 0.0052, 0.42, 37.0);
+          vec2 bent = vMapUv - bead.xy * bead.z * vec2(0.16, 0.24);
+          diffuseColor *= texture2D(map, clamp(bent, 0.01, 0.99));
+          diffuseColor.rgb *= 1.0 - bead.z * 0.55 * smoothstep(0.45, 1.0, dot(bead.xy, bead.xy));`,
+        );
+    };
+    material.customProgramCacheKey = () => `mirror-rain-${w.toFixed(4)}-${h.toFixed(4)}`;
+  }
+
+  wetMirrors(strength: number, seconds: number): void {
+    this.mirrorRain.value.set(strength, seconds % 1000);
   }
 
   /** 外后视镜撞松了镜片就对不准、撞掉了就没有:都不画。 */

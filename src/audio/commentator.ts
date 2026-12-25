@@ -50,6 +50,8 @@ export interface Caption {
 /** 听见这几件事,搭档会先叫一声。 */
 const SHOUT: Partial<Record<LineGroup, 'shouts' | 'cheers'>> = {
   crash: 'shouts',
+  roll: 'shouts',
+  rivalRoll: 'shouts',
   wide: 'shouts',
   place1: 'cheers',
   charge: 'cheers',
@@ -94,6 +96,7 @@ export function callFor(moment: Moment, lineup: readonly number[] = FIRST_LINEUP
     case 'restart':
     case 'charge':
     case 'stretch':
+    case 'roll':
       return { group: moment.kind, urgency: 3 };
     case 'wide':
     case 'slide':
@@ -102,6 +105,9 @@ export function callFor(moment: Moment, lineup: readonly number[] = FIRST_LINEUP
     case 'pitIn':
     case 'pitOut':
     case 'rewind':
+    case 'rivalRoll':
+    case 'rainStart':
+    case 'rainStop':
       return { group: moment.kind, urgency: 2 };
     case 'flat':
     case 'stuck':

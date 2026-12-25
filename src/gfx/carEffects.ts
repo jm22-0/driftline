@@ -51,16 +51,22 @@ export class CarEffects {
     private readonly styles: readonly CarStyle[],
     /** 扬起来的土的颜色(线性)。 */
     private readonly dust: readonly [number, number, number],
-    private readonly damp: number,
+    private damp: number,
     sun: Vector3,
     /** 下着雨,水雾翻几倍。 */
-    private readonly spray = 1,
+    private spray = 1,
   ) {
     this.smoke.lightFrom(sun);
     this.marks = new SkidMarks(styles.length * 4, CAR_EFFECTS.marks);
     this.memory = styles.map(() => ({ gear: 0, throttle: 0, flame: 0, rest: 0, impact: 0, budget: new Float32Array(4) }));
     this.group.name = 'car-effects';
     this.group.add(this.marks.mesh, this.smoke.points, this.flames.points, this.sparks.points);
+  }
+
+  /** 半路变天:路有多湿、水雾翻几倍。 */
+  setWet(damp: number, spray: number): void {
+    this.damp = damp;
+    this.spray = spray;
   }
 
   /** 第 0 辆是玩家,`cars`、`inputs` 和构造时的 `styles` 同序。 */

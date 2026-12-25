@@ -35,7 +35,7 @@ export interface SoundScene {
   /** 正在演赛前扫格或领奖台。 */
   readonly showing: string | null;
   /** 雨有多大(0 不下)、画面上的钟(秒)。 */
-  readonly rainfall: number;
+  readonly raining: number;
   readonly seconds: number;
 }
 
@@ -191,7 +191,7 @@ export class AudioDirector {
       );
       this.moments.update(scene, vehicle, scene.rivals, FIXED_DT);
       this.dashboard(vehicle, input, scene, player?.laps ?? 0);
-      this.rain.update(scene.rainfall, scene.seconds, scene.cameraPreset === 'cockpit', this.bus.context);
+      this.rain.update(scene.raining, scene.seconds, scene.cameraPreset === 'cockpit', this.bus.context);
       const { phase } = scene.session ?? { phase: '' };
       // 第一次倒计时接着飞进来时的招呼说,重开才换话。
       if (phase === 'countdown' && this.phase !== 'countdown' && this.phase !== 'formation' && this.phase !== '') {

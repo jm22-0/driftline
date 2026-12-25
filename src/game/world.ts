@@ -1,4 +1,5 @@
 import {
+  FogExp2,
   InstancedMesh,
   Color,
   Matrix4,
@@ -45,7 +46,7 @@ import {
   pitBoxCentre,
   planService,
 } from './pitLane';
-import { type Weather, createWeather } from './weather';
+import { type Weather, type WeatherShift, createWeather, dampAt, dampened, rainShare } from './weather';
 import { RacingPilot } from './racingPilot';
 import { TrackRecovery } from './trackRecovery';
 import { RaceSession } from './raceSession';
@@ -79,7 +80,7 @@ import { LapTrace } from './lapTrace';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, WEATHER_SHIFT, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -199,7 +200,8 @@ export class World {
   readonly session: RaceSession | null;
 
   /** 这一局的赛道状态(气温/路温/湿度)。由 seed 决定,一局之内不变。 */
-  readonly weather: Weather;
+  readonly weather: { airTempC: number; trackTempC: number; damp: number };
+  private readonly trackMesh: Group | null;
 
   /** 维修道。`flat` 那块没有赛道的平地上是 null。 */
   readonly pitLane: PitLane | null;
@@ -293,6 +295,10 @@ export class World {
   private readonly rain: Rain | null = null;
   /** 雨有多大,0 = 不下。 */
   readonly rainfall: number;
+  private readonly shift: WeatherShift | null;
+  private readonly baseWeather: Weather;
+  /** 上一次照着重画路面的湿度。 */
+  private shownDamp = -1;
   private readonly blimp: Blimp | null;
 
   /** 倒带。null:这一局不录(测试默认如此,磁带要几十兆内存)。 */
@@ -326,9 +332,11 @@ export class World {
     this.style = ALL_STYLES[this.car.car];
     const palette = repaint(stage.palette, (PAINTS[this.car.paint] as Paint).hsl);
     const trackMesh = stage.trackMesh;
+    this.trackMesh = trackMesh;
     this.atmosphere = stage.atmosphere;
     this.night = stage.night;
     this.rainfall = stage.rain;
+    this.shift = stage.shift;
     this.track = stage.track;
     this.field = stage.field;
     this.course = stage.course;
@@ -420,12 +428,11 @@ export class World {
      * 就会生成出**另一条赛道** —— 精选赛道的目标时间、玩家存的最佳圈全部
      * 作废。所以取数排在这里,车辆和路面材质回过头来补。
      */
-    this.weather = createWeather(rng.fork(), this.atmosphere.sunElevation);
-    this.vehicle.setWeather(this.weather);
-    for (const rival of this.rivals) {
-      rival.setWeather(this.weather);
-    }
+    this.baseWeather = createWeather(rng.fork(), this.atmosphere.sunElevation);
+    this.weather = { ...this.baseWeather };
     this.cars.push(this.vehicle, ...this.rivals);
+    this.changeWeather();
+    for (const car of this.cars) car.setWeather(this.weather);
     this.crafts.push(this.craft, ...this.rivalCrafts);
     for (const craft of this.crafts) {
       craft.setNight(this.night || this.rainfall > 0);
@@ -463,6 +470,7 @@ export class World {
     if (trackMesh !== null) {
       applyTrackDamp(trackMesh, this.weather.damp);
       this.rays?.setWet(this.rainfall > 0 ? RAIN.filmWet : this.weather.damp);
+      if (this.shift !== null) this.showDamp(this.shift);
     }
 
     this.prevPosition.copy(this.vehicle.position);
@@ -482,12 +490,53 @@ export class World {
     return this.sceneTime;
   }
 
+  /** 现在雨有多大,0 不下。 */
+  get raining(): number {
+    return this.shift === null ? this.rainfall : this.rainfall * rainShare(this.shift, this.raceSeconds);
+  }
+
+  /** 发车之后多少秒。冲线之后钟停了,雨也就保持那样。 */
+  private get raceSeconds(): number {
+    return this.session?.elapsed ?? 0;
+  }
+
+  private changeWeather(): void {
+    if (this.shift !== null) dampened(this.baseWeather, dampAt(this.shift, this.raceSeconds), this.weather);
+  }
+
+  /** 路面、水膜、水雾、雾气照着现在的湿度换。 */
+  private showDamp(shift: WeatherShift): void {
+    const { damp } = this.weather;
+    this.shownDamp = damp;
+    if (this.trackMesh !== null) applyTrackDamp(this.trackMesh, Math.max(damp, 1e-4));
+    const share = damp / shift.peak;
+    this.rays?.setWet(RAIN.filmWet * share);
+    this.effects?.setWet(damp, 1 + (RAIN.spray - 1) * share);
+    const { fog } = this.scene;
+    if (fog instanceof FogExp2 && !this.night) fog.density = RAIN.fogDensity * (WEATHER_SHIFT.clearer + (1 - WEATHER_SHIFT.clearer) * share);
+  }
+
   private presentRain(seconds: number): void {
     if (this.rain === null) return;
+    this.cockpit?.wetMirrors(this.raining, seconds);
     const moving = this.preset === 'chase' || this.preset === COCKPIT_PRESET;
-    this.rain.update(seconds, this.camera, moving ? this.vehicle.velocity : STILL);
-    this.rain.group.visible = this.preset !== MAP_PRESET;
-    for (const craft of this.crafts) craft.windscreen?.update(seconds, this.airflow);
+    const { shift } = this;
+    if (shift === null) {
+      this.rain.update(seconds, this.camera, moving ? this.vehicle.velocity : STILL);
+      this.rain.group.visible = this.preset !== MAP_PRESET;
+      for (const craft of this.crafts) craft.windscreen?.update(seconds, this.airflow);
+      return;
+    }
+    const now = this.raceSeconds;
+    // 倒带时湿度也得跟着回去。
+    this.changeWeather();
+    const share = rainShare(shift, now);
+    this.rain.update(seconds, this.camera, moving ? this.vehicle.velocity : STILL, share, (this.rainfall * this.weather.damp) / shift.peak);
+    this.rain.group.visible = this.preset !== MAP_PRESET && share > 0;
+    // 按这一趟开头的雨决定动不动,雨刮才不会停在半道上。
+    const wiping = rainShare(shift, now - (seconds % WIPERS.period)) > WEATHER_SHIFT.wiperFrom;
+    for (const craft of this.crafts) craft.windscreen?.update(seconds, this.airflow, share, wiping);
+    if (Math.abs(this.weather.damp - this.shownDamp) > 0.004) this.showDamp(shift);
   }
 
   /** 记下所有对手车上一帧的位姿,给渲染插值用。 */
@@ -864,6 +913,10 @@ export class World {
     // 赛制在名次算完之后推进:完赛判定读的是 Standings.laps(每辆车都有,
     // 而 Race 只伺候玩家),见 raceSession.ts 的类注释。
     this.session?.update(dt, this.standings);
+    if (this.shift !== null) {
+      this.changeWeather();
+      for (const car of this.cars) car.setWeather(this.weather);
+    }
     this.runSafetyCar(dt);
     if (this.control !== null && this.standings !== null && this.session !== null) {
       this.control.update(dt, this.cars, this.standings, this.session, this.vehicle.inPit);

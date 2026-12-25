@@ -5,7 +5,7 @@ import { LensPass } from './gfx/lens';
 import { LightShafts } from './gfx/lightShafts';
 import { loadPhotoPlants } from './gfx/photoPlants';
 import { loadPhotoSurfaces } from './gfx/photoTextures';
-import { forecastRain } from './game/weather';
+import { type WeatherShift, forecastDamp, planShift, rainOf } from './game/weather';
 import { loadSkyPhoto, PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U } from './gfx/skyPhoto';
 import {
   ACESFilmicToneMapping,
@@ -42,7 +42,7 @@ import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REWIND, SKY } from './game/tuning';
+import { AUDIO, CAR, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REWIND, SKY, WEATHER_SHIFT } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -145,6 +145,8 @@ const shaftsParam = params.get('shafts');
 const temporalParam = params.get('taa');
 // 雨由种子定;`?rain=0..1` 硬改,截图用。
 const rainParam = params.get('rain');
+// 半路变天:平时每场抽一次;`?shift=start@20`、`stop@20`、`none` 硬改。截图模式不抽。
+const shiftParam = params.get('shift');
 /** 开哪台车:网址里写的 > 车库里存的。测试模式固定用默认那台。 */
 const carParam: CarChoice | null = params.has('car') || params.has('paint') || params.has('number') || params.has('design')
   ? parseCar(Object.fromEntries(params))
@@ -277,12 +279,21 @@ function loadAssets(): Promise<[Texture | null, void, void, void, void]> {
   return assets;
 }
 
+function pickShift(natural: number): WeatherShift | null {
+  if (shiftParam === null) return testMode ? null : planShift(natural, new Rng(Date.now()));
+  const [kind, at] = shiftParam.split('@');
+  if (kind !== 'start' && kind !== 'stop') return null;
+  return { kind, at: Number(at) || 0, peak: rainOf(natural) > 0 ? natural : WEATHER_SHIFT.peak[1] };
+}
+
 /** 赛道、地形、天空:不需要物理引擎的那一半。 */
 async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean): Promise<{ stage: Stage; post: Postprocess }> {
-  const rain = rainParam === null ? forecastRain(seed) : clamp(Number(rainParam) || 0, 0, 1);
+  const natural = forecastDamp(seed);
+  const shift = rainParam !== null ? null : pickShift(natural);
+  const rain = rainParam === null ? rainOf(shift?.peak ?? natural) : clamp(Number(rainParam) || 0, 0, 1);
   const [skyPhoto] = await loadAssets();
   const clouds = rain > 0 && !night ? await loadSkyPhoto(import.meta.env.BASE_URL, 'overcast_soil_puresky') : null;
-  const stage = new Stage(rng, courseKind, night, rain);
+  const stage = new Stage(rng, courseKind, night, rain, shift);
   stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer));
   if (woodsParam === '1' || (woodsParam !== '0' && wantsRichShadows(renderer))) {
     thickenGrass(stage.scene);
@@ -754,6 +765,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         projectTags();
         hudFrame.pit = world.pitStatus;
         hudFrame.arc = car.arc;
+        readout.setTrackState(world.weather, world.raining > 0.05);
         readout.update(hudFrame);
       }
       /*
@@ -851,8 +863,6 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
   const focusPoint = new Vector3();
   const cameraForward = new Vector3();
 
-  // 路面状态一局之内不变,开局写一次就行(见 `Hud.setTrackState()`)。
-  readout?.setTrackState(world.weather);
 
   // 倒影和后视镜都是画面里的贴图,要赶在整帧之前画好。
   const draw = (camera: PerspectiveCamera = world.camera): void => {

@@ -1,3 +1,4 @@
+import type { WeatherShift } from './weather';
 import { FogExp2, type Group, Scene } from 'three';
 import type { Rng } from '../core/rng';
 import { Atmosphere } from '../gfx/atmosphere';
@@ -57,7 +58,11 @@ export class Stage {
   /** 雨有多大,0 = 不下(见 `forecastRain()`)。**同样不影响随机数。** */
   readonly rain: number;
 
-  constructor(rng: Rng, kind: CourseKind = 'race', night = false, rain = 0) {
+  /** 半路变天;`rain` 是下得最大的时候。 */
+  readonly shift: WeatherShift | null;
+
+  constructor(rng: Rng, kind: CourseKind = 'race', night = false, rain = 0, shift: WeatherShift | null = null) {
+    this.shift = kind === 'race' ? shift : null;
     this.rain = kind === 'race' ? rain : 0;
     this.kind = kind;
     this.night = night && kind === 'race';
@@ -125,6 +130,6 @@ export class Stage {
     useNight(this.flood);
     clearCarGround();
     this.atmosphere.applyHaze();
-    setRain(this.rain, 0);
+    setRain(this.shift?.kind === 'start' ? 0 : this.rain, 0);
   }
 }

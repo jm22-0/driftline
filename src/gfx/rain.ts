@@ -137,6 +137,10 @@ export class Rain {
   private readonly spots: InstancedBufferAttribute;
   private readonly shifts = [new Vector3(), new Vector3()];
   private readonly fall = new Vector3();
+  private readonly alpha = { value: RAIN.alpha as number };
+  private readonly lines: InstancedBufferGeometry;
+  private readonly total: number;
+  private share = 1;
   private last = 0;
   private count = 0;
 
@@ -150,13 +154,15 @@ export class Rain {
       seeds.set([hash(i, 1), hash(i, 2), hash(i, 3), i % 3 === 0 ? -w : w], i * 4);
     }
     const lines = quads(n);
+    this.lines = lines;
+    this.total = n;
     lines.setAttribute('seed', new InstancedBufferAttribute(seeds, 4));
     const shared = { ...nightPuff.uniforms, tint: { value: tint.clone().multiplyScalar(RAIN.brightness) } };
     const look = { transparent: true, depthWrite: false, side: DoubleSide } as const;
     this.streaks = new ShaderMaterial({
       ...STREAKS,
       ...look,
-      uniforms: { ...shared, shift: { value: this.shifts }, fall: { value: this.fall }, thin: { value: 0.001 }, alpha: { value: RAIN.alpha } },
+      uniforms: { ...shared, shift: { value: this.shifts }, fall: { value: this.fall }, thin: { value: 0.001 }, alpha: this.alpha },
     });
     const drops = quads(RAIN.splashes);
     this.spots = new InstancedBufferAttribute(new Float32Array(RAIN.splashes * 4).fill(-1e3), 4).setUsage(DynamicDrawUsage);
@@ -171,10 +177,14 @@ export class Rain {
 
   /**
    * 每帧一次,镜头摆好之后。`speed` 是镜头跟着谁走的速度,固定机位给零。
-   * `seconds` 倒着走也行:倒带时雨往天上飞。
+   * `share` 是现在的雨有最大时的几分之几,`wetness` 是东西有多湿。`seconds` 倒着走也行:倒带时雨往天上飞。
    */
-  update(seconds: number, camera: PerspectiveCamera, speed: Vector3): void {
-    setRain(this.strength, seconds);
+  update(seconds: number, camera: PerspectiveCamera, speed: Vector3, share = 1, wetness = this.strength): void {
+    setRain(this.strength * share, seconds, wetness);
+    this.share = share;
+    // 小的时候又疏又淡:光淡不疏像隔了层雾,光疏不淡会一根根地冒出来。
+    this.lines.instanceCount = Math.ceil(this.total * Math.min(1, share * 1.25));
+    this.alpha.value = RAIN.alpha * Math.min(1, share * 1.6);
     this.fall.set(RAIN.wind[0] - speed.x, -RAIN.speed - speed.y, RAIN.wind[1] - speed.z);
     const eye = camera.position;
     BOXES.forEach((box, i) => {
@@ -215,7 +225,8 @@ export class Rain {
       to[o] = x;
       to[o + 1] = ground.height;
       to[o + 2] = z;
-      to[o + 3] = seconds - Math.min(Math.abs(step), RAIN.splashLife) * (1 - k / fresh);
+      // 雨小就少溅几朵。
+      to[o + 3] = hash(n, 13) > this.share ? -1e3 : seconds - Math.min(Math.abs(step), RAIN.splashLife) * (1 - k / fresh);
     }
     this.spots.needsUpdate = true;
   }

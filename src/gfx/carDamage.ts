@@ -149,6 +149,21 @@ export function damageField(
       paint = Math.max(paint, clamp(b * env * (0.45 + 0.4 * bowl + 0.8 * crease), 0, 1));
     }
   }
+  const c = zones.roof ?? 0;
+  if (c > 0) {
+    // 腰线以上越高塌得越多;尾翼不算,它是整片断掉。立柱跟着往里折,车顶往没着地的那边歪。
+    const high = smooth(0.4, 0.72, y) * (1 - smooth(1.45, 1.62, along));
+    if (high > 0) {
+      const at = spots.roof ?? 0;
+      const lean = at * clamp(x / 0.5, -1, 1);
+      const facet = crumple(x * 2.3 + 7, z * 1.9);
+      const fold = swell(z + 0.15 + 0.3 * x, 0.2);
+      dy -= c * high * DAMAGE_LOOK.roofCrush * clamp(0.42 + 0.4 * lean + 0.3 * facet + 0.25 * fold, 0.05, 1.15);
+      dx -= c * high * DAMAGE_LOOK.roofLean * (at + 0.25 * (crumple(z * 2.7, y * 3 + 4) - 0.5));
+      dz -= c * high * 0.05 * (0.5 + facet);
+      paint = Math.max(paint, clamp(c * high * (0.75 + 0.5 * lean + 0.5 * facet), 0, 1));
+    }
+  }
   out[0] = dx;
   out[1] = dy;
   out[2] = dz;
@@ -342,12 +357,17 @@ function sideReach(x: number, y: number, z: number): boolean {
   return Math.abs(x) > 0.41 && y < 0.65 && Math.abs(z) < 1.37;
 }
 
+function roofReach(y: number, z: number): boolean {
+  return y > 0.39 && Math.abs(z) < 1.63;
+}
+
 /** 写 `centre`(位移与漆损)和三列 I + ∂d/∂p。返回这一点是否受影响。 */
 function sample(at: Vector3, zones: DamageZones, spots: DamageZones): boolean {
   // 大部分顶点哪个区都够不着,省下四次位移场(重算耗时的大头)。
   const end = at.z > 0 ? zones.front : zones.rear;
   const side = at.x > 0 ? zones.left : zones.right;
-  if (!(end > 0 && endReach(at.z)) && !(side > 0 && sideReach(at.x, at.y, at.z))) {
+  const roof = zones.roof ?? 0;
+  if (!(end > 0 && endReach(at.z)) && !(side > 0 && sideReach(at.x, at.y, at.z)) && !(roof > 0 && roofReach(at.y, at.z))) {
     centre.fill(0);
     return false;
   }
@@ -404,8 +424,9 @@ export class CarDamageRig {
   /** [车尾, 车头] / [右, 左] 这一次有没有变。 */
   private readonly dirtyEnd = [false, false];
   private readonly dirtySide = [false, false];
-  private readonly applied: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
-  private readonly spots: DamageZones = { front: 0, rear: 0, left: 0, right: 0 };
+  private dirtyRoof = false;
+  private readonly applied = { front: 0, rear: 0, left: 0, right: 0, roof: 0 };
+  private readonly spots = { front: 0, rear: 0, left: 0, right: 0, roof: 0 };
 
   /** `model` 相同的车共用切好的网格,所以零件清单也必须完全相同。 */
   constructor(model: object, targets: readonly DamageTarget[]) {
@@ -448,7 +469,8 @@ export class CarDamageRig {
       !changed(zones.front, a.front) &&
       !changed(zones.rear, a.rear) &&
       !changed(zones.left, a.left) &&
-      !changed(zones.right, a.right)
+      !changed(zones.right, a.right) &&
+      !changed(zones.roof ?? 0, a.roof)
     ) {
       return false;
     }
@@ -457,6 +479,9 @@ export class CarDamageRig {
     this.dirtyEnd[1] = zones.front !== a.front || spots.front !== s.front;
     this.dirtySide[0] = zones.right !== a.right || spots.right !== s.right;
     this.dirtySide[1] = zones.left !== a.left || spots.left !== s.left;
+    this.dirtyRoof = (zones.roof ?? 0) !== a.roof || (spots.roof ?? 0) !== s.roof;
+    a.roof = zones.roof ?? 0;
+    s.roof = spots.roof ?? 0;
     a.front = zones.front;
     a.rear = zones.rear;
     a.left = zones.left;
@@ -484,7 +509,8 @@ export class CarDamageRig {
       p.fromArray(part.rest, o);
       const stale =
         (this.dirtyEnd[p.z > 0 ? 1 : 0] === true && endReach(p.z)) ||
-        (this.dirtySide[p.x > 0 ? 1 : 0] === true && sideReach(p.x, p.y, p.z));
+        (this.dirtySide[p.x > 0 ? 1 : 0] === true && sideReach(p.x, p.y, p.z)) ||
+        (this.dirtyRoof && roofReach(p.y, p.z));
       if (!stale) {
         continue;
       }

@@ -175,3 +175,20 @@ describe('撞歪的车轮', () => {
     expect(flank.slice(0, 3)).toEqual([0, 0, 0]);
   });
 });
+
+describe('车顶', () => {
+  it('塌的是座舱,车头车尾和车门不动;着地的那一边塌得多', () => {
+    const out = new Float64Array(4);
+    const crushed: DamageZones = { front: 0, rear: 0, left: 0, right: 0, roof: 1 };
+    const spots: DamageZones = { front: 0, rear: 0, left: 0, right: 0, roof: 1 };
+    damageField(0.4, 0.72, -0.2, crushed, out, spots);
+    const near = out[1] as number;
+    expect(near).toBeLessThan(-0.05);
+    damageField(-0.4, 0.72, -0.2, crushed, out, spots);
+    expect(out[1]).toBeGreaterThan(near);
+    for (const [x, y, z] of [[0.8, 0.1, 0], [0.3, 0.2, 1.8], [0.4, 0.75, -1.9]] as const) {
+      damageField(x, y, z, crushed, out, spots);
+      expect(Array.from(out).every((v) => v === 0 || Object.is(v, -0))).toBe(true);
+    }
+  });
+});

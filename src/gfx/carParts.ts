@@ -186,7 +186,9 @@ export function carveParts(group: Group, model: object, bumper: Mesh | null): Ca
 export function strain(name: PartName, zones: DamageZones, spots: DamageZones): number {
   const spec = PART_BREAK[name];
   // 撞在左前角,右边那片翼片不该跟着掉。
-  return (zones[spec.zone] * (1 + 0.6 * spots[spec.zone] * spec.corner)) / spec.at;
+  const load = (zones[spec.zone] * (1 + 0.6 * spots[spec.zone] * spec.corner)) / spec.at;
+  // 尾翼比车顶还高,底朝天的时候它先着地。
+  return name === 'wing' ? Math.max(load, (zones.roof ?? 0) / DAMAGE_LOOK.roofWing) : load;
 }
 
 /** 快掉的零件歪着挂在剩下的那个固定点上。 */
