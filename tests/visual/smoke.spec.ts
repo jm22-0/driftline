@@ -128,6 +128,13 @@ async function stopLoopAfter(page: Page, extraFrames: number): Promise<void> {
         // 主循环是先约下一帧、再画这一帧的,所以这时最后一帧还没画(软件渲染要好几秒)。
         // 等这一帧画完再说「停了」,不然后面的断言一上来就把时限耗在等它上。
         window.setTimeout(() => {
+          // 画的命令发完了不等于画完了:软件渲染在后台还欠着好几秒,后面第一个碰显卡的就替它等。
+          // 读一个像素,把欠的在这里等完。
+          const canvas = document.querySelector<HTMLCanvasElement>('#app > canvas');
+          const gl = canvas?.getContext('webgl2') ?? null;
+          const before = performance.now();
+          gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+          console.log(`进场 等显卡画完 ${gl === null ? '没有画布' : `${((performance.now() - before) / 1000).toFixed(1)}s`}`);
           data['stopped'] = '1';
         }, 0);
         return 0;
