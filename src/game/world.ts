@@ -577,7 +577,7 @@ export class World {
     this.formation?.begin();
     this.recorder.clear();
     this.trace.clear();
-    this.ghost?.restartLap();
+    this.ghost?.restartLap(formation);
     if (this.track === null || this.track.samples[0] === undefined) {
       // 平地场景:没有赛道也就没有发车格,原点起步。
       this.vehicle.reset();
@@ -608,6 +608,8 @@ export class World {
     // 一局重开才换新车:出界回收调的是 vehicle.reset(),那个不清车况
     // ——把车扶回赛道是回收,不是修车(见 condition.ts 的类注释)。
     this.vehicle.condition.reset();
+    // 暖胎圈演完的车是暖胎发车;没有暖胎圈就微凉起步(见 `tyreHeat.ts`)。
+    this.vehicle.tyres.startRace(formation);
     /*
      * 起步油量按**赛程 + 余量**算,不是灌满一箱(见 `fuel.ts`)。所以改
      * `RACE_FORMAT.lapCount` 或者换一条更长的赛道,加油量会自己跟着变。
@@ -621,6 +623,7 @@ export class World {
     this.pit.reset();
     for (const rival of this.rivals) {
       rival.condition.reset();
+      rival.tyres.startRace(formation);
       rival.fuel.reset(startFuel);
     }
     for (const recovery of this.rivalRecoveries) {
@@ -1454,6 +1457,7 @@ export class World {
       }
       if (service.changeTires) {
         this.vehicle.condition.tireWear = 0;
+        this.vehicle.tyres.fitFresh();
       }
       if (service.repair) {
         this.vehicle.condition.repair();

@@ -52,6 +52,8 @@ export class Ghost {
   private readonly prevOrientation = new Quaternion();
 
   private recording: RecordedInput | null = null;
+  /** 发车时是否暖过胎,每圈重开沿用。初值同 `Vehicle` 的默认胎温(窗口内)。 */
+  private tyresWarm = true;
   private active = false;
   private trace: Float32Array | null = null;
   /** 轨迹放到第几步。 */
@@ -101,7 +103,7 @@ export class Ghost {
    * 起跑线,幽灵也重新起跑),这样两车在视觉上是「同时出发」的,而不是
    * 幽灵按自己的节奏无限循环。
    */
-  restartLap(): void {
+  restartLap(warmedTyres?: boolean): void {
     this.step = 0;
     this.rolled = 0;
     if (this.trace !== null) {
@@ -112,6 +114,10 @@ export class Ghost {
     // `Vehicle.reset()` 不清车况。不清的话幽灵撞过一次,损伤一圈圈叠下去,
     // 带着跑偏和掉动力重放同一段输入,越跑越歪。
     this.vehicle.condition.reset();
+    // 胎温每圈都从发车时的状态重来,和车况一样(不清的话胎温一圈圈叠,重放会歪)。
+    // `warmedTyres` 只在发车时给;圈中途调用沿用发车时记下的。
+    if (warmedTyres !== undefined) this.tyresWarm = warmedTyres;
+    this.vehicle.tyres.startRace(this.tyresWarm);
     // 必须和 `World.spawnAtStart()` 摆玩家的位置逐位一致,录的输入才对得上。
     const start = gridPose(this.layout, RACE_FORMAT.rivalCount);
     this.vehicle.reset(start.x, start.z, start.yaw);

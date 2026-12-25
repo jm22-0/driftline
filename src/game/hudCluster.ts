@@ -1,7 +1,7 @@
 import { clamp } from '../core/mathx';
 import type { DamageZones } from './condition';
 import { GlyphText, svg } from './hudGlyphs';
-import { GEARBOX, HUD_TUNING } from './tuning';
+import { GEARBOX, HUD_TUNING, TYRE_HEAT } from './tuning';
 
 /** 仪表组每帧要的读数。 */
 export interface ClusterReadings {
@@ -16,6 +16,9 @@ export interface ClusterReadings {
   /** 0..1。 */
   readonly fuel: number;
   readonly tireWear: number;
+  /** 前后轴胎温(°C)。缺省时四个胎都按窗口内画,旧的调用点不受影响。 */
+  readonly tyreFront?: number;
+  readonly tyreRear?: number;
   readonly brakeHeat: number;
   readonly damage: DamageZones;
   /** 车体总损伤 0..1。 */
@@ -75,6 +78,13 @@ const LAMPS: Readonly<Record<LampName, { x: number; y: number; icon: string; ton
  *
  * 每个读数都先量化成整数再比,没变就不碰 DOM。
  */
+/** 胎温偏离窗口时的色调:冷蓝、热红,窗口内不加类(白)。 */
+function tyreTint(celsius: number): string {
+  if (celsius < TYRE_HEAT.windowLoC) return 'is-cold';
+  if (celsius > TYRE_HEAT.windowHiC) return 'is-hot';
+  return '';
+}
+
 export class HudCluster {
   readonly element: SVGSVGElement;
 
@@ -105,6 +115,8 @@ export class HudCluster {
   private heatStep = -1;
   private fuelStep = -1;
   private tireStep = -1;
+  private tintFront = '';
+  private tintRear = '';
   private odoStep = -1;
   private readonly zoneSteps = ZONES.map(() => -1);
   private readonly zoneTicks = ZONES.map(() => false);
@@ -220,18 +232,22 @@ export class HudCluster {
       this.odometer.textContent = (odo / 10).toFixed(1).padStart(8, '0');
     }
 
-    this.updateTyres(r.tireWear);
+    this.updateTyres(r.tireWear, r.tyreFront ?? TYRE_HEAT.warmStartC, r.tyreRear ?? TYRE_HEAT.warmStartC);
     this.updateZones(r.damage);
     this.updateBody(r.damageTotal);
     this.updateLamps(r, pit, fuel);
   }
 
-  private updateTyres(wear: number): void {
+  private updateTyres(wear: number, front: number, rear: number): void {
     const left = Math.round((1 - clamp(wear, 0, 1)) * 100);
-    if (left === this.tireStep) {
+    const tintFront = tyreTint(front);
+    const tintRear = tyreTint(rear);
+    if (left === this.tireStep && tintFront === this.tintFront && tintRear === this.tintRear) {
       return;
     }
     this.tireStep = left;
+    this.tintFront = tintFront;
+    this.tintRear = tintRear;
     this.tyreLife.textContent = `TYRE ${left}%`;
     const height = (37 * left) / 100;
     const worn = wear >= HUD_TUNING.lamps.tyreWorn;
@@ -239,7 +255,9 @@ export class HudCluster {
       const bottom = Number(tire.getAttribute('data-bottom'));
       tire.setAttribute('height', height.toFixed(1));
       tire.setAttribute('y', (bottom - height).toFixed(1));
-      tire.setAttribute('class', worn ? 'hud-tire is-worn' : 'hud-tire');
+      // 磨坏的胎优先显示,琥珀色照旧;温度只在没磨坏时换色,免得两种含义叠在一起读不出来。
+      const tint = tire.getAttribute('data-axle') === 'front' ? tintFront : tintRear;
+      tire.setAttribute('class', worn ? 'hud-tire is-worn' : tint === '' ? 'hud-tire' : `hud-tire ${tint}`);
     }
   }
 
@@ -419,6 +437,8 @@ export class HudCluster {
         width: '13',
         height: '37',
         'data-bottom': String(top + 37),
+        // 车图上方那两个是前轮。
+        'data-axle': top < 50 ? 'front' : 'rear',
       });
       this.tires.push(tire);
       parent.append(

@@ -816,6 +816,15 @@ body {
   fill: var(--hud-amber);
 }
 
+/* 胎温偏冷偏淡蓝,过热偏红;颜色压得淡,不抢磨损的琥珀。 */
+.hud-tire.is-cold {
+  fill: #8fc4ff;
+}
+
+.hud-tire.is-hot {
+  fill: #ff5a3c;
+}
+
 .hud-tire-track {
   fill: rgb(255 255 255 / 22%);
 }

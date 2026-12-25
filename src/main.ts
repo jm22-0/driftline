@@ -42,7 +42,7 @@ import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REWIND, SKY, WEATHER_SHIFT } from './game/tuning';
+import { AUDIO, CAR, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REWIND, SKY, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -598,6 +598,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     reverse: 0,
     fuel: 1,
     tireWear: 0,
+    tyreFront: TYRE_HEAT.warmStartC,
+    tyreRear: TYRE_HEAT.warmStartC,
     brakeHeat: 0,
     damage: world.vehicle.condition.zones,
     damageTotal: 0,
@@ -789,6 +791,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         hudCar.reverse = world.drivenInput.reverse;
         hudCar.fuel = car.fuel.fraction;
         hudCar.tireWear = car.condition.tireWear;
+        hudCar.tyreFront = car.tyres.front;
+        hudCar.tyreRear = car.tyres.rear;
         hudCar.brakeHeat = car.condition.brakeHeat;
         hudCar.damageTotal = car.condition.damage;
         hudCar.steerPull = car.condition.steerPull;
