@@ -112,6 +112,8 @@ export class RacingPilot {
   private hazard: Vehicle | null = null;
   private hazardSide = 0;
   private hazardSteps = 0;
+  /** 瞄点现在离走线多远(米)。 */
+  private sway = 0;
 
   /**
    * 摆上发车格之后调一次:先守住自己那条道,跑起来再去抢线。
@@ -126,6 +128,7 @@ export class RacingPilot {
     this.passSide = 0;
     this.roomSteps = 0;
     this.hazard = null;
+    this.sway = 0;
     this.guardSide = 0;
     this.lapseRest = 0;
     this.lateSteps = 0;
@@ -154,7 +157,7 @@ export class RacingPilot {
      */
     // 用整车的总抓地缩放,不是只看磨损 —— 它还含路面温度与湿度(见
     // `Vehicle.gripScale` 的注释)。
-    const grip = vehicle.gripScale;
+    const grip = vehicle.planGrip;
     let brakeAccel = RACING_AI.brakeAccel * this.braking * grip * vehicle.condition.brakeScale;
     const range = RACING_AI.rivalAheadDistance + (speed * speed) / (2 * brakeAccel);
     const launching = this.launchSteps > 0 && speed < RACING_AI.launchSpeed;
@@ -239,6 +242,13 @@ export class RacingPilot {
       if (steps < (aheadIdx - here + count) % count) aheadIdx = (here + steps) % count;
     }
 
+    // 变线慢慢并过去。瞄点一下跳七米的话,两百公里时速上方向打猛了,车直接甩上草地撞墙。
+    // 躲停着的车不受这个限制。前面没人时偏离一直是 0,单独跑和没有这段时一样。
+    const onLine = clamp(this.line.offset[aheadIdx] ?? 0, -this.lineRoom, this.lineRoom);
+    const step = hazard === null && this.escort === null && speed > RACING_AI.swayFrom ? RACING_AI.swayRate * FIXED_DT : Infinity;
+    this.sway += clamp(offset - onLine - this.sway, -step, step);
+    if (offset !== onLine || this.sway !== 0) offset = onLine + this.sway;
+
     // ── 2. 目标速度:朝前扫,取所有前方弯所允许的最小当前速度 ──
     // 离开走线之后跑的弧更急。超车是要一路并排过去的;只是被挤开的话,往前开一段就并回来了。
     let targetSpeed = committed
@@ -277,6 +287,7 @@ export class RacingPilot {
 
     if (this.escort !== null) targetSpeed = Math.min(targetSpeed, this.escort.cap);
 
+    const at = samples[here];
     const target = samples[aheadIdx];
     if (target === undefined) {
       out.throttle = 0;
@@ -293,8 +304,16 @@ export class RacingPilot {
     while (error < -Math.PI) {
       error += Math.PI * 2;
     }
+    // 离开走线变线的时候压一压横摆:只看角度差的话,两百公里时速上方向会左右打满,越摆越大。
+    // 按离走线多远渐入,守着走线跑的时候一点不加。
+    let settle = 0;
+    if (this.sway !== 0 && at !== undefined) {
+      const bend = Math.atan2(at.tangentZ * target.tangentX - at.tangentX * target.tangentZ, at.tangentX * target.tangentX + at.tangentZ * target.tangentZ);
+      const reach = Math.max(spacing, ((aheadIdx - here + count) % count) * spacing);
+      settle = Math.min(1, Math.abs(this.sway)) * RACING_AI.swaySettle * (vehicle.yawRate - (bend * speed) / reach);
+    }
     // yaw 增大是左转、steer 为正是右转,所以取负。
-    out.steer = clamp(-error * RACING_AI.steerGain, -1, 1);
+    out.steer = clamp((settle - error) * RACING_AI.steerGain, -1, 1);
 
     const waiting = this.escort !== null && this.escort.cap < RACING_AI.minTargetSpeed;
     if (!waiting && (this.mustBackUp(vehicle, here, error) || this.mustMakeRoom(vehicle, rivals))) {
@@ -706,10 +725,12 @@ export class RacingPilot {
         continue;
       }
       const theirs = -other.lateral;
+      // 中间的空当一人一半:只看对方现在在哪儿,并排的两辆会同时瞄准中间那条缝,在那里撞上。
+      const half = (theirs + mine) / 2;
       if (theirs > mine) {
-        high = Math.min(high, theirs - RACING_AI.sideRoom);
+        high = Math.min(high, theirs - RACING_AI.sideRoom, half - RACING_AI.sideRoom / 2);
       } else {
-        low = Math.max(low, theirs + RACING_AI.sideRoom);
+        low = Math.max(low, theirs + RACING_AI.sideRoom, half + RACING_AI.sideRoom / 2);
       }
     }
     return low > high ? clamp((low + high) / 2, -this.lineRoom, this.lineRoom) : clamp(offset, low, high);
@@ -748,7 +769,7 @@ export class RacingPilot {
   }
 
   private freePace(vehicle: Vehicle): number {
-    const grip = vehicle.gripScale;
+    const grip = vehicle.planGrip;
     return this.pace(vehicle, RACING_AI.brakeAccel * this.braking * grip * vehicle.condition.brakeScale, grip);
   }
 

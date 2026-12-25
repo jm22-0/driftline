@@ -1461,6 +1461,11 @@ body {
   text-shadow: none;
 }
 
+.hud-pit-banner.is-choice {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
 .hud-pit-banner.is-working {
   color: #0b0d12;
   background: var(--hud-amber);

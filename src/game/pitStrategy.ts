@@ -38,8 +38,21 @@ export function pitReason(car: Vehicle, index: number, lapsDone: number, totalLa
   if (car.condition.tireWear >= PIT_AI.wear * jitter) return 'wear';
   const need = ((totalLaps - lapsDone) * trackLength) / 1000 / FUEL.kmPerLitre;
   if (car.fuel.litres < need) return 'fuel';
-  if (suitedTyre(damp) !== car.tyre && Math.abs(damp - CROSSOVER_DAMP) > PIT_AI.tyreMargin && hash(index, lapsDone + 7) < PIT_AI.reactChance) return 'tyres';
+  if (suitedTyre(damp) !== car.tyre && Math.abs(damp - CROSSOVER_DAMP) > PIT_AI.tyreMargin && reacts(index, lapsDone)) return 'tyres';
   return null;
+}
+
+/** 拖了一圈的那几辆,下一圈一定进。 */
+function reacts(index: number, lapsDone: number): boolean {
+  return hash(index, lapsDone + 7) < PIT_AI.reactChance || (lapsDone > 0 && hash(index, lapsDone + 6) >= PIT_AI.reactChance);
+}
+
+/** 安全车:不是 `Vehicle`,但在维修道里一样要给它让路。 */
+export interface LaneCar {
+  readonly active: boolean;
+  readonly arc: number;
+  readonly lateral: number;
+  readonly speed: number;
 }
 
 export type CrewStage = 'racing' | 'in' | 'service' | 'out';
@@ -107,6 +120,7 @@ export class PitCrew {
     totalLaps: number,
     damp: number,
     mayEnter: boolean,
+    safety: LaneCar | null = null,
   ): void {
     const state = this.cars[index];
     if (state === undefined) return;
@@ -156,9 +170,15 @@ export class PitCrew {
     // 引道是楔形的:沿着张开的那条边走,没张开的地方贴着赛道右缘。
     const ahead = car.arc + (state.stage === 'in' && toBox > PIT_AI.pullIn * 4 ? Math.max(PIT_AI.lookAhead, speed * PIT_AI.lookAheadTime) : PIT_AI.lookAhead);
     const width = pitLaneWidthAt(lane, rowAtArc(lane, ahead));
-    const open = lane.lateralMin + width - 1.5;
-    const lateral = pulling && toBox > -4 ? boxSide : clamp(open, lane.lateralMin - PIT_AI.entryClear, fast);
-    this.steer(car, ahead, lateral, out);
+    // 引道张开之前是赛道外面的松土,别早早开上去。
+    const edge = this.layout.halfWidth - 1;
+    const open = width > 0 ? clamp(lane.lateralMin + width - 1.5, edge, fast) : edge;
+    let lateral = pulling && toBox > -4 ? boxSide : open;
+    for (const other of others) {
+      if (other === car || other.inPit || car.inPit || other.lateral < car.lateral) continue;
+      if (Math.abs(this.signed(other.arc - car.arc)) < PIT_AI.besideAlong) lateral = Math.min(lateral, other.lateral - PIT_AI.besideAside);
+    }
+    if (state.stage !== 'in' || toEntry < PIT_AI.steerMetres) this.steer(car, ahead, lateral, out);
 
     let target = PIT.speedLimit * PIT_AI.speedShare;
     const approaching = state.stage === 'in' && toEntry > 0 && toEntry <= PIT_AI.decideMetres;
@@ -170,23 +190,46 @@ export class PitCrew {
       const gap = this.signed(other.arc - car.arc);
       // 要出车位:快车道上有车过来就等它过去。
       if (state.stage === 'out' && car.lateral > lane.boxLateralMin && speed < 3 && other.groundSpeed > 3 && other.inPit && gap < PIT_AI.followGap && gap > -PIT_AI.releaseBehind) held = true;
-      if (gap > 0 && gap < 40 && Math.abs(other.lateral - car.lateral) < 2.5) {
-        target = Math.min(target, Math.sqrt(2 * PIT_AI.brake * Math.max(0, gap - PIT_AI.followGap)));
-      }
+      // 从车位拐出来的时候,前面那个车位里停着的车不挡路,从它旁边过得去。
+      if (state.stage === 'out' && other.groundSpeed < 1 && other.lateral > lane.boxLateralMin) continue;
+      target = Math.min(target, this.queueCap(gap, other.lateral - car.lateral));
+    }
+    if (safety?.active === true) {
+      const gap = this.signed(safety.arc - car.arc);
+      if (state.stage === 'out' && car.lateral > lane.boxLateralMin && speed < 3 && safety.speed > 3 && safety.lateral > lane.lateralMin && gap < PIT_AI.followGap && gap > -PIT_AI.releaseBehind) held = true;
+      target = Math.min(target, this.queueCap(gap, safety.lateral - car.lateral));
     }
     if (held) target = 0;
 
     const margin = target - speed;
     const throttle = margin > 0 ? clamp(0.2 + margin * 0.15, 0, 0.6) : 0;
     const brake = target === 0 ? 1 : clamp(-margin * 0.3, 0, 1);
+    const past = this.signed(car.arc - this.wallEndArc);
+    const merging = state.stage === 'out' && !car.inPit && past > 0;
+    state.stalled = speed < 1 && !held ? state.stalled + dt : 0;
+    if ((merging && (past > PIT_AI.mergeMetres || !this.chased(car, others))) || state.stalled > PIT_AI.stallSeconds) state.stage = 'racing';
+    // 贴着边跑的时候油门刹车归车手:维修道的限速已经不管了。
+    if (merging) return;
     const onTrack = approaching && !car.inPit;
     out.reverse = 0;
     out.throttle = onTrack ? Math.min(out.throttle, margin > 0 ? 1 : 0) : throttle;
     out.airBrake = onTrack ? Math.max(out.airBrake, brake) : brake;
+  }
 
-    state.stalled = speed < 1 && !held ? state.stalled + dt : 0;
-    const left = state.stage === 'out' && !car.inPit && this.signed(car.arc - this.wallEndArc) > 0;
-    if (left || state.stalled > PIT_AI.stallSeconds) state.stage = 'racing';
+  /** 前面 `gap` 米、横向差 `aside` 米有车时还能开多快。 */
+  private queueCap(gap: number, aside: number): number {
+    if (gap <= 0 || gap >= PIT_AI.followSight || Math.abs(aside) >= PIT_AI.followAside) return Infinity;
+    return Math.sqrt(2 * PIT_AI.brake * Math.max(0, gap - PIT_AI.followGap));
+  }
+
+  /** 后面几秒之内有没有更快的车要过来。 */
+  private chased(car: Vehicle, others: readonly Vehicle[]): boolean {
+    for (const other of others) {
+      if (other === car || other.inPit) continue;
+      const gap = this.signed(car.arc - other.arc);
+      if (gap > -PIT_AI.besideAlong && gap < (other.groundSpeed - car.groundSpeed) * PIT_AI.mergeSeconds + PIT_AI.besideAlong) return true;
+    }
+    return false;
   }
 
   private steer(car: Vehicle, arc: number, lateral: number, out: InputFrame): void {

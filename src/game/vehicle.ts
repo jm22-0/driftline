@@ -347,6 +347,7 @@ export class Vehicle {
   /** 赛道温度和湿度,给胎温的冷却用。和 `weatherGrip` 一样一局之内取一次。 */
   private trackTempC: number;
   private damp: number;
+  private tyreDamp: number;
   /**
    * 车所在位置的路面乘数(赛线、积水,见 `wetRoad.ts`)。干的时候恒为 1 —— 乘 1 逐位不变,
    * 所以干的比赛和加这一项之前一样。
@@ -381,7 +382,7 @@ export class Vehicle {
     this.weatherGrip = weatherGripScale(weather);
     this.weatherWear = weatherWearScale(weather);
     this.trackTempC = weather.trackTempC;
-    this.damp = weather.damp;
+    this.damp = this.tyreDamp = weather.damp;
     this.chassisSpec = {
       mass: CAR.mass,
       width: CAR.bodyWidth,
@@ -414,11 +415,12 @@ export class Vehicle {
    * `rng.fork()`,排在车辆/赛道之前的话同一个 seed 会生成出另一条赛道
    * (见 `gfx/trackMesh.ts` 的 `applyTrackDamp()`)。
    */
-  setWeather(weather: Weather): void {
+  setWeather(weather: Weather, tyreDamp = weather.damp): void {
     this.weatherGrip = weatherGripScale(weather);
     this.weatherWear = weatherWearScale(weather);
     this.trackTempC = weather.trackTempC;
     this.damp = weather.damp;
+    this.tyreDamp = tyreDamp;
     this.fitTyre(this.tyre);
   }
 
@@ -428,13 +430,23 @@ export class Vehicle {
 
   fitTyre(kind: TyreKind): void {
     this.tyre = kind;
-    this.tyreGrip = tyreGripScale(kind, this.damp);
-    this.tyreWear = tyreWearScale(kind, this.damp);
+    this.tyreGrip = tyreGripScale(kind, this.tyreDamp);
+    this.tyreWear = tyreWearScale(kind, this.tyreDamp);
     this.tyres.suit(kind === 'wet' ? TYRE_HEAT.wetWindowShiftC : 0);
   }
 
   get gripScale(): number {
-    return this.condition.tireGripScale * this.weatherGrip * this.tyreGrip * this.tyres.gripScale * this.roadGrip;
+    return this.condition.tireGripScale * this.weatherGrip * this.fitGrip;
+  }
+
+  /** AI 算刹车距离用的:一摊水只有几米,照它在水里的抓地算整段距离,车会在水里踩死刹车。 */
+  get planGrip(): number {
+    return this.gripScale / Math.min(1, this.roadGrip);
+  }
+
+  /** 胎的种类、胎温、脚下的路。先乘成一个数:全是 1 的时候,`mu` 的乘法顺序和没有它们时一样。 */
+  private get fitGrip(): number {
+    return this.tyreGrip * this.tyres.gripScale * this.roadGrip;
   }
 
   /** 每个仿真步由 `World` 按车的位置写进来(见 `wetRoadField()`)。 */
@@ -442,9 +454,8 @@ export class Vehicle {
     this.roadGrip = scale;
   }
 
-  /** 和 AI 读的 `gripScale` 是同一个数:两处各写一遍,迟早会漏乘一项。 */
   private get mu(): number {
-    return TIRE.mu0 * this.gripScale;
+    return TIRE.mu0 * this.condition.tireGripScale * this.weatherGrip * this.fitGrip;
   }
 
   get speed(): number {

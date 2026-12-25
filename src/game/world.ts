@@ -524,7 +524,17 @@ export class World {
   }
 
   private changeWeather(): void {
-    if (this.shift !== null) dampened(this.baseWeather, dampAt(this.shift, this.raceSeconds), this.weather);
+    if (this.shift === null) return;
+    dampened(this.baseWeather, dampAt(this.shift, this.raceSeconds), this.weather);
+    roadWetness(this.roadWet, this.weather.damp, this.shift, this.raceSeconds);
+  }
+
+  /**
+   * 挑胎按哪里的湿度算。雨停以后赛线先干,车都在赛线上跑:按线外的湿度算,会劝人在一条
+   * 干了的线上多跑一分钟雨胎。
+   */
+  private get tyreDamp(): number {
+    return this.shift?.kind === 'stop' ? this.roadWet.lineDamp : this.weather.damp;
   }
 
   /** 路面、水膜、水雾、雾气照着现在的湿度换。 */
@@ -687,9 +697,9 @@ export class World {
     if (this.cars.length === 0) return;
     this.changeWeather();
     for (const car of this.cars) {
-      car.setWeather(this.weather);
+      car.setWeather(this.weather, this.tyreDamp);
       car.setRoadGrip(1);
-      car.fitTyre(suitedTyre(this.weather.damp));
+      car.fitTyre(suitedTyre(this.tyreDamp));
     }
   }
 
@@ -961,7 +971,8 @@ export class World {
      */
     if (!countingDown) {
       this.giveOrders(warming);
-      this.stepVehicles(dt, locked);
+      // 玩家在车位里作业,别人照开:以前这里一起锁上,全场对手在直道上收手撞墙。
+      this.stepVehicles(dt, this.session?.inputLocked === true);
     }
 
     // 名次:两辆车的弧长都读回来之后算一次。用弧长而不是检查点,理由见
@@ -977,7 +988,7 @@ export class World {
     // 对手出界也要被拉回来。送回它**当前**的弧长而不是某个检查点:AI 不刷
     // 成绩,原地扶起来就行,送回检查点反而是平白惩罚。
     // 发车倒计时期间所有车都静止,那是合法的,别让卡住检测把它们全传送一遍。
-    if (!locked) {
+    if (this.session?.inputLocked !== true) {
       for (let i = 0; i < this.rivals.length; i++) {
         const rival = this.rivals[i];
         // 在格子里停好、排队等前车,都不是卡住。
@@ -992,7 +1003,7 @@ export class World {
     this.session?.update(dt, this.standings);
     if (this.shift !== null) {
       this.changeWeather();
-      for (const car of this.cars) car.setWeather(this.weather);
+      for (const car of this.cars) car.setWeather(this.weather, this.tyreDamp);
     }
     this.gripRoad();
     this.runSafetyCar(dt);
@@ -1438,7 +1449,7 @@ export class World {
       if (this.crew !== null && this.session !== null && !this.forming) {
         const laps = this.standings?.rowOf(`rival${i}`)?.laps ?? 0;
         const racing = this.session.phase === 'running' && pilot.escort === null;
-        this.crew.drive(i, rival, input, rivalOpponents, dt, laps, this.session.totalLaps, this.weather.damp, racing);
+        this.crew.drive(i, rival, input, rivalOpponents, dt, laps, this.session.totalLaps, this.tyreDamp, racing, this.safety);
       }
       if (locked) {
         // 冲线之后对手也收手。
@@ -1497,7 +1508,7 @@ export class World {
       inLane: this.vehicle.inPit,
       tyre: this.vehicle.tyre,
       nextTyre: this.nextTyre,
-      offerTyre: this.nearPit && (this.vehicle.inPit || this.tyreChoice !== null || this.nextTyre !== this.vehicle.tyre),
+      offerTyre: this.nearPit && (this.vehicle.inPit || this.tyreChoice !== null || (!this.lastLap && this.nextTyre !== this.vehicle.tyre)),
       limited: this.vehicle.inPit && this.vehicle.groundSpeed > PIT.speedLimit,
     };
   }
@@ -1509,7 +1520,12 @@ export class World {
    * 和收益必须绑在一起,否则「进站」就变成一个没有取舍的免费按钮。
    */
   get nextTyre(): TyreKind {
-    return this.tyreChoice ?? suitedTyre(this.weather.damp);
+    return this.tyreChoice ?? suitedTyre(this.tyreDamp);
+  }
+
+  /** 最后一圈不劝人进站:换了胎也没有路可跑了。 */
+  private get lastLap(): boolean {
+    return this.session !== null && (this.standings?.rowOf('player')?.laps ?? 0) >= this.session.totalLaps - 1;
   }
 
   private get nearPit(): boolean {

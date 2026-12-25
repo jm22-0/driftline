@@ -2180,10 +2180,10 @@ export const PIT = {
 
 /** 雨胎,和对手进站的决策与开法。 */
 export const PIT_AI = {
-  /** 湿度到这儿算「完全是雨天」,雨胎的好处到头。 */
+  /** 湿度到这儿算「完全是雨天」。 */
   wetFullDamp: 0.7,
-  /** 雨胎在全湿路面上比干胎多的抓地、在干路上少的抓地、干路上多磨的倍数。 */
-  wetGripGain: 0.1,
+  /** 干胎在全湿路面上少的抓地、雨胎在干路上少的抓地、雨胎在干路上多磨的倍数。 */
+  dryWetLoss: 0.1,
   wetDryLoss: 0.07,
   wetDryWear: 1.8,
   /** 湿度离干湿分界不到这么多时不为换胎进站,免得来回换。 */
@@ -2192,6 +2192,8 @@ export const PIT_AI = {
   choiceMetres: 400,
   /** 对手离入口多远时拿主意(米)。要够从全速刹到限速。 */
   decideMetres: 250,
+  /** 离入口这么近(米)才接管方向。更早的话车还在上一个弯里,一扳就冲出去。 */
+  steerMetres: 130,
   /** 进站门槛;每辆车按哈希在上下 `jitter` 内浮动。 */
   damage: 0.4,
   wear: 0.6,
@@ -2200,10 +2202,10 @@ export const PIT_AI = {
   undriveable: 0.85,
   /** 为天气换胎时,这一圈就进的概率;其余拖到下一圈,免得全挤在一圈。 */
   reactChance: 0.6,
-  /** 对手车位之间隔多远、第一个离玩家车位末端多远、最后一个离隔离墙尽头多远(米)。 */
+  /** 对手车位之间隔多远、第一个离玩家车位末端多远、最后一个离隔离墙尽头多远(米)。墙尽头停着安全车。 */
   boxSpacing: 16,
   boxFirst: 10,
-  boxLast: 8,
+  boxLast: 24,
   /** 维修道里开到限速的几成、刹车按多少减速度算(米/秒²)。 */
   speedShare: 0.93,
   brake: 4,
@@ -2222,6 +2224,15 @@ export const PIT_AI = {
   /** 排在前车后面要留的距离;出车位时后方多远内有车就等。 */
   followGap: 8,
   releaseBehind: 18,
+  /** 排队只看前面这么远、横向差不到这么多的车(米)。 */
+  followSight: 40,
+  followAside: 2.5,
+  /** 旁边这么近(前后,米)有车时,往那边靠最多靠到离它这么远(横向,米)。 */
+  besideAlong: 7,
+  besideAside: 2.8,
+  /** 出了维修道先贴着边跑,后面几秒之内没有更快的车再并线;最多贴这么远(米)。 */
+  mergeSeconds: 3,
+  mergeMetres: 200,
   /** 不该停的时候停了这么久(秒)就放弃,交给出界回收。 */
   stallSeconds: 8,
 } as const;
@@ -2303,35 +2314,40 @@ export const DRAFT = {
  */
 export const TYRE_HEAT = {
   /** 最佳工作温度窗口下限 / 上限。 */
-  windowLoC: 85,
+  windowLoC: 60,
   windowHiC: 115,
   /**
    * 雨胎的整套温度(窗口、冷热两头、保温毯、发车)比干胎低多少度。雨胎胶软,本来就在低温下工作;
    * 共用干胎的窗口时,湿度 0.65 的路上对手全程稳在 55~75 度,一直吃着冷胎的亏,换了雨胎等于白换。
    */
-  wetWindowShiftC: -35,
+  wetWindowShiftC: -10,
   /** 冷到底(环境温度附近)时的抓地损失,系数 1 − 0.07。 */
-  stoneColdC: 30,
+  stoneColdC: 24,
   coldGripLoss: 0.07,
   /** 烧到这个温度时抓地损失到顶,之间线性。 */
   overheatC: 150,
   overheatGripLoss: 0.1,
   /** 进站换的新胎:保温毯上的温度。略低于窗口,损失很小。 */
-  blanketC: 75,
+  blanketC: 55,
   /** 没有暖胎圈时的发车温度,系数约 0.97。 */
-  coolStartC: 62,
+  coolStartC: 45,
   /** 暖胎圈之后的发车温度:窗口中央,系数恰好 1。 */
   warmStartC: 100,
   /** 抓地饱和度低于这个值不生热:正常过弯的轮胎不滑,不该因此升温。 */
   slipFreeSat: 0.6,
   /** 滑移生热:饱和度从 `slipFreeSat` 到 1 线性,满滑移、满速时每秒升多少度。 */
-  slipHeatGain: 20,
+  slipHeatGain: 4.5,
   /** 刹车生热:满刹、满速时每秒升多少度,按前后制动分配比分到两条轴。 */
-  brakeHeatGain: 4,
-  /** 冷却速率(1/s):基础对流 + 随车速增加的气流冷却 + 雨天路面的冷却。都是向赛道温度回归。 */
-  relaxBase: 0.03,
-  relaxAir: 0.15,
-  relaxWet: 0.08,
+  brakeHeatGain: 0.9,
+  /**
+   * 冷却速率(1/s):基础对流 + 随车速增加的气流冷却 + 雨天路面的冷却。都是向赛道温度回归。
+   *
+   * 生热和冷却一起放慢过七倍:原来每条直道都把胎吹凉,刹车点上正好最冷,干路上一圈有九成
+   * 时间不在窗口里,已验收的手感等于从来没出现过。
+   */
+  relaxBase: 0.0045,
+  relaxAir: 0.0225,
+  relaxWet: 0.012,
   /** 气流冷却满量的车速(m/s)。 */
   airRefSpeed: 45,
 };
@@ -2691,6 +2707,11 @@ export const RACING_AI = {
   /** 前后差不到 `sideReach` 米算并排(车长 4.4 米),横向至少给它留 `sideRoom` 米(车宽 1.9 米)。 */
   sideReach: 6,
   sideRoom: 2.7,
+  /** 快过 `swayFrom`(米/秒)时,瞄点离开走线的量每秒最多变这么多米。 */
+  swayFrom: 25,
+  swayRate: 4,
+  /** 变线时按多少秒之后的横摆算方向(阻尼)。 */
+  swaySettle: 0.35,
   /**
    * 「追不上前车」限速里留的跟车距离(米,车头到车头)。车长 4.2 米,
    * 留 8 米是贴着但不碰,见 `RacingPilot.blockerSpeedCap()`。

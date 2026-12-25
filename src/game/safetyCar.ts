@@ -121,6 +121,10 @@ export class SafetyCar {
     return this.arcAt(this.gone);
   }
 
+  get lateral(): number {
+    return this.lateralAt(this.gone);
+  }
+
   arcAt(gone: number): number {
     return this.wrap(this.home + gone);
   }
@@ -129,7 +133,10 @@ export class SafetyCar {
   lateralAt(gone: number): number {
     const leaving = smooth(gone, this.out[0], this.out[1]);
     const returning = smooth(gone, this.back[0], this.back[1]);
-    return this.laneLateral * (1 - leaving + returning);
+    // 停在车位那一侧:停在快车道上,从维修道出来的对手会一辆接一辆撞上去。
+    const aside = 2 * SAFETY_CAR.parkBefore;
+    const parked = 1 - smooth(gone, 0, aside) + smooth(gone, this.length - aside, this.length);
+    return this.laneLateral * (1 - leaving + returning) + (PIT.laneWidth / 2) * parked;
   }
 
   /** 在赛道上,后面的车要跟着它。 */

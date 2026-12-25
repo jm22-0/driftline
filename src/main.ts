@@ -588,6 +588,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           if (menu?.isOpen !== true) replay?.enter();
         },
       );
+  if (readout !== null) readout.onTyre = () => world.toggleTyreChoice();
   // 每帧就地改写,不在渲染路径上分配对象。
   const hudCar = {
     speed: 0,

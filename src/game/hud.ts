@@ -216,6 +216,7 @@ export class Hud {
     this.lapPanel.hidden = true;
     this.pitBanner = element('div', 'hud-pit-banner');
     this.pitBanner.hidden = true;
+    this.pitBanner.addEventListener('click', () => this.onTyre?.());
     this.tyreMarker = element('div', 'hud-tyre');
     this.countdownEl = element('div', 'hud-countdown');
     this.countdownEl.hidden = true;
@@ -310,6 +311,9 @@ export class Hud {
     return `hud-root intro-${this.introTick ? 'b' : 'a'}${this.still ? ' is-still' : ''}`;
   }
 
+  /** 点了换胎那条提示:平板上没有 T 键。 */
+  onTyre: (() => void) | null = null;
+
   /** 按键提示只在刚上手时有用。按实际开动的时间算,停在发车线上不计。 */
   private fadeHint(speed: number): void {
     const now = Date.now();
@@ -348,7 +352,7 @@ export class Hud {
       this.pitBanner.textContent = text;
       this.pitBanner.hidden = text === '';
       this.pitBanner.className =
-        pit.phase === 'servicing' ? 'hud-pit-banner is-working' : 'hud-pit-banner';
+        pit.phase === 'servicing' ? 'hud-pit-banner is-working' : next === '' ? 'hud-pit-banner' : 'hud-pit-banner is-choice';
     }
   }
 

@@ -10,18 +10,21 @@ beforeAll(initPhysics);
 const idle = { throttle: 0, reverse: 0, steer: 0, airBrake: 0 };
 
 describe('干胎和雨胎', () => {
-  it('干胎什么路面都是 1,和从前逐位一样', () => {
+  it('干路上的干胎、湿路上的雨胎恰好是 1;雨天不会比干路抓得更牢', () => {
+    expect(tyreGripScale('dry', 0)).toBe(1);
+    expect(tyreGripScale('wet', 1)).toBe(1);
     for (const damp of [0, 0.2, 0.5, 1]) {
-      expect(tyreGripScale('dry', damp)).toBe(1);
+      expect(tyreGripScale('dry', damp)).toBeLessThanOrEqual(1);
+      expect(tyreGripScale('wet', damp)).toBeLessThanOrEqual(1);
       expect(tyreWearScale('dry', damp)).toBe(1);
     }
   });
 
-  it('雨胎湿路更抓、干路更滑也更费', () => {
-    expect(tyreGripScale('wet', 0.8)).toBeGreaterThan(1);
+  it('雨胎湿路比干胎抓、干路更滑也更费', () => {
+    expect(tyreGripScale('wet', 0.8)).toBeGreaterThan(tyreGripScale('dry', 0.8));
     expect(tyreGripScale('wet', 0)).toBeLessThan(1);
     expect(tyreWearScale('wet', 0)).toBeGreaterThan(2);
-    expect(tyreGripScale('wet', CROSSOVER_DAMP)).toBeCloseTo(1, 12);
+    expect(tyreGripScale('wet', CROSSOVER_DAMP)).toBeCloseTo(tyreGripScale('dry', CROSSOVER_DAMP), 12);
     expect(suitedTyre(0)).toBe('dry');
     expect(suitedTyre(0.7)).toBe('wet');
   });

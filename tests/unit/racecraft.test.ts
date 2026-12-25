@@ -36,6 +36,7 @@ function car(layout: TrackLayout, arc: number, speed: number, lateral = 0): Vehi
     position: { x: s.x - s.tangentZ * lateral, y: 0, z: s.z + s.tangentX * lateral },
     velocity: { x: Math.sin(yaw) * speed, y: 0, z: Math.cos(yaw) * speed },
     gripScale: 1,
+    planGrip: 1,
     condition: { brakeScale: 1 },
     wheelViews: [],
   } as unknown as Vehicle;
