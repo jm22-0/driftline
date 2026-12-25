@@ -198,6 +198,11 @@ class FakeAudioContext {
     return new FakeConvolverNode();
   }
 
+  createDynamicsCompressor(): FakeAudioNode {
+    const param = (): FakeAudioParam => new FakeAudioParam();
+    return Object.assign(new FakeAudioNode(), { threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() });
+  }
+
   resume(): Promise<void> {
     this.state = 'running';
     return Promise.resolve();

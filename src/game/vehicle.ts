@@ -857,7 +857,7 @@ export class Vehicle {
     let w_avg: number;
     if (load_rear > 0 && Math.abs(rearDriveTotal) <= peak_torque) {
       const share = clamp(rearDriveTotal / peak_torque, -this.slipCap, this.slipCap);
-      const targetSlip = TIRE.peakSlipRatio * share;
+      const targetSlip = slipFor(share);
       const w_target = (vLong_avg + targetSlip * ref_rear) / R;
       const K_rear = (peak_rear * R * R) / (TIRE.peakSlipRatio * ref_rear);
       w_avg = (2 * CI * ((w2_old + w3_old) / 2) + K_rear * w_target) / (2 * CI + K_rear);
@@ -902,8 +902,8 @@ export class Vehicle {
         w2_final > 0 ? Math.max(0, w2_final - deltaBrake) : Math.min(0, w2_final + deltaBrake);
       w3_final =
         w3_final > 0 ? Math.max(0, w3_final - deltaBrake) : Math.min(0, w3_final + deltaBrake);
-      w2_final = this.antiLock(w2_final, ctx2);
-      w3_final = this.antiLock(w3_final, ctx3);
+      w2_final = this.antiLock(w2_final, ctx2, brakeRear);
+      w3_final = this.antiLock(w3_final, ctx3, brakeRear);
     }
 
     const maxSpin = LIMITED_TOP_SPEED / CAR.wheelRadius;
@@ -933,7 +933,7 @@ export class Vehicle {
         const peakFront = this.mu * ctx.friction * ctx.load;
         const peakTorqueFront = peakFront * R;
         if (Math.abs(driveFront) <= peakTorqueFront) {
-          const targetSlip = TIRE.peakSlipRatio * (driveFront / peakTorqueFront);
+          const targetSlip = slipFor(driveFront / peakTorqueFront);
           const w_target = (ctx.vLong + targetSlip * ctx.reference) / R;
           const KFront = (peakFront * R * R) / (TIRE.peakSlipRatio * ctx.reference);
           w = (CI * wheel.spin + KFront * w_target) / (CI + KFront);
@@ -947,7 +947,7 @@ export class Vehicle {
       if (brakeFront > 0) {
         const deltaBrake = (brakeFront / I) * dt;
         w = w > 0 ? Math.max(0, w - deltaBrake) : Math.min(0, w + deltaBrake);
-        w = this.antiLock(w, ctx);
+        w = this.antiLock(w, ctx, brakeFront);
       }
       if (!ctx.grounded) {
         w = Math.min(w, airborneSpinLimit);
@@ -1154,8 +1154,10 @@ export class Vehicle {
   resume(): void {
     const s = this.state;
     this.physics.resetForces(this.body);
-    this.physics.restoreTransform(this.body, s.x, s.y, s.z, s.qx, s.qy, s.qz, s.qw);
-    this.physics.setVelocity(this.body, s.vx, s.vy, s.vz, s.wx, s.wy, s.wz);
+    // 位置和速度不能用 `state` 里的:贴着墙那一步,墙把车推回来改的是下面这两个。
+    const { position: p, velocity: v } = this;
+    this.physics.restoreTransform(this.body, p.x, p.y, p.z, s.qx, s.qy, s.qz, s.qw);
+    this.physics.setVelocity(this.body, v.x, v.y, v.z, s.wx, s.wy, s.wz);
     this.physics.setChassisMass(this.body, this.chassisSpec, this.appliedMass);
   }
 
@@ -1384,15 +1386,18 @@ export class Vehicle {
   }
 
   /** 空气阻力与下压力。 */
-  private antiLock(spin: number, ctx: WheelContext): number {
+  private antiLock(spin: number, ctx: WheelContext, torque: number): number {
     if (!ctx.grounded || ctx.vLong < ABS.minSpeed) {
       return spin;
     }
-    const floor = (ctx.vLong * (1 - ABS.slip)) / CAR.wheelRadius;
+    // 刹车力矩没到抓地极限时,轮子只慢到够出这么多力为止:不然轻点一脚也是全力刹车。
+    const share = torque / Math.max(1, this.mu * ctx.friction * ctx.load * CAR.wheelRadius);
+    const wanted = share < 1 ? slipFor(share) : Number.POSITIVE_INFINITY;
+    const floor = (ctx.vLong * (1 - Math.min(ABS.slip, wanted))) / CAR.wheelRadius;
     if (spin >= floor) {
       return spin;
     }
-    this.absActive = true;
+    this.absActive ||= wanted > ABS.slip;
     return floor;
   }
 
@@ -1502,19 +1507,10 @@ export class Vehicle {
     this.tireDepth = Math.min(give, overshootRaw);
     const overshoot = Math.min(1.5, overshootRaw - this.tireDepth);
 
-    const s = this.state;
     if (overshoot > 0) {
       this.position.addScaledVector(scratch, overshoot);
-      this.physics.setTransform(
-        this.body,
-        this.position.x,
-        this.position.y,
-        this.position.z,
-        s.qx,
-        s.qy,
-        s.qz,
-        s.qw,
-      );
+      // 只挪位置:连姿态一起写,引擎重新归一化会差最后一位,倒带就复现不了这一步。
+      this.physics.moveTo(this.body, this.position.x, this.position.y, this.position.z);
     }
 
     // 走到这里位置已经被推回墙面 = 确实在接触。切向速度在「贴着滑」和「撞进去」
@@ -1675,6 +1671,16 @@ export function wallReach(noseToWall: number): number {
     reach = Math.max(reach, half * across + z * along);
   }
   return reach;
+}
+
+/**
+ * 要轮胎出极限的几成力(−1..1),滑移率该是多少:把纵向魔术公式反过来解。
+ *
+ * 不能按比例折算滑移率:曲线前半段很陡,一半的滑移已经有八成多的力。那样踩多少油门、多少刹车
+ * 都差不多是全力,1200 公斤的车开起来像没有重量。
+ */
+function slipFor(share: number): number {
+  return Math.tan(Math.asin(clamp(share, -1, 1)) / TIRE.longitudinalC) / TIRE.longitudinalB;
 }
 
 /** 加一份角速度,但结果不超过 `most`:连着几下轻的不会叠成翻车。 */

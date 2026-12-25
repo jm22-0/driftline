@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type InputFrame, InputRecorder, RecordedInput, createInputFrame } from '../../src/core/input';
 import { FIXED_DT } from '../../src/core/loop';
 import { Rng } from '../../src/core/rng';
+import type { GroundQuery } from '../../src/game/groundQuery';
 import { Heightfield } from '../../src/game/heightfield';
 import { setTelemetryEnabled, readTelemetry } from '../../src/game/diagnostics';
 import { CAR } from '../../src/game/tuning';
@@ -33,6 +34,12 @@ import { Vehicle } from '../../src/game/vehicle';
  */
 
 const field = new Heightfield(new Rng(42));
+
+const level: GroundQuery = {
+  sample(x, _z, out): void {
+    Object.assign(out, { height: 0, normalX: 0, normalY: 1, normalZ: 0, lateral: -x, arc: 0, segment: 0, onTrack: true, inPit: false, loose: 0, tangentX: 0, tangentZ: 1, wallLeft: Number.NEGATIVE_INFINITY, wallRight: Number.POSITIVE_INFINITY, softLeft: false, softRight: false });
+  },
+};
 
 // wasm 要先加载完才能造物理世界。
 beforeAll(async () => {
@@ -113,7 +120,8 @@ describe('Vehicle 四轮:静止与接地', () => {
 
 describe('Vehicle 四轮:纵向加速', () => {
   it('0 → 100 km/h 四秒出头(写实目标)', () => {
-    const v = makeVehicle();
+    // 起伏地中间那块平地只有几十米,到不了 100 就颠起来了,量的就不是加速。
+    const v = new Vehicle(level, new Physics());
     const go = input({ throttle: 1 });
     let frames = 0;
     while (v.groundSpeed * 3.6 < 100 && frames < 60 * 8) {

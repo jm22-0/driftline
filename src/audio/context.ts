@@ -1,5 +1,5 @@
 import { clamp } from '../core/mathx';
-import { AUDIO, REWIND_SOUND } from '../game/tuning';
+import { AUDIO, RACE_CALL, REWIND_SOUND } from '../game/tuning';
 
 const STORAGE_KEY = 'driftline:audio';
 
@@ -98,9 +98,13 @@ export class AudioBus {
   readonly master: GainNode;
   /** 总音量。倒带的声音直接接这儿,不跟着赛道的声音一起压低。 */
   readonly over: GainNode;
+  /** 解说接这儿:赛道的声音压低时它不变,放大之后的尖峰由限幅器收住。 */
+  readonly booth: DynamicsCompressorNode;
 
   private volume: number;
   private muted: boolean;
+  private rewinding = false;
+  private speaking = false;
 
   constructor() {
     this.context = new AudioContext();
@@ -108,6 +112,13 @@ export class AudioBus {
     this.over = this.context.createGain();
     this.master.connect(this.over);
     this.over.connect(this.context.destination);
+    this.booth = this.context.createDynamicsCompressor();
+    this.booth.threshold.value = -9;
+    this.booth.knee.value = 6;
+    this.booth.ratio.value = 12;
+    this.booth.attack.value = 0.003;
+    this.booth.release.value = 0.15;
+    this.booth.connect(this.over);
 
     const settings = loadSettings();
     this.volume = settings.volume;
@@ -166,7 +177,20 @@ export class AudioBus {
 
   /** 倒带时把赛道上的声音压低。 */
   duck(on: boolean): void {
-    this.master.gain.setTargetAtTime(on ? REWIND_SOUND.duck : 1, this.context.currentTime, on ? 0.08 : 0.25);
+    this.rewinding = on;
+    this.settle(on ? 0.08 : 0.25);
+  }
+
+  /** 解说开口、说完。每一步都会来问,没变就不重排。 */
+  speech(on: boolean): void {
+    if (on === this.speaking) return;
+    this.speaking = on;
+    this.settle(on ? 0.12 : 0.5);
+  }
+
+  private settle(seconds: number): void {
+    const level = this.rewinding ? REWIND_SOUND.duck : this.speaking ? RACE_CALL.duck : 1;
+    this.master.gain.setTargetAtTime(level, this.context.currentTime, seconds);
   }
 
   setMuted(muted: boolean): void {

@@ -102,8 +102,8 @@ export class AudioDirector {
     void this.engine.useRecordings(samples, this.bus.context);
     void this.rivals.useRecordings(samples, this.bus.context);
     const clips = prepareVoices(samples);
-    this.voice = new RecordedVoice(this.bus.context, this.bus.master, samples, clips, -RACE_CALL.pan);
-    this.partner = new RecordedVoice(this.bus.context, this.bus.master, samples, clips, RACE_CALL.pan);
+    this.voice = new RecordedVoice(this.bus.context, this.bus.booth, samples, clips, -RACE_CALL.pan);
+    this.partner = new RecordedVoice(this.bus.context, this.bus.booth, samples, clips, RACE_CALL.pan);
     this.commentator = new Commentator(this.voice, this.dice, options.night, this.partner, options.place, options.lineup);
     this.cabin = new CabinSound(this.bus);
     this.rewindSound = new RewindSound(this.bus, rng.fork());
@@ -200,6 +200,7 @@ export class AudioDirector {
       }
       this.phase = phase;
       if (this.commentaryOn) this.commentator.update(player?.position ?? 0, phase === 'running' || (phase === 'formation' && scene.showing === null), FIXED_DT);
+      this.bus.speech(this.commentator.speaking);
       this.crowd.update(this.mood.closeness, this.mood.excitement, this.bus.context, this.commentator.speaking ? 1 : 0);
       const calm = Math.exp(-vehicle.groundSpeed / CROWD_SOUND.ambienceSpeed);
       this.ambience.gain.setTargetAtTime(CROWD_SOUND.ambienceGain * calm, this.bus.context.currentTime, 0.4);
@@ -209,6 +210,7 @@ export class AudioDirector {
   /** 暂停:解说别对着菜单说下去。 */
   pause(): void {
     this.commentator.hush();
+    this.bus.speech(false);
   }
 
   /** 正在说的那句,字幕用。 */
