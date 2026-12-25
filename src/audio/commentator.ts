@@ -643,7 +643,10 @@ export function prepareVoices(samples: { load(name: string): Promise<AudioBuffer
   const ready = new Map<string, AudioBuffer>();
   const urgent = /^(start|crash|shouts|cheers|wide|slide|number\d+|car[A-Z_]+)-/;
   const mine = CLIPS.filter((name) => wanted(name, lineup, player));
-  const queue = mine.filter((name) => !urgent.test(name));
+  // 一千多句,网慢时要下好一阵;带名字的先到,开场就叫得出人。
+  const named = /^(rival|leader|pole|winner|pass|passed|hunt|hunted|beside|stop|off|over)\d+-/;
+  const rest = mine.filter((name) => !urgent.test(name));
+  const queue = [...rest.filter((name) => named.test(name)), ...rest.filter((name) => !named.test(name))];
   const pull = async (): Promise<void> => {
     for (let name = queue.shift(); name !== undefined; name = queue.shift()) await samples.fetch(`voice/${name}`);
   };

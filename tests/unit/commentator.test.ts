@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CAR_MODELS } from '../../src/game/garage';
-import { CLIPS, Commentator, type LineGroup, type Mouth, callFor } from '../../src/audio/commentator';
+import { CLIPS, Commentator, type LineGroup, type Mouth, callFor, prepareVoices } from '../../src/audio/commentator';
 import banter from '../../src/audio/banter.json';
 import lines from '../../src/audio/commentary.json';
 import type { Moment } from '../../src/audio/raceMoments';
@@ -55,6 +55,17 @@ describe('解说员', () => {
     for (let n = 1; n <= 99; n++) expect(CLIPS).toContain(`number${n}-0`);
     for (const { id } of CAR_MODELS) expect(CLIPS).toContain(`car${id}-0`);
     for (const [group, list] of Object.entries(lines)) if (!/^number\d/.test(group)) for (const [text] of list) expect(String(text)).not.toMatch(/sixty four/i);
+  });
+
+  it('录音先下带名字的,只下这一场的对手和玩家自己的号码、车型', async () => {
+    const got: string[] = [];
+    const take = (name: string): Promise<null> => (got.push(name.replace('voice/', '')), Promise.resolve(null));
+    prepareVoices({ load: take, fetch: take }, [0, 3], { number: 7, car: 'GT' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const names = got.flatMap((name, i) => (/^(hunt|beside|stop|passed)\d/.test(name) ? [i] : []));
+    expect(names.length).toBeGreaterThan(0);
+    expect(Math.max(...names)).toBeLessThan(got.findIndex((name) => /^(idle|talk)-/.test(name)));
+    expect(got.filter((name) => /^(number|hunt)\d/.test(name)).every((name) => /^(number7|hunt0|hunt3)-/.test(name))).toBe(true);
   });
 
   it('一次只说一句:说着的时候来的事排队,过了气就不说', () => {
