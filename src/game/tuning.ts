@@ -1100,9 +1100,9 @@ export const NIGHT = {
   /** 车厢里接到多少赛道灯光。 */
   insideShare: 0.16,
   /** 月光、环境光、天空的亮度。 */
-  moonIntensity: 0.1,
+  moonIntensity: 1.3,
   moonColor: 0x9fb4e0,
-  environmentIntensity: 0.9,
+  environmentIntensity: 2.4,
   skyGain: 1.5,
   /** 车身反射里那圈灯具有多亮。 */
   reflectedLamp: 26,
@@ -1114,9 +1114,11 @@ export const NIGHT = {
   windowGlow: 1.6,
   signGlow: 1.1,
   /** 车灯。 */
-  beamPower: 9500,
+  beamPower: 32000,
   beamColor: [0.9, 0.97, 1.1],
-  beamReach: 170,
+  beamReach: 230,
+  /** 粗糙路面朝着灯的那一面,折算成来光抬高多少。 */
+  beamLift: 0.3,
   /** 灯头本身的亮度(HDR,过泛光阈值)。 */
   lampGlow: 34,
 } as const;
