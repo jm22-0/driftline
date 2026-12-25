@@ -3,6 +3,7 @@ import {
   BufferGeometry,
   Color,
   Group,
+  Material,
   Mesh,
   MeshStandardMaterial,
   Vector2,
@@ -14,8 +15,9 @@ import type { Palette } from './palette';
 import { type PitLane, pitRowIndex, pitWallAtRow, rowWithin } from '../game/pitLane';
 import { createSurfaceTextures } from './textures';
 import { clamp, lerp } from '../core/mathx';
-import { RACE_FORMAT, TRACK, WEATHER } from '../game/tuning';
+import { RACE_FORMAT, TRACK, WEATHER, WET_ROAD } from '../game/tuning';
 import { racingLine } from '../game/racingLine';
+import type { RoadWetness, WetRoadField } from '../game/wetRoad';
 import { gridPlacement } from '../game/startGrid';
 import { createBrakeBoards } from './brakeBoards';
 import { createTrackLettering } from './trackLettering';
@@ -295,6 +297,9 @@ export function rubberLine(course: Course): { offset: Float32Array; strength: Fl
   return { offset, strength };
 }
 
+/** 着色器里的数字统一写三位小数。 */
+const f = (x: number): string => x.toFixed(3);
+
 /** 路缘外绿漆带的绝对反照率(线性):晒褪了色的路面漆,不是荧光绿。 */
 const APRON_GREEN: readonly [number, number, number] = [0.045, 0.16, 0.07];
 
@@ -400,9 +405,26 @@ export function roadMarkingUniforms(course: Course, palette: Palette): RoadMarki
  * `applyTrackDamp()` 改的是 `material.color`,也就是着色器里的 `diffuse`。
  * 这里的反照率全部乘了 `diffuse`,所以下雨时标线和路肩跟着一起变湿。
  */
+/** 路面湿度与积水的 uniform,按材质记下来,每次重画时由 `applyRoadWet()` 改值。 */
+interface RoadWetUniforms {
+  uWetOff: { value: number };
+  uWetLine: { value: number };
+  uPuddleFill: { value: number };
+  uPuddles: { value: Float32Array };
+}
+const roadWetByMaterial = new WeakMap<Material, RoadWetUniforms>();
+
 function applyRoadMarkings(material: MeshStandardMaterial, course: Course, palette: Palette): void {
   const u = roadMarkingUniforms(course, palette);
+  const wet: RoadWetUniforms = {
+    uWetOff: { value: 0 },
+    uWetLine: { value: 0 },
+    uPuddleFill: { value: 0 },
+    uPuddles: { value: new Float32Array(WET_ROAD.maxPuddles * 4) },
+  };
+  roadWetByMaterial.set(material, wet);
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, wet);
     shader.uniforms['uMarkHalfWidth'] = { value: u.halfWidth };
     shader.uniforms['uMarkTextureScale'] = { value: u.textureScale };
     shader.uniforms['uMarkEdgeWidth'] = { value: u.edgeLineWidth };
@@ -465,6 +487,10 @@ uniform float uMarkKerbStripe;
 uniform vec3 uMarkKerbRed;
 uniform vec3 uMarkApron;
 uniform float uMarkLength;
+uniform float uWetOff;
+uniform float uWetLine;
+uniform float uPuddleFill;
+uniform vec4 uPuddles[${WET_ROAD.maxPuddles}];
 uniform vec2 uMarkGrid[${GRID_SLOTS}];
 uniform vec3 uMarkGridBox;
 uniform float uMarkGridReach;
@@ -509,6 +535,8 @@ float roadRelief = 0.0;
 float roadSealed = 0.0;
 float roadMask = 0.0;
 float roadWet = 0.0;
+float wetLocal = 0.0;
+float puddleMask = 0.0;
 {
   float lateral = vMarkPos.x * uMarkTextureScale;
   float arc = vMarkPos.y * uMarkTextureScale;
@@ -594,6 +622,26 @@ float roadWet = 0.0;
   roadWet *= 1.0 - 0.6 * smoothstep(-0.3, 0.4, chip + clump * 0.4);
   // 压干的地方颜色也要跟着变回干沥青,不然是一条没有反光的黑路。
   diffuseColor.rgb *= mix(vec3(1.0), 1.0 / max(diffuse, vec3(0.3)), 0.8 * (1.0 - roadWet) * onRoad);
+  /*
+   * 雨后的赛线和积水。公式与 game/wetRoad.ts 一致,车上的抓地读的也是它。
+   * uWetOff 为 0(干路)时整段不执行,干的比赛逐位不变。乘的是相对 applyTrackDamp
+   * 那一档的比值,所以线外那一档恰好是 1,不会把整路重复压暗。
+   */
+  if (uWetOff > 0.0) {
+    float lineDist = abs(lateral - vRubber.x);
+    wetLocal = mix(uWetLine, uWetOff, smoothstep(${f(WET_ROAD.lineBand[0])}, ${f(WET_ROAD.lineBand[1])}, lineDist));
+    for (int i = 0; i < ${WET_ROAD.maxPuddles}; i++) {
+      vec4 p = uPuddles[i];
+      if (p.z <= 0.0) continue;
+      float d = arc - p.x;
+      d -= uMarkLength * floor(d / uMarkLength + 0.5);
+      float e = length(vec2(d / p.z, (lateral - p.y) / p.w)) / max(uPuddleFill, 1e-3);
+      puddleMask = max(puddleMask, 1.0 - smoothstep(0.7, 1.0, e));
+    }
+    puddleMask *= onRoad;
+    float darkRatio = (1.0 - ${f(WEATHER.dampDarken)} * wetLocal) / (1.0 - ${f(WEATHER.dampDarken)} * uWetOff);
+    diffuseColor.rgb *= mix(1.0, darkRatio, onRoad) * (1.0 - ${f(WET_ROAD.puddleDarken)} * puddleMask);
+  }
   roadRelief -= (crack + seam) * 0.004 * (1.0 - smoothstep(0.02, 0.06, footprint));
 
   /*
@@ -731,7 +779,13 @@ float roadDry = max(smoothstep(0.55, 1.0, roughness), 1.0 - roadWet);
 float dryRoughness = clamp(roughnessFactor / max(roughness, 0.05) * 1.12, 0.88, 1.0);
 roughnessFactor = mix(mix(roughnessFactor, dryRoughness, roadDry), roughnessFactor, looseGround);
 // 灌缝胶比沥青光滑,迎光时是一条条发亮的线。
-roughnessFactor = mix(roughnessFactor, 0.55 * mix(1.0, roughness, 0.6), roadSealed * 0.8);`,
+roughnessFactor = mix(roughnessFactor, 0.55 * mix(1.0, roughness, 0.6), roadSealed * 0.8);
+// 赛线干得快、线外和积水滑:粗糙度的比值同上,积水直接压到镜面。
+if (uWetOff > 0.0) {
+  float roughRatio = mix(1.0, ${f(WEATHER.dampRoughness)}, wetLocal) / mix(1.0, ${f(WEATHER.dampRoughness)}, uWetOff);
+  roughnessFactor *= mix(1.0, roughRatio, roadMask);
+  roughnessFactor = mix(roughnessFactor, ${f(WET_ROAD.puddleRoughness)}, puddleMask);
+}`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -1196,6 +1250,26 @@ function createGuardrails(course: Course, rng: Rng, palette: Palette, pit: PitLa
  * 会生成出**另一条赛道** —— 精选赛道的目标时间、玩家存的最佳圈全部作废。
  * 所以天气那次取数排在构造函数最后,路面湿度只能回过头来抹。
  */
+/**
+ * 把赛线、积水的湿度写进路面的 uniform。`applyTrackDamp()` 管整路的暗和糙,这里管赛线
+ * 比线外干多少、水在哪里积。逻辑在 `game/wetRoad.ts`,这里只搬数。
+ */
+export function applyRoadWet(track: Group, wetness: RoadWetness, field: WetRoadField): void {
+  track.traverse((child) => {
+    if (!(child instanceof Mesh) || child.userData['roadSurface'] !== true) {
+      return;
+    }
+    const wet = roadWetByMaterial.get(child.material as Material);
+    if (wet === undefined) {
+      return;
+    }
+    wet.uWetOff.value = clamp(wetness.offDamp, 0, 1);
+    wet.uWetLine.value = clamp(wetness.lineDamp, 0, 1);
+    wet.uPuddleFill.value = clamp(wetness.fill, 0, 1);
+    wet.uPuddles.value = field.packed;
+  });
+}
+
 export function applyTrackDamp(track: Group, damp: number): void {
   const wet = clamp(damp, 0, 1);
   if (wet <= 0) {

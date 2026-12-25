@@ -346,6 +346,11 @@ export class Vehicle {
   /** 赛道温度和湿度,给胎温的冷却用。和 `weatherGrip` 一样一局之内取一次。 */
   private trackTempC: number;
   private damp: number;
+  /**
+   * 车所在位置的路面乘数(赛线、积水,见 `wetRoad.ts`)。干的时候恒为 1 —— 乘 1 逐位不变,
+   * 所以干的比赛和加这一项之前一样。
+   */
+  private roadGrip = 1;
 
   /**
    * 侧向抓地的总缩放:轮胎磨损 × 路面状态。**1 = 新胎 + 理想路温 + 干燥。**
@@ -427,7 +432,12 @@ export class Vehicle {
   }
 
   get gripScale(): number {
-    return this.condition.tireGripScale * this.weatherGrip * this.tyreGrip * this.tyres.gripScale;
+    return this.condition.tireGripScale * this.weatherGrip * this.tyreGrip * this.tyres.gripScale * this.roadGrip;
+  }
+
+  /** 每个仿真步由 `World` 按车的位置写进来(见 `wetRoadField()`)。 */
+  setRoadGrip(scale: number): void {
+    this.roadGrip = scale;
   }
 
   /** 和 AI 读的 `gripScale` 是同一个数:两处各写一遍,迟早会漏乘一项。 */

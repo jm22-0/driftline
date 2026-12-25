@@ -537,7 +537,8 @@ describe('路面标线', () => {
     expect(shader.vertexShader).toContain('attribute float marking;');
     expect(shader.fragmentShader).toContain('float markBand(');
     expect(shader.fragmentShader).toContain('diffuse * uMarkStart * paintGrain, start');
-    expect(Object.keys(shader.uniforms).length).toBe(19);
+    // 19 → 23:雨后赛线与积水新增的四个 uniform(uWetOff/uWetLine/uPuddleFill/uPuddles),见 game/wetRoad.ts。
+    expect(Object.keys(shader.uniforms).length).toBe(23);
     expect(shader.fragmentShader).toContain('looseGround = smoothstep(');
     expect(shader.fragmentShader).toContain('mix(1.0, roughness, 0.4), looseGround)');
     expect(shader.vertexShader).toContain('vRubber = rubber;');

@@ -429,6 +429,46 @@ export const WEATHER_SHIFT = {
   wiperFrom: 0.04,
 } as const;
 
+/**
+ * 雨后的赛道:赛线先干、线外还湿;低洼处积水。视觉(`gfx/trackMesh.ts`)和抓地
+ * (`game/wetRoad.ts`)读的是同一组函数和同一组数,所以看到的湿滑就是开起来的湿滑。
+ *
+ * 数值参照:赛道上的水是往低处流、在低洼积住的,赛线被轮胎压过所以先干 —— 这是
+ * 真实赛道雨后的常见情形。积水的打滑按水膜理论的量级取:车速过了几十 km/h 才会浮。
+ */
+export const WET_ROAD = {
+  /** 赛线上的水比线外快多少干:线外的干燥时间常数乘以它。 */
+  lineDryRatio: 0.35,
+  /** 没有变天、本来就湿的路上,赛线比线外干多少(占线外湿度的比例)。 */
+  lineDryShare: 0.5,
+  /** 离赛线多远(米)之内算赛线、多远之外算线外,中间平滑过渡。 */
+  lineBand: [1.0, 2.5],
+  /** 路面湿度从多少起开始积水,到多少积满。 */
+  puddleFrom: 0.4,
+  puddleFull: 0.8,
+  /** 最多几处积水;相邻两处至少隔多少米;一个低洼真的积水的机会。 */
+  maxPuddles: 16,
+  puddleGap: 150,
+  puddleChance: 0.6,
+  /** 低洼判定:前后这么多米里它最低,并且比这段的平均低至少这么多米。 */
+  dipReach: 45,
+  minDip: 0.03,
+  /** 积水的半长(沿路)、半宽(横向)的区间,米。 */
+  halfArc: [3, 9],
+  halfLateral: [1.2, 2.4],
+  /** 车速过了 `aquaFrom` 开始浮,到 `aquaFull` 浮满(米/秒);浮满时抓地少 `aquaLoss`。 */
+  aquaFrom: 20,
+  aquaFull: 38,
+  aquaLoss: 0.35,
+  /** 积水带来的抓地损失最多只到这里,避免一瞬间的水洼把车变成冰。 */
+  aquaFloor: 0.6,
+  /** 打滑的时候水雾比平时浓多少倍(在满打滑时)。 */
+  puddleSpray: 3,
+  /** 积水的粗糙度(水面很滑)和变暗程度。 */
+  puddleRoughness: 0.04,
+  puddleDarken: 0.6,
+} as const;
+
 export const RAIN_SOUND = {
   /** 底噪的低通截止(赫兹):车外敞亮,车里发闷。 */
   outside: 7500,

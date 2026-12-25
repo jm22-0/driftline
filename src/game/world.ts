@@ -27,7 +27,7 @@ import { Atmosphere } from '../gfx/atmosphere';
 import { setCarGround } from '../gfx/lightShaping';
 import { markInside, setBeam } from '../gfx/nightLight';
 import { seatDriver } from '../gfx/carInterior';
-import { applyTrackDamp } from '../gfx/trackMesh';
+import { applyRoadWet, applyTrackDamp } from '../gfx/trackMesh';
 import { gridPose } from './startGrid';
 import { MarshalLights, type PostLight } from '../gfx/marshalLights';
 import { type Flag, RaceControl } from './raceControl';
@@ -49,6 +49,7 @@ import {
   pitBoxCentre,
 } from './pitLane';
 import { type Weather, type WeatherShift, createWeather, dampAt, dampened, rainShare } from './weather';
+import { type RoadWetness, roadGripScale, roadWetness, wetRoadField } from './wetRoad';
 import { RacingPilot } from './racingPilot';
 import { TrackRecovery } from './trackRecovery';
 import { RaceSession } from './raceSession';
@@ -84,7 +85,7 @@ import { LapTrace } from './lapTrace';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, WEATHER_SHIFT, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -307,6 +308,10 @@ export class World {
   private readonly baseWeather: Weather;
   /** 上一次照着重画路面的湿度。 */
   private shownDamp = -1;
+  /** 赛线、积水的湿度,每次重画时原地改写。 */
+  private readonly wetness: RoadWetness = { lineDamp: 0, offDamp: 0, fill: 0 };
+  /** 没有积水时水雾的倍数;积水打滑时在它上面再加。 */
+  private sprayBase = 1;
   private readonly blimp: Blimp | null;
 
   /** 倒带。null:这一局不录(测试默认如此,磁带要几十兆内存)。 */
@@ -484,6 +489,7 @@ export class World {
     this.postLights = MarshalLights.find(trackMesh);
     if (trackMesh !== null) {
       applyTrackDamp(trackMesh, this.weather.damp);
+      this.paintRoadWet(trackMesh);
       this.rays?.setWet(this.rainfall > 0 ? RAIN.filmWet : this.weather.damp);
       if (this.shift !== null) this.showDamp(this.shift);
     }
@@ -523,10 +529,14 @@ export class World {
   private showDamp(shift: WeatherShift): void {
     const { damp } = this.weather;
     this.shownDamp = damp;
-    if (this.trackMesh !== null) applyTrackDamp(this.trackMesh, Math.max(damp, 1e-4));
+    if (this.trackMesh !== null) {
+      applyTrackDamp(this.trackMesh, Math.max(damp, 1e-4));
+      this.paintRoadWet(this.trackMesh);
+    }
     const share = damp / shift.peak;
     this.rays?.setWet(RAIN.filmWet * share);
-    this.effects?.setWet(damp, 1 + (RAIN.spray - 1) * share);
+    this.sprayBase = 1 + (RAIN.spray - 1) * share;
+    this.effects?.setWet(damp, this.sprayBase);
     const { fog } = this.scene;
     if (fog instanceof FogExp2 && !this.night) fog.density = RAIN.fogDensity * (WEATHER_SHIFT.clearer + (1 - WEATHER_SHIFT.clearer) * share);
   }
@@ -552,6 +562,33 @@ export class World {
     const wiping = rainShare(shift, now - (seconds % WIPERS.period)) > WEATHER_SHIFT.wiperFrom;
     for (const craft of this.crafts) craft.windscreen?.update(seconds, this.airflow, share, wiping);
     if (Math.abs(this.weather.damp - this.shownDamp) > 0.004) this.showDamp(shift);
+  }
+
+  /**
+   * 路面乘数:干的比赛直接跳过(乘数恒为 1)。湿路上每个仿真步按车的位置算一次,
+   * 写进车里;玩家车的水雾也跟着积水加浓。
+   */
+  private gripRoad(): void {
+    if (this.weather.damp <= 0 || this.track === null) return;
+    const layout = this.track;
+    roadWetness(this.wetness, this.weather.damp, this.shift, this.raceSeconds);
+    const field = wetRoadField(layout);
+    let playerGrip = 1;
+    for (const car of this.cars) {
+      const g = roadGripScale(field, layout, car.arc, car.lateral, car.groundSpeed, this.wetness);
+      car.setRoadGrip(g);
+      if (car === this.vehicle) playerGrip = g;
+    }
+    // 积水打滑时 `1 - 乘数` 正好是 `aquaLoss` × 打滑比例,除回去就是 0..1。
+    const splash = Math.max(0, 1 - playerGrip) / WET_ROAD.aquaLoss;
+    this.effects?.setWet(this.weather.damp, this.sprayBase * (1 + WET_ROAD.puddleSpray * splash));
+  }
+
+  /** 把当前湿度和积水画到路面上(着色器里读的是这一组数)。 */
+  private paintRoadWet(mesh: Group): void {
+    if (this.track === null) return;
+    roadWetness(this.wetness, this.weather.damp, this.shift, this.raceSeconds);
+    applyRoadWet(mesh, this.wetness, wetRoadField(this.track));
   }
 
   /** 记下所有对手车上一帧的位姿,给渲染插值用。 */
@@ -942,6 +979,7 @@ export class World {
       this.changeWeather();
       for (const car of this.cars) car.setWeather(this.weather);
     }
+    this.gripRoad();
     this.runSafetyCar(dt);
     if (this.control !== null && this.standings !== null && this.session !== null) {
       this.control.update(dt, this.cars, this.standings, this.session, this.vehicle.inPit);
