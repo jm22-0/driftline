@@ -386,6 +386,7 @@ function graphicRegions(list: readonly Graphic[], end: 1 | -1): Region[] {
         const ring = g.outline === undefined ? d : Math.abs(d + g.outline.inset + g.outline.line / 2) - g.outline.line / 2;
         return Math.max(ring, facing(p), clip === null ? -1 : clip(x, y), keep(p));
       },
+      bound: (p) => Math.max(facing(p), keep(p)),
       ...(g.on === undefined ? {} : { on: g.on }),
       ...(g.detail === undefined ? {} : { detail: g.detail }),
       ...(g.recess === undefined ? {} : { recess: g.recess }),
@@ -395,7 +396,7 @@ function graphicRegions(list: readonly Graphic[], end: 1 | -1): Region[] {
       const frame = base(Part.Trim, () => -1);
       const mesh = base(Part.Grille, () => -1);
       return [
-        { ...frame, field: (p) => frame.field(p) - GRILLE_FRAME, detail: 0.022, recess: undefined },
+        { ...frame, field: (p) => frame.field(p) - GRILLE_FRAME, bound: (p) => facing(p) - GRILLE_FRAME, detail: 0.022, recess: undefined },
         { ...mesh, detail: 0.022, on: [Part.Trim] },
       ];
     }

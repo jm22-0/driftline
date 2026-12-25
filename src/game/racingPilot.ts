@@ -2,7 +2,7 @@ import { FIXED_DT } from '../core/loop';
 import { clamp, lerp, normalize01 } from '../core/mathx';
 import type { InputFrame } from '../core/input';
 import { type Temperament, lapseChance, temperamentOf, toss } from './temperament';
-import { CAR, RACING_AI, SAFETY_CAR, TEMPERAMENT } from './tuning';
+import { CAR, RACECRAFT, RACING_AI, SAFETY_CAR, TEMPERAMENT } from './tuning';
 import { type RacingLine, cornerSpeed, habitLine, parallelCurvature, racingLine } from './racingLine';
 import type { TrackLayout } from './trackLayout';
 import type { Vehicle } from './vehicle';
@@ -88,6 +88,11 @@ export class RacingPilot {
   private lapseRest = 0;
   private lateSteps = 0;
   private liftSteps = 0;
+  /** 跑大还剩几步、往哪一侧甩(瞄点偏移的正负)。 */
+  private wideSteps = 0;
+  private wideSide = 0;
+  /** 放弃超车之后这几步内不再抽头,免得在刹车区里一进一出。 */
+  private abortSteps = 0;
 
   /** 正在超哪辆、从它哪一侧(瞄点偏移的正负,0 = 没在超)。 */
   private passing: Vehicle | null = null;
@@ -103,6 +108,12 @@ export class RacingPilot {
   private launchSteps = 0;
   /** 还要倒几步,给停着的车让出地方。 */
   private roomSteps = 0;
+  /** 前面停着的车、从它哪一侧过(瞄点偏移的正负)、它被撞动之后还记它几步。 */
+  private hazard: Vehicle | null = null;
+  private hazardSide = 0;
+  private hazardSteps = 0;
+  /** 瞄点现在离走线多远(米)。 */
+  private sway = 0;
 
   /**
    * 摆上发车格之后调一次:先守住自己那条道,跑起来再去抢线。
@@ -116,10 +127,14 @@ export class RacingPilot {
     this.passing = null;
     this.passSide = 0;
     this.roomSteps = 0;
+    this.hazard = null;
+    this.sway = 0;
     this.guardSide = 0;
     this.lapseRest = 0;
     this.lateSteps = 0;
     this.liftSteps = 0;
+    this.wideSteps = 0;
+    this.abortSteps = 0;
   }
 
   drive(vehicle: Vehicle, out: InputFrame, rivals: readonly Vehicle[] = []): void {
@@ -142,7 +157,7 @@ export class RacingPilot {
      */
     // 用整车的总抓地缩放,不是只看磨损 —— 它还含路面温度与湿度(见
     // `Vehicle.gripScale` 的注释)。
-    const grip = vehicle.gripScale;
+    const grip = vehicle.planGrip;
     let brakeAccel = RACING_AI.brakeAccel * this.braking * grip * vehicle.condition.brakeScale;
     const range = RACING_AI.rivalAheadDistance + (speed * speed) / (2 * brakeAccel);
     const launching = this.launchSteps > 0 && speed < RACING_AI.launchSpeed;
@@ -169,12 +184,6 @@ export class RacingPilot {
         aheadIdx = blockerIdx;
       }
     }
-    const target = samples[aheadIdx];
-    if (target === undefined) {
-      out.throttle = 0;
-      return;
-    }
-
     let offset = launching
       ? this.launchOffset
       : this.leaveRoom(vehicle, rivals, this.aimOffset(vehicle, rivals, aheadIdx, blocker));
@@ -190,10 +199,55 @@ export class RacingPilot {
     this.passSide = committed && blocker !== null ? Math.sign(offset + blocker.lateral) : 0;
     this.passing = committed ? blocker : null;
 
+    // 到刹车区还没探进去就收回来:从车屁股后面硬插进弯只会撞上。
+    if (this.abortSteps > 0) this.abortSteps--;
+    if (committed && blocker !== null && this.escort === null && (this.abortSteps > 0 || this.noRoomToPass(vehicle, blocker, blockerAhead))) {
+      if (this.abortSteps === 0) this.abortSteps = Math.round(RACECRAFT.abortHold / FIXED_DT);
+      committed = false;
+      offset = this.leaveRoom(vehicle, rivals, clamp(this.line.offset[aheadIdx] ?? 0, -this.lineRoom, this.lineRoom));
+      this.passSide = 0;
+      this.passing = null;
+    }
+
     const chaser = this.temper === null || launching ? null : this.chaser(vehicle, rivals);
     if (this.escort !== null && !committed) offset = this.leaveRoom(vehicle, rivals, Number.isNaN(this.escort.offset) ? offset : this.escort.offset);
-    else if (!committed) offset = this.leaveRoom(vehicle, rivals, this.guard(vehicle, chaser, here, offset));
+    else if (!committed) offset = this.leaveRoom(vehicle, rivals, this.guard(vehicle, chaser, rivals, here, offset));
     else if (this.temper !== null) brakeAccel *= lerp(TEMPERAMENT.boldBrake[0], TEMPERAMENT.boldBrake[1], this.temper.bold);
+    if (this.temper !== null && this.escort === null && this.holdsInside(vehicle, rivals)) brakeAccel *= RACECRAFT.insideBrake;
+    if (this.wideSteps > 0) {
+      this.wideSteps--;
+      if (!committed) offset = this.leaveRoom(vehicle, rivals, clamp(offset + this.wideSide * RACECRAFT.wideShift, -this.lineRoom, this.lineRoom));
+    }
+
+    // 停着的车不会让,守线、抢线、给旁边留地方都排在绕开它之后。
+    const hazard = this.watchHazard(vehicle, rivals, launching, brakeAccel);
+    const hazardAhead = hazard === null ? 0 : this.arcAhead(vehicle, hazard, this.layout.totalLength);
+    if (hazard !== null && hazardAhead < RACING_AI.hazardSteer + speed * RACING_AI.hazardSteerTime) {
+      offset = this.clearOf(hazard, offset);
+      // 已经离得更开就守住这条道:这时往走线上并,是带着横向速度朝停着的车斜过去。
+      if (hazardAhead < RACING_AI.hazardFile) {
+        const mine = clamp(-vehicle.lateral, -this.lineRoom, this.lineRoom);
+        offset = this.hazardSide > 0 ? Math.max(offset, mine) : Math.min(offset, mine);
+      }
+      // 撞停一片的时候,绕开第一辆的那条线上可能正停着第二辆。
+      for (const other of rivals) {
+        if (other === vehicle || other === hazard || other.groundSpeed >= RACING_AI.stoppedSpeed) continue;
+        const ahead = this.arcAhead(vehicle, other, this.layout.totalLength);
+        if (ahead < hazardAhead || ahead > hazardAhead + RACING_AI.hazardSteer) continue;
+        if (Math.abs(offset + other.lateral) < RACING_AI.hazardGap) offset = this.clearOf(other, offset);
+      }
+      // 弯里照着它后面的点打方向会切弯,切掉的一两米正好是留给它的空当。
+      const nearest = Math.round(RACING_AI.lookAheadBase / spacing);
+      const steps = Math.max(nearest, Math.round(hazardAhead / spacing) + 1);
+      if (steps < (aheadIdx - here + count) % count) aheadIdx = (here + steps) % count;
+    }
+
+    // 变线慢慢并过去。瞄点一下跳七米的话,两百公里时速上方向打猛了,车直接甩上草地撞墙。
+    // 躲停着的车不受这个限制。前面没人时偏离一直是 0,单独跑和没有这段时一样。
+    const onLine = clamp(this.line.offset[aheadIdx] ?? 0, -this.lineRoom, this.lineRoom);
+    const step = hazard === null && this.escort === null && speed > RACING_AI.swayFrom ? RACING_AI.swayRate * FIXED_DT : Infinity;
+    this.sway += clamp(offset - onLine - this.sway, -step, step);
+    if (offset !== onLine || this.sway !== 0) offset = onLine + this.sway;
 
     // ── 2. 目标速度:朝前扫,取所有前方弯所允许的最小当前速度 ──
     // 离开走线之后跑的弧更急。超车是要一路并排过去的;只是被挤开的话,往前开一段就并回来了。
@@ -213,6 +267,7 @@ export class RacingPilot {
     // 一辆停在路上的车。见 `blockerSpeedCap()`。
     if (
       blocker !== null &&
+      blocker !== hazard &&
       blockerAhead > 0 &&
       Math.abs(blocker.lateral - vehicle.lateral) <= RACING_AI.rivalLateralGap
     ) {
@@ -221,15 +276,23 @@ export class RacingPilot {
 
     // 盯着远处停着的车时,近处的前车照样不能追尾。
     for (const other of rivals) {
-      if (other === vehicle || other === blocker) continue;
+      if (other === vehicle || other === blocker || other === hazard) continue;
       const ahead = this.arcAhead(vehicle, other, this.layout.totalLength);
       if (ahead <= RACING_AI.rivalAlongside || ahead > range) continue;
       if (Math.abs(other.lateral - vehicle.lateral) > RACING_AI.rivalLateralGap) continue;
       targetSpeed = Math.min(targetSpeed, this.blockerSpeedCap(vehicle, other, brakeAccel));
     }
 
+    if (hazard !== null) targetSpeed = Math.min(targetSpeed, this.hazardPace(vehicle, hazard, hazardAhead, rivals, brakeAccel));
+
     if (this.escort !== null) targetSpeed = Math.min(targetSpeed, this.escort.cap);
 
+    const at = samples[here];
+    const target = samples[aheadIdx];
+    if (target === undefined) {
+      out.throttle = 0;
+      return;
+    }
     // 赛道右手边的单位法向 = 切线绕 Y 轴转 -90°:(tz, -tx) → 这里用 (tangentZ, -tangentX)。
     const aimX = target.x + target.tangentZ * offset;
     const aimZ = target.z - target.tangentX * offset;
@@ -241,17 +304,25 @@ export class RacingPilot {
     while (error < -Math.PI) {
       error += Math.PI * 2;
     }
+    // 离开走线变线的时候压一压横摆:只看角度差的话,两百公里时速上方向会左右打满,越摆越大。
+    // 按离走线多远渐入,守着走线跑的时候一点不加。
+    let settle = 0;
+    if (this.sway !== 0 && at !== undefined) {
+      const bend = Math.atan2(at.tangentZ * target.tangentX - at.tangentX * target.tangentZ, at.tangentX * target.tangentX + at.tangentZ * target.tangentZ);
+      const reach = Math.max(spacing, ((aheadIdx - here + count) % count) * spacing);
+      settle = Math.min(1, Math.abs(this.sway)) * RACING_AI.swaySettle * (vehicle.yawRate - (bend * speed) / reach);
+    }
     // yaw 增大是左转、steer 为正是右转,所以取负。
-    out.steer = clamp(-error * RACING_AI.steerGain, -1, 1);
+    out.steer = clamp((settle - error) * RACING_AI.steerGain, -1, 1);
 
     const waiting = this.escort !== null && this.escort.cap < RACING_AI.minTargetSpeed;
     if (!waiting && (this.mustBackUp(vehicle, here, error) || this.mustMakeRoom(vehicle, rivals))) {
-      // 倒车时方向要反打,车头才往赛道方向转。
-      out.steer = -out.steer;
       const rolling = vehicle.velocity.x * Math.sin(vehicle.yaw) + vehicle.velocity.z * Math.cos(vehicle.yaw);
       out.throttle = 0;
       out.airBrake = rolling > RACING_AI.backUpRolling ? 1 : 0;
       out.reverse = out.airBrake > 0 ? 0 : 1;
+      // 倒车时方向要反打,车头才往赛道方向转。还在往前溜就照旧往旁边打。
+      if (out.reverse > 0) out.steer = -out.steer;
       return;
     }
 
@@ -271,9 +342,15 @@ export class RacingPilot {
     } else {
       out.throttle = 0;
       out.airBrake = clamp((-margin - RACING_AI.coastBand) * RACING_AI.brakePerSpeed, 0, 1);
+      // 已经刹不住了就松一点刹车:前轮抱着刹转不动,车会直直滑到停着的车身上。正对着它的
+      // 时候不松,撞上之前能多刹掉一点是一点。
+      const aside = hazard === null ? 0 : this.hazardSide * (hazard.lateral - vehicle.lateral);
+      if (aside > RACING_AI.hazardGlance && hazardAhead > 0 && hazardAhead - CAR.bodyLength < (speed * speed) / (2 * brakeAccel)) {
+        out.airBrake *= 1 - RACING_AI.hazardRelease * Math.abs(out.steer);
+      }
     }
     // 前面紧跟着车时不犯错:刹晚了就是追尾。
-    if (this.temper !== null && this.escort === null) this.lapse(this.temper, out, speed, chaser !== null, !launching && (blocker === null || blockerAhead > TEMPERAMENT.lapseClear));
+    if (this.temper !== null && this.escort === null) this.lapse(vehicle, this.temper, out, speed, chaser !== null, !launching && (blocker === null || blockerAhead > TEMPERAMENT.lapseClear));
   }
 
   /** 身后离得最近、而且追得上来的那辆。 */
@@ -291,17 +368,23 @@ export class RacingPilot {
     return nearest;
   }
 
-  /** 直道末尾后面有车跟着:先占住下一个弯的内侧。返回改过的瞄点偏移。 */
-  private guard(vehicle: Vehicle, chaser: Vehicle | null, here: number, offset: number): number {
+  /**
+   * 直道末尾后面有车跟着:刹车区之前挪一次,占住下一个弯的内侧,一直守到进弯。
+   * 返回改过的瞄点偏移。追的车一时够不着也不撒手,否则就成了画龙。
+   */
+  private guard(vehicle: Vehicle, chaser: Vehicle | null, rivals: readonly Vehicle[], here: number, offset: number): number {
     const T = TEMPERAMENT;
     const guard = this.temper?.guard ?? 0;
-    if (chaser === null || guard < T.guardFrom || (this.line.curvature[here] ?? 0) > RACING_AI.passMaxCurvature) {
+    if ((this.line.curvature[here] ?? 0) > RACING_AI.passMaxCurvature) {
       this.guardSide = 0;
       return offset;
     }
     if (this.guardSide === 0) {
+      if (chaser === null || guard < T.guardFrom) return offset;
       const inside = this.insideAhead(vehicle, T.guardCorner);
       if (inside === 0 || (vehicle.lateral - chaser.lateral) * inside > T.guardTaken) return offset;
+      // 已经开始刹车、或者身边已经并上了人,这时再横过去就是撞人。
+      if (this.freePace(vehicle) < vehicle.groundSpeed - RACECRAFT.brakingMargin || this.overlapped(vehicle, rivals)) return offset;
       this.guardSide = inside;
     }
     const shift = lerp(T.guardShift[0], T.guardShift[1], normalize01(guard, T.guardFrom, 1)) * this.lineRoom;
@@ -309,8 +392,35 @@ export class RacingPilot {
     return this.guardSide > 0 ? Math.max(offset, shift) : Math.min(offset, -shift);
   }
 
+  private overlapped(vehicle: Vehicle, rivals: readonly Vehicle[]): boolean {
+    for (const other of rivals) {
+      if (other === vehicle) continue;
+      if (Math.abs(this.arcAhead(vehicle, other, this.layout.totalLength)) <= RACING_AI.rivalAlongside) return true;
+    }
+    return false;
+  }
+
+  /** 并排进弯而且自己在内侧:刹车点可以比外侧那辆晚一点。 */
+  private holdsInside(vehicle: Vehicle, rivals: readonly Vehicle[]): boolean {
+    let inside: number | null = null;
+    for (const other of rivals) {
+      if (other === vehicle || Math.abs(this.arcAhead(vehicle, other, this.layout.totalLength)) > RACING_AI.rivalAlongside) continue;
+      inside ??= this.insideAhead(vehicle, RACECRAFT.insideCorner);
+      // `lateral` 和瞄点偏移反号。
+      if ((other.lateral - vehicle.lateral) * inside > RACECRAFT.insideGap) return true;
+    }
+    return false;
+  }
+
+  /** 已经到刹车区、离前车还差得远:这次超不成了。停着或慢得多的车照样要绕。 */
+  private noRoomToPass(vehicle: Vehicle, blocker: Vehicle, ahead: number): boolean {
+    if (ahead <= RACECRAFT.abortGap) return false;
+    if (blocker.groundSpeed < Math.max(vehicle.groundSpeed, RACING_AI.passSlowFloor) * RACING_AI.passSlowRatio) return false;
+    return this.freePace(vehicle) < vehicle.groundSpeed - RACECRAFT.brakingMargin;
+  }
+
   /** 人会犯错:快到刹车点了掷一次,掷中就刹晚,或者出弯丢一脚油门。 */
-  private lapse(temper: Temperament, out: InputFrame, speed: number, pressed: boolean, clear: boolean): void {
+  private lapse(vehicle: Vehicle, temper: Temperament, out: InputFrame, speed: number, pressed: boolean, clear: boolean): void {
     const T = TEMPERAMENT;
     if (this.lapseRest > 0) this.lapseRest--;
     else if (clear && out.airBrake > 0.15 && speed > T.lapseSpeed) {
@@ -318,8 +428,14 @@ export class RacingPilot {
       const roll = this.driver * 101 + this.luck * 7919;
       const n = this.corners++;
       if (toss(roll, n * 3) < lapseChance(temper, pressed)) {
-        const size = toss(roll, n * 3 + 1);
-        if (toss(roll, n * 3 + 2) < 0.5) this.lateSteps = Math.round(lerp(T.lapseLate[0], T.lapseLate[1], size) / FIXED_DT);
+        // 被咬着的时候错得也更大。
+        const size = Math.min(1, toss(roll, n * 3 + 1) * (pressed ? RACECRAFT.pressedSize : 1));
+        const kind = toss(roll, n * 3 + 2);
+        const inside = kind < RACECRAFT.wideShare ? this.insideAhead(vehicle, RACECRAFT.insideCorner) : 0;
+        if (inside !== 0) {
+          this.wideSide = -inside;
+          this.wideSteps = Math.round(lerp(RACECRAFT.wideTime[0], RACECRAFT.wideTime[1], size) / FIXED_DT);
+        } else if (kind < (1 + RACECRAFT.wideShare) / 2) this.lateSteps = Math.round(lerp(T.lapseLate[0], T.lapseLate[1], size) / FIXED_DT);
         else this.liftSteps = Math.round(lerp(T.lapseLift[0], T.lapseLift[1], size) / FIXED_DT);
       }
     }
@@ -410,12 +526,97 @@ export class RacingPilot {
       const reach = CAR.bodyLength + RACING_AI.makeRoomGap;
       if (Math.abs(along) > reach || Math.abs(dx * fz - dz * fx) > RACING_AI.makeRoomAside) continue;
       if (along < 0) behind = true;
-      else if (other.groundSpeed < RACING_AI.stoppedSpeed) touching = true;
+      // 被自己推着走的车有车速,只看车速会以为它开走了,一路推下去。
+      else if (other.groundSpeed < RACING_AI.stoppedSpeed || other === this.hazard) touching = true;
     }
+    if (touching && vehicle.groundSpeed >= RACING_AI.backUpSpeed) return true;
     if (touching && vehicle.groundSpeed < RACING_AI.backUpSpeed) this.roomSteps = Math.round(RACING_AI.makeRoomTime / FIXED_DT);
     if (this.roomSteps === 0) return false;
     this.roomSteps = behind ? 0 : this.roomSteps - 1;
     return this.roomSteps > 0;
+  }
+
+  /**
+   * 前方路面上停着的车,连同从哪一侧过。选定就不换边。
+   *
+   * 不能靠 `findBlocker()`:它只认正前方的车,走线从旁边绕过去的时候会以为没事,到跟前
+   * 才发现空当不够;而且横向一错开就忘了它,旁边的车一挤又靠回去。
+   */
+  private watchHazard(vehicle: Vehicle, rivals: readonly Vehicle[], launching: boolean, brakeAccel: number): Vehicle | null {
+    const A = RACING_AI;
+    const speed = vehicle.groundSpeed;
+    const before = this.hazard;
+    this.hazard = null;
+    // 发车格上、排队时前车停着是正常的。
+    if (this.escort !== null || (launching && speed < A.hazardLaunch)) return null;
+    let nearest = A.hazardSteer + speed * A.hazardSteerTime + (speed * speed) / (2 * brakeAccel);
+    if (this.hazardSteps > 0) this.hazardSteps--;
+    for (const other of rivals) {
+      if (other === vehicle || Math.abs(other.lateral) > this.layout.halfWidth + A.hazardVerge) continue;
+      const stopped = other.groundSpeed < A.stoppedSpeed;
+      if (!stopped && (other !== before || this.hazardSteps === 0 || other.groundSpeed > A.hazardShoved)) continue;
+      const ahead = this.arcAhead(vehicle, other, this.layout.totalLength);
+      if (ahead < -A.sideReach || ahead >= nearest) continue;
+      // 身边那辆已经离得够远了,别让它挡住后面真要绕的那辆。
+      if (ahead < A.sideReach && Math.abs(other.lateral - vehicle.lateral) > A.rivalPassHold) continue;
+      nearest = ahead;
+      this.hazard = other;
+    }
+    const hazard = this.hazard;
+    if (hazard === null) return null;
+    if (hazard.groundSpeed < A.stoppedSpeed) this.hazardSteps = Math.round(A.hazardMemory / FIXED_DT);
+    if (hazard !== before) {
+      this.hazardSide = this.sideCost(vehicle, hazard, 1) <= this.sideCost(vehicle, hazard, -1) ? 1 : -1;
+    }
+    return hazard;
+  }
+
+  private bendsBefore(vehicle: Vehicle, distance: number): boolean {
+    const { samples, spacing } = this.layout;
+    const count = samples.length;
+    const here = ((Math.floor(vehicle.arc / spacing) % count) + count) % count;
+    for (let i = 0; i * spacing <= distance; i++) {
+      if (Math.abs(this.line.centre[(here + i) % count] ?? 0) > RACING_AI.passMaxCurvature) return true;
+    }
+    return false;
+  }
+
+  /** 把瞄点推到停着的车旁边 `hazardGap` 米以外,往选定的那一侧推。 */
+  private clearOf(parked: Vehicle, offset: number): number {
+    const line = clamp(-parked.lateral + this.hazardSide * RACING_AI.hazardGap, -this.lineRoom, this.lineRoom);
+    return this.hazardSide > 0 ? Math.max(offset, line) : Math.min(offset, line);
+  }
+
+  /** 从停着的车这一侧过要横移多少米;空当不够的那几米加倍算。 */
+  private sideCost(vehicle: Vehicle, hazard: Vehicle, side: number): number {
+    const space = this.lineRoom + side * hazard.lateral;
+    const shift = Math.max(0, RACING_AI.hazardGap - side * (hazard.lateral - vehicle.lateral));
+    return shift + Math.max(0, RACING_AI.hazardGap - space) * RACING_AI.hazardTight;
+  }
+
+  /**
+   * 经过停着的车能开多快:看**现在**已经让开多少,没让开就得刹得住。
+   *
+   * 空当只有一条,所以到了跟前谁也不超谁:靠后的那辆跟着,不并排挤进去。以前就是前车
+   * 绕到一半被旁边超上来的车挤回去,蹭上停着的车。
+   */
+  private hazardPace(vehicle: Vehicle, hazard: Vehicle, ahead: number, rivals: readonly Vehicle[], brakeAccel: number): number {
+    const A = RACING_AI;
+    const clear = this.hazardSide * (hazard.lateral - vehicle.lateral);
+    const past =
+      lerp(A.rivalCreepSpeed, A.hazardSpeed, normalize01(clear, A.hazardTouch, A.rivalLateralGap)) +
+      // 弯里现在离得远不作数:车是斜着甩过去的,到它跟前可能一米都不剩。
+      (this.bendsBefore(vehicle, ahead) ? 0 : Math.max(0, clear - A.rivalLateralGap) * A.hazardSpeedPerMetre);
+    let cap = Math.sqrt(past * past + 2 * brakeAccel * A.hazardBrake * Math.max(0, ahead - A.rivalFollowGap));
+    if (ahead < 0 || ahead > A.hazardFile) return cap;
+    for (const other of rivals) {
+      if (other === vehicle || other === hazard || other.groundSpeed < A.stoppedSpeed) continue;
+      const gap = this.arcAhead(vehicle, other, this.layout.totalLength);
+      if (gap <= 0 || gap > ahead + A.sideReach || Math.abs(other.lateral - vehicle.lateral) > A.rivalPassHold) continue;
+      const follow = this.blockerSpeedCap(vehicle, other, brakeAccel);
+      cap = Math.min(cap, gap < A.sideReach ? Math.max(A.rivalCreepSpeed, follow - A.hazardYield) : follow);
+    }
+    return cap;
   }
 
   /**
@@ -524,10 +725,12 @@ export class RacingPilot {
         continue;
       }
       const theirs = -other.lateral;
+      // 中间的空当一人一半:只看对方现在在哪儿,并排的两辆会同时瞄准中间那条缝,在那里撞上。
+      const half = (theirs + mine) / 2;
       if (theirs > mine) {
-        high = Math.min(high, theirs - RACING_AI.sideRoom);
+        high = Math.min(high, theirs - RACING_AI.sideRoom, half - RACING_AI.sideRoom / 2);
       } else {
-        low = Math.max(low, theirs + RACING_AI.sideRoom);
+        low = Math.max(low, theirs + RACING_AI.sideRoom, half + RACING_AI.sideRoom / 2);
       }
     }
     return low > high ? clamp((low + high) / 2, -this.lineRoom, this.lineRoom) : clamp(offset, low, high);
@@ -566,7 +769,7 @@ export class RacingPilot {
   }
 
   private freePace(vehicle: Vehicle): number {
-    const grip = vehicle.gripScale;
+    const grip = vehicle.planGrip;
     return this.pace(vehicle, RACING_AI.brakeAccel * this.braking * grip * vehicle.condition.brakeScale, grip);
   }
 
@@ -620,7 +823,7 @@ export class RacingPilot {
   }
 
   /** 前面第一个像样的弯,弯心在瞄点偏移的哪一侧(+1 / -1);前面是直道就是 0。 */
-  private insideAhead(vehicle: Vehicle, within: number = RACING_AI.scanDistance): number {
+  insideAhead(vehicle: Vehicle, within: number = RACING_AI.scanDistance): number {
     const { samples, spacing } = this.layout;
     const count = samples.length;
     const here = ((Math.floor(vehicle.arc / spacing) % count) + count) % count;
@@ -652,19 +855,24 @@ export class RacingPilot {
     // 隔着几十米就挪出去没有意义,只是白白开在走线外面。
     const reachScale = this.temper === null ? 1 : lerp(TEMPERAMENT.boldReach[0], TEMPERAMENT.boldReach[1], this.temper.bold);
     const start = RACING_AI.passStart + Math.max(0, vehicle.groundSpeed - blocker.groundSpeed) * RACING_AI.passStartTime;
-    if (ahead > start * reachScale) {
+    // 吸着尾流时两车车速几乎一样,抽头距离要看自己本来能快多少,等贴上了再出去就来不及了。
+    const surplus = clamp(this.freePace(vehicle) - blocker.groundSpeed, 0, RACECRAFT.slingSurplus);
+    if (ahead > (start + surplus * RACECRAFT.slingTime) * reachScale) {
       return false;
     }
     if (
+      ahead <= start * reachScale &&
       blocker.groundSpeed <
-      Math.min(this.freePace(vehicle), vehicle.groundSpeed + RACING_AI.passReach) * RACING_AI.passPaceRatio
+        Math.min(this.freePace(vehicle), vehicle.groundSpeed + RACING_AI.passReach) * RACING_AI.passPaceRatio
     ) {
       return true;
     }
     const { samples, spacing } = this.layout;
     const count = samples.length;
     const here = ((Math.floor(vehicle.arc / spacing) % count) + count) % count;
-    const reach = (RACING_AI.passClearBase + vehicle.groundSpeed * RACING_AI.passClearTime) / spacing;
+    // 提前抽头要多在走线外面跑一段,直道不够长反而亏。
+    const clear = ahead > start * reachScale ? RACECRAFT.slingClear : 0;
+    const reach = Math.max(clear, RACING_AI.passClearBase + vehicle.groundSpeed * RACING_AI.passClearTime) / spacing;
     for (let i = 0; i < reach; i++) {
       if ((this.line.curvature[(here + i) % count] ?? 0) > RACING_AI.passMaxCurvature) {
         return false;

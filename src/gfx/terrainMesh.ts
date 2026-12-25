@@ -1,8 +1,7 @@
 import { BufferAttribute, BufferGeometry, Mesh, MeshStandardMaterial, Vector2 } from 'three';
 import { plantHash } from '../core/hash';
 import type { Rng } from '../core/rng';
-import type { Course } from '../game/course';
-import { createGroundHit } from '../game/groundQuery';
+import type { Course, GroundSurvey } from '../game/course';
 import type { Palette } from './palette';
 import type { PhotoKey } from './photoTextures';
 import { createSurfaceTextures } from './textures';
@@ -68,19 +67,26 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
   const cols = Math.ceil((maxX - minX) / CELL);
   const rows = Math.ceil((maxZ - minZ) / CELL);
 
-  // 先把格点高度算出来复用,免得每个三角形重复求噪声。
-  const heights = new Float64Array((cols + 1) * (rows + 1));
-  for (let iz = 0; iz <= rows; iz++) {
-    for (let ix = 0; ix <= cols; ix++) {
-      heights[iz * (cols + 1) + ix] = course.groundHeightAt(minX + ix * CELL, minZ + iz * CELL);
+  /*
+   * 十几万个格点,每个被六个三角形共用:要问赛道的、法线和颜色都先按格点算好,
+   * 铺三角形时只抄数。每个角各算一遍要多花六倍时间。
+   */
+  const stride = cols + 1;
+  const points = stride * (rows + 1);
+  const heights = new Float64Array(points);
+  const onTrack = new Uint8Array(points);
+  const edge = new Float32Array(points);
+  const corridor = new Float32Array(points);
+  const survey: GroundSurvey = { height: 0, corridor: 0, edge: 0, onTrack: false };
+  for (let iz = 0, i = 0; iz <= rows; iz++) {
+    for (let ix = 0; ix <= cols; ix++, i++) {
+      course.survey(minX + ix * CELL, minZ + iz * CELL, survey);
+      heights[i] = survey.height;
+      onTrack[i] = survey.onTrack ? 1 : 0;
+      edge[i] = survey.edge;
+      corridor[i] = survey.corridor - course.outerHalfWidth;
     }
   }
-  const heightAt = (ix: number, iz: number): number => heights[iz * (cols + 1) + ix] ?? 0;
-
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const colors: number[] = [];
 
   /*
    * 逐顶点法线由噪声的解析梯度求出,而不是三角面法线。
@@ -88,99 +94,89 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
    * 写实材质靠「平滑着色 + 法线贴图」出细节;用面法线的话地形就是一堆折面,
    * 贴多好的图都盖不住那个棱。
    */
-  const normalAt = (ix: number, iz: number, out: number[]): void => {
-    // 用压平后的格点高度求梯度。原来用裸噪声:走廊里地面是平的,法线却还是山的,
-    // 平地上画出一片片根本不存在的山影。
-    const x0 = Math.max(0, ix - 1);
-    const x1 = Math.min(cols, ix + 1);
-    const z0 = Math.max(0, iz - 1);
-    const z1 = Math.min(rows, iz + 1);
-    const dx = (heightAt(x1, iz) - heightAt(x0, iz)) / ((x1 - x0) * CELL);
-    const dz = (heightAt(ix, z1) - heightAt(ix, z0)) / ((z1 - z0) * CELL);
-    const inv = 1 / Math.hypot(-dx, 1, -dz);
-    out[0] = -dx * inv;
-    out[1] = inv;
-    out[2] = -dz * inv;
-  };
-  const normalScratch = [0, 1, 0];
-  const hit = createGroundHit();
+  const pointNormals = new Float32Array(points * 3);
+  const pointColors = new Float32Array(points * 3);
   const meadow = meadowTint(palette.themeName);
-
-  // 每个格点问一次,不是每个三角形的每个角问一次(一个格点被六个三角共用)。
-  const onTrack = new Uint8Array((cols + 1) * (rows + 1));
-  const edge = new Float32Array((cols + 1) * (rows + 1));
-  for (let iz = 0; iz <= rows; iz++) {
-    for (let ix = 0; ix <= cols; ix++) {
-      const wx = minX + ix * CELL;
-      const wz = minZ + iz * CELL;
-      course.sample(wx, wz, hit);
-      onTrack[iz * (cols + 1) + ix] = hit.onTrack ? 1 : 0;
-      edge[iz * (cols + 1) + ix] = course.surfaceEdgeDistance(wx, wz);
-    }
-  }
-  const onTrackAt = (ix: number, iz: number): boolean => onTrack[iz * (cols + 1) + ix] === 1;
-  const edgeAt = (ix: number, iz: number): number => edge[iz * (cols + 1) + ix] ?? 0;
-  const edges: number[] = [];
-  const corridor = new Float32Array((cols + 1) * (rows + 1));
-  for (let iz = 0; iz <= rows; iz++) {
-    for (let ix = 0; ix <= cols; ix++) {
-      corridor[iz * (cols + 1) + ix] =
-        course.corridorDistance(minX + ix * CELL, minZ + iz * CELL) - course.outerHalfWidth;
-    }
-  }
-  const corridorAt = (ix: number, iz: number): number => corridor[iz * (cols + 1) + ix] ?? Infinity;
-
-  const emit = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number): void => {
-    if (onTrackAt(ax, az) && onTrackAt(bx, bz) && onTrackAt(cx, cz)) {
-      return;
-    }
-
-    const ys = [heightAt(ax, az), heightAt(bx, bz), heightAt(cx, cz)];
-    edges.push(edgeAt(ax, az), edgeAt(bx, bz), edgeAt(cx, cz));
-    const corners: Array<[number, number, number, number, number]> = [
-      [minX + ax * CELL, ys[0] ?? 0, minZ + az * CELL, ax, az],
-      [minX + bx * CELL, ys[1] ?? 0, minZ + bz * CELL, bx, bz],
-      [minX + cx * CELL, ys[2] ?? 0, minZ + cz * CELL, cx, cz],
-    ];
-    for (const [wx, wy, wz, gx, gz] of corners) {
-      positions.push(wx, wy, wz);
-      normalAt(gx, gz, normalScratch);
-      normals.push(normalScratch[0] ?? 0, normalScratch[1] ?? 1, normalScratch[2] ?? 0);
-      uvs.push(wx / TRACK.textureScale, wz / TRACK.textureScale);
-    }
-
-    /*
-     * 明暗按顶点算、跨三角形连续。原来每个三角形各抽一个随机明暗、整片涂平,草地上看得出
-     * 一块块九米的三角。那次抽取要留着:少抽一次,后面所有东西的随机数都会错位。
-     */
-    rng.range(-0.05, 0.05);
-    corners.forEach(([, wy, , gx, gz]) => {
+  for (let iz = 0, i = 0; iz <= rows; iz++) {
+    for (let ix = 0; ix <= cols; ix++, i++) {
+      // 用压平后的格点高度求梯度。原来用裸噪声:走廊里地面是平的,法线却还是山的,
+      // 平地上画出一片片根本不存在的山影。
+      const x0 = Math.max(0, ix - 1);
+      const x1 = Math.min(cols, ix + 1);
+      const z0 = Math.max(0, iz - 1);
+      const z1 = Math.min(rows, iz + 1);
+      const dx = ((heights[iz * stride + x1] as number) - (heights[iz * stride + x0] as number)) / ((x1 - x0) * CELL);
+      const dz = ((heights[z1 * stride + ix] as number) - (heights[z0 * stride + ix] as number)) / ((z1 - z0) * CELL);
+      const inv = 1 / Math.hypot(-dx, 1, -dz);
+      pointNormals[i * 3] = -dx * inv;
+      pointNormals[i * 3 + 1] = inv;
+      pointNormals[i * 3 + 2] = -dz * inv;
+      // 明暗按顶点算、跨三角形连续:每个三角形整片涂平的话,草地上看得出一块块九米的三角。
       // 顶点色只做大尺度的明暗变化,细节交给贴图。高处略亮,让山脊读得出形状。
-      const shade = 1 + Math.max(-0.12, Math.min(0.22, wy * 0.005)) + (plantHash(gx, gz, 91) - 0.5) * 0.1;
+      const shade = 1 + Math.max(-0.12, Math.min(0.22, (heights[i] as number) * 0.005)) + (plantHash(ix, iz, 91) - 0.5) * 0.1;
       // 平地那一圈染成草地(按主题),往外起伏处渐变回岩土 —— 和现实里「赛道周边是
       // 草坪、远处才是裸山」一致。
-      const meadowWeight = 1 - smoothstepRange(TRACK.terrainFlatCore * 0.7, TRACK.terrainFlattenRadius, corridorAt(gx, gz));
-      colors.push(
-        shade * (1 + (meadow[0] - 1) * meadowWeight),
-        shade * (1 + (meadow[1] - 1) * meadowWeight),
-        shade * (1 + (meadow[2] - 1) * meadowWeight),
-      );
-    });
-  };
+      const meadowWeight = 1 - smoothstepRange(TRACK.terrainFlatCore * 0.7, TRACK.terrainFlattenRadius, corridor[i] as number);
+      for (let c = 0; c < 3; c++) pointColors[i * 3 + c] = shade * (1 + ((meadow[c] as number) - 1) * meadowWeight);
+    }
+  }
 
+  const bare = (a: number, b: number, c: number): boolean => onTrack[a] !== 1 || onTrack[b] !== 1 || onTrack[c] !== 1;
+  let corners = 0;
+  for (let iz = 0; iz < rows; iz++) {
+    for (let i = iz * stride; i < iz * stride + cols; i++) {
+      if (bare(i, i + stride, i + 1)) corners += 3;
+      if (bare(i + stride + 1, i + 1, i + stride)) corners += 3;
+    }
+  }
+  const positions = new Float32Array(corners * 3);
+  const normals = new Float32Array(corners * 3);
+  const uvs = new Float32Array(corners * 2);
+  const colors = new Float32Array(corners * 3);
+  const edges = new Float32Array(corners);
+  let filled = 0;
+  const put = (ix: number, iz: number): void => {
+    const i = iz * stride + ix;
+    const wx = minX + ix * CELL;
+    const wz = minZ + iz * CELL;
+    const o = filled * 3;
+    positions[o] = wx;
+    positions[o + 1] = heights[i] as number;
+    positions[o + 2] = wz;
+    for (let c = 0; c < 3; c++) {
+      normals[o + c] = pointNormals[i * 3 + c] as number;
+      colors[o + c] = pointColors[i * 3 + c] as number;
+    }
+    uvs[filled * 2] = wx / TRACK.textureScale;
+    uvs[filled * 2 + 1] = wz / TRACK.textureScale;
+    edges[filled] = edge[i] as number;
+    filled++;
+  };
   for (let iz = 0; iz < rows; iz++) {
     for (let ix = 0; ix < cols; ix++) {
-      emit(ix, iz, ix, iz + 1, ix + 1, iz);
-      emit(ix + 1, iz + 1, ix + 1, iz, ix, iz + 1);
+      const i = iz * stride + ix;
+      if (bare(i, i + stride, i + 1)) {
+        put(ix, iz);
+        put(ix, iz + 1);
+        put(ix + 1, iz);
+        // 以前这里抽一个随机明暗。现在用不着了,但抽取要留着:少抽一次,后面所有东西的随机数都会错位。
+        rng.next();
+      }
+      if (bare(i + stride + 1, i + 1, i + stride)) {
+        put(ix + 1, iz + 1);
+        put(ix + 1, iz);
+        put(ix, iz + 1);
+        rng.next();
+      }
     }
   }
 
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(Float32Array.from(positions), 3));
-  geometry.setAttribute('normal', new BufferAttribute(Float32Array.from(normals), 3));
-  geometry.setAttribute('uv', new BufferAttribute(Float32Array.from(uvs), 2));
-  geometry.setAttribute('color', new BufferAttribute(Float32Array.from(colors), 3));
-  geometry.setAttribute('surfaceEdge', new BufferAttribute(Float32Array.from(edges), 1));
+  geometry.setAttribute('position', new BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
+  geometry.setAttribute('color', new BufferAttribute(colors, 3));
+  geometry.setAttribute('surfaceEdge', new BufferAttribute(edges, 1));
 
   const textures = createSurfaceTextures(rng, palette.terrainSurface, palette.themeName as PhotoKey);
   const material = new MeshStandardMaterial({

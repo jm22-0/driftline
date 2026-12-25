@@ -94,6 +94,8 @@ export class Menu {
     callbacks: {
       onResume: () => void;
       onRestart: () => void;
+      /** 不给就不出现这一项(测试和其它入口可以不带拍照)。 */
+      onPhotoMode?: () => void;
       onChangeCircuit: () => void;
       onVolumeChange: (volume: number) => void;
       onToggleMute: () => void;
@@ -122,6 +124,7 @@ export class Menu {
     this.actions = [
       resume,
       action('', 'Restart race', () => callbacks.onRestart()),
+      action('', 'Photo mode', () => callbacks.onPhotoMode?.()),
       action(' menu-circuit-button', 'Change circuit', () => callbacks.onChangeCircuit()),
     ];
 

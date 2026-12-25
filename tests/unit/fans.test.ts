@@ -6,6 +6,7 @@ import { createPitLane } from '../../src/game/pitLane';
 import { generateTrack } from '../../src/game/trackLayout';
 import { CROWD_DETAIL, TRACK } from '../../src/game/tuning';
 import { planCrowd } from '../../src/gfx/crowd';
+import { lookOf } from '../../src/gfx/detail';
 import { chunk, createFans, fillSeats, fillStands, standingFans } from '../../src/gfx/fans';
 import { STAND_TIER_RISE } from '../../src/gfx/startFacilities';
 import { planSurroundings } from '../../src/gfx/surroundings';
@@ -57,6 +58,19 @@ describe('精细观众', () => {
       total += count(near?.object);
     }
     expect(total).toBe(people.length + stand.fans.length);
+  });
+
+  it('画影子的那一份也知道每个人的节拍', () => {
+    const people = standingFans(course, planCrowd(course, pit, planSurroundings(course, pit)).people);
+    const root = createFans([{ fans: people.slice(0, 200), seats: [] }]);
+    let casters = 0;
+    root.traverse((child) => {
+      if (!(child instanceof InstancedMesh) || !child.castShadow || child.geometry.getAttribute('who') === undefined) return;
+      casters++;
+      expect(child.customDepthMaterial).toBeDefined();
+      expect(lookOf(child)?.shadow?.getAttribute('who')).toBe(child.geometry.getAttribute('who'));
+    });
+    expect(casters).toBeGreaterThan(0);
   });
 
   it('人物模型没加载上就什么都不换', () => {

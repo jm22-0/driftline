@@ -16,6 +16,7 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { smoothstep } from '../core/mathx';
 import type { Course } from '../game/course';
 import { createMarshalLights } from './marshalLights';
 import { SignCanvas, textWidth } from './signText';
@@ -146,12 +147,20 @@ function siteClear(
   const d = course.outerHalfWidth + reach;
   const x = own.x - own.tangentZ * side * d;
   const z = own.z + own.tangentX * side * d;
+  // 每一行都要对整圈问一遍,几百万次:两条都够不着的(几乎全部)不必开方。
+  const far = Math.max(d - 0.5, course.outerHalfWidth + FAR_CLEARANCE);
+  const farSq = far * far * (1 + 1e-9);
   for (let j = 0; j < count; j++) {
     const other = samples[j];
     if (other === undefined) {
       continue;
     }
-    const distance = Math.hypot(x - other.x, z - other.z);
+    const dx = x - other.x;
+    const dz = z - other.z;
+    if (dx * dx + dz * dz > farSq) {
+      continue;
+    }
+    const distance = Math.hypot(dx, dz);
     // 比到自己这一行还近:说明这个点其实落在另一段路的地盘里。
     if (distance < d - 0.5) {
       return false;
@@ -303,8 +312,11 @@ export function hoardingPixels(): Uint8Array {
       for (let k = 0; k < 3; k++) {
         const half = 8 - k * 2.2;
         const cx = w / 2 + dir * (tw / 2 + 60 + k * 30);
-        canvas.fill(panel.ink, (x, y) =>
-          Math.min(half - Math.abs(x - cx - (y - h / 2) * 0.45), size / 2 - Math.abs(y - h / 2)) + 0.5,
+        const lean = half + size / 4 + 2;
+        canvas.fill(
+          panel.ink,
+          (x, y) => Math.min(half - Math.abs(x - cx - (y - h / 2) * 0.45), size / 2 - Math.abs(y - h / 2)) + 0.5,
+          { x0: cx - lean, x1: cx + lean, y0: (h - size) / 2 - 2, y1: (h + size) / 2 + 2 },
         );
       }
     }
@@ -569,6 +581,23 @@ function createInstances(
   return mesh;
 }
 
+/**
+ * 这一行的灯柱夜里亮到几成。起终点一带照得通亮,出去以后大部分路段是黑的,只有弯里留着
+ * 暗一些的灯 —— 勒芒、斯帕那种耐力赛的夜里就是这样,路要靠车灯照。
+ */
+export function lampShare(course: Course, row: number): number {
+  const { samples, spacing } = course.layout;
+  const count = samples.length;
+  const at = wrap(row, count);
+  const away = Math.min(at, count - at) * spacing;
+  const near = 1 - smoothstep(NIGHT.litAround, NIGHT.litAround + NIGHT.litFade, away);
+  const reach = Math.max(1, Math.round(20 / spacing));
+  const a = samples[wrap(at - reach, count)];
+  const b = samples[wrap(at + reach, count)];
+  const turn = a === undefined || b === undefined ? 0 : Math.abs(Math.atan2(a.tangentX * b.tangentZ - a.tangentZ * b.tangentX, a.tangentX * b.tangentX + a.tangentZ * b.tangentZ));
+  return Math.max(near, turn > NIGHT.cornerTurn ? NIGHT.cornerShare : 0);
+}
+
 /** 夜赛的灯在哪:每根灯柱的灯头、起终点的投光灯、补的高杆灯。 */
 export function trackLamps(course: Course, pit: PitLane | null): Lamp[] {
   const samples = course.layout.samples;
@@ -578,7 +607,8 @@ export function trackLamps(course: Course, pit: PitLane | null): Lamp[] {
     const foot = side * (course.outerHalfWidth + LAMP_OFFSET);
     const head = side * (course.outerHalfWidth + LAMP_OFFSET - LAMP_ARM + 0.3);
     const y = course.groundHeightAt(s.x - s.tangentZ * foot, s.z + s.tangentX * foot) + LAMP_HEIGHT - 0.27;
-    return [{ x: s.x - s.tangentZ * head, y, z: s.z + s.tangentX * head, power: 1 }];
+    const power = lampShare(course, row);
+    return power > 0 ? [{ x: s.x - s.tangentZ * head, y, z: s.z + s.tangentX * head, power }] : [];
   });
   const lamps: Lamp[] = [...posts, ...startLamps(course, pit)];
   return [...lamps, ...fillLamps(course, pit, lamps)];
@@ -602,7 +632,7 @@ function fillLamps(course: Course, pit: PitLane | null, lamps: Lamp[]): Lamp[] {
   const outer = course.outerHalfWidth;
   for (let row = 0; row < count; row += every) {
     const s = samples[row];
-    if (s === undefined) continue;
+    if (s === undefined || lampShare(course, row) < 1) continue;
     const light = [...lamps, ...added].reduce((sum, lamp) => sum + floodAt(lamp, Math.hypot(lamp.x - s.x, lamp.z - s.z), lamp.y - s.y), 0);
     if (light >= NIGHT.fillBelow) continue;
     // 能立杆的地方里挑离路最近的。

@@ -36,15 +36,16 @@ float beamPower( vec4 lamp, vec3 aim, vec3 away, out float ahead ) {
   vec3 above = cross( aim, aside );
   float a = dot( away, aside );
   float e = dot( away, above ) / ahead;
+  // 远近衰减里垫了一个大数:眼睛会适应,按真实的平方衰减,十米内的前车屁股一片白、五十米外却看不见。
   // 近光:截止线以上几乎没有光,以下是一片宽光,正前方贴着截止线最亮。两个灯在近处各是各的。
-  float cut = 1.0 - smoothstep( -0.018, 0.012, e );
+  float cut = 1.0 - smoothstep( -0.012, 0.03, e );
   float near = 0.62;
   float l = ( a - near ) / ahead;
   float r = ( a + near ) / ahead;
-  float wide = exp( - l * l * 9.0 ) + exp( - r * r * 9.0 );
+  float wide = exp( - l * l * 2.6 ) + exp( - r * r * 2.6 );
   float hot = exp( - l * l * 70.0 ) + exp( - r * r * 70.0 );
-  float shape = cut * ( wide * exp( - e * e * 26.0 ) * 0.34 + hot * exp( - ( e + 0.03 ) * ( e + 0.03 ) * 420.0 ) * 1.6 ) + 0.012 * wide;
-  return lamp.w * shape / ( dot( away, away ) + 45.0 ) * ( 1.0 - smoothstep( ${(NIGHT.beamReach * 0.6).toFixed(1)}, ${NIGHT.beamReach.toFixed(1)}, ahead ) );
+  float shape = cut * ( wide * exp( - e * e * 26.0 ) * 0.5 + hot * exp( - ( e + 0.014 ) * ( e + 0.014 ) * 520.0 ) * 1.6 ) + 0.012 * wide;
+  return lamp.w * shape / ( dot( away, away ) + 900.0 ) * ( 1.0 - smoothstep( ${(NIGHT.beamReach * 0.6).toFixed(1)}, ${NIGHT.beamReach.toFixed(1)}, ahead ) );
 }
 `;
 
@@ -88,12 +89,14 @@ if ( nightOn > 0.0 ) {
     vec3 away = nightPos - lamp.xyz;
     float ahead;
     float power = beamPower( lamp, aim, away, ahead );
-    if ( power <= 0.0 ) continue;
+    // 大灯放宽放远以后,指数衰减的尾巴铺满车前整个画面:暗到看不出来的就不走整套光照。
+    if ( power <= 0.002 ) continue;
     nightLight.color = beamColour * power;
     #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
       if ( receiveShadow ) nightLight.color *= beamShade( i, ${SHADED_AT}, ahead );
     #endif
-    nightLight.direction = normalize( ( viewMatrix * vec4( - away, 0.0 ) ).xyz );
+    // 大灯几乎贴着地面射,按平面算路面接不到光;真沥青的石子有朝着灯的一面,所以把来光抬高一点。
+    nightLight.direction = normalize( ( viewMatrix * vec4( normalize( - away ) + vec3( 0.0, ${NIGHT.beamLift.toFixed(2)}, 0.0 ), 0.0 ) ).xyz );
     RE_Direct( nightLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   }
   #endif

@@ -1,11 +1,12 @@
 import type { WeatherShift } from './weather';
 import { FogExp2, type Group, Scene } from 'three';
 import type { Rng } from '../core/rng';
+import { finish, type Steps } from '../core/steps';
 import { Atmosphere } from '../gfx/atmosphere';
 import { createGround } from '../gfx/ground';
 import { type Palette, createPalette } from '../gfx/palette';
 import { createTerrainMesh } from '../gfx/terrainMesh';
-import { createTrackMesh } from '../gfx/trackMesh';
+import { trackMeshSteps } from '../gfx/trackMesh';
 import { Course } from './course';
 import type { GroundQuery } from './groundQuery';
 import { Heightfield } from './heightfield';
@@ -20,6 +21,21 @@ import { createLampGlow, createMasts, trackLamps } from '../gfx/trackside';
 
 export type CourseKind = 'race' | 'flat';
 
+/** `partSteps()` 造好的东西,字段含义见 `Stage`。 */
+interface StageParts {
+  scene: Scene;
+  palette: Palette;
+  atmosphere: Atmosphere;
+  field: GroundQuery;
+  track: TrackLayout | null;
+  pitLane: PitLane | null;
+  trackMesh: Group | null;
+  course: Course | null;
+  night: boolean;
+  rain: number;
+  flood: FloodMap | null;
+}
+
 /**
  * 场景里**不需要物理引擎**的那一半:配色、大气、赛道、地形、路面网格。
  *
@@ -31,13 +47,13 @@ export type CourseKind = 'race' | 'flat';
  *
  * ## 随机数顺序一个都没变
  *
- * 这里的 `rng.fork()` 就是原来 `World` 构造函数前半段的那几次,顺序原样搬过来;
+ * `partSteps()` 里的 `rng.fork()` 就是原来 `World` 构造函数前半段的那几次,顺序原样搬过来;
  * 车辆和物理一个随机数都不消耗(第六十三节核过),所以「先造 Stage、过一会儿再
  * 拿同一个 rng 造 World」和原来一口气造完,同 seed 得到的世界逐位相同。
- * **往这里加 `rng.fork()` 等于换掉所有赛道。**
+ * **往那里加 `rng.fork()` 等于换掉所有赛道。**
  */
 export class Stage {
-  readonly scene = new Scene();
+  readonly scene: Scene;
   readonly palette: Palette;
   readonly atmosphere: Atmosphere;
   readonly field: GroundQuery;
@@ -53,7 +69,7 @@ export class Stage {
 
   /** 夜赛。**不影响随机数**:同一个 seed 白天和夜里是同一条赛道。 */
   readonly night: boolean;
-  private flood: FloodMap | null = null;
+  private readonly flood: FloodMap | null;
 
   /** 雨有多大,0 = 不下(见 `forecastRain()`)。**同样不影响随机数。** */
   readonly rain: number;
@@ -61,64 +77,27 @@ export class Stage {
   /** 半路变天;`rain` 是下得最大的时候。 */
   readonly shift: WeatherShift | null;
 
-  constructor(rng: Rng, kind: CourseKind = 'race', night = false, rain = 0, shift: WeatherShift | null = null) {
+  constructor(
+    rng: Rng,
+    kind: CourseKind = 'race',
+    night = false,
+    rain = 0,
+    shift: WeatherShift | null = null,
+    parts: StageParts = finish(partSteps(rng, kind, night, rain)),
+  ) {
     this.shift = kind === 'race' ? shift : null;
-    this.rain = kind === 'race' ? rain : 0;
+    this.rain = parts.rain;
     this.kind = kind;
-    this.night = night && kind === 'race';
-    // 材质第一次画的时候抄走当时的夜间设定,所以造之前先摆成白天。
-    useNight(null);
-    clearCarGround();
-    const palette = createPalette(rng.fork());
-    this.palette = palette;
-
-    this.atmosphere = new Atmosphere(rng.fork(), this.night, this.rain);
-    this.scene.fog = this.night ? new FogExp2(NIGHT.fogColor, NIGHT.fogDensity * (this.rain > 0 ? 1.5 : 1)) : this.rain > 0 ? new FogExp2(RAIN.fogColor, RAIN.fogDensity) : new FogExp2(SKY.fogColor, SKY.fogDensity);
-    this.scene.add(this.atmosphere.sky);
-    this.scene.add(this.atmosphere.sunLight);
-
-    if (kind === 'race') {
-      // 起点要避开逆光,而太阳方位角是 Atmosphere 定的,所以只能等它先造好。
-      // 换起点不消耗随机数,rng 的取用顺序不变 —— 同 seed 的赛道形状还是那条。
-      const layout = alignStartAwayFromSun(
-        generateTrack(rng.fork()),
-        this.atmosphere.sunDirection.x,
-        this.atmosphere.sunDirection.z,
-      );
-      /*
-       * 维修道只依赖赛道长度、采样间距和条带外缘半宽,**不消耗随机数** ——
-       * 所以可以排在这里,而 `rng.fork()` 的取用顺序一个字没动:同一个 seed
-       * 还是同一条赛道(HANDOFF 第五十七节踩过一次的那条线)。
-       */
-      const pitLane = createPitLane(layout, layout.halfWidth + TRACK.shoulderWidth);
-      const course = new Course(layout, rng.fork(), pitLane);
-      this.track = layout;
-      this.field = course;
-      this.course = course;
-      this.pitLane = pitLane;
-      this.scene.add(createTerrainMesh(course, rng.fork(), palette));
-      this.trackMesh = createTrackMesh(course, rng.fork(), palette, pitLane);
-      this.scene.add(this.trackMesh);
-      if (this.night) {
-        const lamps = trackLamps(course, pitLane);
-        const map = new FloodMap(lamps, (x, z) => course.groundHeightAt(x, z));
-        this.flood = map;
-        this.atmosphere.useLamps(map);
-        this.scene.add(nightMark());
-        this.scene.add(createLampGlow(lamps));
-        this.scene.add(createMasts(lamps));
-        lightBuildings(this.trackMesh);
-      }
-    } else {
-      const field = new Heightfield(rng.fork());
-      this.track = null;
-      this.field = field;
-      this.course = null;
-      this.pitLane = null;
-      this.trackMesh = null;
-      this.scene.add(createGround(field, rng.fork(), palette));
-    }
-    if (this.rain > 0) soak(this.scene);
+    this.night = parts.night;
+    this.scene = parts.scene;
+    this.palette = parts.palette;
+    this.atmosphere = parts.atmosphere;
+    this.field = parts.field;
+    this.track = parts.track;
+    this.pitLane = parts.pitLane;
+    this.trackMesh = parts.trackMesh;
+    this.course = parts.course;
+    this.flood = parts.flood;
     this.activate();
   }
 
@@ -132,4 +111,62 @@ export class Stage {
     this.atmosphere.applyHaze();
     setRain(this.shift?.kind === 'start' ? 0 : this.rain, 0);
   }
+}
+
+/** 和 `new Stage()` 造的逐位相同,一步一停:换赛道时界面还在动,一口气造完要冻住两三秒。 */
+export function* stageSteps(rng: Rng, kind: CourseKind, night: boolean, rain: number, shift: WeatherShift | null): Steps<Stage> {
+  return new Stage(rng, kind, night, rain, shift, yield* partSteps(rng, kind, night, rain));
+}
+
+function* partSteps(rng: Rng, kind: CourseKind, dark: boolean, wet: number): Steps<StageParts> {
+  const rain = kind === 'race' ? wet : 0;
+  const night = dark && kind === 'race';
+  // 材质第一次画的时候抄走当时的夜间设定,所以造之前先摆成白天。
+  useNight(null);
+  clearCarGround();
+  const scene = new Scene();
+  const palette = createPalette(rng.fork());
+  const atmosphere = new Atmosphere(rng.fork(), night, rain);
+  scene.fog = night ? new FogExp2(NIGHT.fogColor, NIGHT.fogDensity * (rain > 0 ? 1.5 : 1)) : rain > 0 ? new FogExp2(RAIN.fogColor, RAIN.fogDensity) : new FogExp2(SKY.fogColor, SKY.fogDensity);
+  scene.add(atmosphere.sky);
+  scene.add(atmosphere.sunLight);
+  const common = { scene, palette, atmosphere, night, rain };
+
+  if (kind === 'flat') {
+    const field = new Heightfield(rng.fork());
+    scene.add(createGround(field, rng.fork(), palette));
+    return { ...common, field, track: null, course: null, pitLane: null, trackMesh: null, flood: null };
+  }
+  yield;
+  // 起点要避开逆光,而太阳方位角是 Atmosphere 定的,所以只能等它先造好。
+  // 换起点不消耗随机数,rng 的取用顺序不变 —— 同 seed 的赛道形状还是那条。
+  const track = alignStartAwayFromSun(generateTrack(rng.fork()), atmosphere.sunDirection.x, atmosphere.sunDirection.z);
+  yield;
+  /*
+   * 维修道只依赖赛道长度、采样间距和条带外缘半宽,**不消耗随机数** ——
+   * 所以可以排在这里,而 `rng.fork()` 的取用顺序一个字没动:同一个 seed
+   * 还是同一条赛道(HANDOFF 第五十七节踩过一次的那条线)。
+   */
+  const pitLane = createPitLane(track, track.halfWidth + TRACK.shoulderWidth);
+  const course = new Course(track, rng.fork(), pitLane);
+  yield;
+  scene.add(createTerrainMesh(course, rng.fork(), palette));
+  yield;
+  const trackMesh = yield* trackMeshSteps(course, rng.fork(), palette, pitLane);
+  scene.add(trackMesh);
+  yield;
+  let flood: FloodMap | null = null;
+  if (night) {
+    const lamps = trackLamps(course, pitLane);
+    flood = new FloodMap(lamps, (x, z) => course.groundHeightAt(x, z));
+    atmosphere.useLamps(flood);
+    yield;
+    scene.add(nightMark());
+    scene.add(createLampGlow(lamps));
+    scene.add(createMasts(lamps));
+    lightBuildings(trackMesh);
+    yield;
+  }
+  if (rain > 0) soak(scene);
+  return { ...common, field: course, track, course, pitLane, trackMesh, flood };
 }

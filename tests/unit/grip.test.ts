@@ -135,9 +135,10 @@ describe('四轮:打转 / 过弯代价', () => {
     // 这里留下的是**上限**:地形可以加成,但不能加成到离谱,否则说明载荷
     // 敏感性没起作用、或者法向力算炸了。
     // 测法:先在直道上推起速度,再满舵过弯一段时间,盯峰值侧向抓地。
+    // 「推起速度」要写明:只数 25 秒的话,换一条赛道可能正好爬在发卡弯里,36 km/h 本来就拉不出 1.3 g。
     const { vehicle, pilot } = makeCourse(1);
     const input = createInputFrame();
-    for (let i = 0; i < 60 * 25; i++) {
+    for (let i = 0; i < 60 * 25 || (vehicle.groundSpeed < 30 && i < 60 * 60); i++) {
       pilot.drive(vehicle, input);
       vehicle.update(input, FIXED_DT);
     }

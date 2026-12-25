@@ -4,7 +4,7 @@ import { Rng } from '../../src/core/rng';
 import { Stage } from '../../src/game/stage';
 import { NIGHT } from '../../src/game/tuning';
 import { FloodMap, floodAt } from '../../src/gfx/nightLight';
-import { trackLamps } from '../../src/gfx/trackside';
+import { lampShare, trackLamps } from '../../src/gfx/trackside';
 
 describe('夜赛', () => {
   it('同一个种子,白天和夜里是同一条赛道、同一个起点,后面的随机数也接得上', () => {
@@ -19,14 +19,22 @@ describe('夜赛', () => {
   });
 
   for (const seed of [110, 107, 135, 325, 154]) {
-    it(`seed ${seed}:整圈路面都有光,灯不立在路上`, () => {
+    it(`seed ${seed}:起终点一带处处有光,出去以后直道是黑的、弯里有灯,灯不立在路上`, () => {
       const { course, pitLane, track } = new Stage(new Rng(seed), 'race', true);
       if (course === null || track === null) throw new Error('没有赛道');
       const lamps = trackLamps(course, pitLane);
-      for (const s of track.samples) {
+      let dark = 0;
+      let corners = 0;
+      track.samples.forEach((s, row) => {
+        const share = lampShare(course, row);
         const light = lamps.reduce((sum, l) => sum + floodAt(l, Math.hypot(l.x - s.x, l.z - s.z), l.y - s.y), 0);
-        expect(light).toBeGreaterThan(NIGHT.fillBelow * 0.5);
-      }
+        if (share === 1) expect(light).toBeGreaterThan(NIGHT.fillBelow * 0.5);
+        if (light < 0.02) dark++;
+        if (share === NIGHT.cornerShare && light > 0.1) corners++;
+      });
+      // 大灯要有事可做:至少三成的路一点灯光都没有。
+      expect(dark / track.samples.length).toBeGreaterThan(0.3);
+      expect(corners).toBeGreaterThan(10);
       for (const lamp of lamps.filter((l) => l.mast === true)) {
         const near = Math.min(...track.samples.map((s) => Math.hypot(s.x - lamp.x, s.z - lamp.z)));
         expect(near).toBeGreaterThan(course.outerHalfWidth + 0.9);

@@ -26,7 +26,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Course } from '../game/course';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
 import { castWith } from './detail';
-import { CROWD_MOTION_GLSL, SCENE_MOTION } from './sceneMotion';
+import { CROWD_MOTION_GLSL, movingShadow, SCENE_MOTION } from './sceneMotion';
 import { SignCanvas, textWidth } from './signText';
 import type { SurroundingsPlan } from './surroundings';
 import { MARSHAL_FLOOR, MARSHAL_OFFSET, type SideRun, planTrackside } from './trackside';
@@ -405,7 +405,7 @@ export function boardPixels(): Uint8Array {
     const c = new SignCanvas(data, w, 0, index * h, w, h);
     c.fill(design.background, () => 1);
     // 底边一条细色带。
-    c.fill(design.accent, (_x, y) => Math.min(y - 7, 12 - y) + 0.5);
+    c.fill(design.accent, (_x, y) => Math.min(y - 7, 12 - y) + 0.5, { y0: 5, y1: 14 });
 
     const size = 34;
     const tw = textWidth(design.text, size);
@@ -416,6 +416,7 @@ export function boardPixels(): Uint8Array {
     // 左边的标志:三种几何图形轮着用,互相错开配色。
     const ex = 48;
     const kind = index % 3;
+    const emblem = { x0: ex - 24, x1: ex + 24, y0: mid - 24, y1: mid + 24 };
     c.fill(design.ink, (x, y) => {
       const dx = x - ex;
       const dy = y - mid;
@@ -423,28 +424,28 @@ export function boardPixels(): Uint8Array {
       if (kind === 0) return Math.min(20 - radius, radius - 13) + 0.5;
       if (kind === 1) return Math.min(18 - Math.abs(dy), 3.4 - Math.abs(((dx + Math.abs(dy) * 0.7 + 60) % 13) - 6.5), 22 - Math.abs(dx)) + 0.5;
       return Math.min(20 - Math.abs(dx) - Math.abs(dy) * 0.9, 20) + 0.5;
-    });
-    if (kind !== 1) c.fill(design.accent, (x, y) => 7 - Math.hypot(x - ex, y - mid) + 0.5);
+    }, emblem);
+    if (kind !== 1) c.fill(design.accent, (x, y) => 7 - Math.hypot(x - ex, y - mid) + 0.5, emblem);
 
     // 右边的速度斜条:越往右越细。字长的那几块放不下就不画。
     if (left + tw < w - 92) {
       for (let k = 0; k < 3; k++) {
         const half = 6.5 - k * 1.8;
         const sx = w - 74 + k * 20;
-        c.fill(k === 0 ? design.ink : design.accent, (x, y) =>
-          Math.min(half - Math.abs(x - sx - (y - mid) * 0.45), 17 - Math.abs(y - mid)) + 0.5,
+        c.fill(
+          k === 0 ? design.ink : design.accent,
+          (x, y) => Math.min(half - Math.abs(x - sx - (y - mid) * 0.45), 17 - Math.abs(y - mid)) + 0.5,
+          { x0: sx - half - 11, x1: sx + half + 11, y0: mid - 20, y1: mid + 20 },
         );
       }
     }
     // 布边折线、四角的扣眼、底下溅上去的灰。没有这点旧,板子像刚打印出来贴上去的。
     c.fill([20, 20, 22], (x, y) => 0.5 * (2.2 - Math.min(x, y, w - x, h - y)));
     for (const [gx, gy] of [[9, 20], [9, h - 9], [w - 9, 20], [w - 9, h - 9]] as const) {
-      c.fill([150, 150, 148], (x, y) => 2.6 - Math.hypot(x - gx, y - gy));
+      c.fill([150, 150, 148], (x, y) => 2.6 - Math.hypot(x - gx, y - gy), { x0: gx - 4, x1: gx + 4, y0: gy - 4, y1: gy + 4 });
     }
-    c.fill([112, 100, 84], (x, y) => {
-      const streak = hash01(Math.floor(x / 9), index, 71) * 0.6 + hash01(Math.floor(x / 31), index, 72) * 0.4;
-      return 0.42 * streak * Math.max(0, 1 - y / 38);
-    });
+    const streaks = Float64Array.from({ length: w }, (_, x) => hash01(Math.floor(x / 9), index, 71) * 0.6 + hash01(Math.floor(x / 31), index, 72) * 0.4);
+    c.fill([112, 100, 84], (x, y) => 0.42 * (streaks[Math.floor(x)] as number) * Math.max(0, 1 - y / 38), { y1: 39 });
   });
   return data;
 }
@@ -461,6 +462,17 @@ function boardTexture(): DataTexture {
   t.needsUpdate = true;
   return t;
 }
+
+/** 旗面怎么飘,身体和影子共用。 */
+const FLAG_MOTION_GLSL = /* glsl */ `
+#ifdef USE_INSTANCING
+{
+  float out01 = max(transformed.x - 0.04, 0.0) / 1.5;
+  float phase = uCrowdTime * 7.0 - transformed.x * 4.2 + instanceMatrix[3].x;
+  transformed.z += sin(phase) * 0.2 * out01;
+  transformed.y -= 0.16 * out01 * out01 + cos(phase * 0.7) * 0.05 * out01;
+}
+#endif`;
 
 export function createCrowd(course: Course, plan: CrowdPlan): Group {
   const group = new Group();
@@ -496,6 +508,9 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
         people.setColorAt(i, col.setRGB(c[0] * fade, c[1] * fade, c[2] * fade));
       });
       people.castShadow = true;
+      // 两种姿势跳的幅度不一样,`wave` 写死在各自的着色器里。
+      const wave = cheer ? '1.0' : '0.35';
+      people.customDepthMaterial = movingShadow(`person-${wave}`, `const float uCrowdWave = ${wave};`, CROWD_MOTION_GLSL);
       castWith(people, null, 1);
       people.receiveShadow = true;
       people.computeBoundingSphere();
@@ -638,15 +653,7 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
         .replace('#include <common>', '#include <common>\nuniform float uCrowdTime;')
         .replace(
           '#include <begin_vertex>',
-          `#include <begin_vertex>
-#ifdef USE_INSTANCING
-{
-  float out01 = max(transformed.x - 0.04, 0.0) / 1.5;
-  float phase = uCrowdTime * 7.0 - transformed.x * 4.2 + instanceMatrix[3].x;
-  transformed.z += sin(phase) * 0.2 * out01;
-  transformed.y -= 0.16 * out01 * out01 + cos(phase * 0.7) * 0.05 * out01;
-}
-#endif`,
+          `#include <begin_vertex>\n${FLAG_MOTION_GLSL}`,
         );
     };
     flagMaterial.customProgramCacheKey = () => 'driftline-crowd-flag';
@@ -666,6 +673,7 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
       flags.setColorAt(i, col.setRGB(c[0], c[1], c[2]));
     });
     flags.castShadow = true;
+    flags.customDepthMaterial = movingShadow('flag', '', FLAG_MOTION_GLSL);
     flags.computeBoundingSphere();
     group.add(flags);
   }

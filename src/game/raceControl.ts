@@ -26,6 +26,7 @@ export interface Watched {
   readonly arc: number;
   readonly groundSpeed: number;
   readonly onTrack: boolean;
+  readonly inPit?: boolean;
 }
 
 export class RaceControl {
@@ -127,7 +128,7 @@ export class RaceControl {
       const was = this.slow[i] as number;
       this.slow[i] = stuck ? Math.min(C.raiseAfter, Math.max(0, was) + dt) : Math.max(0, was - dt * (C.raiseAfter / C.clearAfter));
       // 刚起步谁都慢;冲过线的车本来就要停。
-      const excused = session.elapsed < C.graceSeconds || (i === 0 && pitting);
+      const excused = session.elapsed < C.graceSeconds || (i === 0 && pitting) || car.inPit === true;
       if (excused) this.slow[i] = 0;
       if (this.slow[i] === 0) this.incident[i] = -1;
       else if ((this.slow[i] as number) >= C.raiseAfter) this.incident[i] = session.phase === 'running' && !finished(session, i) ? car.arc : -1;

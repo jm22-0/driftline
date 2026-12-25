@@ -11,7 +11,7 @@ import {
   SRGBColorSpace,
   Vector3,
 } from 'three';
-import { GROUND_Y, Part } from './carShell';
+import { EDGE_BASE, GROUND_Y, Part } from './carShell';
 import { ALL_STYLES, type CarStyle } from './carStyles';
 
 /*
@@ -165,73 +165,136 @@ const REAR_LAMPS: Readonly<Record<string, (s: Shapes) => void>> = {
 
 const STEP = 0.018;
 
+/** 查高度用的格子边长(米)。 */
+const CELL = 0.02;
+/** 三角形往四周多占这么多(米)的格子:贴着边的点,`z()` 允许它算在外面那个三角形里。 */
+const SPILL = 2e-5;
+
 /** 一片可以按正视图坐标查高度的表面。 */
 class Surface {
-  private readonly tris: number[][] = [];
+  /** 每个三角形 18 个数:三个角的位置和法线。 */
+  private readonly tris: Float32Array;
+  /** 每个角是车壳上的哪个顶点。 */
+  private readonly corners: Int32Array;
   /** 每个三角形的包围盒:x 小大、y 小大。 */
-  private readonly boxes: number[] = [];
+  private readonly boxes: Float32Array;
+  private readonly count: number = 0;
+
+  /** 头一次来查才分格子:只用来找边界的那些面用不着。 */
+  private grid: { readonly x0: number; readonly y0: number; readonly cols: number; readonly rows: number; readonly cells: readonly number[][] } | null = null;
+
+  // 上一次 `seek()` 找到的:第几个三角形、离它多远、在它里面的位置。
+  private found = -1;
+  private miss = Infinity;
+  private v = 0;
+  private w = 0;
+  private u = 0;
+  private height = 0;
 
   constructor(
     body: BufferGeometry,
     private readonly dir: 1 | -1,
     part: Part | null,
   ) {
-    const position = body.getAttribute('position');
-    const normal = body.getAttribute('normal');
-    const index = body.getIndex();
-    if (index === null) return;
-    for (const group of body.groups) {
-      if (part !== null && group.materialIndex !== part) continue;
+    const position = body.getAttribute('position').array;
+    const normal = body.getAttribute('normal').array;
+    const index = body.getIndex()?.array;
+    const groups = index === undefined ? [] : body.groups.filter((group) => part === null || group.materialIndex === part);
+    const most = groups.reduce((sum, group) => sum + group.count, 0) / 3;
+    const tris = new Float32Array(most * 18);
+    const corners = new Int32Array(most * 3);
+    const boxes = new Float32Array(most * 4);
+    let count = 0;
+    for (const group of groups) {
       for (let t = group.start; t < group.start + group.count; t += 3) {
-        const tri: number[] = [];
         let keep = true;
         for (let k = 0; k < 3; k++) {
-          const i = index.getX(t + k);
-          if (position.getZ(i) * dir < 1.2 || position.getX(i) < -0.06) keep = false;
-          if (part === null && normal.getZ(i) * dir < 0.15) keep = false;
-          tri.push(position.getX(i), position.getY(i), position.getZ(i), normal.getX(i), normal.getY(i), normal.getZ(i));
+          const i = (index?.[t + k] as number) * 3;
+          if ((position[i + 2] as number) * dir < 1.2 || (position[i] as number) < -0.06) keep = false;
+          if (part === null && (normal[i + 2] as number) * dir < 0.15) keep = false;
         }
-        if (keep) {
-          this.tris.push(tri);
-          const xs = [tri[0], tri[6], tri[12]] as number[];
-          const ys = [tri[1], tri[7], tri[13]] as number[];
-          this.boxes.push(Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys));
+        if (!keep) continue;
+        const o = count * 18;
+        for (let k = 0; k < 3; k++) {
+          const i = index?.[t + k] as number;
+          corners[count * 3 + k] = i;
+          for (let c = 0; c < 3; c++) {
+            tris[o + k * 6 + c] = position[i * 3 + c] as number;
+            tris[o + k * 6 + 3 + c] = normal[i * 3 + c] as number;
+          }
         }
+        for (let c = 0; c < 2; c++) {
+          boxes[count * 4 + c * 2] = Math.min(tris[o + c] as number, tris[o + 6 + c] as number, tris[o + 12 + c] as number);
+          boxes[count * 4 + c * 2 + 1] = Math.max(tris[o + c] as number, tris[o + 6 + c] as number, tris[o + 12 + c] as number);
+        }
+        count++;
       }
     }
+    this.tris = tris;
+    this.corners = corners;
+    this.boxes = boxes;
+    this.count = count;
   }
 
   /** 这片表面 +X 一半的边界,有向:沿着走时灯区在左手边(从车头看)或右手边(从车尾看)。 */
   outline(): [XH, XH][] {
-    const edges = new Map<string, [XH, XH]>();
-    const key = (p: XH): string => `${p[0].toFixed(5)},${p[1].toFixed(5)}`;
-    for (const t of this.tris) {
+    // 位置在小数点后五位上相同的顶点算同一个。转成文字很慢,每个顶点只转一次。
+    const names = new Map<string, number>();
+    const nameOf = new Map<number, number>();
+    const id = (t: number, k: number): number => {
+      const vertex = this.corners[t * 3 + k] as number;
+      let name = nameOf.get(vertex);
+      if (name === undefined) {
+        const text = `${(this.tris[t * 18 + k * 6] as number).toFixed(5)},${(this.tris[t * 18 + k * 6 + 1] as number).toFixed(5)}`;
+        name = names.get(text);
+        if (name === undefined) {
+          name = names.size;
+          names.set(text, name);
+        }
+        nameOf.set(vertex, name);
+      }
+      return name;
+    };
+    interface Edge {
+      readonly from: number;
+      readonly to: number;
+      readonly a: XH;
+      readonly b: XH;
+    }
+    const edges = new Map<number, Edge>();
+    for (let t = 0; t < this.count; t++) {
       for (let k = 0; k < 3; k++) {
-        const a: XH = [t[k * 6] as number, t[k * 6 + 1] as number];
         const j = (k + 1) % 3;
-        const b: XH = [t[j * 6] as number, t[j * 6 + 1] as number];
-        const back = `${key(b)}|${key(a)}`;
+        const from = id(t, k);
+        const to = id(t, j);
+        const back = to * EDGE_BASE + from;
         if (edges.has(back)) edges.delete(back);
-        else edges.set(`${key(a)}|${key(b)}`, [a, b]);
+        else {
+          edges.set(from * EDGE_BASE + to, {
+            from,
+            to,
+            a: [this.tris[t * 18 + k * 6] as number, this.tris[t * 18 + k * 6 + 1] as number],
+            b: [this.tris[t * 18 + j * 6] as number, this.tris[t * 18 + j * 6 + 1] as number],
+          });
+        }
       }
     }
     // 跨中线的灯区只取 +X 一半,镜像过去接上。
-    const next = new Map<string, [XH, XH]>();
+    const next = new Map<number, Edge>();
     for (const e of edges.values()) {
-      const [a, b] = e;
-      if (a[0] > -1e-4 && b[0] > -1e-4 && a[0] + b[0] > 1e-3) next.set(key(a), e);
+      if (e.a[0] > -1e-4 && e.b[0] > -1e-4 && e.a[0] + e.b[0] > 1e-3) next.set(e.from, e);
     }
     // 切出来的边界一两毫米就一个点,照着铺侧壁面数翻几倍:串起来按步长重新取点。
-    const ends = new Set([...next.values()].map(([, b]) => key(b)));
+    const ends = new Set([...next.values()].map((e) => e.to));
     const starts = [...next.keys()].sort((a, b) => Number(ends.has(a)) - Number(ends.has(b)));
     const out: [XH, XH][] = [];
     for (const start of starts) {
       let e = next.get(start);
-      let from = e?.[0];
+      let from = e?.a;
       while (e !== undefined && from !== undefined) {
-        next.delete(key(e[0]));
-        const to: XH = e[1];
-        const following = next.get(key(to));
+        next.delete(e.from);
+        const to = e.b;
+        const following = next.get(e.to);
         if (following === undefined || Math.hypot(to[0] - from[0], to[1] - from[1]) >= STEP) {
           out.push([from, to]);
           from = to;
@@ -240,28 +303,83 @@ class Surface {
       }
     }
     return out;
-
   }
 
   /** (x, y) 处的 z;`normal` 给了就写上那一点的法线。落在表面外就取最近的边。 */
   z(x: number, y: number, normal?: Vector3): number {
+    this.seek(x, y, this.near(x, y), Infinity);
+    /*
+     * 落在表面外:最近的可能在别的格子里,全部过一遍。格子里找到的距离只用来筛掉更远的,
+     * 不当成现任 —— 一样远的要按编号先到先得,结果才和只扫一遍的相同。
+     */
+    if (this.miss > 0) this.seek(x, y, null, this.miss);
+    if (this.found < 0) return 0;
+    if (normal !== undefined) {
+      const { tris, u, v, w } = this;
+      const o = this.found * 18;
+      normal
+        .set(
+          u * (tris[o + 3] as number) + v * (tris[o + 9] as number) + w * (tris[o + 15] as number),
+          u * (tris[o + 4] as number) + v * (tris[o + 10] as number) + w * (tris[o + 16] as number),
+          u * (tris[o + 5] as number) + v * (tris[o + 11] as number) + w * (tris[o + 17] as number),
+        )
+        .normalize();
+    }
+    return this.height;
+  }
+
+  /** (x, y) 那一格里的三角形,编号从小到大。 */
+  private near(x: number, y: number): readonly number[] {
+    this.grid ??= this.divide();
+    const { x0, y0, cols, rows, cells } = this.grid;
+    const col = Math.floor((x - x0) / CELL);
+    const row = Math.floor((y - y0) / CELL);
+    return col >= 0 && col < cols && row >= 0 && row < rows ? (cells[col * rows + row] as number[]) : [];
+  }
+
+  private divide(): NonNullable<Surface['grid']> {
+    const { boxes, count } = this;
+    let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let i = 0; i < count; i++) {
+      x0 = Math.min(x0, (boxes[i * 4] as number) - SPILL);
+      x1 = Math.max(x1, (boxes[i * 4 + 1] as number) + SPILL);
+      y0 = Math.min(y0, (boxes[i * 4 + 2] as number) - SPILL);
+      y1 = Math.max(y1, (boxes[i * 4 + 3] as number) + SPILL);
+    }
+    const cols = count === 0 ? 0 : Math.floor((x1 - x0) / CELL) + 1;
+    const rows = count === 0 ? 0 : Math.floor((y1 - y0) / CELL) + 1;
+    const cells = Array.from({ length: cols * rows }, (): number[] => []);
+    for (let i = 0; i < count; i++) {
+      const right = Math.floor(((boxes[i * 4 + 1] as number) + SPILL - x0) / CELL);
+      const top = Math.floor(((boxes[i * 4 + 3] as number) + SPILL - y0) / CELL);
+      for (let col = Math.floor(((boxes[i * 4] as number) - SPILL - x0) / CELL); col <= right; col++) {
+        for (let row = Math.floor(((boxes[i * 4 + 2] as number) - SPILL - y0) / CELL); row <= top; row++) (cells[col * rows + row] as number[]).push(i);
+      }
+    }
+    return { x0, y0, cols, rows, cells };
+  }
+
+  /** 在 `list`(null = 全部)里找离 (x, y) 最近的三角形,一样近的取朝外的那层。离得超过 `cap` 的不看。 */
+  private seek(x: number, y: number, list: readonly number[] | null, cap: number): void {
+    const { boxes, tris } = this;
     let best = Infinity;
     let front = -Infinity;
-    let z = 0;
-    const { boxes } = this;
-    for (let i = 0; i < this.tris.length; i++) {
+    this.found = -1;
+    for (let k = 0, n = list === null ? this.count : list.length; k < n; k++) {
       // 离包围盒都比现在最好的还远,就不用细算了。大多数三角形在这里就出局。
+      const i = list === null ? k : (list[k] as number);
       const o = i * 4;
       const dx = Math.max((boxes[o] as number) - x, x - (boxes[o + 1] as number), 0);
       const dy = Math.max((boxes[o + 2] as number) - y, y - (boxes[o + 3] as number), 0);
-      if (dx > best + 1e-5 || dy > best + 1e-5) continue;
-      const t = this.tris[i] as number[];
-      const ax = t[0] as number;
-      const ay = t[1] as number;
-      const bx = (t[6] as number) - ax;
-      const by = (t[7] as number) - ay;
-      const cx = (t[12] as number) - ax;
-      const cy = (t[13] as number) - ay;
+      const reach = Math.min(best, cap) + 1e-5;
+      if (dx > reach || dy > reach) continue;
+      const t = i * 18;
+      const ax = tris[t] as number;
+      const ay = tris[t + 1] as number;
+      const bx = (tris[t + 6] as number) - ax;
+      const by = (tris[t + 7] as number) - ay;
+      const cx = (tris[t + 12] as number) - ax;
+      const cy = (tris[t + 13] as number) - ay;
       const area = bx * cy - by * cx;
       if (Math.abs(area) < 1e-9) continue;
       let v = ((x - ax) * cy - (y - ay) * cx) / area;
@@ -279,18 +397,17 @@ class Surface {
         miss = Math.hypot(ax + bx * v + cx * w - x, ay + by * v + cy * w - y);
       }
       if (miss > best) continue;
-      const at = u * (t[2] as number) + v * (t[8] as number) + w * (t[14] as number);
+      const at = u * (tris[t + 2] as number) + v * (tris[t + 8] as number) + w * (tris[t + 14] as number);
       if (miss === best && at * this.dir <= front) continue;
       best = miss;
       front = at * this.dir;
-      z = at;
-      normal?.set(
-        u * (t[3] as number) + v * (t[9] as number) + w * (t[15] as number),
-        u * (t[4] as number) + v * (t[10] as number) + w * (t[16] as number),
-        u * (t[5] as number) + v * (t[11] as number) + w * (t[17] as number),
-      ).normalize();
+      this.found = i;
+      this.height = at;
+      this.u = u;
+      this.v = v;
+      this.w = w;
     }
-    return z;
+    this.miss = best;
   }
 }
 

@@ -40,9 +40,10 @@ import { RewindOverlay } from './game/rewindOverlay';
 import { loadNumber, loadSwitch, saveNumber, saveSwitch } from './core/preferences';
 import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
+import type { Steps } from './core/steps';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REWIND, SKY, WEATHER_SHIFT } from './game/tuning';
+import { AUDIO, CAR, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SKY, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -64,15 +65,18 @@ import { loadCockpit } from './gfx/cockpit';
 import { MouseLook } from './core/mouseLook';
 import { CAMERA } from './game/tuning';
 import { Menu } from './game/menu';
+import { PhotoView } from './game/photoView';
+import { ReplayView } from './game/replayView';
 import { initPhysics, isPhysicsReady } from './game/physics';
-import { Stage } from './game/stage';
+import { type Stage, stageSteps } from './game/stage';
 import { warmUp } from './gfx/warmUp';
-import { ALL_STYLES } from './gfx/carStyles';
+import { ALL_STYLES, rivalStyle } from './gfx/carStyles';
 import { preheatCars } from './gfx/craft';
 import { startStagePreview } from './gfx/stagePreview';
 import { dissolve, flyIn, placement } from './start/flyIn';
 import { type Choice, StartScreen } from './start/startScreen';
 import { type CourseKind, World } from './game/world';
+import { createGroundHit } from './game/groundQuery';
 import './style.css';
 
 const DEFAULT_SEED = 1337;
@@ -154,6 +158,7 @@ const carParam: CarChoice | null = params.has('car') || params.has('paint') || p
   ? parseCar(Object.fromEntries(params))
   : testMode ? DEFAULT_CAR : null;
 const rewindWanted = !testMode || params.get('rewind') === '1';
+const replayWanted = !testMode || params.get('replay') === '1';
 /** 安全车和暖胎圈。测试模式的赛程、画面基线都是没有它们时定的。 */
 const wantsSafetyCar = params.has('sc') ? params.get('sc') === '1' : !testMode;
 const forceTouch = params.get('touch') === '1';
@@ -292,16 +297,20 @@ function pickShift(natural: number): WeatherShift | null {
 }
 
 /** 赛道、地形、天空:不需要物理引擎的那一半。 */
-async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean): Promise<{ stage: Stage; post: Postprocess }> {
+async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean, alive: () => boolean = () => true): Promise<{ stage: Stage; post: Postprocess } | null> {
   const natural = forecastDamp(seed);
   const shift = rainParam !== null ? null : pickShift(natural);
   const rain = rainParam === null ? rainOf(shift?.peak ?? natural) : clamp(Number(rainParam) || 0, 0, 1);
   const [skyPhoto] = await loadAssets();
   const clouds = rain > 0 && !night ? await loadSkyPhoto(import.meta.env.BASE_URL, 'overcast_soil_puresky') : null;
-  const stage = new Stage(rng, courseKind, night, rain, shift);
+  // 半路没人要了就丢下:还没画过,显存里什么都没有,不用收拾。
+  const stage = await inTurns(stageSteps(rng, courseKind, night, rain, shift), alive);
+  if (stage === null) return null;
   stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer));
   if (woodsParam === '1' || (woodsParam !== '0' && wantsRichShadows(renderer))) {
+    await breathe();
     thickenGrass(stage.scene);
+    await breathe();
     await growWoodland(stage.scene, import.meta.env.BASE_URL);
   }
   if (crowdParam === '1' || (crowdParam !== '0' && wantsRichShadows(renderer))) fillStands(stage.scene, stage.course);
@@ -339,7 +348,9 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
   if (testMode) await physicsReady;
   const renderer = createRenderer(container);
   const rng = new Rng(seed);
-  const { stage, post } = await buildStage(renderer, seed, rng, nightParam);
+  const built = await buildStage(renderer, seed, rng, nightParam);
+  if (built === null) return;
+  const { stage, post } = built;
 
   // 标记打在第一帧**之前**,和 `data-booted` 同一口径:不含着色器编译和
   // 第一次渲染(SwiftShader 上那一步就要一秒多,见下面 `data-booted` 的注释)。
@@ -358,7 +369,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
 
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
-  const world = new World(rng, courseKind, { car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, rays: wantsRays(renderer), rewind: rewindWanted, safety: wantsSafetyCar }, stage);
+  const world = new World(rng, courseKind, { car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar }, stage);
   await boot(container, { seed, rng, renderer, stage, post, world }, null);
 }
 
@@ -396,14 +407,20 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     }
     renderer ??= createRenderer(container);
     const rng = new Rng(seed);
-    const { stage, post } = await buildStage(renderer, seed, rng, night);
+    const built = await buildStage(renderer, seed, rng, night, alive);
+    if (built === null) return null;
+    const { stage, post } = built;
     const discard = (): null => {
       release({ post, stage });
       return null;
     };
     await breathe();
     if (!alive()) return discard();
-    const world = new World(rng, courseKind, { car, lineup: drawLineup(new Rng(Date.now())), skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted, safety: wantsSafetyCar }, stage);
+    // 车库里没来得及做好的车型先一步一步做完,不然全压在 `new World()` 那一下里。
+    const own = ALL_STYLES[car.car];
+    const grid = [own, ...FIRST_LINEUP.map((_, i) => rivalStyle(i, own))];
+    if ((await inTurns(preheatCars(grid), alive)) === null) return discard();
+    const world = new World(rng, courseKind, { car, lineup: drawLineup(new Rng(Date.now())), skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar }, stage);
     await breathe();
     if (!alive()) return discard();
     // 着色器按「画进渲染目标」编译,和后处理链里真正用的那一套才对得上。
@@ -512,6 +529,22 @@ function breathe(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+/** 连着干多久(毫秒)就让一让。几步小活连着做,不必每步都停。 */
+const TURN_MS = 50;
+
+/** 一步一停地走完;半路 `alive` 说没人要了就丢下,返回 null。 */
+async function inTurns<T>(steps: Steps<T>, alive: () => boolean): Promise<T | null> {
+  let since = performance.now();
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+    if (performance.now() - since < TURN_MS) continue;
+    await breathe();
+    if (!alive()) return null;
+    since = performance.now();
+  }
+}
+
 /** 换赛道时把上一份的显存还回去。共用的贴图被释放也没关系,下次用到 three 会重新上传。 */
 function disposeScene(scene: Scene): void {
   scene.traverse((object) => {
@@ -579,7 +612,12 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         getCuratedTrack(seed),
         world.pitLane,
         world.liveries.map(hudColor),
+        // 暂停菜单盖在上面时还能用键盘按到它。
+        () => {
+          if (menu?.isOpen !== true) replay?.enter();
+        },
       );
+  if (readout !== null) readout.onTyre = () => world.toggleTyreChoice();
   // 每帧就地改写,不在渲染路径上分配对象。
   const hudCar = {
     speed: 0,
@@ -590,6 +628,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     reverse: 0,
     fuel: 1,
     tireWear: 0,
+    tyreFront: TYRE_HEAT.warmStartC,
+    tyreRear: TYRE_HEAT.warmStartC,
     brakeHeat: 0,
     damage: world.vehicle.condition.zones,
     damageTotal: 0,
@@ -781,6 +821,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         hudCar.reverse = world.drivenInput.reverse;
         hudCar.fuel = car.fuel.fraction;
         hudCar.tireWear = car.condition.tireWear;
+        hudCar.tyreFront = car.tyres.dryFront;
+        hudCar.tyreRear = car.tyres.dryRear;
         hudCar.brakeHeat = car.condition.brakeHeat;
         hudCar.damageTotal = car.condition.damage;
         hudCar.steerPull = car.condition.steerPull;
@@ -870,15 +912,20 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
   let raysAfford = true;
   const applyRays = (): void => world.setRayTracing(raysOn && raysAfford);
   applyRays();
-  const applyLevel = (level: PerfLevel): void => {
+  const applySharpness = (level: PerfLevel): void => {
     renderer.setPixelRatio(basePixelRatio() * level.scale);
     post.setEffectsEnabled(level.post);
+    // setPixelRatio 只改倍率,不会重建渲染目标 —— 尺寸要再走一遍。
+    resize();
+  };
+  let usualLevel: PerfLevel = PERF.levels[0];
+  const applyLevel = (level: PerfLevel): void => {
+    usualLevel = level;
     raysAfford = level.rays === true;
     post.setShafts(level.lite !== true);
     world.detail.bias = level.lite === true ? DETAIL.liteBias : 1;
     applyRays();
-    // setPixelRatio 只改倍率,不会重建渲染目标 —— 尺寸要再走一遍。
-    resize();
+    applySharpness(level);
   };
   if (forcedQuality !== null) {
     applyLevel(PERF.levels[forcedQuality] as PerfLevel);
@@ -892,8 +939,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
 
 
   // 倒影和后视镜都是画面里的贴图,要赶在整帧之前画好。
+  const usualLens = Math.tan((CAMERA.fovBase * Math.PI) / 360);
   const draw = (camera: PerspectiveCamera = world.camera): void => {
-    world.detail.begin(camera.position);
+    // 转播镜头是长焦,把远处的车拉到眼前:网格粗细按拉近之后的距离挑。
+    world.detail.begin(camera.position, Math.min(1, Math.tan((camera.fov * Math.PI) / 360) / usualLens));
     try {
       world.renderReflections(renderer, testMode);
       world.renderMirrors(renderer);
@@ -902,6 +951,37 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       world.detail.end();
     }
   };
+
+  /** 换成一台不跟着车跑的镜头:径向模糊和热浪都是照着比赛镜头算的,对不上。 */
+  const calmBlur = (wheelBlur: number): void => {
+    post.setMotionBlur(0, 0.5, 0.5, 0);
+    post.setObjectMotionBlur(wheelBlur);
+    post.setHeatHaze([], 0);
+  };
+  const lookFreely = (on: boolean): void => {
+    if (mouseLook !== null) mouseLook.enabled = on;
+  };
+  const cut = (): void => {
+    post.forgetFrames();
+    post.rememberMotion(world.camera);
+  };
+
+  const replay = world.replay === null ? null : new ReplayView(container, renderer.domElement, world, {
+    draw: () => draw(),
+    cut,
+    enter: () => {
+      loop.stop();
+      audio?.hold(true);
+      lookFreely(false);
+      calmBlur(1);
+    },
+    exit: () => {
+      lookFreely(true);
+      audio?.hold(false);
+      if (testMode) draw();
+      else loop.start();
+    },
+  });
 
   // 速度缓冲只画标记过的子树。
   post.markMoving(world.movingGroups);
@@ -961,6 +1041,46 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     };
     const curated = getCuratedTrack(seed);
     const pauseMap = world.track === null ? null : new Minimap(world.track, world.pitLane, world.liveries.map(hudColor));
+    // 拍照模式要的是停住的世界,所以不碰 loop;它自己的循环只重画。
+    const probe = createGroundHit();
+    const photo = new PhotoView(
+      container,
+      renderer.domElement,
+      (x, z) => {
+        world.field.sample(x, z, probe);
+        return probe.height;
+      },
+      // 墙在走廊两侧:走廊外、又低于墙顶高度的点算墙里。
+      (x, y, z) => {
+        world.field.sample(x, z, probe);
+        return (probe.lateral < probe.wallLeft || probe.lateral > probe.wallRight) && y < probe.height + REPLAY_TUNING.photoWallHeight;
+      },
+      {
+        draw: () => {
+          world.recentreRain();
+          draw();
+        },
+        enter: (camera) => {
+          world.lookThrough(camera);
+          // 停着拍,不用赶帧率:分辨率回到最高。它会把每一级都打开,所以放在关模糊之前。
+          applySharpness(PERF.levels[0]);
+          lookFreely(false);
+          calmBlur(0);
+          cut();
+        },
+        exit: () => {
+          lookFreely(true);
+          world.lookThrough(null);
+          world.recentreRain();
+          applySharpness(usualLevel);
+          calmBlur(0);
+          cut();
+          pause();
+          // 菜单后面垫的还是最后一张照片,换回比赛的画面。
+          draw();
+        },
+      },
+    );
     const pause = (): void => {
       loop.stop();
       const { race, session, standings } = world;
@@ -989,6 +1109,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         onResume: () => {
           audio?.triggerUiClick();
           resume();
+        },
+        onPhotoMode: () => {
+          menu?.hide();
+          photo.enter(world.photoSubject, world.camera);
         },
         onRestart: () => {
           // 开始按钮自己解锁一次,不指望 pointerdown 冒泡到 window 那个监听器
@@ -1052,12 +1176,12 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     };
 
     openMenu = () => {
-      if (!arriving && menu?.isOpen !== true) pause();
+      if (!arriving && menu?.isOpen !== true && replay?.active !== true) pause();
     };
 
     window.addEventListener('keydown', (event) => {
       // 镜头还在飞:这时按键是「跳过」,不是切机位、开菜单。
-      if (arriving) return;
+      if (arriving || photo.active || replay?.active === true) return;
       if (world.showing === 'grid' && event.code !== 'Escape') {
         skipShow();
         return;
@@ -1074,6 +1198,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         if (!event.repeat && menu?.isOpen !== true) holdRewind(true);
         return;
       }
+      if (event.code === 'KeyT' && !event.repeat && menu?.isOpen !== true) {
+        world.toggleTyreChoice();
+        return;
+      }
       if (event.code === 'KeyC' && !event.repeat) {
         setView(!cockpitView);
         return;
@@ -1087,6 +1215,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     });
 
     window.addEventListener('pointerdown', (event) => {
+      if (photo.active || replay?.active === true) return;
       // 触屏没有回车:点那行提示就跳过。
       if (world.forming && event.target instanceof Element && event.target.closest('.hud-flagline') !== null) skipFormation();
       else skipShow();
@@ -1168,6 +1297,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         draw();
       },
       setRewind: (held) => holdRewind(held),
+      openReplay: () => replay?.enter() ?? false,
       reset: () => {
         scripted.reset();
         world.spawnAtStart();

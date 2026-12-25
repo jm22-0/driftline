@@ -28,30 +28,61 @@ export type Moment =
   | { readonly kind: 'formation' | 'safety' | 'safetyIn' | 'restart' }
   /** 冲出赛道、甩尾、油门到底、停在路上、进站、出站、刷新最佳圈、车快散架、快没油。 */
   | { readonly kind: 'roll' | 'rivalRoll' | 'rainStart' | 'rainStop' }
-  | { readonly kind: 'wide' | 'slide' | 'flat' | 'stuck' | 'pitIn' | 'pitOut' | 'best' | 'wreck' | 'fuel' };
+  | { readonly kind: 'wide' | 'slide' | 'flat' | 'stuck' | 'pitIn' | 'pitOut' | 'best' | 'wreck' | 'fuel' }
+  /** 对手进站、玩家停进车位开始作业、换上雨胎 / 干胎、路干了还穿着雨胎。 */
+  | { readonly kind: 'rivalPit' | 'playerPit' | 'wetTyres' | 'dryTyres' | 'wrongTyres' }
+  /** 内线超车、守住内线、超车没成、对手自己冲出去。 */
+  | { readonly kind: Duel | 'unforced' }
+  /** 胎冷、胎过热、干线出现、水滑、车被撞歪、翻着还在跑、开进没灯的路段。 */
+  | { readonly kind: 'coldTyres' | 'overheat' | 'dryLine' | 'aquaplane' | 'damagePull' | 'roofRun' | 'darkSection' };
+
+/** AI 超车逻辑判出来的缠斗动作。 */
+export type Duel = 'insidePass' | 'defendInside' | 'failedPass';
 
 export interface MomentCar {
   readonly wallNormalSpeed: number;
   readonly bumpSpeed: number;
   /** 翻过去了。 */
   readonly overturned?: boolean;
+  /**
+   * 四个轮子里踩在草和碎石上的比例,0..1,不给就当在路上。冲没冲出去看它,不看 `onTrack`:
+   * 那个要到护墙外面才变假,车出不去。
+   */
+  readonly looseShare?: number;
+  /** 下面两样只用在对手身上:不给就当没进站、没在动。 */
+  readonly inPit?: boolean;
+  readonly groundSpeed?: number;
 }
 
 /** 玩家的车比对手多看几样。 */
 export interface MomentPlayer extends MomentCar {
-  readonly onTrack: boolean;
   readonly inPit: boolean;
   readonly groundSpeed: number;
   readonly lateralSpeed: number;
-  readonly condition: { readonly damage: number };
+  /** `steerPull`:车撞歪带来的前轮偏角(弧度),不给就是不跑偏。 */
+  readonly condition: { readonly damage: number; readonly steerPull?: number };
+  /** 现在装的胎。不给就不说换胎、胎不对路。 */
+  readonly tyreCompound?: 'dry' | 'wet';
+  /** 胎温落在哪一档。不给就当正常。 */
+  readonly tyreHeat?: 'cold' | 'ready' | 'overheated';
+  /** 这一步轮子浮在水上。 */
+  readonly aquaplaning?: boolean;
   readonly fuel: { readonly fraction: number };
+}
+
+export interface MomentRow {
+  readonly position: number;
+  readonly laps: number;
+  readonly gapToAhead: number;
+  readonly gapToBehind: number;
+  /** 沿赛道一共跑了多少米(带圈数)。看得出对手在不在玩家眼前,不给就当在。 */
+  readonly distance?: number;
 }
 
 export interface MomentScene {
   readonly session: { readonly phase: string; readonly totalLaps: number } | null;
-  readonly standings: {
-    readonly rows: readonly { readonly position: number; readonly laps: number; readonly gapToAhead: number; readonly gapToBehind: number }[];
-  } | null;
+  /** 第 0 行是玩家,第 i + 1 行是第 i 号对手。 */
+  readonly standings: { readonly rows: readonly MomentRow[] } | null;
   readonly race?: { readonly isNewBestLap: boolean } | null;
   readonly safety?: { readonly phase: string } | null;
   /** 正在演的过场,没有是 null。 */
@@ -60,6 +91,23 @@ export interface MomentScene {
   readonly lapFraction?: number;
   /** 雨多大,0 不下。 */
   readonly raining?: number;
+  readonly pit?: { readonly phase: string };
+  /** 路面积水 0..1,0 全干。不给就不说胎不对路。 */
+  readonly wetness?: number;
+  /** 湿路上已经跑出一条干线。 */
+  readonly dryLine?: boolean;
+  /**
+   * 玩家身边正在发生的缠斗动作,没有是 null。同一次动作期间保持同一个值,变了才算新的一次。
+   * 只给玩家看得见的那一对,别把全场的都塞进来。
+   */
+  readonly duel?: Duel | null;
+  /**
+   * 缠斗的那一对已经踩下刹车、正奔着弯去。`insidePass` 的词讲的都是刹车和弯,这里是 false 就先压着不说。
+   * 不给就当 `duel` 自己保证了:只在刹车区里才变成 `insidePass`。
+   */
+  readonly duelBraking?: boolean;
+  /** 夜里、且玩家正在没有灯的路段。 */
+  readonly unlit?: boolean;
 }
 
 /**
@@ -89,8 +137,23 @@ export class RaceMoments {
   private chargeFrom = 0;
   private chargeAt = 0;
   private leader = -1;
-  private inPit = false;
+  /** null 是还不知道(刚开始、刚倒过带):头一眼看见什么样都不算进站、出站。 */
+  private inPit: boolean | null = null;
   private stretched = false;
+  /** 这一次还没过去、已经说过的场面。 */
+  private readonly said = new Set<string>();
+  private compound: 'dry' | 'wet' | null = null;
+  /** 还是发车时那套胎。 */
+  private startSet = true;
+  /** 这一场路面最湿到过多少。 */
+  private wettest = 0;
+  private duel: Duel | null = null;
+  /** 这一次动作还没说。 */
+  private unsaid = false;
+  /** 按对手编号:上一步在不在维修道、自己出界多久了、刚被碰过的话到几时为止。 */
+  private readonly pitted: boolean[] = [];
+  private readonly astray: number[] = [];
+  private readonly touched: number[] = [];
 
   constructor(private readonly tell: (moment: Moment) => void) {}
 
@@ -117,6 +180,8 @@ export class RaceMoments {
     this.crashes(player, rivals, dt);
     this.sky(scene.raining ?? 0);
     this.driving(player, row, queued, dt);
+    this.tyres(scene, player, row.laps, dt);
+    this.incidents(scene, player, rivals, queued, dt);
     this.front(scene, dt);
 
     if (row.laps !== this.laps) {
@@ -185,6 +250,14 @@ export class RaceMoments {
     if (this.due('rewind', true, 0, RACE_CALL.rewindEvery, 0)) this.tell({ kind: 'rewind' });
     this.leader = -1;
     this.wet = null;
+    // 倒回换胎之前不是又换了一次。
+    this.compound = null;
+    this.duel = null;
+    this.unsaid = false;
+    // 倒回维修道外面、倒回草地上,也不是又出了一次站、又冲出去一次。
+    this.inPit = null;
+    this.pitted.length = 0;
+    this.astray.length = 0;
     // 倒回出动之前:那不是恢复比赛。
     this.safety = 'none';
     this.over = false;
@@ -210,8 +283,114 @@ export class RaceMoments {
     this.chargeFrom = 0;
     this.chargeAt = 0;
     this.leader = -1;
-    this.inPit = false;
+    this.inPit = null;
     this.stretched = false;
+    this.said.clear();
+    this.compound = null;
+    this.startSet = true;
+    this.wettest = 0;
+    this.duel = null;
+    this.unsaid = false;
+    this.pitted.length = 0;
+    this.astray.length = 0;
+    this.touched.length = 0;
+  }
+
+  /**
+   * 和 `due` 一样,但同一次场面只报一回:`now` 断开过才算下一次。`fit` 是这会儿合不合适说,它断开不算场面过去了 ——
+   * 撞歪的车停一下再跑起来,还是那一处伤。
+   */
+  private once(name: string, now: boolean, fit: boolean, hold: number, every: number, dt: number): boolean {
+    if (!now) this.said.delete(name);
+    if (this.said.has(name)) return false;
+    const told = this.due(name, now && fit, hold, every, dt);
+    // 赶上冷却也算说过:不然冷却一完就从半中间说起,在暗处开了半天才说「开进暗段了」。
+    if (now && fit && (this.lasting.get(name) ?? 0) >= hold) this.said.add(name);
+    return told;
+  }
+
+  private tyres(scene: MomentScene, player: MomentPlayer, laps: number, dt: number): void {
+    const C = RACE_CALL;
+    const E = C.again;
+    const raining = scene.raining ?? 0;
+    const { wetness } = scene;
+    const compound = player.tyreCompound ?? null;
+    const before = this.compound;
+    this.compound = compound;
+    if (before !== null && compound !== null && compound !== before) {
+      // 干地换雨胎、雨里换干胎都不能夸「换对了」。
+      if (compound === 'wet' && ((wetness ?? 0) > C.wetTrack || raining > C.wetTrack) && this.due('wetTyres', true, 0, E.tyres, dt)) this.tell({ kind: 'wetTyres' });
+      if (compound === 'dry' && (wetness ?? 0) < C.wetTrack && raining < C.dryTrack && this.due('dryTyres', true, 0, E.tyres, dt)) this.tell({ kind: 'dryTyres' });
+    }
+    this.wettest = Math.max(this.wettest, wetness ?? 0);
+    // 词里说的都是「路在变干」:这一场路面得真湿过,又干到干胎更快了才算。
+    const drying = wetness !== undefined && wetness < C.slicksFaster && this.wettest > C.slicksFaster && raining < C.dryTrack;
+    if (this.once('wrongTyres', compound === 'wet' && drying, !player.inPit, 15, E.wrongTyres, dt)) this.tell({ kind: 'wrongTyres' });
+    const moving = this.clock > C.settle && !player.inPit && player.groundSpeed > C.wideSpeed;
+    // 冷胎那几句讲的都是头一圈、发车带下来的那套胎:进过维修道就不说了,一场也只说一次。
+    if (player.inPit) this.startSet = false;
+    if (this.once('coldTyres', this.startSet && laps === 0 && player.tyreHeat === 'cold', moving, 2, Infinity, dt)) this.tell({ kind: 'coldTyres' });
+    if (this.once('overheat', player.tyreHeat === 'overheated', moving, 3, E.overheat, dt)) this.tell({ kind: 'overheat' });
+    if (this.once('dryLine', scene.dryLine === true, moving, 3, E.dryLine, dt)) this.tell({ kind: 'dryLine' });
+    if (this.once('aquaplane', player.aquaplaning === true, player.groundSpeed > C.wideSpeed, 0.2, E.aquaplane, dt)) this.tell({ kind: 'aquaplane' });
+  }
+
+  private incidents(scene: MomentScene, player: MomentPlayer, rivals: readonly MomentCar[], queued: boolean, dt: number): void {
+    const C = RACE_CALL;
+    const E = C.again;
+    const settled = this.clock > C.settle;
+    if (this.once('playerPit', scene.pit?.phase === 'servicing', true, 0, E.playerPit, dt)) this.tell({ kind: 'playerPit' });
+
+    const duel = scene.duel ?? null;
+    if (duel !== this.duel) {
+      this.duel = duel;
+      this.unsaid = duel !== null;
+    }
+    if (this.unsaid && !(duel === 'insidePass' && scene.duelBraking === false)) {
+      this.unsaid = false;
+      if (duel !== null && settled && !queued && this.due(duel, true, 0, E.duel, dt)) this.tell({ kind: duel });
+    }
+
+    const moving = settled && !player.inPit && player.groundSpeed > C.wideSpeed;
+    const bent = Math.abs(player.condition.steerPull ?? 0) >= C.pull;
+    if (this.once('damagePull', bent, moving, C.pullAfter, E.damagePull, dt)) this.tell({ kind: 'damagePull' });
+    // 说的是「开进去了」:进去那会儿停着、滚着,后面就不补了。
+    if (this.once('darkSection', scene.unlit === true, true, 1, E.darkSection, dt) && moving) this.tell({ kind: 'darkSection' });
+
+    let roofing = player.overturned === true && player.groundSpeed > C.roofSpeed;
+    for (let i = 0; i < rivals.length; i++) {
+      const car = rivals[i];
+      if (car === undefined) continue;
+      const speed = car.groundSpeed ?? 0;
+      const inPit = car.inPit === true;
+      roofing ||= car.overturned === true && speed > C.roofSpeed;
+
+      const entered = inPit && this.pitted[i] === false;
+      this.pitted[i] = inPit;
+      if (entered && settled && this.due('rivalPit', true, 0, E.rivalPit, dt)) this.tell({ kind: 'rivalPit' });
+
+      const out = !inPit && (car.looseShare ?? 0) > C.offRoad;
+      const before = this.astray[i];
+      // 被撞出去的不算自己失误。在草上颠一下轮子就离地、慢下来,都不算回来了,所以在外面一直续着,回到路上才开始倒数。
+      // 头一眼就在外面的(刚倒过带)不知道是怎么出去的,也不算它的。
+      const excused = this.clock < (this.touched[i] ?? 0) || before === undefined;
+      if (car.bumpSpeed > 0 || car.wallNormalSpeed > 0 || (out && excused)) this.touched[i] = this.clock + C.shoved;
+      const was = before ?? 0;
+      const fair = settled && !queued && car.overturned !== true && speed > C.wideSpeed;
+      const gone = !out || this.clock < (this.touched[i] ?? 0) ? 0 : fair ? was + dt : was;
+      this.astray[i] = gone;
+      if (was < C.astray && gone >= C.astray && this.sees(scene, i) && this.due('unforced', true, 0, E.unforced, dt)) this.tell({ kind: 'unforced' });
+    }
+    if (this.once('roofRun', roofing, true, 1.2, E.roofRun, dt)) this.tell({ kind: 'roofRun' });
+  }
+
+  /** 第几号对手这会儿在不在玩家眼前。差着整圈的车也算不在:顶多少说一句。 */
+  private sees(scene: MomentScene, rival: number): boolean {
+    const mine = scene.standings?.rows[0]?.distance;
+    const its = scene.standings?.rows[rival + 1]?.distance;
+    if (mine === undefined || its === undefined) return true;
+    const [behind, ahead] = RACE_CALL.inSight;
+    return its - mine > -behind && its - mine < ahead;
   }
 
   /** `now` 连着成立 `hold` 秒就报一次,之后 `every` 秒里不再报。 */
@@ -224,15 +403,18 @@ export class RaceMoments {
   }
 
   /** 玩家自己开出来的场面。 */
-  private driving(player: MomentPlayer, row: { readonly gapToAhead: number; readonly gapToBehind: number; readonly position: number }, queued: boolean, dt: number): void {
+  private driving(player: MomentPlayer, row: MomentRow, queued: boolean, dt: number): void {
     const C = RACE_CALL;
-    const { groundSpeed: speed, onTrack, inPit } = player;
+    const { groundSpeed: speed, inPit } = player;
     if (inPit !== this.inPit) {
+      const known = this.inPit !== null;
       this.inPit = inPit;
-      if (this.clock > C.settle) this.tell({ kind: inPit ? 'pitIn' : 'pitOut' });
+      if (known && this.clock > C.settle) this.tell({ kind: inPit ? 'pitIn' : 'pitOut' });
     }
-    if (this.due('wide', !onTrack && !inPit && speed > C.wideSpeed, 0.35, 14, dt)) this.tell({ kind: 'wide' });
-    if (this.due('slide', onTrack && speed > C.slideSpeed && Math.abs(player.lateralSpeed) > C.slideSideways, 0.3, 16, dt)) this.tell({ kind: 'slide' });
+    const off = (player.looseShare ?? 0) > C.offRoad;
+    if (this.due('wide', off && !inPit && speed > C.wideSpeed, 0.35, 14, dt)) this.tell({ kind: 'wide' });
+    // 滑进草里、翻过去滑,都不是「漂亮,救回来了」。
+    if (this.due('slide', !off && player.overturned !== true && speed > C.slideSpeed && Math.abs(player.lateralSpeed) > C.slideSideways, 0.3, 16, dt)) this.tell({ kind: 'slide' });
     if (this.due('flat', speed > LIMITED_TOP_SPEED * C.flatShare, 2.5, 70, dt)) this.tell({ kind: 'flat' });
     if (this.due('stuck', this.clock > C.settle && !inPit && speed < 1, 3.5, 30, dt)) this.tell({ kind: 'stuck' });
     const beside = (row.position > 1 && row.gapToAhead < C.sideGap) || (row.gapToBehind > 0 && row.gapToBehind < C.sideGap);

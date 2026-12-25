@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { MeshDepthMaterial, Vector3 } from 'three';
 
 /**
  * 场景里会自己动的东西(观众、旗子、飞艇)共用的两个数,直接当 uniform 用。
@@ -29,3 +29,20 @@ export const CROWD_MOTION_GLSL = /* glsl */ `
   transformed.z += sin(uCrowdTime * (0.7 + seed) + seed * 20.0) * 0.025 * high;
 }
 #endif`;
+
+/**
+ * 画影子用的材质,带着和身体同一段动作。three 画影子用的是自己的材质,不知道顶点动过 ——
+ * 人在跳,影子站着不动。`pars` 是动作里用到、标准着色器没有的声明。
+ */
+export function movingShadow(name: string, pars: string, move: string): MeshDepthMaterial {
+  const material = new MeshDepthMaterial();
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms['uCrowdTime'] = SCENE_MOTION.time;
+    shader.uniforms['uCrowdFocus'] = SCENE_MOTION.focus;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nuniform float uCrowdTime;\nuniform vec3 uCrowdFocus;\n${pars}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${move}`);
+  };
+  material.customProgramCacheKey = () => `driftline-moving-shadow-${name}`;
+  return material;
+}

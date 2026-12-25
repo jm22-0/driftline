@@ -132,8 +132,10 @@ export class RaceSession {
     }
 
     const everyoneDone = this.results.length >= standings.rows.length;
+    // 玩家还在跑就不能收:照目标时间跑,到终点也比头车晚两分钟,二十秒就收等于每场都判未完赛。
+    const playerOut = standings.rowOf('player') !== null && !this.hasFinished('player');
     const graceExpired =
-      this.winnerTime !== null && this.elapsed - this.winnerTime >= RACE_FORMAT.finishGrace;
+      this.winnerTime !== null && this.elapsed - this.winnerTime >= (playerOut ? RACE_FORMAT.playerGrace : RACE_FORMAT.finishGrace);
     if (everyoneDone || graceExpired) {
       this.finish(standings);
     }

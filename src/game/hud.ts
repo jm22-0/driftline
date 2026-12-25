@@ -20,6 +20,10 @@ import { type Weather, rainOf } from './weather';
 
 /** HUD 要显示的进站状态。用一个窄接口而不是整个 `PitStop`,HUD 不该知道状态机。 */
 export interface PitStatus {
+  /** 现在装的胎、下一套、要不要提示改胎。 */
+  readonly tyre?: 'dry' | 'wet';
+  readonly nextTyre?: 'dry' | 'wet';
+  readonly offerTyre?: boolean;
   readonly phase: 'idle' | 'servicing' | 'released';
   readonly remaining: number;
   /** 停在车位里(可以开始作业)。 */
@@ -93,6 +97,7 @@ export class Hud {
   private readonly bestTimeVal: HTMLSpanElement;
   private readonly trackState: HTMLParagraphElement;
   private readonly pitBanner: HTMLDivElement;
+  private readonly tyreMarker: HTMLDivElement;
   private readonly countdownEl: HTMLDivElement;
   private readonly resultsEl: HTMLDivElement;
   private readonly resultsBody: HTMLDivElement;
@@ -132,6 +137,8 @@ export class Hud {
     pitLane: PitLane | null = null,
     /** 每辆车的代表色(CSS 颜色),与 `HudFrame.cars` 同序。 */
     colors: readonly string[] = [],
+    /** 结算画面上的「Replay」。不给就没有这个按钮。 */
+    onReplay: (() => void) | null = null,
   ) {
     this.root = element('div', this.rootClass());
     this.root.id = 'readout';
@@ -209,6 +216,8 @@ export class Hud {
     this.lapPanel.hidden = true;
     this.pitBanner = element('div', 'hud-pit-banner');
     this.pitBanner.hidden = true;
+    this.pitBanner.onclick = () => this.onTyre?.();
+    this.tyreMarker = element('div', 'hud-tyre');
     this.countdownEl = element('div', 'hud-countdown');
     this.countdownEl.hidden = true;
     this.resultsEl = element('div', 'hud-results');
@@ -219,6 +228,16 @@ export class Hud {
       this.resultsBody,
       element('div', 'hud-results-hint', 'Press Esc for the menu'),
     );
+    if (onReplay !== null) {
+      const replay = element('button', 'hud-results-replay', 'Replay');
+      replay.type = 'button';
+      replay.addEventListener('click', () => {
+        // 不留焦点:看录像时空格是暂停,别又点一次。
+        replay.blur();
+        onReplay();
+      });
+      this.resultsEl.append(replay);
+    }
 
     this.root.append(
       this.tags.element,
@@ -232,6 +251,7 @@ export class Hud {
       this.deltaBadge,
       this.lapPanel,
       this.pitBanner,
+      this.tyreMarker,
       this.countdownEl,
       this.resultsEl,
     );
@@ -291,6 +311,9 @@ export class Hud {
     return `hud-root intro-${this.introTick ? 'b' : 'a'}${this.still ? ' is-still' : ''}`;
   }
 
+  /** 点了换胎那条提示:平板上没有 T 键。 */
+  onTyre: (() => void) | null = null;
+
   /** 按键提示只在刚上手时有用。按实际开动的时间算,停在发车线上不计。 */
   private fadeHint(speed: number): void {
     const now = Date.now();
@@ -310,7 +333,10 @@ export class Hud {
    * 是"你太快了",不是"可以停了"。
    */
   private updatePit(pit: PitStatus): void {
-    const text =
+    const next = pit.offerTyre === true && pit.phase !== 'servicing' ? (pit.nextTyre === 'wet' ? 'NEXT WET [T]' : 'NEXT DRY [T]') : '';
+    const marker = pit.tyre === 'wet' ? 'WET' : 'DRY';
+    if (marker !== this.tyreMarker.textContent) this.tyreMarker.textContent = marker;
+    const status =
       pit.phase === 'servicing'
         ? `SERVICING ${Math.ceil(pit.remaining)}s`
         : pit.limited
@@ -320,12 +346,13 @@ export class Hud {
             : pit.inLane
               ? 'PIT LANE'
               : '';
+    const text = next === '' ? status : status === '' ? `PIT ${next}` : `${status} · ${next}`;
     if (text !== this.lastPitText) {
       this.lastPitText = text;
       this.pitBanner.textContent = text;
       this.pitBanner.hidden = text === '';
       this.pitBanner.className =
-        pit.phase === 'servicing' ? 'hud-pit-banner is-working' : 'hud-pit-banner';
+        pit.phase === 'servicing' ? 'hud-pit-banner is-working' : next === '' ? 'hud-pit-banner' : 'hud-pit-banner is-choice';
     }
   }
 

@@ -27,7 +27,7 @@ import { Atmosphere } from '../gfx/atmosphere';
 import { setCarGround } from '../gfx/lightShaping';
 import { markInside, setBeam } from '../gfx/nightLight';
 import { seatDriver } from '../gfx/carInterior';
-import { applyTrackDamp } from '../gfx/trackMesh';
+import { applyRoadWet, applyTrackDamp } from '../gfx/trackMesh';
 import { gridPose } from './startGrid';
 import { MarshalLights, type PostLight } from '../gfx/marshalLights';
 import { type Flag, RaceControl } from './raceControl';
@@ -36,17 +36,22 @@ import { SafetyCar } from './safetyCar';
 import { createSafetyCar, type SafetyCarModel } from '../gfx/safetyCarModel';
 import type { RigidBody } from '@dimforge/rapier3d-compat';
 import { findStartLamps, setStartLamps, startLampsLit } from '../gfx/startFacilities';
+import { lampShare } from '../gfx/trackside';
 import type { MeshStandardMaterial } from 'three';
 import { normalize01 } from '../core/mathx';
 import { raceFuelLitres } from './fuel';
+import type { Duel } from '../audio/raceMoments';
+import { DuelWatch } from './duelWatch';
+import { PitCrew, applyService, serviceFor } from './pitStrategy';
+import { type TyreKind, suitedTyre } from './tyres';
 import {
   type PitLane,
   PitStop,
   insidePitBox,
   pitBoxCentre,
-  planService,
 } from './pitLane';
 import { type Weather, type WeatherShift, createWeather, dampAt, dampened, rainShare } from './weather';
+import { type RoadWetness, roadGripScale, roadWetness, wetRoadField } from './wetRoad';
 import { RacingPilot } from './racingPilot';
 import { TrackRecovery } from './trackRecovery';
 import { RaceSession } from './raceSession';
@@ -64,6 +69,8 @@ import { Race } from './race';
 import { Blimp } from '../gfx/blimp';
 import { StateTape } from '../core/stateTape';
 import { Rain } from '../gfx/rain';
+import { RaceReplay } from './raceReplay';
+import type { PoseFrame } from './replay';
 import { Rewind } from './rewind';
 import { toss } from './temperament';
 import { type ShowKind, filmGrid, filmPodium, filming } from './raceShow';
@@ -80,7 +87,7 @@ import { LapTrace } from './lapTrace';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, WEATHER_SHIFT, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, PODIUM, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -207,6 +214,11 @@ export class World {
   readonly pitLane: PitLane | null;
   /** 玩家的进站状态机。 */
   readonly pit = new PitStop();
+  /** 对手的进站;没有赛道时是 null。 */
+  crew: PitCrew | null = null;
+  /** 玩家点名要的下一套胎;null = 按进站时的天气。 */
+  private tyreChoice: TyreKind | null = null;
+  private readonly duels = new DuelWatch();
 
   private readonly craft: Craft;
   private readonly reflections: CarReflections;
@@ -299,6 +311,10 @@ export class World {
   private readonly baseWeather: Weather;
   /** 上一次照着重画路面的湿度。 */
   private shownDamp = -1;
+  /** 赛线、积水的湿度,每次重画时原地改写。 */
+  private readonly roadWet: RoadWetness = { lineDamp: 0, offDamp: 0, fill: 0 };
+  /** 没有积水时水雾的倍数;积水打滑时在它上面再加。 */
+  private sprayBase = 1;
   private readonly blimp: Blimp | null;
 
   /** 倒带。null:这一局不录(测试默认如此,磁带要几十兆内存)。 */
@@ -306,6 +322,14 @@ export class World {
   private show: ShowKind | null = null;
   private showTime = 0;
   private readonly showCamera: PerspectiveCamera;
+  /** 赛后看的录像。不要就是 null。 */
+  readonly replay: RaceReplay | null;
+  private replayCamera: PerspectiveCamera | null = null;
+  /** 录像放到哪一秒了;没在放是 null。天气要照着它走,不然从头到尾都是冲线那一刻的天。 */
+  private replayTime: number | null = null;
+  private photoCamera: PerspectiveCamera | null = null;
+  /** 看录像时收起来的、和特意亮出来的,各自原来是什么样。 */
+  private readonly replayed: [Object3D, boolean][] = [];
   private podium: Podium | null = null;
   /** 领奖台在哪儿、正面朝哪儿。 */
   private readonly stageAnchor = { position: new Vector3(), yaw: 0 };
@@ -319,7 +343,7 @@ export class World {
   constructor(
     rng: Rng,
     kind: CourseKind = 'race',
-    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; safety?: boolean } = {},
+    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; replay?: boolean; safety?: boolean } = {},
     stage: Stage = new Stage(rng, kind),
   ) {
     if (stage.kind !== kind) {
@@ -431,8 +455,8 @@ export class World {
     this.baseWeather = createWeather(rng.fork(), this.atmosphere.sunElevation);
     this.weather = { ...this.baseWeather };
     this.cars.push(this.vehicle, ...this.rivals);
-    this.changeWeather();
-    for (const car of this.cars) car.setWeather(this.weather);
+    this.dressForWeather();
+    if (this.pitLane !== null && track !== null) this.crew = new PitCrew(track, this.pitLane, this.rivals.length);
     this.crafts.push(this.craft, ...this.rivalCrafts);
     for (const craft of this.crafts) {
       craft.setNight(this.night || this.rainfall > 0);
@@ -461,6 +485,7 @@ export class World {
     const tires = this.scene.getObjectByName('tire-walls');
     if (tires instanceof InstancedMesh && this.course !== null) this.tires = new LooseTires(tires, this.course, history > 0);
     this.rewind = history > 0 ? this.createRewind(history) : null;
+    this.replay = options.replay === true && this.track !== null ? new RaceReplay(this.cars, this.controls) : null;
     if (this.rainfall > 0) {
       this.rain = new Rain(this.rainfall, this.field, this.sprayTint(1));
       this.scene.add(this.rain.group);
@@ -469,6 +494,7 @@ export class World {
     this.postLights = MarshalLights.find(trackMesh);
     if (trackMesh !== null) {
       applyTrackDamp(trackMesh, this.weather.damp);
+      this.paintRoadWet(trackMesh);
       this.rays?.setWet(this.rainfall > 0 ? RAIN.filmWet : this.weather.damp);
       if (this.shift !== null) this.showDamp(this.shift);
     }
@@ -497,21 +523,35 @@ export class World {
 
   /** 发车之后多少秒。冲线之后钟停了,雨也就保持那样。 */
   private get raceSeconds(): number {
-    return this.session?.elapsed ?? 0;
+    return Math.min(this.replayTime ?? Infinity, this.session?.elapsed ?? 0);
   }
 
   private changeWeather(): void {
-    if (this.shift !== null) dampened(this.baseWeather, dampAt(this.shift, this.raceSeconds), this.weather);
+    if (this.shift === null) return;
+    dampened(this.baseWeather, dampAt(this.shift, this.raceSeconds), this.weather);
+    roadWetness(this.roadWet, this.weather.damp, this.shift, this.raceSeconds);
+  }
+
+  /**
+   * 挑胎按哪里的湿度算。雨停以后赛线先干,车都在赛线上跑:按线外的湿度算,会劝人在一条
+   * 干了的线上多跑一分钟雨胎。
+   */
+  private get tyreDamp(): number {
+    return this.shift?.kind === 'stop' ? this.roadWet.lineDamp : this.weather.damp;
   }
 
   /** 路面、水膜、水雾、雾气照着现在的湿度换。 */
   private showDamp(shift: WeatherShift): void {
     const { damp } = this.weather;
     this.shownDamp = damp;
-    if (this.trackMesh !== null) applyTrackDamp(this.trackMesh, Math.max(damp, 1e-4));
+    if (this.trackMesh !== null) {
+      applyTrackDamp(this.trackMesh, Math.max(damp, 1e-4));
+      this.paintRoadWet(this.trackMesh);
+    }
     const share = damp / shift.peak;
     this.rays?.setWet(RAIN.filmWet * share);
-    this.effects?.setWet(damp, 1 + (RAIN.spray - 1) * share);
+    this.sprayBase = 1 + (RAIN.spray - 1) * share;
+    this.effects?.setWet(damp, this.sprayBase);
     const { fog } = this.scene;
     if (fog instanceof FogExp2 && !this.night) fog.density = RAIN.fogDensity * (WEATHER_SHIFT.clearer + (1 - WEATHER_SHIFT.clearer) * share);
   }
@@ -519,7 +559,7 @@ export class World {
   private presentRain(seconds: number): void {
     if (this.rain === null) return;
     this.cockpit?.wetMirrors(this.raining, seconds);
-    const moving = this.preset === 'chase' || this.preset === COCKPIT_PRESET;
+    const moving = this.replayCamera === null && this.photoCamera === null && (this.preset === 'chase' || this.preset === COCKPIT_PRESET);
     const { shift } = this;
     if (shift === null) {
       this.rain.update(seconds, this.camera, moving ? this.vehicle.velocity : STILL);
@@ -539,6 +579,33 @@ export class World {
     if (Math.abs(this.weather.damp - this.shownDamp) > 0.004) this.showDamp(shift);
   }
 
+  /**
+   * 路面乘数:干的比赛直接跳过(乘数恒为 1)。湿路上每个仿真步按车的位置算一次,
+   * 写进车里;玩家车的水雾也跟着积水加浓。
+   */
+  private gripRoad(): void {
+    if (this.weather.damp <= 0 || this.track === null) return;
+    const layout = this.track;
+    roadWetness(this.roadWet, this.weather.damp, this.shift, this.raceSeconds);
+    const field = wetRoadField(layout);
+    let playerGrip = 1;
+    for (const car of this.cars) {
+      const g = roadGripScale(field, layout, car.arc, car.lateral, car.groundSpeed, this.roadWet);
+      car.setRoadGrip(g);
+      if (car === this.vehicle) playerGrip = g;
+    }
+    // 积水打滑时 `1 - 乘数` 正好是 `aquaLoss` × 打滑比例,除回去就是 0..1。
+    const splash = Math.max(0, 1 - playerGrip) / WET_ROAD.aquaLoss;
+    this.effects?.setWet(this.weather.damp, this.sprayBase * (1 + WET_ROAD.puddleSpray * splash));
+  }
+
+  /** 把当前湿度和积水画到路面上(着色器里读的是这一组数)。 */
+  private paintRoadWet(mesh: Group): void {
+    if (this.track === null) return;
+    roadWetness(this.roadWet, this.weather.damp, this.shift, this.raceSeconds);
+    applyRoadWet(mesh, this.roadWet, wetRoadField(this.track));
+  }
+
   /** 记下所有对手车上一帧的位姿,给渲染插值用。 */
   private saveRivalPrevious(): void {
     for (let i = 0; i < this.rivals.length; i++) {
@@ -552,7 +619,7 @@ export class World {
   }
 
   /** 把载具放到起跑线,车头朝赛道前进方向。平地场景就是原点朝 +Z。 */
-  spawnAtStart(formation = false): void {
+  spawnAtStart(formation = false, warmed = false): void {
     this.endShow();
     for (const smoke of this.smokes) smoke.clear();
     this.debris?.clear();
@@ -560,6 +627,7 @@ export class World {
     this.lastDamage.length = 0;
     this.effects?.clear();
     this.rewind?.clear();
+    this.replay?.clear();
     this.race?.reset();
     this.control?.reset();
     this.safety?.reset();
@@ -567,7 +635,7 @@ export class World {
     this.formation?.begin();
     this.recorder.clear();
     this.trace.clear();
-    this.ghost?.restartLap();
+    this.ghost?.restartLap(warmed);
     if (this.track === null || this.track.samples[0] === undefined) {
       // 平地场景:没有赛道也就没有发车格,原点起步。
       this.vehicle.reset();
@@ -598,6 +666,8 @@ export class World {
     // 一局重开才换新车:出界回收调的是 vehicle.reset(),那个不清车况
     // ——把车扶回赛道是回收,不是修车(见 condition.ts 的类注释)。
     this.vehicle.condition.reset();
+    // 暖胎圈演完的车是暖胎发车;没有暖胎圈就微凉起步(见 `tyreHeat.ts`)。
+    this.vehicle.tyres.startRace(warmed);
     /*
      * 起步油量按**赛程 + 余量**算,不是灌满一箱(见 `fuel.ts`)。所以改
      * `RACE_FORMAT.lapCount` 或者换一条更长的赛道,加油量会自己跟着变。
@@ -609,8 +679,12 @@ export class World {
         : raceFuelLitres(RACE_FORMAT.lapCount, this.track.totalLength);
     this.vehicle.fuel.reset(startFuel);
     this.pit.reset();
+    this.crew?.reset();
+    this.tyreChoice = null;
+    this.duels.reset();
     for (const rival of this.rivals) {
       rival.condition.reset();
+      rival.tyres.startRace(warmed);
       rival.fuel.reset(startFuel);
     }
     for (const recovery of this.rivalRecoveries) {
@@ -618,6 +692,19 @@ export class World {
     }
     this.standings?.reset([this.vehicle.arc, ...this.rivals.map((r) => r.arc)]);
     this.session?.begin({ skipCountdown: this.skipCountdown, formation });
+    // 排在 `begin()` 后面:湿度按发车后的秒数算,钟还没归零的话读到的是上一场的雨。
+    this.dressForWeather();
+  }
+
+  /** 按发车时的天气换胎。构造途中第一次摆车时天气还没造出来,由构造函数补调。 */
+  private dressForWeather(): void {
+    if (this.cars.length === 0) return;
+    this.changeWeather();
+    for (const car of this.cars) {
+      car.setWeather(this.weather, this.tyreDamp);
+      car.setRoadGrip(1);
+      car.fitTyre(suitedTyre(this.tyreDamp));
+    }
   }
 
   /** 正在跑暖胎圈。 */
@@ -628,7 +715,7 @@ export class World {
   /** 暖胎圈结束(跑完了或者跳过):所有车摆回发车格,车况还原,开始倒计时。 */
   endFormation(): void {
     if (!this.forming) return;
-    this.spawnAtStart();
+    this.spawnAtStart(false, true);
     this.prevPosition.copy(this.vehicle.position);
     this.prevOrientation.copy(this.vehicle.orientation);
     this.saveRivalPrevious();
@@ -661,6 +748,7 @@ export class World {
     const entryRow = ((lane.entryRow - Math.round(60 / spacing)) % samples.length +
       samples.length) % samples.length;
     this.rewind?.clear();
+    this.replay?.clear();
     const row = where === 'box' ? Math.floor(centre.arc / spacing) % samples.length : entryRow;
     const lateral = where === 'box' ? centre.lateral : 0;
     const sample = samples[row];
@@ -785,6 +873,8 @@ export class World {
   }
 
   get camera(): PerspectiveCamera {
+    if (this.photoCamera !== null) return this.photoCamera;
+    if (this.replayCamera !== null) return this.replayCamera;
     if (this.show !== null) return this.showCamera;
     if (this.preset === 'chase') return this.chase.camera;
     return this.preset === COCKPIT_PRESET ? this.cockpitCamera.camera : this.fixedCamera;
@@ -885,7 +975,8 @@ export class World {
      */
     if (!countingDown) {
       this.giveOrders(warming);
-      this.stepVehicles(dt, locked);
+      // 玩家在车位里作业,别人照开:以前这里一起锁上,全场对手在直道上收手撞墙。
+      this.stepVehicles(dt, this.session?.inputLocked === true);
     }
 
     // 名次:两辆车的弧长都读回来之后算一次。用弧长而不是检查点,理由见
@@ -901,11 +992,12 @@ export class World {
     // 对手出界也要被拉回来。送回它**当前**的弧长而不是某个检查点:AI 不刷
     // 成绩,原地扶起来就行,送回检查点反而是平白惩罚。
     // 发车倒计时期间所有车都静止,那是合法的,别让卡住检测把它们全传送一遍。
-    if (!locked) {
+    if (this.session?.inputLocked !== true) {
       for (let i = 0; i < this.rivals.length; i++) {
         const rival = this.rivals[i];
         // 在格子里停好、排队等前车,都不是卡住。
         if ((this.rivalPilots[i]?.escort?.cap ?? Infinity) < RACING_AI.minTargetSpeed) continue;
+        if (this.crew?.busy(i) === true) continue;
         this.rivalRecoveries[i]?.update(rival as Vehicle, dt, rival?.arc ?? 0, rivalOpponents);
       }
     }
@@ -915,9 +1007,14 @@ export class World {
     this.session?.update(dt, this.standings);
     if (this.shift !== null) {
       this.changeWeather();
-      for (const car of this.cars) car.setWeather(this.weather);
+      for (const car of this.cars) car.setWeather(this.weather, this.tyreDamp);
     }
+    this.gripRoad();
     this.runSafetyCar(dt);
+    const guide = this.rivalPilots[0];
+    if (this.track !== null && guide !== undefined) {
+      this.duels.update(dt, this.vehicle, this.rivals, this.track.totalLength, guide.insideAhead(this.vehicle, RACECRAFT.insideCorner), this.input.airBrake > 0.3);
+    }
     if (this.control !== null && this.standings !== null && this.session !== null) {
       this.control.update(dt, this.cars, this.standings, this.session, this.vehicle.inPit);
     }
@@ -967,6 +1064,7 @@ export class World {
       this.recordedLength = this.recorder.length;
       this.rewind.record();
     }
+    if (!untimed && this.session !== null) this.replay?.record(this.session.elapsed, this.session.phase === 'finished', dt);
   }
 
   /** 安全车或暖胎圈期间,告诉每个对手最多开多快。 */
@@ -1067,6 +1165,7 @@ export class World {
   /** 按下倒带键。返回有没有开始倒(刚发车、已经完赛、正在倒的时候都不会)。 */
   pressRewind(): boolean {
     if (this.rewind === null || this.session?.phase === 'finished' || this.session?.phase === 'countdown' || this.forming) return false;
+    this.duels.reset();
     return this.rewind.press();
   }
 
@@ -1084,9 +1183,29 @@ export class World {
   }
 
   /** 玩家在这一圈里跑到了哪儿,0..1。 */
+  /** 给解说听的:赛线多湿、跑没跑出干线、玩家身边在演哪一出。 */
+  get wetness(): number {
+    return this.tyreDamp;
+  }
+
+  get dryLine(): boolean {
+    const { lineDamp, offDamp } = this.roadWet;
+    return this.shift?.kind === 'stop' && lineDamp < RACE_CALL.dryLineBelow && offDamp - lineDamp > RACE_CALL.dryLineApart;
+  }
+
+  get duel(): Duel | null {
+    return this.duels.duel;
+  }
+
   get lapFraction(): number {
     const row = this.standings?.rows[0];
     return row === undefined || this.track === null ? 0 : row.distance / this.track.totalLength - row.laps;
+  }
+
+  /** 夜里、且玩家所在的这一段没有立灯。解说听它。 */
+  get unlit(): boolean {
+    if (!this.night || this.course === null) return false;
+    return lampShare(this.course, Math.floor(this.lapFraction * this.course.layout.samples.length)) === 0;
   }
 
   get rewindSpeed(): number {
@@ -1098,7 +1217,7 @@ export class World {
     const camera = ['camera', 'field', 'lookYaw', 'lookPitch'];
     const fine = new StateTape(history);
     fine.pick(this, [
-      'sceneTime', 'airflow', 'safetyPrev', 'ghostCursor', 'recordedLength', 'input', 'rivalInputs',
+      'tyreChoice', 'sceneTime', 'airflow', 'safetyPrev', 'ghostCursor', 'recordedLength', 'input', 'rivalInputs',
       'prevPosition', 'prevOrientation', 'rivalPrevPositions', 'rivalPrevOrientations',
     ]);
     for (const car of this.cars) fine.add(car, vehicle);
@@ -1110,6 +1229,7 @@ export class World {
     if (this.standings !== null) fine.add(this.standings);
     if (this.control !== null) fine.add(this.control);
     if (this.safety !== null) fine.add(this.safety, ['pace', 'out', 'back']);
+    if (this.crew !== null) fine.add(this.crew, ['layout', 'lane']);
     fine.add(this.pit).add(this.chase, camera).add(this.cockpitCamera, camera);
     this.ghost?.recordOn(fine);
 
@@ -1141,6 +1261,8 @@ export class World {
       resumed: (step) => {
         debris?.cut(step);
         for (const car of this.cars) car.resume();
+        // 钟倒回去了,路也得跟着:下一步里对手决定进不进站先读湿度,之后才轮到重算天气。
+        this.changeWeather();
         this.recorder.truncate(this.recordedLength);
         this.trace.truncate(this.recordedLength);
         this.ghost?.resumeAt(this.ghostCursor);
@@ -1163,6 +1285,14 @@ export class World {
     return v.x * Math.sin(this.vehicle.yaw) + v.z * Math.cos(this.vehicle.yaw);
   }
 
+  /** 撞坏的样子带进第一人称:后视镜掉没掉,车顶压下来多少。 */
+  private batterCockpit(): void {
+    const { zones, spots } = this.vehicle.condition;
+    this.cockpit?.showSideMirrors(this.craft.mirrorFirm('mirrorLeft'), this.craft.mirrorFirm('mirrorRight'));
+    this.cockpit?.crushRoof(zones.roof, spots.roof < 0 ? -1 : 1);
+    this.cockpitCamera.crouch(zones.roof);
+  }
+
   /** 精细座舱是异步加载的,到了再装。返回新加的子树,后处理要把它标成会动的。 */
   installCockpit(model: CockpitModel): Object3D {
     this.cockpit = new Cockpit(model, [this.craft.interior], this.craft.liner, this.liveries[0] as Color, this.track?.samples ?? [], this.craft.mirrorGlass, cabinShift(this.style));
@@ -1170,7 +1300,7 @@ export class World {
     this.craft.group.add(this.cockpit.group);
     if (this.night) markInside(this.cockpit.group);
     this.cockpit.show(this.preset === COCKPIT_PRESET);
-    this.cockpit.showSideMirrors(this.craft.mirrorFirm('mirrorLeft'), this.craft.mirrorFirm('mirrorRight'));
+    this.batterCockpit();
     return this.cockpit.group;
   }
 
@@ -1225,7 +1355,7 @@ export class World {
       break;
     }
     this.rays.clearLoose();
-    for (const [part, root] of this.debris?.near(this.craft.group.position) ?? []) {
+    for (const [part, root] of (this.replayCamera === null ? this.debris?.near(this.craft.group.position) : null) ?? []) {
       if (!this.rays.addLoose(part, root.position, root.quaternion)) break;
     }
     for (let i = 0; i < this.crafts.length; i++) {
@@ -1339,6 +1469,11 @@ export class World {
       }
       // RacingPilot 自己会跳过 `other === vehicle`,不用在这里剔除自己。
       pilot.drive(rival, input, rivalOpponents);
+      if (this.crew !== null && this.session !== null && !this.forming) {
+        const laps = this.standings?.rows[i + 1]?.laps ?? 0;
+        const racing = this.session.phase === 'running' && pilot.escort === null;
+        this.crew.drive(i, rival, input, rivalOpponents, dt, laps, this.session.totalLaps, this.tyreDamp, racing, this.safety);
+      }
       if (locked) {
         // 冲线之后对手也收手。
         input.throttle = 0;
@@ -1394,6 +1529,9 @@ export class World {
       // 楔形段的边界是按段内参数插值的,重算一次必然差一点,HUD 就会在
       // 引道上闪。
       inLane: this.vehicle.inPit,
+      tyre: this.vehicle.tyre,
+      nextTyre: this.nextTyre,
+      offerTyre: this.nearPit && (this.vehicle.inPit || this.tyreChoice !== null || (!this.lastLap && this.nextTyre !== this.vehicle.tyre)),
       limited: this.vehicle.inPit && this.vehicle.groundSpeed > PIT.speedLimit,
     };
   }
@@ -1404,6 +1542,28 @@ export class World {
    * 作业做完的那一刻才真的加油/换胎/修车 —— 不是一进站就瞬间恢复。时间代价
    * 和收益必须绑在一起,否则「进站」就变成一个没有取舍的免费按钮。
    */
+  get nextTyre(): TyreKind {
+    return this.tyreChoice ?? suitedTyre(this.tyreDamp);
+  }
+
+  /** 最后一圈不劝人进站:换了胎也没有路可跑了。 */
+  private get lastLap(): boolean {
+    return this.session !== null && (this.standings?.rowOf('player')?.laps ?? 0) >= this.session.totalLaps - 1;
+  }
+
+  private get nearPit(): boolean {
+    const lane = this.pitLane;
+    if (lane === null) return false;
+    const toEntry = (lane.entryRow * lane.spacing - this.vehicle.arc + lane.trackLength) % lane.trackLength;
+    return this.vehicle.inPit || toEntry <= PIT_AI.choiceMetres;
+  }
+
+  /** 换下一套胎的种类。只在维修道里和快到入口时有效;作业开始后不能改。 */
+  toggleTyreChoice(): void {
+    if (this.rewinding || !this.nearPit || this.pit.phase === 'servicing') return;
+    this.tyreChoice = this.nextTyre === 'dry' ? 'wet' : 'dry';
+  }
+
   private updatePit(dt: number): boolean {
     const lane = this.pitLane;
     const track = this.track;
@@ -1412,28 +1572,20 @@ export class World {
     }
     const session = this.session;
     const inside = insidePitBox(lane, this.vehicle.arc, this.vehicle.lateral);
-    const busy = this.pit.update(dt, inside, this.vehicle.groundSpeed, () => {
-      // 加到「还剩几圈 + 余量」,不一律加满 —— 加满等于白背几十公斤出去。
-      const done = this.standings?.rowOf('player')?.laps ?? 0;
-      const left = Math.max(0, (session?.totalLaps ?? RACE_FORMAT.lapCount) - done);
-      const wanted = raceFuelLitres(left + PIT.refuelReserveLaps, track.totalLength);
-      return planService(this.vehicle.fuel, this.vehicle.condition, wanted);
-    });
+    const busy = this.pit.update(dt, inside, this.vehicle.groundSpeed, () =>
+      serviceFor(
+        this.vehicle,
+        this.standings?.rowOf('player')?.laps ?? 0,
+        session?.totalLaps ?? RACE_FORMAT.lapCount,
+        track.totalLength,
+        this.nextTyre,
+      ),
+    );
 
     if (!busy && this.pit.phase === 'released' && this.pit.service !== null) {
-      const service = this.pit.service;
-      if (service.refuelLitres > 0) {
-        this.vehicle.fuel.refill(this.vehicle.fuel.litres + service.refuelLitres);
-      }
-      if (service.changeTires) {
-        this.vehicle.condition.tireWear = 0;
-      }
-      if (service.repair) {
-        this.vehicle.condition.repair();
-      }
-      // 停了十几秒,刹车当然也凉了。
-      this.vehicle.condition.brakeHeat = 0;
+      applyService(this.vehicle, this.pit.service);
       this.pit.service = null;
+      this.tyreChoice = null;
     }
     return busy;
   }
@@ -1484,7 +1636,7 @@ export class World {
     this.craft.group.quaternion.copy(shownOrientation);
     // 一帧只重算一辆车的钣金,其余的下一帧轮到:连环撞时不会卡成一大顿。
     let heavy = this.showDamage(this.craft, this.vehicle);
-    if (heavy) this.cockpit?.showSideMirrors(this.craft.mirrorFirm('mirrorLeft'), this.craft.mirrorFirm('mirrorRight'));
+    if (heavy) this.batterCockpit();
     for (const smoke of this.smokes) smoke.present(drift, FIXED_DT);
     this.effects?.present(drift, FIXED_DT, this.vehicle.velocity);
     this.craft.setBrakeGlow(brakeGlow(this.vehicle));
@@ -1567,6 +1719,93 @@ export class World {
     } else {
       this.updateFixedCamera(shownPosition);
     }
+    this.presentRain(SCENE_MOTION.time.value);
+  }
+
+  /** 开始看录像。烟、胎印、碎片、领奖台都是比赛末尾的样子,和录像对不上,先收起来。 */
+  beginReplay(camera: PerspectiveCamera): void {
+    this.replayCamera = camera;
+    this.cockpit?.show(false);
+    const stage = [this.effects?.group, this.debris?.group, this.podium?.group, this.drivingLine?.mesh, this.safetyModel?.craft.group, this.ghost?.craft.group, ...this.smokes.map((smoke) => smoke.points)];
+    for (const node of stage) if (node !== undefined) this.stow(node, false);
+    for (const craft of this.crafts) {
+      this.stow(craft.group, true);
+      seatDriver(craft.interior, true);
+    }
+  }
+
+  private stow(node: Object3D, visible: boolean): void {
+    this.replayed.push([node, node.visible]);
+    node.visible = visible;
+  }
+
+  /** 照 `replay.frames` 摆一帧。只动模型,真车和物理都不碰。`focus` 是镜头跟着的那辆。 */
+  presentReplay(time: number, focus: number): void {
+    const { replay } = this;
+    if (replay === null) return;
+    this.replayTime = time;
+    let heavy = false;
+    for (let n = 0; n < this.crafts.length; n++) {
+      // 钣金一帧只重算一辆,先轮到镜头里那辆。
+      const i = (focus + n) % this.crafts.length;
+      const craft = this.crafts[i] as Craft;
+      const pose = replay.frames[i] as PoseFrame;
+      craft.group.position.copy(pose.position);
+      craft.group.quaternion.copy(pose.quaternion);
+      if (!heavy) heavy = craft.setDamage(replay.zones[i] as DamageZones, this.cars[i]?.condition.spots);
+      craft.fallen.length = 0;
+      craft.setBrakeGlow(pose.brake);
+      craft.setThrust(pose.throttle * CRAFT.thrustThrottleWeight + normalize01(pose.speed, 0, REFERENCE_TOP_SPEED) * CRAFT.thrustSpeedWeight);
+      const wheels = (this.cars[i] as Vehicle).wheelViews;
+      let ride = 0;
+      for (let w = 0; w < wheels.length; w++) {
+        const length = pose.suspension[w] ?? 0;
+        ride += length / wheels.length;
+        craft.setWheel(w, length, wheels[w]?.steered === true ? pose.steer : 0, pose.roll[w] ?? 0);
+      }
+      setCarGround(i, craft.group.position, craft.group.quaternion, ride);
+    }
+    this.presentBeams();
+    const centre = (replay.frames[focus] as PoseFrame).position;
+    this.atmosphere.followShadow(centre.x, centre.y, centre.z);
+    this.presentRays();
+    SCENE_MOTION.time.value = this.sceneTime + time;
+    SCENE_MOTION.focus.value.copy(centre);
+    this.blimp?.update(SCENE_MOTION.time.value);
+    this.presentRain(SCENE_MOTION.time.value);
+  }
+
+  /** 看完了:照真实状态重摆一遍。 */
+  endReplay(): void {
+    if (this.replayCamera === null) return;
+    this.replayCamera = null;
+    this.replayTime = null;
+    for (const [node, visible] of this.replayed) node.visible = visible;
+    this.replayed.length = 0;
+    this.crafts.forEach((craft, i) => {
+      if (this.show === 'podium') seatDriver(craft.interior, !craft.group.visible);
+      // 赶在 `present()` 之前:那边会把重新掉下来的零件再往赛道上扔一次。
+      const { zones, spots } = (this.cars[i] as Vehicle).condition;
+      craft.setDamage(zones, spots);
+      craft.fallen.length = 0;
+    });
+    this.cockpit?.show(this.preset === COCKPIT_PRESET && this.show === null);
+    this.present(1);
+  }
+
+  /** 拍照的镜头绕着谁转:领奖的时候玩家的车可能还停在发车格上,没上台。 */
+  get photoSubject(): Vector3 {
+    return this.show === 'podium' ? this.stageAnchor.position : this.vehicle.position;
+  }
+
+  /** 拍照:世界停着,换一台相机看。从车外看就不能再用第一人称那套内饰。null = 还给比赛。 */
+  lookThrough(camera: PerspectiveCamera | null): void {
+    this.photoCamera = camera;
+    this.cockpit?.show(camera === null && this.preset === COCKPIT_PRESET && this.show === null);
+  }
+
+  /** 雨幕是跟着镜头走的一块:世界停着、只有镜头在动的时候也得挪。 */
+  recentreRain(): void {
     this.presentRain(SCENE_MOTION.time.value);
   }
 

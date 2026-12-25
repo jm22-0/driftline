@@ -24,6 +24,8 @@ import {
   ROLLOVER,
   TIRE,
   TIRE_WALL,
+  TYRE_HEAT,
+  RACE_CALL,
   WALL_HIT,
   IMPACT_TILT,
   TRACTION,
@@ -31,6 +33,7 @@ import {
 } from './tuning';
 import { FuelTank } from './fuel';
 import { pitLimiterScale } from './pitLane';
+import { type TyreKind, tyreGripScale, tyreWearScale } from './tyres';
 import {
   NEUTRAL_WEATHER,
   type Weather,
@@ -38,6 +41,7 @@ import {
   weatherWearScale,
 } from './weather';
 import { CarCondition } from './condition';
+import { TyreHeat } from './tyreHeat';
 import { Gearbox } from './gearbox';
 
 // 每帧路径上的临时量,全部提到模块作用域复用。60Hz 下新建 Vector3 的 GC 抖动看得见。
@@ -307,6 +311,8 @@ export class Vehicle {
    * 由 `World.spawnAtStart()` 显式调 `condition.reset()`。
    */
   readonly condition = new CarCondition();
+  /** 前后轮胎温度,抓地缩放见 `tyreHeat.ts`。进站换胎、发车由 `World` 调。 */
+  readonly tyres = new TyreHeat();
   /**
    * 变速箱。**和音频层那套同名的东西不是一回事** —— 那个只生成转速锯齿不回写
    * 物理,这个决定车轮上到底有多少力矩(见 `gearbox.ts` 的类注释)。
@@ -339,6 +345,15 @@ export class Vehicle {
   private readonly chassisSpec: ChassisSpec;
   /** 路面状态对抓地/磨损的缩放。一局之内不变(见 `weather.ts`)。 */
   private weatherGrip: number;
+  /** 赛道温度和湿度,给胎温的冷却用。和 `weatherGrip` 一样一局之内取一次。 */
+  private trackTempC: number;
+  private damp: number;
+  private tyreDamp: number;
+  /**
+   * 车所在位置的路面乘数(赛线、积水,见 `wetRoad.ts`)。干的时候恒为 1 —— 乘 1 逐位不变,
+   * 所以干的比赛和加这一项之前一样。
+   */
+  private roadGrip = 1;
 
   /**
    * 侧向抓地的总缩放:轮胎磨损 × 路面状态。**1 = 新胎 + 理想路温 + 干燥。**
@@ -367,6 +382,8 @@ export class Vehicle {
     this.physics = physics;
     this.weatherGrip = weatherGripScale(weather);
     this.weatherWear = weatherWearScale(weather);
+    this.trackTempC = weather.trackTempC;
+    this.damp = this.tyreDamp = weather.damp;
     this.chassisSpec = {
       mass: CAR.mass,
       width: CAR.bodyWidth,
@@ -399,17 +416,62 @@ export class Vehicle {
    * `rng.fork()`,排在车辆/赛道之前的话同一个 seed 会生成出另一条赛道
    * (见 `gfx/trackMesh.ts` 的 `applyTrackDamp()`)。
    */
-  setWeather(weather: Weather): void {
+  setWeather(weather: Weather, tyreDamp = weather.damp): void {
     this.weatherGrip = weatherGripScale(weather);
     this.weatherWear = weatherWearScale(weather);
+    this.trackTempC = weather.trackTempC;
+    this.damp = weather.damp;
+    this.tyreDamp = tyreDamp;
+    this.fitTyre(this.tyre);
+  }
+
+  tyre: TyreKind = 'dry';
+  private tyreGrip = 1;
+  private tyreWear = 1;
+
+  /** 给解说听的三样。 */
+  get tyreCompound(): TyreKind {
+    return this.tyre;
+  }
+
+  get tyreHeat(): 'cold' | 'ready' | 'overheated' {
+    const { dryFront, dryRear } = this.tyres;
+    if (Math.max(dryFront, dryRear) > TYRE_HEAT.windowHiC + RACE_CALL.tyreSlackC) return 'overheated';
+    return Math.min(dryFront, dryRear) < TYRE_HEAT.windowLoC - RACE_CALL.tyreSlackC ? 'cold' : 'ready';
+  }
+
+  get aquaplaning(): boolean {
+    return this.roadGrip < RACE_CALL.aquaplaneBelow;
+  }
+
+  fitTyre(kind: TyreKind): void {
+    this.tyre = kind;
+    this.tyreGrip = tyreGripScale(kind, this.tyreDamp);
+    this.tyreWear = tyreWearScale(kind, this.tyreDamp);
+    this.tyres.suit(kind === 'wet' ? TYRE_HEAT.wetWindowShiftC : 0);
   }
 
   get gripScale(): number {
-    return this.condition.tireGripScale * this.weatherGrip;
+    return this.condition.tireGripScale * this.weatherGrip * this.fitGrip;
+  }
+
+  /** AI 算刹车距离用的:一摊水只有几米,照它在水里的抓地算整段距离,车会在水里踩死刹车。 */
+  get planGrip(): number {
+    return this.gripScale / Math.min(1, this.roadGrip);
+  }
+
+  /** 胎的种类、胎温、脚下的路。先乘成一个数:全是 1 的时候,`mu` 的乘法顺序和没有它们时一样。 */
+  private get fitGrip(): number {
+    return this.tyreGrip * this.tyres.gripScale * this.roadGrip;
+  }
+
+  /** 每个仿真步由 `World` 按车的位置写进来(见 `wetRoadField()`)。 */
+  setRoadGrip(scale: number): void {
+    this.roadGrip = scale;
   }
 
   private get mu(): number {
-    return TIRE.mu0 * this.condition.tireGripScale * this.weatherGrip;
+    return TIRE.mu0 * this.condition.tireGripScale * this.weatherGrip * this.fitGrip;
   }
 
   get speed(): number {
@@ -1140,8 +1202,9 @@ export class Vehicle {
       this.gripSaturation,
       this.groundSpeed,
       this.lastBrakeInput,
-      this.weatherWear,
+      this.weatherWear * this.tyreWear,
     );
+    this.tyres.update(dt, this.gripSaturation, this.groundSpeed, this.lastBrakeInput, this.trackTempC, this.damp);
     this.fuel.burn(dt, this.lastThrottleInput, this.gearbox.rpm);
     this.syncMass();
     this.condition.addImpact(

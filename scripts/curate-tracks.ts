@@ -8,8 +8,8 @@
  *
  *   1. `layout.attempts === 1`:第一次就通过校验,意味着控制点的随机幅度
  *      没被收紧过,弯道形状更「原生」。
- *   2. 总长落在 2.6~3.8 km(参考 HANDOFF 第六节「赛道长度 2.8–3.4 km」那条
- *      验收数据,两头各放宽一点给挑选留余地)。
+ *   2. 总长落在 4.5~5.5 km(人类 2026-12 嫌 3 公里出头太短,真实国际赛车场大多
+ *      在 4.5~6 km)。
  *
  * 筛过之后按主题(`palette.ts` 的三套 `THEMES`)分组,每套主题挑不超过 2 条。
  *
@@ -42,10 +42,10 @@ import { createPalette } from '../src/gfx/palette';
  * `src/game/curatedTracks.ts` 的类注释。
  */
 const REAL_PACE_S_PER_KM = 121.9 / 4.574;
-const MIN_LENGTH = 2600;
-const MAX_LENGTH = 3800;
-/** 一圈最多推进这么多帧(200 秒)还没完赛就放弃,免得卡死在异常 seed 上。 */
-const MAX_FRAMES = 12_000;
+const MIN_LENGTH = 4500;
+const MAX_LENGTH = 5500;
+/** 一圈最多推进这么多帧(300 秒)还没完赛就放弃,免得卡死在异常 seed 上。 */
+const MAX_FRAMES = 18_000;
 
 interface Candidate {
   seed: number;
@@ -67,6 +67,8 @@ async function main(): Promise<void> {
   for (let seed = 1; seed <= args.range; seed++) {
     const rng = new Rng(seed);
     const palette = createPalette(rng.fork());
+    // `Stage` 在这里给大气抽走一次,少走这一次量的就是另一条赛道。
+    rng.fork();
     const layout = generateTrack(rng.fork());
     if (layout.attempts !== 1) {
       continue;
@@ -133,6 +135,7 @@ async function main(): Promise<void> {
 function runAutopilotLap(seed: number): number | null {
   const rng = new Rng(seed);
   createPalette(rng.fork());
+  rng.fork();
   const layout = generateTrack(rng.fork());
   const course = new Course(layout, rng.fork());
   const physics = new Physics();

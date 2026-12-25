@@ -22,6 +22,7 @@ import type { Course } from '../game/course';
 import { createGroundHit } from '../game/groundQuery';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
 import { PLANTS } from '../game/tuning';
+import { vanish } from './detail';
 import { grassTint, photoGrass, photoGrassMaterial } from './photoPlants';
 import { GRAVEL_WIDTH } from './terrainMesh';
 
@@ -121,6 +122,24 @@ export interface GrassSpot {
   y?: number;
 }
 
+/**
+ * 离 (x, z) 不到 `reach` 米的那些占地(看台、草坡),依次排 x、z、半径平方。
+ *
+ * 草是一行一行种的:先按行挑一遍,每一丛就只跟眼前几处比,不用跟全场几百处比。
+ */
+function discs(zones: readonly { x: number; z: number; r: number }[], x: number, z: number, reach: number): Float64Array {
+  return Float64Array.from(zones.filter((zone) => (zone.x - x) ** 2 + (zone.z - z) ** 2 < (zone.r + reach) ** 2).flatMap((zone) => [zone.x, zone.z, zone.r * zone.r]));
+}
+
+function within(taken: Float64Array, x: number, z: number): boolean {
+  for (let i = 0; i < taken.length; i += 3) {
+    const dx = (taken[i] as number) - x;
+    const dz = (taken[i + 1] as number) - z;
+    if (dx * dx + dz * dz < (taken[i + 2] as number)) return true;
+  }
+  return false;
+}
+
 export function planGrass(
   course: Course,
   theme: string,
@@ -131,7 +150,9 @@ export function planGrass(
   const samples = course.layout.samples;
   const spots: GrassSpot[] = [];
   const perRow = Math.round((PER_SIX_METRES * course.layout.spacing) / 6);
+  const reach = course.outerHalfWidth + BAND_START + BAND_WIDTH + course.layout.spacing;
   samples.forEach((s, row) => {
+    const taken = discs(zones, s.x, s.z, reach);
     for (const side of [-1, 1] as const) {
       if (side === 1 && pit !== null && pitRowIndex(pit, row) >= 0) continue;
       for (let k = 0; k < perRow; k++) {
@@ -147,7 +168,7 @@ export function planGrass(
         const z = s.z + s.tangentX * d + s.tangentZ * along;
         // 发卡弯内侧很窄,撒出去的草会落到对面那段路上。
         if (course.surfaceEdgeDistance(x, z) < BAND_START) continue;
-        if (zones.some((zone) => (zone.x - x) ** 2 + (zone.z - z) ** 2 < zone.r * zone.r)) continue;
+        if (within(taken, x, z)) continue;
         spots.push({ x, z, scale: style.height * (0.6 + 0.8 * plantHash(seed, 4, 41)), seed });
       }
     }
@@ -195,6 +216,9 @@ export function planVerge(course: Course, theme: string, pit: PitLane | null, la
   return spots;
 }
 
+/** 图集里的八丛。 */
+const TILES = [0, 1, 2, 3, 4, 5, 6, 7];
+
 /** 图集里第几丛:四列两行,前三丛是抽了穗的高草,少放;最后两丛半枯,只长在干的地方。 */
 function tuftOf(style: GrassStyle, seed: number): number {
   const pick = plantHash(seed, 10, 41);
@@ -224,11 +248,15 @@ export function createTurf(
   const { samples, spacing } = course.layout;
   const perRow = Math.round(PLANTS.turfPerMetre * spacing);
   const chunks = new Map<string, GrassSpot[]>();
+  // 最密的地方也长不了这么多:先掷骰子,干旱的赛道上三四成的候选不用再算位置。
+  const densest = style.density * 1.2 + 1e-9;
   samples.forEach((s, row) => {
-    const near = zones.filter((zone) => (zone.x - s.x) ** 2 + (zone.z - s.z) ** 2 < (zone.r + 70) ** 2);
+    const near = discs(zones, s.x, s.z, 70);
     for (const side of [-1, 1] as const) {
       for (let k = 0; k < perRow; k++) {
         const seed = row * 2048 + (side + 1) * 512 + k;
+        const roll = plantHash(seed, 3, 67);
+        if (roll > densest) continue;
         const t = plantHash(seed, 1, 67);
         const out = GRAVEL_WIDTH * 0.8 + Math.pow(t, 1.3) * PLANTS.turfWidth;
         const d = side * (course.outerHalfWidth + out);
@@ -237,11 +265,11 @@ export function createTurf(
         const z = s.z + s.tangentX * d + s.tangentZ * along;
         // 一片密一片稀,干的地方秃得多。
         const patch = 0.5 + 0.5 * Math.sin(x * 0.21 + 3 * Math.sin(z * 0.11)) * Math.sin(z * 0.19 + 2 * Math.sin(x * 0.07));
-        if (plantHash(seed, 3, 67) > style.density * (0.35 + 0.85 * patch)) continue;
+        if (roll > style.density * (0.35 + 0.85 * patch)) continue;
         // 树荫底下草长不密,露出落叶。
         if (plantHash(seed, 7, 67) < shade(x, z) * 1.15 - 0.2) continue;
         if (course.surfaceEdgeDistance(x, z) < GRAVEL_WIDTH * 0.8) continue;
-        if (near.some((zone) => (zone.x - x) ** 2 + (zone.z - z) ** 2 < zone.r * zone.r)) continue;
+        if (within(near, x, z)) continue;
         const key = `${Math.floor(x / TURF_CHUNK)},${Math.floor(z / TURF_CHUNK)}`;
         const list = chunks.get(key);
         const spot: GrassSpot = { x, z, seed, scale: style.height * (0.55 + 0.6 * plantHash(seed, 4, 67)) };
@@ -264,6 +292,7 @@ export function createTurf(
   const pos = new Vector3();
   const scl = new Vector3();
   const tint = new Color();
+  const tints = TILES.map((tile) => grassTint(tile, style.color, 1));
   for (const list of chunks.values()) {
     const count = list.length;
     const shape = tuftGeometry();
@@ -277,13 +306,16 @@ export function createTurf(
       const w = h * (which < 3 ? 1 : 1.5);
       matrix.compose(pos.set(x, (y ?? course.groundHeightAt(x, z)) - 0.03, z), q.setFromAxisAngle(up, plantHash(seed, 5, 67) * Math.PI * 2), scl.set(w, h, w));
       mesh.setMatrixAt(i, matrix);
-      mesh.setColorAt(i, tint.setRGB(...grassTint(which, style.color, 0.8 + 0.4 * plantHash(seed, 6, 67))));
+      const bright = 0.8 + 0.4 * plantHash(seed, 6, 67);
+      const [r, g, b] = tints[which] as [number, number, number];
+      mesh.setColorAt(i, tint.setRGB(bright * r, bright * g, bright * b));
     });
     shape.setAttribute('grassTile', new InstancedBufferAttribute(tile, 1));
     mesh.name = 'turf';
     mesh.userData['cutout'] = true;
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
+    vanish(mesh, PLANTS.turfReach, false);
     group.add(mesh);
   }
   return group;

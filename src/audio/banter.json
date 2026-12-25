@@ -3783,6 +3783,171 @@
      0.3
     ]
    ]
+  },
+  "longLap": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "That's a proper long lap, isn't it?",
+     0.5
+    ],
+    [
+     "lead",
+     "It is, and there's room for every kind of mistake in it.",
+     0.3
+    ]
+   ]
+  },
+  "longLapFocus": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "How do they keep their focus over a lap like this?",
+     0.5
+    ],
+    [
+     "lead",
+     "Small targets. You chop it up into corners and take one at a time.",
+     0.3
+    ]
+   ]
+  },
+  "longLapCount": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "A lap this long! Who's counting the minutes?",
+     0.5
+    ],
+    [
+     "lead",
+     "Probably everybody in the pits, and most of the fans too.",
+     0.4
+    ]
+   ]
+  },
+  "nightLook": {
+   "when": "night",
+   "lines": [
+    [
+     "partner",
+     "Does the track look different when the sun goes down?",
+     0.5
+    ],
+    [
+     "lead",
+     "Completely. Depth goes, and the edges become guesswork.",
+     0.3
+    ]
+   ]
+  },
+  "nightBeams": {
+   "when": "night",
+   "lines": [
+    [
+     "partner",
+     "How much do the headlights really help at night?",
+     0.4
+    ],
+    [
+     "lead",
+     "More than you'd think, but you can only see as far as they reach.",
+     0.3
+    ]
+   ]
+  },
+  "nightNerves": {
+   "when": "night",
+   "lines": [
+    [
+     "partner",
+     "Are the drivers nervous racing in the dark?",
+     0.4
+    ],
+    [
+     "lead",
+     "A little, yes. Respect for the dark is no bad thing.",
+     0.3
+    ]
+   ]
+  },
+  "nightStands": {
+   "when": "night",
+   "lines": [
+    [
+     "partner",
+     "Night races look so magical from the stands.",
+     0.5
+    ],
+    [
+     "lead",
+     "They are magical. It's a lot harder than it looks, believe me.",
+     0.4
+    ]
+   ]
+  },
+  "strategyStop": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Early stop or late stop, what would you do?",
+     0.4
+    ],
+    [
+     "lead",
+     "Early, I'd say, if the car's hurting. There's no prize for waiting.",
+     0.4
+    ]
+   ]
+  },
+  "strategyRain": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Say it rains, and then it stops. What's the plan?",
+     0.5
+    ],
+    [
+     "lead",
+     "Keep an eye on the dry line, and don't rush the tyre change.",
+     0.3
+    ]
+   ]
+  },
+  "strategyStint": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Is a longer stint always the better option?",
+     0.4
+    ],
+    [
+     "lead",
+     "Not always. The tyres wear, and then the lap times fall away.",
+     0.3
+    ]
+   ]
+  },
+  "strategyGamble": {
+   "when": "any",
+   "lines": [
+    [
+     "partner",
+     "Would you risk the wrong tyres for track position?",
+     0.5
+    ],
+    [
+     "lead",
+     "Only if you're very sure the weather's about to turn.",
+     0.3
+    ]
+   ]
   }
  },
  "backLead": [

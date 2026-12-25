@@ -1,8 +1,9 @@
+import { InstancedMesh, Mesh, type Object3D } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createInputFrame } from '../../src/core/input';
 import { Rng } from '../../src/core/rng';
 import { initPhysics, isPhysicsReady } from '../../src/game/physics';
-import { Stage } from '../../src/game/stage';
+import { Stage, stageSteps } from '../../src/game/stage';
 import { World } from '../../src/game/world';
 
 /*
@@ -44,6 +45,34 @@ describe('先造 Stage 再造 World', () => {
       expect(drive(split)).toEqual(drive(whole));
     });
   }
+
+  /** 每个网格的名字,加上顶点和实例矩阵逐位折成的一个数。 */
+  function shapes(scene: Object3D): string[] {
+    const out: string[] = [];
+    scene.traverse((child) => {
+      if (!(child instanceof Mesh)) return;
+      let sum = 0;
+      for (const data of [child.geometry.getAttribute('position').array, child instanceof InstancedMesh ? child.instanceMatrix.array : []]) {
+        const bits = new Uint32Array(Float32Array.from(data).buffer);
+        for (const word of bits) sum = (Math.imul(sum, 31) + word) | 0;
+      }
+      out.push(`${child.name} ${String(sum)}`);
+    });
+    return out;
+  }
+
+  it('一步一停造出来的场景和一口气造的逐位相同,随机数也停在同一处', () => {
+    const rng = new Rng(135);
+    const steps = stageSteps(rng, 'race', true, 0.5, null);
+    let pauses = 0;
+    let step = steps.next();
+    for (; step.done !== true; step = steps.next()) pauses++;
+    const other = new Rng(135);
+    expect(shapes(step.value.scene)).toEqual(shapes(new Stage(other, 'race', true, 0.5).scene));
+    expect(rng.next()).toBe(other.next());
+    // 只停一两次的话,界面照样冻住一大截。
+    expect(pauses).toBeGreaterThan(10);
+  });
 
   it('平地场同样成立', () => {
     const whole = new World(new Rng(7), 'flat', { skipCountdown: true });

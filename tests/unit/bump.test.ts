@@ -48,7 +48,7 @@ describe('只有一辆车', () => {
     let airborne = 0;
     let concrete = 0;
     let tires = 0;
-    for (const seed of [1, 7, 42, 135, 207, 235, 11, 9]) {
+    for (const seed of [1, 7, 42, 135, 207, 235, 11, 9, 35, 66]) {
       const rng = new Rng(seed);
       const layout = generateTrack(rng.fork());
       const pit = createPitLane(layout, layout.halfWidth + TRACK.shoulderWidth);
@@ -66,6 +66,8 @@ describe('只有一辆车', () => {
         pilot.drive(car, input, []);
         // 每 10 秒满油满舵甩 1.5 秒,左右轮着来:会甩出去,冲上路肩和撞墙都靠它。
         const phase = i % 600;
+        // 车损调重以后不修的话,后半程开不快,下面那些狠的工况就都没有了。
+        if (phase === 0) car.condition.reset();
         if (phase > 300 && phase < 390) {
           input.throttle = 1;
           input.airBrake = 0;
@@ -73,7 +75,8 @@ describe('只有一辆车', () => {
         }
         const { x, z } = car.velocity;
         car.update(input, FIXED_DT);
-        bumps += car.bumpSpeed > 0 ? 1 : 0;
+        // 真翻了,车壳砸在地上报撞击是对的;这里守的是四轮着地时不误报。
+        bumps += car.bumpSpeed > 0 && !car.tumbling ? 1 : 0;
 
         if (car.wallNormalSpeed > 0) {
           concrete += car.wallSoft ? 0 : 1;

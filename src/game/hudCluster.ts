@@ -1,7 +1,7 @@
 import { clamp } from '../core/mathx';
 import type { DamageZones } from './condition';
 import { GlyphText, svg } from './hudGlyphs';
-import { GEARBOX, HUD_TUNING } from './tuning';
+import { GEARBOX, HUD_TUNING, TYRE_HEAT } from './tuning';
 
 /** 仪表组每帧要的读数。 */
 export interface ClusterReadings {
@@ -16,6 +16,9 @@ export interface ClusterReadings {
   /** 0..1。 */
   readonly fuel: number;
   readonly tireWear: number;
+  /** 前后轴胎温(°C)。缺省时四个胎都按窗口内画,旧的调用点不受影响。 */
+  readonly tyreFront?: number;
+  readonly tyreRear?: number;
   readonly brakeHeat: number;
   readonly damage: DamageZones;
   /** 车体总损伤 0..1。 */
@@ -75,6 +78,13 @@ const LAMPS: Readonly<Record<LampName, { x: number; y: number; icon: string; ton
  *
  * 每个读数都先量化成整数再比,没变就不碰 DOM。
  */
+/** 胎温偏离窗口时的色调:冷蓝、热红,窗口内不加类(白)。 */
+function tyreTint(celsius: number): string {
+  if (celsius < TYRE_HEAT.windowLoC) return 'is-cold';
+  if (celsius > TYRE_HEAT.windowHiC) return 'is-hot';
+  return '';
+}
+
 export class HudCluster {
   readonly element: SVGSVGElement;
 
@@ -89,6 +99,8 @@ export class HudCluster {
   private readonly fuelGroup: SVGGElement;
   private readonly odometer: SVGTextElement;
   private readonly tyreLife: SVGTextElement;
+  private readonly body: SVGTextElement;
+  private bodyStep = -1;
   private readonly tires: SVGRectElement[] = [];
   private readonly zones: SVGPathElement[] = [];
   private readonly lamps: Record<LampName, { node: SVGGElement; on: boolean; until: number }>;
@@ -103,6 +115,8 @@ export class HudCluster {
   private heatStep = -1;
   private fuelStep = -1;
   private tireStep = -1;
+  private tintFront = '';
+  private tintRear = '';
   private odoStep = -1;
   private readonly zoneSteps = ZONES.map(() => -1);
   private readonly zoneTicks = ZONES.map(() => false);
@@ -120,7 +134,8 @@ export class HudCluster {
       // 刹车盘。
       svg('path', { class: 'hud-icon', d: 'M-714,63 A10,10 0 1 1 -714.1,63 M-714,69 A4,4 0 1 1 -714.1,69 M-729,66 Q-733,73 -729,80' }),
     );
-    this.tyreLife = text('100%', CAR_X, 20, 'middle', 'hud-label hud-tyre-life');
+    this.tyreLife = text('TYRE 100%', CAR_X, 134, 'middle', 'hud-label hud-tyre-life');
+    this.body = text('BODY 100%', CAR_X, 20, 'middle', 'hud-label hud-body');
     this.buildCar(wing);
     [this.fuelGroup, this.fuel] = this.buildFuel(wing);
     this.odometer = text('000000.0', FUEL_X, 118, 'middle', 'hud-odo');
@@ -217,26 +232,42 @@ export class HudCluster {
       this.odometer.textContent = (odo / 10).toFixed(1).padStart(8, '0');
     }
 
-    this.updateTyres(r.tireWear);
+    this.updateTyres(r.tireWear, r.tyreFront ?? TYRE_HEAT.warmStartC, r.tyreRear ?? TYRE_HEAT.warmStartC);
     this.updateZones(r.damage);
+    this.updateBody(r.damageTotal);
     this.updateLamps(r, pit, fuel);
   }
 
-  private updateTyres(wear: number): void {
+  private updateTyres(wear: number, front: number, rear: number): void {
     const left = Math.round((1 - clamp(wear, 0, 1)) * 100);
-    if (left === this.tireStep) {
+    const tintFront = tyreTint(front);
+    const tintRear = tyreTint(rear);
+    if (left === this.tireStep && tintFront === this.tintFront && tintRear === this.tintRear) {
       return;
     }
     this.tireStep = left;
-    this.tyreLife.textContent = `${left}%`;
+    this.tintFront = tintFront;
+    this.tintRear = tintRear;
+    this.tyreLife.textContent = `TYRE ${left}%`;
     const height = (37 * left) / 100;
     const worn = wear >= HUD_TUNING.lamps.tyreWorn;
     for (const tire of this.tires) {
       const bottom = Number(tire.getAttribute('data-bottom'));
       tire.setAttribute('height', height.toFixed(1));
       tire.setAttribute('y', (bottom - height).toFixed(1));
-      tire.setAttribute('class', worn ? 'hud-tire is-worn' : 'hud-tire');
+      // 磨坏的胎优先显示,琥珀色照旧;温度只在没磨坏时换色,免得两种含义叠在一起读不出来。
+      const tint = tire.getAttribute('data-axle') === 'front' ? tintFront : tintRear;
+      tire.setAttribute('class', worn ? 'hud-tire is-worn' : tint === '' ? 'hud-tire' : `hud-tire ${tint}`);
     }
+  }
+
+  /** 车身还剩几成。原来这儿只有轮胎的百分比,撞了不掉,玩家以为车撞不坏。 */
+  private updateBody(total: number): void {
+    const left = Math.round((1 - clamp(total, 0, 1)) * 100);
+    if (left === this.bodyStep) return;
+    this.bodyStep = left;
+    this.body.textContent = `BODY ${left}%`;
+    this.body.setAttribute('class', `hud-label hud-body is-level-${damageStep(total)}`);
   }
 
   private updateZones(damage: DamageZones): void {
@@ -390,7 +421,7 @@ export class HudCluster {
         d: `M${x - 12},81 H${x + 12} V87 H${x + 8} V91 H${x - 8} V87 H${x - 12} Z`,
       }),
       this.tyreLife,
-      text('TYRE', x, 134, 'middle', 'hud-label'),
+      this.body,
     );
     for (const [sx, top] of [
       [-1, 26],
@@ -406,6 +437,8 @@ export class HudCluster {
         width: '13',
         height: '37',
         'data-bottom': String(top + 37),
+        // 车图上方那两个是前轮。
+        'data-axle': top < 50 ? 'front' : 'rear',
       });
       this.tires.push(tire);
       parent.append(

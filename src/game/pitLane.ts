@@ -3,6 +3,7 @@ import type { CarCondition } from './condition';
 import type { FuelTank } from './fuel';
 import type { TrackLayout } from './trackLayout';
 import { PIT } from './tuning';
+import type { TyreKind } from './tyres';
 
 /**
  * 维修道:一条平行于主赛道的独立车道(2026-09,取代路肩折中版)。
@@ -235,6 +236,8 @@ export type PitPhase = 'idle' | 'servicing' | 'released';
 export interface PitService {
   readonly refuelLitres: number;
   readonly changeTires: boolean;
+  /** 换上哪种胎;`changeTires` 为假时没有意义。 */
+  readonly tyre?: TyreKind;
   readonly repair: boolean;
   readonly seconds: number;
 }
@@ -249,16 +252,18 @@ export function planService(
   fuel: FuelTank,
   condition: CarCondition,
   wantedLitres: number,
+  fitted: TyreKind = 'dry',
+  next: TyreKind = fitted,
 ): PitService {
   const refuelLitres = Math.max(0, wantedLitres - fuel.litres);
-  const changeTires = condition.tireWear >= PIT.tireWearThreshold;
+  const changeTires = next !== fitted || condition.tireWear >= PIT.tireWearThreshold;
   const repair = condition.damage >= PIT.damageThreshold;
   const seconds =
     PIT.baseSeconds +
     refuelLitres * PIT.secondsPerLitre +
     (changeTires ? PIT.tireSeconds : 0) +
     (repair ? condition.damage * PIT.repairSeconds : 0);
-  return { refuelLitres, changeTires, repair, seconds };
+  return { refuelLitres, changeTires, tyre: next, repair, seconds };
 }
 
 /**

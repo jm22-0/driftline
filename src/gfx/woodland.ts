@@ -6,7 +6,7 @@ import {
 import { plantHash } from '../core/hash';
 import type { Course } from '../game/course';
 import { DETAIL, WOODLAND } from '../game/tuning';
-import { castWith, coarser, farther, splitInstances } from './detail';
+import { castWith, coarser, farther, splitInstances, vanish } from './detail';
 import { tuftGeometry } from './grass';
 import type { TreeSpot } from './landscape';
 import { photoGrassMaterial, type PhotoGrass } from './photoPlants';
@@ -112,13 +112,17 @@ export function planWoodland(
   const floor = floorFor(theme);
   const plants: Undergrowth[] = [];
   const wood: Deadwood[] = [];
+  let near = zones;
   const clear = (x: number, z: number, reach: number): boolean =>
-    course.surfaceEdgeDistance(x, z) > GRAVEL_WIDTH + reach && !zones.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r + reach) ** 2);
+    course.surfaceEdgeDistance(x, z) > GRAVEL_WIDTH + reach && !near.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r + reach) ** 2);
   for (const tree of trees) {
     // 远处那圈树开车时只看得见树冠。
     if (tree.far) continue;
     const id = Math.round(tree.x * 8) * 4099 + Math.round(tree.z * 8);
     const crown = WOODLAND.canopyReach * tree.scale;
+    // 最远的一丛、一根也就伸到这儿,只跟够得着的那几处占地比。
+    const reach = crown * 1.15 + 6;
+    near = zones.filter((o) => (o.x - tree.x) ** 2 + (o.z - tree.z) ** 2 < (o.r + reach) ** 2);
     for (let k = 0; k < floor.plants; k++) {
       const seed = id * 16 + k;
       const angle = plantHash(seed, 1, 83) * Math.PI * 2;
@@ -286,6 +290,7 @@ function plantUndergrowth(course: Course, theme: string, photo: PhotoGrass, plan
     mesh.userData['cutout'] = true;
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
+    vanish(mesh, WOODLAND.reach, false);
     group.add(mesh);
   }
   return group;
@@ -317,13 +322,14 @@ function layDeadwood(course: Course, models: readonly Log[], wood: readonly Dead
       piece.name = 'deadwood';
       castWith(piece, rough, 1);
       farther(piece, DETAIL.woodFrom, rough);
+      vanish(piece, DETAIL.woodReach, true);
       group.add(piece);
     }
   });
   return group;
 }
 
-/** 林地规划要的东西,`createLandscape()` 造树时留下。 */
+/** 林地规划要的东西,`landscapeSteps()` 造树时留下。 */
 export interface WoodlandSite {
   course: Course;
   theme: string;

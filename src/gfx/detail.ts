@@ -103,9 +103,26 @@ export function farther(mesh: InstancedMesh, beyond: number, geometry: BufferGeo
   mesh.userData['farther'] = { beyond, geometry };
 }
 
+/**
+ * 这一块离镜头 `beyond` 米以外干脆不画。草在着色器里早就缩没了,不收掉的话照样一块块送去画;
+ * 那种要按真实距离收(`zoomable` = false),长焦看过去它也是空的。
+ */
+export function vanish(mesh: InstancedMesh, beyond: number, zoomable: boolean): void {
+  mesh.userData['vanish'] = { beyond, zoomable };
+}
+
+interface Vanishing {
+  readonly mesh: InstancedMesh;
+  readonly sphere: Sphere;
+  readonly beyond: number;
+  readonly zoomable: boolean;
+  hidden: boolean;
+}
+
 /** 按离镜头多远挑网格。 */
 export class DetailSwitch {
   private readonly entries: Entry[] = [];
+  private readonly vanishing: Vanishing[] = [];
   /** 粗网格第一次画之前才做:不画画面的(单元测试)不用付这笔。 */
   private waiting: (() => void)[] = [];
   /** 画不动的机器把所有距离乘上这个数,早点换粗的。 */
@@ -143,33 +160,47 @@ export class DetailSwitch {
     scene.traverse((child) => {
       const step = child.userData['farther'] as { beyond: number; geometry: BufferGeometry } | undefined;
       if (step !== undefined && child instanceof InstancedMesh) this.addPiece(child, step.beyond, step.geometry);
+      const gone = child.userData['vanish'] as { beyond: number; zoomable: boolean } | undefined;
+      if (gone !== undefined && child instanceof InstancedMesh) this.vanishing.push({ mesh: child, sphere: placed(child), ...gone, hidden: false });
     });
   }
 
   private addPiece(mesh: InstancedMesh, beyond: number, geometry: BufferGeometry): void {
-    if (mesh.boundingSphere === null) mesh.computeBoundingSphere();
-    mesh.updateWorldMatrix(true, false);
-    const sphere = (mesh.boundingSphere ?? new Sphere()).clone().applyMatrix4(mesh.matrixWorld);
-    this.entries.push({ mesh, full: mesh.geometry, anchor: sphere, steps: [{ beyond, geometry }] });
+    this.entries.push({ mesh, full: mesh.geometry, anchor: placed(mesh), steps: [{ beyond, geometry }] });
   }
 
-  /** 画之前调;画完一定要 `end()`。 */
-  begin(eye: Vector3): void {
+  /** 画之前调;画完一定要 `end()`。`nearer` 是长焦把远处拉近了几成,1 = 没拉。 */
+  begin(eye: Vector3, nearer = 1): void {
     for (const make of this.waiting) make();
     this.waiting = [];
     for (const { mesh, anchor, steps } of this.entries) {
-      const far = anchor instanceof Sphere ? Math.max(0, anchor.distanceToPoint(eye)) : anchor.position.distanceTo(eye);
+      const far = nearer * (anchor instanceof Sphere ? Math.max(0, anchor.distanceToPoint(eye)) : anchor.position.distanceTo(eye));
       for (const step of steps) {
         if (far < step.beyond * this.bias) continue;
         mesh.geometry = step.geometry;
         break;
       }
     }
+    for (const one of this.vanishing) {
+      if (!one.mesh.visible) continue;
+      one.hidden = one.sphere.distanceToPoint(eye) * (one.zoomable ? nearer : 1) > one.beyond;
+      if (one.hidden) one.mesh.visible = false;
+    }
   }
 
   end(): void {
     for (const { mesh, full } of this.entries) mesh.geometry = full;
+    for (const one of this.vanishing) {
+      if (one.hidden) one.mesh.visible = true;
+      one.hidden = false;
+    }
   }
+}
+
+function placed(mesh: InstancedMesh): Sphere {
+  if (mesh.boundingSphere === null) mesh.computeBoundingSphere();
+  mesh.updateWorldMatrix(true, false);
+  return (mesh.boundingSphere ?? new Sphere()).clone().applyMatrix4(mesh.matrixWorld);
 }
 
 /**
@@ -204,7 +235,8 @@ export function splitInstances(whole: InstancedMesh, most: number, spread: numbe
     whole.getMatrixAt(i, m);
     at.setFromMatrixPosition(m);
     if (i === start) first.copy(at);
-    else if (i - start >= most || (at.distanceTo(first) > spread && i % 4 === 0)) {
+    // 四个一摞的轮胎不从中间切开;但下一个要是远在别处,等不得:混进来的那一块大得哪儿都看得见。
+    else if (i - start >= most || (at.distanceTo(first) > spread && (i % 4 === 0 || at.distanceTo(first) > 2 * spread))) {
       close(i);
       first.copy(at);
     }

@@ -169,6 +169,8 @@ export interface GlassDamage {
   readonly cracks: Vector4;
   /** 前后挡风玻璃上撞击点的左右位置(米)。 */
   readonly at: Vector2;
+  /** 车顶塌了多少(0..1)、往哪边塌(左 +1,右 −1):前挡从顶边再裂下来。 */
+  readonly roof: Vector2;
 }
 
 /**
@@ -176,7 +178,7 @@ export interface GlassDamage {
  * 玻璃:先满是碎纹,再整块掉光。画在材质里,因为六扇窗是同一个网格。
  */
 export function addGlassCracks(material: MeshPhysicalMaterial): GlassDamage {
-  const damage: GlassDamage = { cracks: new Vector4(), at: new Vector2() };
+  const damage: GlassDamage = { cracks: new Vector4(), at: new Vector2(), roof: new Vector2() };
   drawCracks(material, damage, false);
   return damage;
 }
@@ -192,11 +194,12 @@ function drawCracks(material: MeshStandardMaterial, damage: GlassDamage, inside:
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uCracks'] = { value: damage.cracks };
     shader.uniforms['uCrackAt'] = { value: damage.at };
+    shader.uniforms['uCrackRoof'] = { value: damage.roof };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vPane;\nvarying vec3 vPaneNormal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPane = position;\nvPaneNormal = normal;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform vec4 uCracks;\nuniform vec2 uCrackAt;\nvarying vec3 vPane;\nvarying vec3 vPaneNormal;\n${CRACK_GLSL}`)
+      .replace('#include <common>', `#include <common>\nuniform vec4 uCracks;\nuniform vec2 uCrackAt;\nuniform vec2 uCrackRoof;\nvarying vec3 vPane;\nvarying vec3 vPaneNormal;\n${CRACK_GLSL}`)
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -220,6 +223,12 @@ function drawCracks(material: MeshStandardMaterial, damage: GlassDamage, inside:
             // 斜着的玻璃沿 z 展开,圆才是圆的。
             vec2 q = vec2(vPane.x - where, vPane.z - (ahead ? 0.72 : -1.05));
             if (k > 0.0) crack = web(q, k);
+            // 车顶压在前挡的上沿,从那儿往下炸开两处:塌得狠的那一侧重,另一侧轻。
+            if (ahead && uCrackRoof.x > 0.0) {
+              vec2 top = vec2(vPane.x - 0.42 * uCrackRoof.y, vPane.z - 0.5);
+              crack = max(crack, web(top, uCrackRoof.x));
+              crack = max(crack, web(vec2(vPane.x + 0.3 * uCrackRoof.y, vPane.z - 0.44), uCrackRoof.x * 0.45));
+            }
           }
           ${inside ? 'diffuseColor = vec4(0.62, 0.66, 0.66, crack * 0.85);' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.66), crack);\n          diffuseColor.a = mix(diffuseColor.a, 0.92, crack);'}
         }
@@ -347,7 +356,11 @@ function drawLens(): Uint8Array {
       let nearest = 9;
       let near = sites[0];
       for (const site of sites) {
-        const d = Math.hypot(wrap(site.x - u), wrap(site.y - v));
+        const dx = wrap(site.x - u);
+        const dy = wrap(site.y - v);
+        // 先比平方,只有可能更近的才开方(留一点余量,相差无几的照旧由开方定)。
+        if (dx * dx + dy * dy > nearest * nearest * (1 + 1e-9)) continue;
+        const d = Math.hypot(dx, dy);
         if (d < nearest) {
           nearest = d;
           near = site;
@@ -361,8 +374,11 @@ function drawLens(): Uint8Array {
         if (site === near) continue;
         const cx = wrap(site.x - u);
         const cy = wrap(site.y - v);
-        const length = Math.hypot(cx - nx, cy - ny);
-        edge = Math.min(edge, ((cx + nx) * (cx - nx) + (cy + ny) * (cy - ny)) / (2 * length));
+        const dx = cx - nx;
+        const dy = cy - ny;
+        const twice = (cx + nx) * dx + (cy + ny) * dy;
+        if (twice > 2 * (edge + 1e-9) * Math.sqrt(dx * dx + dy * dy)) continue;
+        edge = Math.min(edge, twice / (2 * Math.hypot(dx, dy)));
       }
       const line = clamp(1.6 - edge * size, 0, 1);
       const o = (y * size + x) * 4;

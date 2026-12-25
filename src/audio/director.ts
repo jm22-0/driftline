@@ -22,7 +22,7 @@ import { playUiClick } from './ui';
 import { WindNoise } from './wind';
 
 /** 玩家这辆车以外、声音需要知道的东西。`World` 直接满足。 */
-export interface SoundScene {
+export interface SoundScene extends Pick<MomentScene, 'wetness' | 'dryLine' | 'duel' | 'duelBraking' | 'unlit'> {
   readonly rivals: readonly (RivalCar & MomentCar)[];
   readonly rivalControls: readonly Pedals[];
   /** 0 号是玩家。 */
@@ -298,6 +298,12 @@ export class AudioDirector {
   fadeOut(): void {
     this.commentator.hush();
     this.bus.fadeOut();
+  }
+
+  /** 看录像时整个静音。不走 `setMuted`:那个会存成玩家的设置。 */
+  hold(on: boolean): void {
+    if (on) this.fadeOut();
+    else this.bus.fadeIn();
   }
 
   setMuted(muted: boolean): void {

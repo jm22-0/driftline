@@ -1,5 +1,6 @@
 import {
   BackSide,
+  Box3,
   BufferAttribute,
   type BufferGeometry,
   Color,
@@ -32,7 +33,7 @@ import {
   WebGLRenderTarget,
   type WebGLRenderer,
 } from 'three';
-import { COCKPIT } from '../game/tuning';
+import { COCKPIT, DAMAGE_LOOK } from '../game/tuning';
 import type { CabinShift } from './carStyles';
 import { CockpitScreens } from './cockpitScreens';
 import { hash2 } from './craft';
@@ -324,6 +325,10 @@ solveElbow(REST_SHOULDER, REST_WRIST, 1, REST_ELBOW);
 const REST_UPPER = new Vector3().subVectors(REST_ELBOW, REST_SHOULDER).normalize();
 const REST_FORE = new Vector3().subVectors(REST_WRIST, REST_ELBOW).normalize();
 
+/** 车内镜吊杆的根部,和框住镜子的盒子(车体坐标)。 */
+const MIRROR_ROOT = new Vector3(0, COCKPIT.mirrorHeight + 0.06, COCKPIT.mirrorZ + 0.02);
+const MIRROR_BOX = new Box3(new Vector3(-0.13, COCKPIT.mirrorHeight - 0.06, COCKPIT.mirrorZ - 0.08), new Vector3(0.13, COCKPIT.mirrorHeight + 0.2, COCKPIT.mirrorZ + 0.12));
+
 export class Cockpit {
   readonly group = new Group();
   readonly screens: CockpitScreens;
@@ -331,6 +336,8 @@ export class Cockpit {
   private readonly wheel = new Group();
   private readonly arms: Arm[] = [];
   private readonly mirrors: Mirror[] = [];
+  /** 车内镜连外壳,绕吊杆根部转。 */
+  private readonly innerMirror = new Group();
   private readonly mirrorRain = { value: new Vector2() };
   private readonly materials: MeshPhysicalMaterial[] = [];
   private readonly surroundings = new Quaternion();
@@ -368,7 +375,8 @@ export class Cockpit {
       if (found === undefined) throw new Error(`座舱模型里没有 ${name}`);
       return found;
     };
-    this.group.add(part('still'), part('seat'), part('seat_driver'));
+    const still = part('still');
+    this.group.add(still, part('seat'), part('seat_driver'));
 
     this.wheel.add(part('wheel'));
     this.wheel.name = 'steering';
@@ -379,6 +387,7 @@ export class Cockpit {
     const sleeve = part('arm');
     for (const side of [1, -1]) this.arms.push(this.makeArm(sleeve, side));
     this.addMirrors(outline);
+    this.hangMirror(still);
 
     this.screens = new CockpitScreens(track);
     this.addScreen('cluster', this.screens.cluster, 0.3, 0.135, new Vector3(X, 0.4, 0.4522), 0);
@@ -406,6 +415,54 @@ export class Cockpit {
       solveElbow(arm.shoulder, wrist, arm.side, elbow);
       bendArm(arm);
     }
+  }
+
+  /** 车顶塌了 `roof`(0..1)、往 `side` 那边歪:车内镜吊在顶棚上,跟着掉、跟着拧。 */
+  crushRoof(roof: number, side: number): void {
+    const { mirrorDrop, mirrorTwist } = DAMAGE_LOOK;
+    this.innerMirror.position.set(0, MIRROR_ROOT.y - mirrorDrop * roof, MIRROR_ROOT.z);
+    this.innerMirror.rotation.set(mirrorTwist * 0.35 * roof, mirrorTwist * 0.3 * side * roof, mirrorTwist * side * roof);
+  }
+
+  /** 把车内镜的外壳从固定件里拆出来,和镜片挂到同一个转轴上。模型里整车固定件是一个网格。 */
+  private hangMirror(still: Object3D): void {
+    this.innerMirror.name = 'inner-mirror';
+    const hold = new Group();
+    hold.position.copy(MIRROR_ROOT).negate();
+    this.innerMirror.add(hold);
+    const glass = this.mirrors[0]?.mesh;
+    if (glass !== undefined) hold.add(glass);
+    // 只要相对座舱的位置:这时候座舱整组已经按车型挪过了。
+    this.group.updateMatrixWorld(true);
+    const toCabin = this.group.matrixWorld.clone().invert();
+    const meshes: Mesh[] = [];
+    still.traverse((child) => {
+      if (child instanceof Mesh) meshes.push(child);
+    });
+    for (const mesh of meshes) {
+      const geometry = mesh.geometry as BufferGeometry;
+      const index = geometry.getIndex();
+      if (index === null) continue;
+      const place = toCabin.clone().multiply(mesh.matrixWorld);
+      const p = geometry.getAttribute('position');
+      const mine: number[] = [];
+      const rest: number[] = [];
+      for (let i = 0; i < index.count; i += 3) {
+        let inside = true;
+        for (let k = 0; k < 3 && inside; k++) inside = MIRROR_BOX.containsPoint(vertex.fromBufferAttribute(p, index.getX(i + k)).applyMatrix4(place));
+        (inside ? mine : rest).push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+      }
+      if (mine.length === 0) continue;
+      const housing = geometry.clone();
+      housing.setIndex(mine);
+      const piece = new Mesh(housing, mesh.material as Material);
+      piece.applyMatrix4(place);
+      piece.receiveShadow = true;
+      hold.add(piece);
+      geometry.setIndex(rest);
+    }
+    this.group.add(this.innerMirror);
+    this.crushRoof(0, 1);
   }
 
   /** 左臂直接用,右臂沿驾驶位中线镜像;顶点换成浮点数,每次摆姿势都从静止形状重新算。 */

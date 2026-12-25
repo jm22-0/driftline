@@ -10,9 +10,9 @@ import { DRIVERS } from '../../src/game/drivers';
 
 const RIVAL_NAMES = DRIVERS.map((d) => d.name);
 
-function booth(night = false) {
+function booth(night = false, length = 3) {
   const said: string[] = [];
-  const mouth = { talking: false, say: (name: string) => (said.push(name.replace(/^voice\/|-\d+$/g, '')), 3), stop: () => said.push('(stop)') } satisfies Mouth;
+  const mouth = { talking: false, say: (name: string) => (said.push(name.replace(/^voice\/|-\d+$/g, '')), length), stop: () => said.push('(stop)') } satisfies Mouth;
   const man = new Commentator(mouth, new Rng(4), night);
   const run = (seconds: number, position = 4): void => {
     for (let i = 0; i < Math.round(seconds * 60); i++) man.update(position, true, 1 / 60);
@@ -278,5 +278,328 @@ describe('两个人一起解说', () => {
   it('接的话都接在真有的那一组后面,每段对话两个人都说话', () => {
     for (const group of Object.keys(banter.replies)) expect(Object.keys(lines)).toContain(group);
     for (const { lines: turns } of Object.values(banter.talks)) expect(new Set(turns.map((t) => t[0]))).toEqual(new Set(['lead', 'partner']));
+  });
+});
+
+describe('还没录的句子', () => {
+  const booth2 = (absent: (name: string) => boolean) => {
+    const said: string[] = [];
+    const mouth: Mouth = { talking: false, lacks: (n) => absent(n.replace('voice/', '')), say: (n) => (said.push(n.replace('voice/', '')), 2), stop: () => {} };
+    const box = new Commentator(mouth, new Rng(5), false, mouth, 107);
+    const run = (seconds: number): void => {
+      for (let i = 0; i < Math.round(seconds * 60); i++) box.update(3, true, 1 / 60);
+    };
+    return { said, box, run };
+  };
+
+  it('整组没有录音的事当没发生:不出声、没字幕,也不挤掉排队的', () => {
+    const said: string[] = [];
+    const mouth: Mouth = { talking: false, lacks: (n) => n.startsWith('voice/aquaplane-'), say: (n) => (said.push(n.replace(/^voice\/|-\d+$/g, '')), 2), stop: () => {} };
+    const box = new Commentator(mouth, new Rng(5), false);
+    box.hear({ kind: 'aquaplane' });
+    expect(said).toEqual([]);
+    expect(box.caption).toBeNull();
+    box.hear({ kind: 'lap', lap: 2, last: false });
+    box.hear({ kind: 'crash', hard: 0.1 });
+    box.hear({ kind: 'aquaplane' });
+    for (let i = 0; i < 180; i++) box.update(3, true, 1 / 60);
+    expect(said).toEqual(['lap', 'knock']);
+  });
+
+  it('聊天缺一句就整段不聊', () => {
+    const { said, run } = booth2((n) => /^talk-.*-1$/.test(n));
+    run(200);
+    expect(said.length).toBeGreaterThan(0);
+    expect(said.some((s) => s.startsWith('talk-'))).toBe(false);
+  });
+});
+
+describe('新事件说哪一组', () => {
+  it('每个新场面都接到自己那一组台词上', () => {
+    for (const kind of ['rivalPit', 'playerPit', 'wetTyres', 'dryTyres', 'wrongTyres', 'insidePass', 'defendInside', 'failedPass', 'unforced', 'coldTyres', 'overheat', 'dryLine', 'aquaplane', 'damagePull', 'roofRun', 'darkSection'] as const) {
+      expect(callFor({ kind })?.group).toBe(kind);
+      expect(lines[kind].length).toBeGreaterThan(1);
+    }
+  });
+});
+
+describe('先说哪件、晚了还说不说', () => {
+  const GAIN: Moment = { kind: 'place', position: 5, by: 1 };
+  const LOST: Moment = { kind: 'place', position: 5, by: -1 };
+
+  /** 正说着一句 `length` 秒的话,这中间来了这些事:说完之后报了哪几件。 */
+  function queue(length: number, ...events: readonly (readonly [at: number, moment: Moment])[]): string[] {
+    const { said, man, run } = booth(false, length);
+    man.hear({ kind: 'lap', lap: 2, last: false });
+    let now = 0;
+    for (const [at, moment] of events) {
+      run(at - now);
+      now = at;
+      man.hear(moment);
+    }
+    run(length + RACE_CALL.breath + 0.1 - now);
+    return said.slice(1);
+  }
+
+  it('一样急的,锦上添花的挤不掉正事,正事挤得掉它们', () => {
+    expect(queue(3, [1.5, GAIN], [2.5, { kind: 'insidePass' }])).toEqual(['gain']);
+    expect(queue(3, [1.5, GAIN], [2.5, { kind: 'wetTyres' }])).toEqual(['gain']);
+    expect(queue(3, [2, LOST], [2.5, { kind: 'darkSection' }])).toEqual(['lost']);
+    expect(queue(3, [2, { kind: 'leader', car: 0 }], [2.5, { kind: 'coldTyres' }])).toEqual(['leader0']);
+    expect(queue(3, [2, { kind: 'insidePass' }], [2.5, GAIN])).toEqual(['gain']);
+    expect(queue(3, [2, { kind: 'darkSection' }], [2.5, LOST])).toEqual(['lost']);
+  });
+
+  it('「插进去了」还没轮到、已经没超成了:只说没成', () => {
+    expect(queue(3, [1.6, { kind: 'insidePass' }], [2.4, { kind: 'failedPass' }])).toEqual(['failedPass']);
+  });
+
+  it('一眨眼的事晚了就不说;胎还烫着、车还歪着,晚几秒照说;翻着滑等得到「翻了」那句说完', () => {
+    expect(queue(3, [0.5, { kind: 'insidePass' }])).toEqual([]);
+    expect(queue(3, [0.5, { kind: 'aquaplane' }])).toEqual([]);
+    expect(queue(6, [0.5, { kind: 'rivalPit' }])).toEqual([]);
+    expect(queue(6, [0.5, { kind: 'overheat' }])).toEqual(['overheat']);
+    expect(queue(6, [0.5, { kind: 'damagePull' }])).toEqual(['damagePull']);
+    expect(queue(3, [1.2, { kind: 'roofRun' }])).toEqual(['roofRun']);
+  });
+
+  it('过了气的不占位子:后来的事不急也说得上', () => {
+    expect(queue(3, [0.2, { kind: 'insidePass' }], [2.6, { kind: 'battle', ahead: true }])).toEqual(['chasing']);
+  });
+
+  it('刚说完那口气里来的事,等喘完再说;大事不等', () => {
+    const { said, man, run } = booth();
+    man.hear({ kind: 'lap', lap: 2, last: false });
+    run(3.1);
+    man.hear(GAIN);
+    expect(said).toEqual(['lap']);
+    run(RACE_CALL.breath);
+    expect(said).toEqual(['lap', 'gain']);
+    run(3.1);
+    man.hear({ kind: 'crash', hard: 1 });
+    expect(said).toEqual(['lap', 'gain', 'crash']);
+  });
+});
+
+describe('一来一回不能只剩一半', () => {
+  /** 每句两秒;`absent` 里的句子没有录音,说到一半也能往里加。 */
+  function desk(seed: number) {
+    const said: string[] = [];
+    const absent = new Set<string>();
+    const mouth = (who: string): Mouth => ({
+      talking: false,
+      lacks: (n) => absent.has(n.replace('voice/', '')),
+      say: (n) => (said.push(`${who} ${n.replace('voice/', '')}`), 2),
+      stop: () => {},
+    });
+    const box = new Commentator(mouth('G'), new Rng(seed), false, mouth('K'), 107);
+    const run = (seconds: number): void => {
+      for (let i = 0; i < Math.round(seconds * 60); i++) box.update(4, true, 1 / 60);
+    };
+    return { said, absent, box, run };
+  }
+  const SEEDS = Array.from({ length: 40 }, (_, k) => k + 1);
+
+  it('搭档叫了一声,是什么事一定报得出来:叫的时候又来了别的事,排在后面', () => {
+    let shouts = 0;
+    for (const seed of SEEDS) {
+      const { said, box, run } = desk(seed);
+      box.hear({ kind: 'crash', hard: 1 });
+      if (!said[0]?.startsWith('K ')) continue;
+      shouts++;
+      run(1);
+      box.hear(seed % 2 === 0 ? { kind: 'place', position: 4, by: 1 } : { kind: 'lap', lap: 3, last: true });
+      run(4);
+      expect(said[1]).toMatch(/^G crash-/);
+      expect(said[2]).toMatch(seed % 2 === 0 ? /^G gain-/ : /^G last-/);
+    }
+    expect(shouts).toBeGreaterThan(8);
+  });
+
+  it('叫声刚落、下一步还没轮到的那一刻来的事,也插不到前面', () => {
+    let shouts = 0;
+    for (const seed of SEEDS) {
+      const said: string[] = [];
+      const make = (who: string) => ({ talking: false, say(n: string): number { said.push(`${who} ${n.replace('voice/', '')}`); this.talking = true; return 0; }, stop: () => {} });
+      const [lead, partner] = [make('G'), make('K')];
+      const box = new Commentator(lead, new Rng(seed), false, partner, 107);
+      box.hear({ kind: 'crash', hard: 1 });
+      if (!said[0]?.startsWith('K ')) continue;
+      shouts++;
+      box.update(4, true, 1 / 60);
+      partner.talking = false;
+      box.hear({ kind: 'place', position: 4, by: 1 });
+      box.update(4, true, 1 / 60);
+      expect(said[1]).toMatch(/^G crash-/);
+    }
+    expect(shouts).toBeGreaterThan(8);
+  });
+
+  /** 聊到正说着一句、后面还剩 `left` 句的时候。 */
+  function chatting(seed: number, left: number) {
+    const d = desk(seed);
+    const talks = banter.talks as Record<string, { readonly lines: readonly unknown[] }>;
+    for (let i = 0; i < 9000; i++) {
+      const before = d.said.length;
+      d.run(0.1);
+      const [, topic = '', k = ''] = /^. talk-(\w+)-(\d+)$/.exec(d.said.at(-1) ?? '') ?? [];
+      if (d.said.length > before && talks[topic]?.lines.length === Number(k) + 1 + left) return { ...d, answer: `talk-${topic}-${Number(k) + 1}` };
+    }
+    throw new Error('没聊到这种时候');
+  }
+
+  it('聊天只剩最后一句答话:一般的事等它说完,大事才打断;还剩得多就照旧打断', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const calm = chatting(seed, 1);
+      const at = calm.said.length;
+      calm.box.hear({ kind: 'place', position: 4, by: 1 });
+      calm.run(6);
+      expect(calm.said[at]).toContain(calm.answer);
+      expect(calm.said[at + 1]).toMatch(/^G gain-/);
+
+      const big = chatting(seed, 1);
+      big.box.hear({ kind: 'crash', hard: 1 });
+      big.run(3);
+      expect(big.said[at]).toMatch(/^(G crash|K shouts)-/);
+
+      const long = chatting(seed, 2);
+      const from = long.said.length;
+      long.box.hear({ kind: 'place', position: 4, by: 1 });
+      long.run(3);
+      expect(long.said[from]).toMatch(/^G gain-/);
+    }
+  });
+
+  it('开口才发现这句没录音:接它的话不单独冒出来;没录上的是叫声,事照样报', () => {
+    let shouts = 0;
+    for (const seed of SEEDS) {
+      const { said, absent, box, run } = desk(seed);
+      box.hear({ kind: 'crash', hard: 1 });
+      absent.add((said[0] ?? '').slice(2));
+      run(3.2);
+      if (said[0]?.startsWith('K ')) {
+        shouts++;
+        expect(said[1]).toMatch(/^G crash-/);
+      } else expect(said).toHaveLength(1);
+    }
+    expect(shouts).toBeGreaterThan(8);
+    const { said, absent, answer, run } = chatting(3, 1);
+    absent.add((said.at(-1) ?? '').slice(2));
+    run(3);
+    expect(said.at(-1)).not.toContain(answer);
+  });
+
+  it('没录音的只带走接它的话:自己立得住的照说,领奖台照样宣布冠军,开场照样报杆位', () => {
+    const last = desk(1);
+    for (let k = 0; k < banter.replies.finish.length; k++) last.absent.add(`re-finish-${k}`);
+    for (let k = 0; k < lines.podium.length; k++) last.absent.add(`podium-${k}`);
+    last.box.hear({ kind: 'finish', position: 6 });
+    last.box.podium(2);
+    last.run(20);
+    expect(last.said.filter((n) => /winner|podiumRe/.test(n)).map((n) => n.replace(/\d*-\d+$/, ''))).toEqual(['G winner', 'K podiumRe']);
+
+    const { said, absent, box, run } = desk(1);
+    box.welcome();
+    run(1);
+    absent.add((said[0] ?? '').slice(2));
+    run(15);
+    expect(said.map((n) => n.replace(/\d*-\d+$/, '')).slice(0, 4)).toEqual(['G w', 'K helloDay', 'G pole', 'K gridRe']);
+  });
+
+  it('轮到了才知道接的那句没录音:后面回的那句也不说', () => {
+    for (const seed of SEEDS) {
+      const { said, absent, box, run } = desk(seed);
+      box.hear({ kind: 'crash', hard: 1 });
+      for (let k = 0; k < banter.replies.crash.length; k++) absent.add(`re-crash-${k}`);
+      run(5);
+      expect(said.some((n) => n.includes('acks-'))).toBe(false);
+    }
+  });
+});
+
+describe('每一步都跑的地方不留垃圾', () => {
+  it('正说着的时候,十万步里堆不长', () => {
+    const absent = new Set(['voice/nothing-0']);
+    const mouth = { talking: false, lacks: (n: string) => absent.has(n), say: () => 0, stop: () => {} };
+    const box = new Commentator(mouth, new Rng(1), false);
+    box.hear({ kind: 'lap', lap: 2, last: false });
+    mouth.talking = true;
+    const moved = Array.from({ length: 8 }, () => {
+      const before = process.memoryUsage().heapUsed;
+      for (let i = 0; i < 100_000; i++) box.update(4, true, 1 / 60);
+      return Math.abs(process.memoryUsage().heapUsed - before);
+    });
+    // 头两轮是引擎自己在编译。每步拼一个名字的话,往后每一轮都要长三兆,或者被回收掉五兆。
+    expect(moved.slice(2).filter((bytes) => bytes > 1e6).length).toBeLessThan(3);
+  });
+});
+
+describe('整场的节制:最近说得太满就歇一歇', () => {
+  /** 两个人,每句 `length` 秒;记下什么时候开口说了什么。 */
+  function pair(seed: number, length: number) {
+    const said: { readonly name: string; readonly at: number }[] = [];
+    const state = { now: 0, length };
+    const mouth: Mouth = { talking: false, say: (n) => (said.push({ name: n.replace('voice/', ''), at: state.now }), state.length), stop: () => {} };
+    const run = (box: Commentator, seconds: number, running = true, each?: () => void): void => {
+      for (let i = 0; i < Math.round(seconds * 60); i++) {
+        each?.();
+        box.update(4, running, 1 / 60);
+        state.now += 1 / 60;
+      }
+    };
+    return { said, state, mouth, run, rng: new Rng(seed) };
+  }
+
+  it('一件接一件地来事:开头只喘口气,说满了就每件说完多歇一会儿;大事照样不等', () => {
+    const { said, state, mouth, run, rng } = pair(1, 3);
+    const box = new Commentator(mouth, rng, false);
+    run(box, 40, true, () => box.hear({ kind: 'place', position: 5, by: 1 }));
+    const gaps = said.slice(1).map(({ at }, i) => at - (said[i]?.at ?? 0) - 3);
+    expect(gaps[0]).toBeLessThan(RACE_CALL.breath + 0.1);
+    for (const gap of gaps.slice(4)) expect(gap).toBeGreaterThan(RACE_CALL.recover - 0.1);
+    // 正好说完一句、才歇了一小会儿。
+    while (box.speaking) run(box, 1 / 60);
+    run(box, RACE_CALL.breath + 0.2);
+    box.hear({ kind: 'crash', hard: 1 });
+    expect(said.at(-1)).toMatchObject({ name: expect.stringMatching(/^crash-/), at: state.now });
+  });
+
+  it('聊完一大段,等满了才又起话头;也不会一直闷着', () => {
+    let long = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const { said, mouth, run, rng } = pair(seed, 4);
+      run(new Commentator(mouth, rng, false, mouth, 107), 400);
+      let lines = 1;
+      said.slice(1).forEach(({ at }, i) => {
+        const gap = at - (said[i]?.at ?? 0) - 4;
+        if (gap > 1 && lines >= 5) {
+          long++;
+          expect(gap).toBeGreaterThan(RACE_CALL.chatAfter[1]);
+          expect(gap).toBeLessThan(RACE_CALL.chatAfter[1] + 1);
+        }
+        lines = gap > 1 ? 1 : lines + 1;
+      });
+    }
+    expect(long).toBeGreaterThan(20);
+  });
+
+  it('最近一直在说,搭档就不接话;缓过来、倒带重来,又接', () => {
+    const answered = (quiet: number, rewound = false): number =>
+      Array.from({ length: 40 }, (_, k) => k + 1).filter((seed) => {
+        const { said, state, mouth, run, rng } = pair(seed, 40);
+        const box = new Commentator(mouth, rng, false, mouth, 107);
+        box.hear({ kind: 'lap', lap: 2, last: false });
+        // 接话之间最多停半秒,停过这么久就是说完了。
+        for (let still = 0; still < 0.7; still = box.speaking ? 0 : still + 1 / 60) run(box, 1 / 60, false);
+        run(box, quiet, false);
+        if (rewound) box.hush();
+        state.length = 2;
+        box.hear({ kind: 'crash', hard: 1 });
+        run(box, 10, false);
+        return said.some(({ name }) => name.startsWith('re-crash-'));
+      }).length;
+    expect(answered(0)).toBe(0);
+    expect(answered(30)).toBeGreaterThan(10);
+    expect(answered(0, true)).toBeGreaterThan(10);
   });
 });

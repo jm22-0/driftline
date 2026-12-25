@@ -53,8 +53,11 @@ export class MouseLook {
     this.locked = document.pointerLockElement === this.element;
   };
 
+  /** 拍照、看录像时画面归别的镜头管,点一下不能把鼠标锁走。 */
+  enabled = true;
+
   private readonly onClick = (): void => {
-    if (!this.locked) {
+    if (this.enabled && !this.locked) {
       void this.element.requestPointerLock?.();
     }
   };

@@ -133,15 +133,22 @@ describe('generateTrack', () => {
   });
 
   it('弯越急侧倾越大', () => {
-    const tight = generateTrack(new Rng(6));
-    const loose = generateTrack(new Rng(8));
-    const peak = (layout: ReturnType<typeof generateTrack>): number =>
-      Math.max(...layout.samples.map((s) => Math.abs(s.bank)));
-
-    expect(tight.validation.minCurvatureRadius).toBeLessThan(
-      loose.validation.minCurvatureRadius,
-    );
-    expect(peak(tight)).toBeGreaterThan(peak(loose));
+    // 在同一条赛道里比:拿两条赛道的最急弯比,两条差不多急的时候什么也说明不了。
+    for (const seed of [6, 8, 42, 110, 135]) {
+      const { samples, spacing } = generateTrack(new Rng(seed));
+      const bent: { turn: number; bank: number }[] = samples.map((s, i) => {
+        const a = samples[(i - 4 + samples.length) % samples.length]!;
+        const b = samples[(i + 4) % samples.length]!;
+        const turn = Math.abs(Math.atan2(a.tangentZ * b.tangentX - a.tangentX * b.tangentZ, a.tangentX * b.tangentX + a.tangentZ * b.tangentZ));
+        return { turn: turn / (8 * spacing), bank: Math.abs(s.bank) };
+      });
+      bent.sort((a, b) => b.turn - a.turn);
+      const mean = (part: typeof bent): number => part.reduce((sum, p) => sum + p.bank, 0) / part.length;
+      const tenth = Math.floor(bent.length / 10);
+      const [sharp, medium, straight] = [mean(bent.slice(0, tenth)), mean(bent.slice(tenth * 2, tenth * 3)), mean(bent.slice(-tenth * 3))];
+      expect(sharp).toBeGreaterThan(medium * 1.2);
+      expect(medium).toBeGreaterThan(straight * 1.2);
+    }
   });
 
   it('同 seed 完全一致', () => {

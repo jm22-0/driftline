@@ -816,6 +816,15 @@ body {
   fill: var(--hud-amber);
 }
 
+/* 胎温偏冷偏淡蓝,过热偏红;颜色压得淡,不抢磨损的琥珀。 */
+.hud-tire.is-cold {
+  fill: #8fc4ff;
+}
+
+.hud-tire.is-hot {
+  fill: #ff5a3c;
+}
+
 .hud-tire-track {
   fill: rgb(255 255 255 / 22%);
 }
@@ -826,6 +835,19 @@ body {
 
 .hud-zone {
   fill: rgb(255 255 255 / 62%);
+}
+
+/* 车身剩下的百分比,颜色和车损小图一套。 */
+.hud-body.is-level-1 {
+  fill: #ffe08a;
+}
+
+.hud-body.is-level-2 {
+  fill: var(--hud-amber);
+}
+
+.hud-body.is-level-3 {
+  fill: var(--hud-red);
 }
 
 /* 座舱比车壳暗一点,没坏的时候和发动机一个颜色。 */
@@ -1437,6 +1459,11 @@ body {
   letter-spacing: 0.06em;
   background: #1463c8;
   text-shadow: none;
+}
+
+.hud-pit-banner.is-choice {
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 .hud-pit-banner.is-working {
@@ -2121,4 +2148,130 @@ body {
 
 #app.is-leaving::after {
   opacity: 1;
+}
+
+/* 拍照、看录像:只留画面和底部一条提示,其余 DOM 全部隐藏。 */
+#app.is-photo > :not(canvas):not(.photo-hint),
+#app.is-replay > :not(canvas):not(.replay-hint) {
+  display: none !important;
+}
+
+/* 不设的话 iPad 会把双指缩放拿去缩放网页。 */
+#app.is-photo canvas {
+  touch-action: none;
+}
+
+.photo-hint {
+  position: fixed;
+  left: 50%;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 25;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 10px;
+  /* 从正中间量起只剩半个屏幕宽,不写明会挤成好几行。 */
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 6px 12px;
+  border-radius: 4px;
+  background: rgb(4 6 10 / 45%);
+  color: rgb(255 255 255 / 70%);
+  font-size: 12px;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  pointer-events: auto;
+}
+
+/* 上面的 display 会盖掉 `hidden` 属性,不写这条提示就一直挂在画面上。 */
+.photo-hint[hidden] {
+  display: none;
+}
+
+.bar-button {
+  padding: 3px 9px;
+  border: 1px solid rgb(255 255 255 / 40%);
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.bar-button:hover,
+.bar-button:focus-visible {
+  border-color: #fff;
+  color: #fff;
+}
+
+.bar-key {
+  margin-right: 0.5em;
+  font-weight: 400;
+  opacity: 0.55;
+}
+
+.for-touch {
+  display: none;
+}
+
+/* 手指点的:没有键盘可提示,按钮要够大。 */
+@media (hover: none) and (pointer: coarse) {
+  .photo-hint {
+    font-size: 15px;
+  }
+
+  .bar-button {
+    min-height: 44px;
+    padding: 0 16px;
+  }
+
+  .bar-key,
+  .for-keys {
+    display: none;
+  }
+
+  .for-touch {
+    display: inline;
+  }
+}
+
+.replay-state {
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 结算面板在不收点击的 HUD 层里,按钮自己打开。 */
+.hud-results-replay {
+  margin-top: 0.9em;
+  padding: 0.5em 1.3em;
+  border: 1px solid rgb(255 255 255 / 45%);
+  background: transparent;
+  color: var(--hud-white);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.hud-results-replay:hover,
+.hud-results-replay:focus-visible {
+  background: var(--hud-white);
+  color: #0b0d12;
+}
+
+.hud-tyre {
+  position: absolute;
+  right: 1rem;
+  top: 42%;
+  padding: 0.15em 0.6em;
+  font-size: 0.9rem;
+  font-weight: 700;
+  border: 2px solid currentColor;
+  border-radius: 0.3em;
 }

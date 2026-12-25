@@ -98,17 +98,18 @@ describe('CarCondition', () => {
     expect(heavy.damage).toBe(before);
   });
 
-  it('量级:200 km/h 擦墙约三成,正面撞满区,小磕碰很轻,低速完全不算', () => {
+  it('量级:法向 50 km/h 撞坏那一区约七成,65 km/h 以上全毁,小磕碰一成多,低速完全不算', () => {
     const front = (v: number, scale = 1): number => {
       const c = new CarCondition();
       c.addImpact(v, 1, 0, scale);
       return c.zones.front;
     };
-    expect(front(14)).toBeGreaterThan(0.27);
-    expect(front(14)).toBeLessThan(0.35);
+    expect(front(14)).toBeGreaterThan(0.6);
+    expect(front(14)).toBeLessThan(0.75);
+    expect(front(18)).toBe(1);
     expect(front(55)).toBe(1);
-    expect(front(5)).toBeGreaterThan(0.05);
-    expect(front(5)).toBeLessThan(0.09);
+    expect(front(5)).toBeGreaterThan(0.1);
+    expect(front(5)).toBeLessThan(0.2);
     expect(front(CONDITION.damageMinSpeed - 0.01)).toBe(0);
     expect(front(0)).toBe(0);
     expect(front(-5)).toBe(0);

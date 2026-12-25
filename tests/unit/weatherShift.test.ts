@@ -1,4 +1,4 @@
-import { FogExp2, type Mesh, type MeshStandardMaterial, type ShaderMaterial } from 'three';
+import { FogExp2, type Mesh, type MeshStandardMaterial, PerspectiveCamera, type ShaderMaterial } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { type Moment, RaceMoments } from '../../src/audio/raceMoments';
 import { createInputFrame } from '../../src/core/input';
@@ -80,7 +80,7 @@ describe('世界里的变天', () => {
     await initPhysics();
     const rng = new Rng(110);
     const stage = new Stage(rng, 'race', false, rainOf(early.peak), early);
-    world = new World(rng, 'race', { skipCountdown: true, safety: false, rewind: true }, stage);
+    world = new World(rng, 'race', { skipCountdown: true, safety: false, rewind: true, replay: true }, stage);
   }, 30000);
 
   it('干着发车,下起来之后路面、抓地、雨丝、雨刮一起变;倒带会倒干', () => {
@@ -113,6 +113,18 @@ describe('世界里的变天', () => {
     expect(road()).toBeLessThan(shade);
     expect(density()).toBeGreaterThan(mist);
     const soaked = world.weather.damp;
+    // 看录像时天气跟着录像走,不是一上来就是冲线那一刻的湿地。
+    const wet = road();
+    world.beginReplay(new PerspectiveCamera());
+    for (const [time, raining, colour] of [[0.5, 0, shade], [14, world.raining, wet]] as const) {
+      world.replay?.pose(time);
+      world.presentReplay(time, 0);
+      expect(world.raining).toBeCloseTo(raining, 1);
+      expect(rain?.visible).toBe(raining > 0);
+      expect(road()).toBeCloseTo(colour, 2);
+    }
+    world.endReplay();
+    expect(world.weather.damp).toBe(soaked);
     world.pressRewind();
     go(60 * 3);
     expect(world.weather.damp).toBeLessThan(soaked);

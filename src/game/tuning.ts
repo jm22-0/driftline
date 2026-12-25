@@ -294,10 +294,10 @@ export const REWIND = {
 
 /** 大弯提示,实现见 `game/cornerHints.ts` 和 `game/hudCorner.ts`。 */
 export const CORNER_HINT = {
-  /** 曲率(1/米)过这条线算在拐;同方向的两段隔这么近(米)算一个弯;转过这么多度才提示。 */
+  /** 曲率(1/米)过这条线算在拐;同方向的两段隔这么近(米)算一个弯;转过这么多度才提示。五公里的赛道上按 45 度算,有一条整圈只有三处。 */
   curvature: 0.005,
   joinGap: 24,
-  minDegrees: 45,
+  minDegrees: 35,
   /** 提前几秒的路程出现,最近、最远多少米;弯里拐过几成就收起来。 */
   seconds: 3.6,
   minAhead: 70,
@@ -413,8 +413,8 @@ export const WEATHER_SHIFT = {
   startChance: 0.3,
   stopChance: 0.35,
   lateChance: 0.3,
-  /** 在哪一段时间里变:一场三四分钟,前面留出看清起跑的工夫,后面留出感觉得到的工夫。 */
-  window: [40, 110],
+  /** 在哪一段时间里变:一场四到六分钟,前面留出看清起跑的工夫,后面留出感觉得到的工夫。 */
+  window: [55, 150],
   /** 半路下起来的雨,路面最后有多湿。 */
   peak: [0.6, 0.85],
   /** 雨从没有到最大(或者反过来)要多久。 */
@@ -427,6 +427,46 @@ export const WEATHER_SHIFT = {
   clearer: 0.55,
   /** 雨小到什么程度雨刮就停。 */
   wiperFrom: 0.04,
+} as const;
+
+/**
+ * 雨后的赛道:赛线先干、线外还湿;低洼处积水。视觉(`gfx/trackMesh.ts`)和抓地
+ * (`game/wetRoad.ts`)读的是同一组函数和同一组数,所以看到的湿滑就是开起来的湿滑。
+ *
+ * 数值参照:赛道上的水是往低处流、在低洼积住的,赛线被轮胎压过所以先干 —— 这是
+ * 真实赛道雨后的常见情形。积水的打滑按水膜理论的量级取:车速过了几十 km/h 才会浮。
+ */
+export const WET_ROAD = {
+  /** 赛线上的水比线外快多少干:线外的干燥时间常数乘以它。 */
+  lineDryRatio: 0.35,
+  /** 没有变天、本来就湿的路上,赛线比线外干多少(占线外湿度的比例)。 */
+  lineDryShare: 0.5,
+  /** 离赛线多远(米)之内算赛线、多远之外算线外,中间平滑过渡。 */
+  lineBand: [1.0, 2.5],
+  /** 路面湿度从多少起开始积水,到多少积满。 */
+  puddleFrom: 0.4,
+  puddleFull: 0.8,
+  /** 最多几处积水;相邻两处至少隔多少米;一个低洼真的积水的机会。 */
+  maxPuddles: 16,
+  puddleGap: 150,
+  puddleChance: 0.6,
+  /** 低洼判定:前后这么多米里它最低,并且比这段的平均低至少这么多米。 */
+  dipReach: 45,
+  minDip: 0.03,
+  /** 积水的半长(沿路)、半宽(横向)的区间,米。 */
+  halfArc: [3, 9],
+  halfLateral: [1.2, 2.4],
+  /** 车速过了 `aquaFrom` 开始浮,到 `aquaFull` 浮满(米/秒);浮满时抓地少 `aquaLoss`。 */
+  aquaFrom: 20,
+  aquaFull: 38,
+  aquaLoss: 0.35,
+  /** 积水带来的抓地损失最多只到这里,避免一瞬间的水洼把车变成冰。 */
+  aquaFloor: 0.6,
+  /** 打滑的时候水雾比平时浓多少倍(在满打滑时)。 */
+  puddleSpray: 3,
+  /** 积水的粗糙度(水面很滑)和变暗程度。 */
+  puddleRoughness: 0.04,
+  puddleDarken: 0.6,
 } as const;
 
 export const RAIN_SOUND = {
@@ -477,13 +517,13 @@ export const REFLECTIONS = {
 
 /** 第一人称视角。实现见 `cockpitCamera.ts` 和 `gfx/cockpit.ts`。 */
 export const COCKPIT = {
-  /** 驾驶员眼睛,车体坐标(米):左舵,比头枕靠前 20 厘米(人类要求再往前坐一点),车顶下 20 厘米。 */
+  /** 驾驶员眼睛,车体坐标(米):左舵,比头枕靠前 20 厘米(人类要求再往前坐一点),车顶下 16 厘米;高和视野 2026-12 又按人类要求放宽过一次。 */
   eyeX: 0.3,
-  eyeHeight: 0.575,
+  eyeHeight: 0.61,
   eyeZ: -0.18,
   /** 平时视线略微朝下(弧度),仪表和路面都进画面。 */
   pitch: 0.075,
-  fov: 55,
+  fov: 59,
   /** 极速时多张开的度数。比追尾视角小:座舱就在眼前,拉伸太多仪表台会变形。 */
   fovGain: 4,
   near: 0.05,
@@ -715,26 +755,29 @@ export const TRACK = {
    * 主直道(米):起跑线、维修道、看台都在上面。下限由维修道定 —— 它要起跑线前
    * 220 米、后 170 米,两头还得留给倒圆角。
    */
-  mainStraightMin: 540,
-  mainStraightMax: 760,
+  mainStraightMin: 640,
+  mainStraightMax: 900,
   /** 主直道离原点多远(米)。 */
-  mainStraightDepthMin: 260,
-  mainStraightDepthMax: 400,
+  mainStraightDepthMin: 380,
+  mainStraightDepthMax: 520,
   /** 起跑线在主直道的几成处。 */
   startAlongStraight: 0.57,
 
   /** 主直道以外的顶点数。 */
   minControlPoints: 7,
-  maxControlPoints: 9,
+  maxControlPoints: 10,
   /** 顶点到原点的距离范围(米)。 */
-  minRadius: 190,
-  maxRadius: 610,
+  minRadius: 380,
+  maxRadius: 1080,
   /** 顶点角度相对均分位置的最大抖动(占一格的比例)。 */
-  angleJitter: 0.22,
-  /** 远近摆动至少用掉几成幅度。小了弯都变缓。 */
-  radiusSwingMin: 0.3,
+  angleJitter: 0.34,
+  /**
+   * 远近摆动至少用掉几成幅度。原来是 0.3,配上 0.78 的换边概率,放大到五公里以后每条都像
+   * 一颗星星;真实赛道有连着几个同向的弯。
+   */
+  radiusSwingMin: 0.1,
   /** 下一个顶点换到另一侧(远 ↔ 近)的概率。 */
-  radiusAlternate: 0.78,
+  radiusAlternate: 0.55,
 
   /**
    * 弯心半径 = scale / 转角^power,夹在上下限之间。90 度弯基准约 35 米(平地上
@@ -743,15 +786,15 @@ export const TRACK = {
   cornerRadiusScale: 60,
   cornerRadiusPower: 1.2,
   /** 每个弯自己的半径放大倍数,1 到它之间,偏向小的一头。 */
-  cornerRadiusVariety: 2.8,
+  cornerRadiusVariety: 3.4,
   cornerRadiusMin: 30,
   cornerRadiusMax: 240,
   /** 一个弯的切线段最多占边长的几成。0.5 就没有直道了。 */
   cornerEdgeShare: 0.4,
 
   /** 减速弯:只插在比这更长的直道上(米),横错多少、前后多长。 */
-  chicaneMinStraight: 320,
-  chicaneChance: 0.65,
+  chicaneMinStraight: 480,
+  chicaneChance: 0.5,
   chicaneLength: 52,
   chicaneShift: 30,
 
@@ -760,14 +803,17 @@ export const TRACK = {
   transitionPasses: 6,
 
   /** 起伏的各次谐波幅度(米)。 */
-  reliefAmplitudes: [6, 5, 3.5, 2],
+  reliefAmplitudes: [9, 7.5, 5, 3],
   /** 离主直道多近完全平、多远起伏完整(米)。 */
   reliefFlatNear: 50,
   reliefFlatFar: 330,
 
-  /** 一圈长度范围(米)。 */
-  minLength: 2800,
-  maxLength: 4600,
+  /**
+   * 一圈长度范围(米)。原来是 2800~4600,五条精选平均 3.15 公里,人类觉得短;国际赛车场大多在
+   * 4.5~6 公里。精选的五条是 4.46~5.75 公里。
+   */
+  minLength: 4300,
+  maxLength: 5900,
   /** 弧长隔开这么远(米)的两段赛道,中心线至少离这么远(米)。两边护墙加场边设施要 40 米上下。 */
   separationArc: 170,
   minSeparation: 72,
@@ -869,7 +915,7 @@ export const TRACK = {
    */
   startMaxGrade: 0.012,
 
-  /** 检查点数量。出界重置回最近的那个。 */
+  /** 检查点数量。出界重置回最近的那个。再密的话,哪一小段整个是冲出去滑过的,那一圈就不算了。 */
   checkpointCount: 24,
   /** 离中心线超过这个距离就算出界。给了半宽之外的缓冲,压到路肩不会被立刻拽回去。 */
   outOfBoundsMargin: 9,
@@ -1018,6 +1064,8 @@ export const DETAIL = {
   tireSlack: 30,
   woodCell: 0.06,
   woodFrom: 25,
+  /** 倒木离镜头多远就不画了(米):那么远只剩一两个像素。 */
+  woodReach: 200,
 } as const;
 
 /** 自动曝光和镜头光晕(`gfx/lens.ts`)。 */
@@ -1081,6 +1129,11 @@ export const NIGHT = {
   /** 路中间不到这么亮(正下方的几分之几)就在旁边补一根高杆灯。 */
   fillBelow: 0.62,
   floodColor: [0.93, 1, 1.06],
+  /** 起跑线前后多少米照得通亮、再用多少米暗下去;出去以后只有弯里(40 米转过这么多弧度)亮着,亮到几成。 */
+  litAround: 300,
+  litFade: 160,
+  cornerTurn: 0.3,
+  cornerShare: 0.3,
   /** 一盏灯照多远(米)、光照图边长(像素)。 */
   floodReach: 46,
   mapSize: 1024,
@@ -1089,9 +1142,9 @@ export const NIGHT = {
   /** 车厢里接到多少赛道灯光。 */
   insideShare: 0.16,
   /** 月光、环境光、天空的亮度。 */
-  moonIntensity: 0.1,
+  moonIntensity: 1.3,
   moonColor: 0x9fb4e0,
-  environmentIntensity: 0.9,
+  environmentIntensity: 2.4,
   skyGain: 1.5,
   /** 车身反射里那圈灯具有多亮。 */
   reflectedLamp: 26,
@@ -1103,9 +1156,11 @@ export const NIGHT = {
   windowGlow: 1.6,
   signGlow: 1.1,
   /** 车灯。 */
-  beamPower: 5200,
+  beamPower: 32000,
   beamColor: [0.9, 0.97, 1.1],
-  beamReach: 120,
+  beamReach: 230,
+  /** 粗糙路面朝着灯的那一面,折算成来光抬高多少。 */
+  beamLift: 0.3,
   /** 灯头本身的亮度(HDR,过泛光阈值)。 */
   lampGlow: 34,
 } as const;
@@ -1965,8 +2020,7 @@ export const FUEL = {
   /**
    * 满油门满转的额外流量(升/秒)。
    *
-   * 校准目标:按精选赛道 ~52 秒/3 km 的圈速,全力跑一圈约 1.1 L
-   * (≈2.8 km/L)。改这个值要回头核 `raceFuelLitres()` 算出来的起步油量
+   * 校准目标:全力跑约 2.8 km/L。精选赛道一圈 4.5~5.7 公里,烧 1.4~1.8 L。改这个值要回头核 `raceFuelLitres()` 算出来的起步油量
    * 还够不够跑完。
    */
   peakFlowPerSecond: 0.0315,
@@ -2124,11 +2178,70 @@ export const PIT = {
   refuelReserveLaps: 0.6,
 } as const;
 
+/** 雨胎,和对手进站的决策与开法。 */
+export const PIT_AI = {
+  /** 湿度到这儿算「完全是雨天」。 */
+  wetFullDamp: 0.7,
+  /** 干胎在全湿路面上少的抓地、雨胎在干路上少的抓地、雨胎在干路上多磨的倍数。 */
+  dryWetLoss: 0.1,
+  wetDryLoss: 0.07,
+  wetDryWear: 1.8,
+  /** 湿度离干湿分界不到这么多时不为换胎进站,免得来回换。 */
+  tyreMargin: 0.05,
+  /** 离入口多远以内玩家可以改下一套胎(米)。 */
+  choiceMetres: 400,
+  /** 对手离入口多远时拿主意(米)。要够从全速刹到限速。 */
+  decideMetres: 250,
+  /** 离入口这么近(米)才接管方向。更早的话车还在上一个弯里,一扳就冲出去。 */
+  steerMetres: 130,
+  /** 进站门槛;每辆车按哈希在上下 `jitter` 内浮动。 */
+  damage: 0.4,
+  wear: 0.6,
+  jitter: 0.15,
+  /** 坏到这个程度,最后一圈也得进。 */
+  undriveable: 0.85,
+  /** 为天气换胎时,这一圈就进的概率;其余拖到下一圈,免得全挤在一圈。 */
+  reactChance: 0.6,
+  /** 对手车位之间隔多远、第一个离玩家车位末端多远、最后一个离隔离墙尽头多远(米)。墙尽头停着安全车。 */
+  boxSpacing: 16,
+  boxFirst: 10,
+  boxLast: 24,
+  /** 维修道里开到限速的几成、刹车按多少减速度算(米/秒²)。 */
+  speedShare: 0.93,
+  brake: 4,
+  approachBrake: 6,
+  /** 瞄点前视(米)、转向增益、离车位多远开始往里拐。 */
+  lookAhead: 9,
+  /**
+   * 进引道时瞄几秒之后的地方。五公里的赛道上对手以 60 米/秒上下过来,还盯着 9 米外
+   * 就会左右画龙,最后斜着插进来撞隔离墙。
+   */
+  lookAheadTime: 0.8,
+  /** 维修道还没张开时离它的左缘多远(米)。太近就蹭着赛道边的护墙。 */
+  entryClear: 3,
+  steerGain: 2.2,
+  pullIn: 13,
+  /** 排在前车后面要留的距离;出车位时后方多远内有车就等。 */
+  followGap: 8,
+  releaseBehind: 18,
+  /** 排队只看前面这么远、横向差不到这么多的车(米)。 */
+  followSight: 40,
+  followAside: 2.5,
+  /** 旁边这么近(前后,米)有车时,往那边靠最多靠到离它这么远(横向,米)。 */
+  besideAlong: 7,
+  besideAside: 2.8,
+  /** 出了维修道先贴着边跑,后面几秒之内没有更快的车再并线;最多贴这么远(米)。 */
+  mergeSeconds: 3,
+  mergeMetres: 200,
+  /** 不该停的时候停了这么久(秒)就放弃,交给出界回收。 */
+  stallSeconds: 8,
+} as const;
+
 export const RACE_FORMAT = {
   /**
    * 一场比赛跑几圈。
    *
-   * 3 圈:按精选赛道 70~75 秒的目标单圈算,一局 3.5~4 分钟——够长到能打出
+   * 3 圈:头车 4~6 分钟跑完,照目标时间跑的玩家 5.5~8 分钟——够长到能打出
    * 名次变化,又短到输了愿意再来一把。
    */
   lapCount: 3,
@@ -2156,6 +2269,8 @@ export const RACE_FORMAT = {
    * 没有它的话,一辆被撞出赛道、慢慢爬回来的车能让结算画面一直等下去。
    */
   finishGrace: 20,
+  /** 玩家自己还没冲线时最多等多久(秒)。照目标时间跑,五条赛道上比头车晚 76~132 秒。 */
+  playerGrace: 150,
 } as const;
 
 /**
@@ -2190,6 +2305,53 @@ export const DRAFT = {
   maxReduction: 0.35,
 } as const;
 
+/*
+ * 轮胎温度(°C)。一条轴一个温度(前、后),抓地系数是两条轴的平均
+ * (`Vehicle` 的 μ 是整车一个数,不分前后轮)。
+ *
+ * 窗口内系数恰好 1 —— 这就是已验收手感所在的状态,所以正常开的车不受影响。
+ * 窗口外的数值参照赛车常见的胎温范围,不是某条真实胎的实测曲线。
+ */
+export const TYRE_HEAT = {
+  /** 最佳工作温度窗口下限 / 上限。 */
+  windowLoC: 60,
+  windowHiC: 115,
+  /**
+   * 雨胎的整套温度(窗口、冷热两头、保温毯、发车)比干胎低多少度。雨胎胶软,本来就在低温下工作;
+   * 共用干胎的窗口时,湿度 0.65 的路上对手全程稳在 55~75 度,一直吃着冷胎的亏,换了雨胎等于白换。
+   */
+  wetWindowShiftC: -10,
+  /** 冷到底(环境温度附近)时的抓地损失,系数 1 − 0.07。 */
+  stoneColdC: 24,
+  coldGripLoss: 0.07,
+  /** 烧到这个温度时抓地损失到顶,之间线性。 */
+  overheatC: 150,
+  overheatGripLoss: 0.1,
+  /** 进站换的新胎:保温毯上的温度。略低于窗口,损失很小。 */
+  blanketC: 55,
+  /** 没有暖胎圈时的发车温度,系数约 0.97。 */
+  coolStartC: 45,
+  /** 暖胎圈之后的发车温度:窗口中央,系数恰好 1。 */
+  warmStartC: 100,
+  /** 抓地饱和度低于这个值不生热:正常过弯的轮胎不滑,不该因此升温。 */
+  slipFreeSat: 0.6,
+  /** 滑移生热:饱和度从 `slipFreeSat` 到 1 线性,满滑移、满速时每秒升多少度。 */
+  slipHeatGain: 4.5,
+  /** 刹车生热:满刹、满速时每秒升多少度,按前后制动分配比分到两条轴。 */
+  brakeHeatGain: 0.9,
+  /**
+   * 冷却速率(1/s):基础对流 + 随车速增加的气流冷却 + 雨天路面的冷却。都是向赛道温度回归。
+   *
+   * 生热和冷却一起放慢过七倍:原来每条直道都把胎吹凉,刹车点上正好最冷,干路上一圈有九成
+   * 时间不在窗口里,已验收的手感等于从来没出现过。
+   */
+  relaxBase: 0.0045,
+  relaxAir: 0.0225,
+  relaxWet: 0.012,
+  /** 气流冷却满量的车速(m/s)。 */
+  airRefSpeed: 45,
+};
+
 /**
  * 车况:轮胎磨损、刹车热衰、碰撞损伤。
  *
@@ -2197,7 +2359,7 @@ export const DRAFT = {
  * 一样 —— 已验收的手感(峰值侧向 1.3~1.6 g、甩尾稳态侧滑角)在第一圈不受
  * 任何影响,衰减是随着比赛推进才出现的。
  *
- * 量级按「一场 3 圈的比赛(约 3.5 分钟)」定:开满全程轮胎磨到六成上下,
+ * 量级按「一场 3 圈的比赛(15 公里,约 6 分钟)」定:开满全程轮胎磨到六成上下,
  * 抓地掉个位数百分比 —— 够让最后一圈明显更难开,又不至于把车开废。
  */
 export const CONDITION = {
@@ -2210,11 +2372,14 @@ export const CONDITION = {
   /**
    * 满饱和 + 参考速度下,每秒磨掉多少(1 = 全新到报废)。
    *
-   * 0.0045 是量出来的:一场 3 圈的比赛(AI 全程贴着极限开)结束时磨到约六成,
+   * 量出来的:一场 3 圈的比赛(AI 全程贴着极限开)结束时磨到约六成,
    * 侧向抓地掉约 9%。第一版给的 0.0016 只磨到两成、抓地掉 3%,人根本感觉不到,
    * 等于白做。
+   *
+   * 原来是 0.0045,配的是 3 公里一圈。赛道加长到 5 公里以后跑一圈多就磨到 0.66,对手会全体
+   * 在第一圈末进站换胎,所以按里程的比例降下来。
    */
-  tireWearRate: 0.0045,
+  tireWearRate: 0.0028,
   /** 磨损速率归一化用的参考车速(m/s)。 */
   tireWearRefSpeed: 45,
   /** 磨到底时侧向抓地掉多少比例。 */
@@ -2249,8 +2414,13 @@ export const CONDITION = {
    * 比赛的常态,那种接触坏车只会让人觉得莫名其妙。
    */
   damageMinSpeed: 2.5,
-  /** 撞击速度(m/s)到多少一下就把挨撞的区撞满。30 = 法向 108 km/h。 */
-  damageRefSpeed: 30,
+  /**
+   * 撞击速度(m/s)到多少一下就把挨撞的区撞满。18 = 法向 65 km/h。
+   *
+   * 原来是 30(108 km/h),人类说车太耐撞。现实里 50~64 km/h 正面撞刚性墙就是整车碰撞试验的
+   * 量级:乘员舱还在,车头报废。
+   */
+  damageRefSpeed: 18,
   /**
    * 严重度 = (v / damageRefSpeed)^这个数。大于 1 是因为撞击能量按速度平方走,
    * 小磕碰要明显轻;不直接取 2 是怕日常擦墙轻到察觉不出。
@@ -2259,7 +2429,7 @@ export const CONDITION = {
   /** 轮胎墙吸能,损伤打几折。 */
   damageSoftScale: 0.5,
   /** 总损伤里「最重的那个区」占多少,其余给四区平均。 */
-  damagePeakWeight: 0.5,
+  damagePeakWeight: 0.7,
   /** 翻滚时砸、磨掉多少焦耳算那一区全毁:车顶、侧面;以及同一下算到车头车尾的份额。 */
   roofEnergy: 48_000,
   hullEnergy: 110_000,
@@ -2537,6 +2707,11 @@ export const RACING_AI = {
   /** 前后差不到 `sideReach` 米算并排(车长 4.4 米),横向至少给它留 `sideRoom` 米(车宽 1.9 米)。 */
   sideReach: 6,
   sideRoom: 2.7,
+  /** 快过 `swayFrom`(米/秒)时,瞄点离开走线的量每秒最多变这么多米。 */
+  swayFrom: 25,
+  swayRate: 4,
+  /** 变线时按多少秒之后的横摆算方向(阻尼)。 */
+  swaySettle: 0.35,
   /**
    * 「追不上前车」限速里留的跟车距离(米,车头到车头)。车长 4.2 米,
    * 留 8 米是贴着但不碰,见 `RacingPilot.blockerSpeedCap()`。
@@ -2555,6 +2730,35 @@ export const RACING_AI = {
   makeRoomGap: 0.9,
   makeRoomAside: 2,
   makeRoomTime: 1.2,
+  /**
+   * 绕开路上停着的车(`RacingPilot.watchHazard()`)。离它 `hazardSteer` + 车速 ×
+   * `hazardSteerTime` 米就开始往旁边挪,瞄点离它 `hazardGap` 米;空当差一米按多挪
+   * `hazardTight` 米算。
+   */
+  hazardSteer: 25,
+  hazardSteerTime: 1.6,
+  hazardGap: 4,
+  hazardTight: 4,
+  /** 起步阶段自己开到这么快(米/秒)了,前面还停着的才算;停在路边外这么多米以内也算。 */
+  hazardLaunch: 10,
+  hazardVerge: 1,
+  /** 被撞动之后再当它停着多久(秒);它跑到这么快(米/秒)就是自己开走了。 */
+  hazardMemory: 3,
+  hazardShoved: 14,
+  /**
+   * 横向离它 `hazardTouch` 米只许爬行,`rivalLateralGap` 米可以开 `hazardSpeed`(米/秒),
+   * 再远每米多 `hazardSpeedPerMetre`。为它刹车只用 `hazardBrake` 成力,留着抓地打方向。
+   */
+  hazardTouch: 2.4,
+  hazardSpeed: 22,
+  hazardSpeedPerMetre: 8,
+  hazardBrake: 0.75,
+  /** 刹不住、只能打方向躲的时候,方向打满就松掉几成刹车;横向至少错开这么多米才算躲得过。 */
+  hazardRelease: 0.6,
+  hazardGlance: 1,
+  /** 离它这么近(米)就不再超车;已经并排的,靠后那辆比前面的慢这么多(米/秒)。 */
+  hazardFile: 45,
+  hazardYield: 3,
   /**
    * 弧长差在这个范围内(米,车长 4.2)算并排:不限速,但瞄点照样让开对方。
    */
@@ -2607,6 +2811,30 @@ export const TEMPERAMENT = {
   lapseClear: 28,
   /** 车速低于它(米/秒)的弯不犯错:发车挤成一团的时候犯错就是连环撞。 */
   lapseSpeed: 24,
+} as const;
+
+/** 对手之间的缠斗:超车、防守、跑大。 */
+export const RACECRAFT = {
+  /** 尾流里提前抽头:自己能快过前车的部分(米/秒,封顶)乘这个时间,加在抽头距离上。 */
+  slingSurplus: 8,
+  slingTime: 1,
+  /** 提前抽头要求前面至少这么长(米)是直的。 */
+  slingClear: 180,
+  /** 刹车区里离前车还有这么远(米)就放弃这次超车,并在这么多秒内不再尝试。 */
+  abortGap: 9,
+  abortHold: 1.5,
+  /** 目标速度比车速低这么多(米/秒)算进了刹车区。 */
+  brakingMargin: 1,
+  /** 并排且占着内侧时刹车预算的倍数;多远内的弯算数;横向差多少(米)才算内侧。 */
+  insideBrake: 1.04,
+  insideCorner: 150,
+  insideGap: 1,
+  /** 犯错里跑大占几成(其余刹晚、丢油门对半分);瞄点往弯外偏多少米、持续几秒。 */
+  wideShare: 0.34,
+  wideShift: 1.8,
+  wideTime: [0.6, 1.2],
+  /** 被咬着时错的幅度倍数。 */
+  pressedSize: 1.4,
 } as const;
 
 /**
@@ -3025,8 +3253,8 @@ export const AUDIO = {
  */
 
 export const HUD_TUNING = {
-  /** 分段 delta 在界面上高亮显示的保持时间(秒)。 */
-  deltaHoldTime: 3.5,
+  /** 分段 delta 在界面上高亮显示的保持时间(秒)。五公里的赛道上两个检查点隔 4.6~6.7 秒,够留到下一个。 */
+  deltaHoldTime: 7,
   /** 操作提示,左下角和暂停菜单共用一份。 */
   controlsHelp: 'W Throttle · S Brake / Reverse · A/D Steer · Space Brake · R Rewind · C Camera · L Driving Line · Click + Mouse Look · Esc Menu',
   /**
@@ -3183,6 +3411,11 @@ export const DAMAGE_LOOK = {
   roofLean: 0.09,
   /** 塌到底时车里的人矮多少(米)。 */
   roofDuck: 0.13,
+  /** 第一人称:塌到底时眼睛低多少(米)。整个低 0.13 米的话视线就埋进仪表台了。 */
+  eyeDuck: 0.05,
+  /** 车内镜跟着顶棚往下掉多少(米)、歪多少(弧度)。 */
+  mirrorDrop: 0.05,
+  mirrorTwist: 0.5,
   /** 车顶塌到几成,尾翼就在地上折断了。 */
   roofWing: 0.35,
   /** 超过它,那一端的灯碎。 */
@@ -3330,6 +3563,8 @@ export const RACE_CALL = {
 
   /** 开出来的场面:冲出赛道、甩尾(侧向米/秒)、油门到底(占极速)、并排(米)、散架、缺油。 */
   wideSpeed: 12,
+  /** 四个轮子踩在草上的比例过了这么多才算冲出去:一侧压草是走线,不是失误。 */
+  offRoad: 0.9,
   slideSpeed: 14,
   slideSideways: 4.5,
   flatShare: 0.9,
@@ -3344,6 +3579,47 @@ export const RACE_CALL = {
   stretch: 0.6,
   rewindEvery: 45,
 
+  /** 积水 / 雨量高过前一个算湿,雨量低过后一个算停了。 */
+  wetTrack: 0.2,
+  dryTrack: 0.03,
+  /** 湿度从上面降到这个以下,才说「干胎快得多、还不进站」。比两种胎抓地相等的那一点(`CROSSOVER_DAMP`,约 0.29)低一点。 */
+  slicksFaster: 0.26,
+  /** 前轮偏角(弧度)到这么大,手上才觉得出车跑偏;撞车那句加接话要说六七秒,等它们说完(秒)再提。 */
+  pull: 0.006,
+  pullAfter: 7,
+  /** 翻着还快过这个(米/秒)才算「还在跑」。 */
+  roofSpeed: 6,
+  /** 对手出界这么久(秒)才算失误;被碰过之后这么久(秒)内出界算别人的账;落后、领先玩家不到这么远(米)才看得见。 */
+  astray: 0.4,
+  shoved: 4,
+  inSight: [20, 150],
+  /**
+   * 身边的缠斗:快过 `speed`(米/秒)才算;前后差到 `alongside` 米以内、横向差到 `aside` 米算并排;
+   * 差出 `apart` 米算分开;并排过 `tried` 秒才算试过;一个结论挂 `show` 秒。
+   */
+  duel: { speed: 18, alongside: 4.5, aside: 1.4, apart: 9, tried: 0.6, show: 2.5 },
+  /** 赛线湿度低到这么多、线外还湿出这么多,才算跑出了干线。积水让抓地少到这么多以下算打滑。 */
+  dryLineBelow: 0.2,
+  dryLineApart: 0.15,
+  aquaplaneBelow: 0.92,
+  /** 胎温比窗口低、高出这么多度才说。 */
+  tyreSlackC: 4,
+  /** 同一类场面隔多久(秒)才能再说:新场面多,不压着就没有安静的时候了。 */
+  again: {
+    playerPit: 20,
+    rivalPit: 30,
+    tyres: 20,
+    wrongTyres: 90,
+    duel: 25,
+    unforced: 30,
+    overheat: 75,
+    dryLine: 90,
+    aquaplane: 25,
+    damagePull: 90,
+    roofRun: 30,
+    darkSection: 150,
+  },
+
   /** 搭档:多大机会接一句、再被回一句、先叫一声;接话前停多久(从…到…);真人接话几乎不留空,停久了像在一段段放录音。 */
   reply: 0.75,
   answer: 0.4,
@@ -3352,6 +3628,8 @@ export const RACE_CALL = {
   /** 多急的事才打断聊天(也要等这句说完);不到这么急就等聊完。打断之后这么久(秒)之内还会把话头捡回来。 */
   cutIn: 2,
   pickUp: 25,
+  /** 急到这个份上的不等喘完气,聊天只剩最后一句答话也照样打断。 */
+  urgent: 3,
   /** 有搭档时,安静多久(秒,从…到…)才又开始聊天。人要喘气,观众也要听听引擎(人类要求别一直连着说)。 */
   chatAfter: [3.5, 8],
   /** 这时多大机会是两个人对聊(不然解说员自己说一句)。 */
@@ -3361,7 +3639,21 @@ export const RACE_CALL = {
 
   /** 解说:排队的话超过这么久(秒)就过气了,按急的程度 0..4 排;两句之间喘口气;多久没话说就聊两句。 */
   stale: [0, 3.5, 6, 10, 30],
+  /**
+   * 新场面自己的保鲜期(秒),不按急的程度查。缠斗、水滑是一眨眼的事,晚两秒就不是那回事了;
+   * 胎还烫着、车还歪着,等人把话说完再提也不算晚。
+   */
+  keep: { flash: 2, minor: 3.5, tyres: 6, lasting: 9 },
   breath: 0.55,
+  /**
+   * 整场的节制。每件事各有冷却,场面一多合起来还是没有安静的时候,能一件接一件说上一分钟。
+   * 所以记着最近 `airWindow` 秒说话占了几成:过了 `chat`,起话头前等满 `chatAfter` 的上限;过了 `pause`,
+   * 一段说完歇够 `recover` 秒,只有大事插得进来;过了 `reply`,连话也不接。
+   * 省的是闲聊和接话,不是场上的事 —— 小事也压的话,新场面十回有九回听不到。
+   */
+  airWindow: 15,
+  crowded: { chat: 0.35, pause: 0.45, reply: 0.6 },
+  recover: 1.6,
   idleAfter: 17,
   voiceGain: 1,
   /** 声音放不出来时,字幕留这么久(秒)。 */
@@ -3585,9 +3877,12 @@ export const SAFETY_CAR = {
   stoppedFor: 1,
   /** 发车后这么久之内不出动。 */
   notBefore: 14,
-  /** 出事之后多少秒之内决定出不出动,领先的车离出口多近才出动(米)。 */
-  decideWithin: 40,
-  reach: 1700,
+  /**
+   * 出事之后多少秒之内决定出不出动,领先的车离出口多近才出动(米)。两个数加起来要够领先的车
+   * 跑一圈,不然出事时它刚过出口的话就永远等不到:赛道从三公里加长到五公里时一起放大的。
+   */
+  decideWithin: 55,
+  reach: 3100,
   /** 停在隔离墙末端之前多远。 */
   parkBefore: 14,
   /** 从维修道并到赛道中间用多长一段路。 */
@@ -3660,4 +3955,78 @@ export const MARSHAL_LIGHTS = {
   blinkHz: 2.2,
   /** HDR 亮度:白天太阳底下也要看得出亮着,夜里靠泛光带出光晕。 */
   glow: 5,
+} as const;
+
+/*
+ * 回放、电视机位、拍照模式的数字。放在一块里,和手感数字分开:这些只影响看片,
+ * 不进物理。
+ */
+export const REPLAY_TUNING = {
+  /** 录像采样率(Hz)。20 Hz 配上插值,车身看着是顺的,内存也小。 */
+  sampleHz: 20,
+  /**
+   * 三圈、每圈约 5 公里要跑 6 到 7 分钟,安全车出动、进站换胎还要再加几分钟,按 15 分钟预留(八辆车约 16 MB)。
+   * 满了就停录、不循环覆盖:循环覆盖会丢掉开头,回放时一半的车从半路冒出来,比没有更糟。
+   */
+  maxSeconds: 900,
+  /** 回放倍速档位。 */
+  speeds: [0.25, 1, 2] as readonly number[],
+  /** 跳转的步长(秒)。 */
+  skipSeconds: 5,
+  /** 电视机位多久切一次(秒)。 */
+  cutSeconds: 6,
+  /** 机位离地高度(米)。 */
+  tvHeight: 6,
+  /** 机位离车超过这个距离就算看不到,切到别的机位。 */
+  tvRange: 160,
+  /** 沿赛道多远摆一个机位(米)。要比 `tvRange` 短,换到下一个机位时车才一定拍得到。 */
+  tvSpacing: 130,
+  /** 机位离路边多远、离墙至少多远(米)。站在缓冲区里:墙外有看台和树。 */
+  tvOffset: 5,
+  tvWallGap: 1.2,
+  /** 起终点横跨赛道的龙门架附近不摆机位(米)。 */
+  tvStartGap: 45,
+  /** 按几秒之后车在哪儿挑机位(最多提前这么多米):车迎着镜头来,不是刚切过去就开走了。 */
+  tvLeadSeconds: 1.4,
+  tvLeadMax: 60,
+  /** 机位离地至少这么高(米),防止摄像机钻进路面。 */
+  tvClearance: 1.5,
+  /** 车那儿的画面有多高(米)。焦距跟着距离收放,车在画面里的大小才稳得住。 */
+  tvFrame: 11,
+  tvFovWide: 55,
+  tvFovTight: 6,
+  /** 追车机位:在车后多远、多高、看车前多远(米),朝向落后车身多少秒。 */
+  chaseBack: 6.2,
+  chaseUp: 2,
+  chaseLook: 3,
+  chaseLag: 0.3,
+  chaseFov: 58,
+  chaseClearance: 0.9,
+  /** 一格里挪得比这还快(m/s)就是被拎回赛道了,不在两格之间滑过去。 */
+  teleportSpeed: 140,
+  /** 损伤分区数:前、后、左、右、车顶。与 `DamageZones` 的字段一一对应。 */
+  damageZones: 5,
+  /** 拍照模式:视场角、俯仰(弧度)、距离、离地、转速。 */
+  photoPitch: 0.25,
+  photoPitchMin: -0.1,
+  photoPitchMax: 1.4,
+  photoFovMin: 20,
+  photoFovMax: 90,
+  photoFovDefault: 50,
+  photoDistanceMin: 3,
+  photoDistanceMax: 60,
+  photoDistanceDefault: 12,
+  photoClearance: 0.8,
+  /** 墙有多高(米)。走廊以外、比这矮的地方不让镜头去。 */
+  photoWallHeight: 3,
+  photoOrbitSpeed: 1.6,
+  /** 拖拽时每像素转多少弧度。 */
+  photoDrag: 0.005,
+  photoPanSpeed: 12,
+  /** 滚一格拉远到几倍。滚轮走这么多像素算一格:触控板一次只报几个像素,按次数算会一下滚到头。 */
+  photoZoomFactor: 1.1,
+  photoWheelStep: 100,
+  photoRollSpeed: 0.8,
+  photoRollLimit: 0.6,
+  photoFovSpeed: 40,
 } as const;
