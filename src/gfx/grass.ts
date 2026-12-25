@@ -216,6 +216,9 @@ export function planVerge(course: Course, theme: string, pit: PitLane | null, la
   return spots;
 }
 
+/** 图集里的八丛。 */
+const TILES = [0, 1, 2, 3, 4, 5, 6, 7];
+
 /** 图集里第几丛:四列两行,前三丛是抽了穗的高草,少放;最后两丛半枯,只长在干的地方。 */
 function tuftOf(style: GrassStyle, seed: number): number {
   const pick = plantHash(seed, 10, 41);
@@ -245,11 +248,15 @@ export function createTurf(
   const { samples, spacing } = course.layout;
   const perRow = Math.round(PLANTS.turfPerMetre * spacing);
   const chunks = new Map<string, GrassSpot[]>();
+  // 最密的地方也长不了这么多:先掷骰子,干旱的赛道上三四成的候选不用再算位置。
+  const densest = style.density * 1.2 + 1e-9;
   samples.forEach((s, row) => {
     const near = discs(zones, s.x, s.z, 70);
     for (const side of [-1, 1] as const) {
       for (let k = 0; k < perRow; k++) {
         const seed = row * 2048 + (side + 1) * 512 + k;
+        const roll = plantHash(seed, 3, 67);
+        if (roll > densest) continue;
         const t = plantHash(seed, 1, 67);
         const out = GRAVEL_WIDTH * 0.8 + Math.pow(t, 1.3) * PLANTS.turfWidth;
         const d = side * (course.outerHalfWidth + out);
@@ -258,7 +265,7 @@ export function createTurf(
         const z = s.z + s.tangentX * d + s.tangentZ * along;
         // 一片密一片稀,干的地方秃得多。
         const patch = 0.5 + 0.5 * Math.sin(x * 0.21 + 3 * Math.sin(z * 0.11)) * Math.sin(z * 0.19 + 2 * Math.sin(x * 0.07));
-        if (plantHash(seed, 3, 67) > style.density * (0.35 + 0.85 * patch)) continue;
+        if (roll > style.density * (0.35 + 0.85 * patch)) continue;
         // 树荫底下草长不密,露出落叶。
         if (plantHash(seed, 7, 67) < shade(x, z) * 1.15 - 0.2) continue;
         if (course.surfaceEdgeDistance(x, z) < GRAVEL_WIDTH * 0.8) continue;
@@ -285,6 +292,7 @@ export function createTurf(
   const pos = new Vector3();
   const scl = new Vector3();
   const tint = new Color();
+  const tints = TILES.map((tile) => grassTint(tile, style.color, 1));
   for (const list of chunks.values()) {
     const count = list.length;
     const shape = tuftGeometry();
@@ -298,7 +306,9 @@ export function createTurf(
       const w = h * (which < 3 ? 1 : 1.5);
       matrix.compose(pos.set(x, (y ?? course.groundHeightAt(x, z)) - 0.03, z), q.setFromAxisAngle(up, plantHash(seed, 5, 67) * Math.PI * 2), scl.set(w, h, w));
       mesh.setMatrixAt(i, matrix);
-      mesh.setColorAt(i, tint.setRGB(...grassTint(which, style.color, 0.8 + 0.4 * plantHash(seed, 6, 67))));
+      const bright = 0.8 + 0.4 * plantHash(seed, 6, 67);
+      const [r, g, b] = tints[which] as [number, number, number];
+      mesh.setColorAt(i, tint.setRGB(bright * r, bright * g, bright * b));
     });
     shape.setAttribute('grassTile', new InstancedBufferAttribute(tile, 1));
     mesh.name = 'turf';

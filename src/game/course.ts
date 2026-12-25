@@ -265,14 +265,16 @@ export class Course implements GroundQuery {
   /**
    * 地形网格每个格点要的四样一次问齐。和 `groundHeightAt()`、`corridorDistance()`、
    * `surfaceEdgeDistance()`、`sample()` 的 `onTrack` 分开问逐位相同,只是最近段一共找
-   * 两次,不是七次 —— 地形有十几万个格点。
+   * 一两次,不是七次 —— 地形有十几万个格点。
    */
   survey(x: number, z: number, out: GroundSurvey): void {
-    const far = this.nearestRow(x, z, true);
-    out.corridor = far < 0 ? Number.POSITIVE_INFINITY : this.nearestDistance;
-    out.height = this.heightFromNearest(far, x, z);
     out.edge = this.surfaceEdgeDistance(x, z);
     out.onTrack = this.surfaceOnTrack;
+    // 近索引收着 `NEAR_INDEX_PAD` 以内的每一段:找到的已经在这个范围里,就是全场最近的。
+    const near = this.surfaceRow >= 0 && this.nearestDistance < NEAR_INDEX_PAD - 1;
+    const row = near ? this.surfaceRow : this.nearestRow(x, z, true);
+    out.corridor = row < 0 ? Number.POSITIVE_INFINITY : this.nearestDistance;
+    out.height = this.heightFromNearest(row, x, z);
   }
 
   /** 赛道外地形的高度。条带内也能问,用来做路肩到地形的过渡。 */
@@ -410,6 +412,7 @@ export class Course implements GroundQuery {
   surfaceEdgeDistance(x: number, z: number): number {
     const row = this.nearestRow(x, z);
     const a = row >= 0 ? this.layout.samples[row] : undefined;
+    this.surfaceRow = row;
     this.surfaceOnTrack = false;
     if (a === undefined) {
       return FAR_FROM_SURFACE;
@@ -428,7 +431,8 @@ export class Course implements GroundQuery {
     return lateral - Math.max(this.outerHalfWidth, pitOuter);
   }
 
-  /** 最近一次 `surfaceEdgeDistance()` 问的那个点,`sample()` 会不会说它在路上。 */
+  /** 最近一次 `surfaceEdgeDistance()` 问的那个点:最近的行,`sample()` 会不会说它在路上。 */
+  private surfaceRow = -1;
   private surfaceOnTrack = false;
 
   /**
@@ -573,10 +577,12 @@ export class Course implements GroundQuery {
       const abx = S[o + 2] as number;
       const abz = S[o + 3] as number;
       const lenSq = S[o + 4] as number;
-      const t = lenSq > 0 ? clamp01(((x - ax) * abx + (z - az) * abz) / lenSq) : 0;
-      const px = ax + abx * t;
-      const pz = az + abz * t;
-      const distSq = (x - px) * (x - px) + (z - pz) * (z - pz);
+      // 候选里绝大多数最近的是端点:先比出来,省掉那次除法。
+      const along = (x - ax) * abx + (z - az) * abz;
+      const t = along <= 0 ? 0 : along >= lenSq ? 1 : along / lenSq;
+      const dx = x - (ax + abx * t);
+      const dz = z - (az + abz * t);
+      const distSq = dx * dx + dz * dz;
 
       if (distSq < bestDistSq) {
         bestDistSq = distSq;

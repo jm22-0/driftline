@@ -294,6 +294,9 @@ function share(source: BufferGeometry): BufferGeometry {
     if (attribute !== undefined) g.setAttribute(name, attribute);
   }
   g.setIndex(source.getIndex());
+  // 外框一起带上:不然几百份拷贝各自把几千个顶点再扫一遍。
+  if (source.boundingSphere === null) source.computeBoundingSphere();
+  g.boundingSphere = source.boundingSphere?.clone() ?? null;
   return g;
 }
 
