@@ -26,7 +26,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Course } from '../game/course';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
 import { castWith } from './detail';
-import { CROWD_MOTION_GLSL, SCENE_MOTION } from './sceneMotion';
+import { CROWD_MOTION_GLSL, movingShadow, SCENE_MOTION } from './sceneMotion';
 import { SignCanvas, textWidth } from './signText';
 import type { SurroundingsPlan } from './surroundings';
 import { MARSHAL_FLOOR, MARSHAL_OFFSET, type SideRun, planTrackside } from './trackside';
@@ -462,6 +462,17 @@ function boardTexture(): DataTexture {
   return t;
 }
 
+/** 旗面怎么飘,身体和影子共用。 */
+const FLAG_MOTION_GLSL = /* glsl */ `
+#ifdef USE_INSTANCING
+{
+  float out01 = max(transformed.x - 0.04, 0.0) / 1.5;
+  float phase = uCrowdTime * 7.0 - transformed.x * 4.2 + instanceMatrix[3].x;
+  transformed.z += sin(phase) * 0.2 * out01;
+  transformed.y -= 0.16 * out01 * out01 + cos(phase * 0.7) * 0.05 * out01;
+}
+#endif`;
+
 export function createCrowd(course: Course, plan: CrowdPlan): Group {
   const group = new Group();
   group.name = 'crowd';
@@ -496,6 +507,9 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
         people.setColorAt(i, col.setRGB(c[0] * fade, c[1] * fade, c[2] * fade));
       });
       people.castShadow = true;
+      // 两种姿势跳的幅度不一样,`wave` 写死在各自的着色器里。
+      const wave = cheer ? '1.0' : '0.35';
+      people.customDepthMaterial = movingShadow(`person-${wave}`, `const float uCrowdWave = ${wave};`, CROWD_MOTION_GLSL);
       castWith(people, null, 1);
       people.receiveShadow = true;
       people.computeBoundingSphere();
@@ -638,15 +652,7 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
         .replace('#include <common>', '#include <common>\nuniform float uCrowdTime;')
         .replace(
           '#include <begin_vertex>',
-          `#include <begin_vertex>
-#ifdef USE_INSTANCING
-{
-  float out01 = max(transformed.x - 0.04, 0.0) / 1.5;
-  float phase = uCrowdTime * 7.0 - transformed.x * 4.2 + instanceMatrix[3].x;
-  transformed.z += sin(phase) * 0.2 * out01;
-  transformed.y -= 0.16 * out01 * out01 + cos(phase * 0.7) * 0.05 * out01;
-}
-#endif`,
+          `#include <begin_vertex>\n${FLAG_MOTION_GLSL}`,
         );
     };
     flagMaterial.customProgramCacheKey = () => 'driftline-crowd-flag';
@@ -666,6 +672,7 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
       flags.setColorAt(i, col.setRGB(c[0], c[1], c[2]));
     });
     flags.castShadow = true;
+    flags.customDepthMaterial = movingShadow('flag', '', FLAG_MOTION_GLSL);
     flags.computeBoundingSphere();
     group.add(flags);
   }

@@ -1163,6 +1163,14 @@ export class World {
     return v.x * Math.sin(this.vehicle.yaw) + v.z * Math.cos(this.vehicle.yaw);
   }
 
+  /** 撞坏的样子带进第一人称:后视镜掉没掉,车顶压下来多少。 */
+  private batterCockpit(): void {
+    const { zones, spots } = this.vehicle.condition;
+    this.cockpit?.showSideMirrors(this.craft.mirrorFirm('mirrorLeft'), this.craft.mirrorFirm('mirrorRight'));
+    this.cockpit?.crushRoof(zones.roof, spots.roof < 0 ? -1 : 1);
+    this.cockpitCamera.crouch(zones.roof);
+  }
+
   /** 精细座舱是异步加载的,到了再装。返回新加的子树,后处理要把它标成会动的。 */
   installCockpit(model: CockpitModel): Object3D {
     this.cockpit = new Cockpit(model, [this.craft.interior], this.craft.liner, this.liveries[0] as Color, this.track?.samples ?? [], this.craft.mirrorGlass, cabinShift(this.style));
@@ -1170,7 +1178,7 @@ export class World {
     this.craft.group.add(this.cockpit.group);
     if (this.night) markInside(this.cockpit.group);
     this.cockpit.show(this.preset === COCKPIT_PRESET);
-    this.cockpit.showSideMirrors(this.craft.mirrorFirm('mirrorLeft'), this.craft.mirrorFirm('mirrorRight'));
+    this.batterCockpit();
     return this.cockpit.group;
   }
 
@@ -1484,7 +1492,7 @@ export class World {
     this.craft.group.quaternion.copy(shownOrientation);
     // 一帧只重算一辆车的钣金,其余的下一帧轮到:连环撞时不会卡成一大顿。
     let heavy = this.showDamage(this.craft, this.vehicle);
-    if (heavy) this.cockpit?.showSideMirrors(this.craft.mirrorFirm('mirrorLeft'), this.craft.mirrorFirm('mirrorRight'));
+    if (heavy) this.batterCockpit();
     for (const smoke of this.smokes) smoke.present(drift, FIXED_DT);
     this.effects?.present(drift, FIXED_DT, this.vehicle.velocity);
     this.craft.setBrakeGlow(brakeGlow(this.vehicle));

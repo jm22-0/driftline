@@ -1,4 +1,5 @@
 import {
+  type MeshDepthMaterial,
   BoxGeometry,
   BufferGeometry,
   Color,
@@ -20,7 +21,7 @@ import { CROWD_DETAIL } from '../game/tuning';
 import { castWith } from './detail';
 import { type CrowdSpot, hash01, limb, personGeometry, pick, zoned } from './crowd';
 import { type FigureName, figure } from './figures';
-import { SCENE_MOTION } from './sceneMotion';
+import { movingShadow, SCENE_MOTION } from './sceneMotion';
 import { type Seating, STAND_TIER_RISE, STAND_TIER_RUN } from './startFacilities';
 
 /*
@@ -300,6 +301,7 @@ export function createFans(groups: readonly { readonly fans: readonly Fan[]; rea
   const root = new Group();
   root.name = 'fans';
   const materials = new Map<FanPose, MeshStandardMaterial>();
+  const shadows = new Map<FanPose, MeshDepthMaterial>();
   const low = { up: personGeometry(true), down: personGeometry(false), sitUp: seatedGeometry(true), sitDown: seatedGeometry(false) };
   const bench = seatGeometry();
   const plastic = new MeshStandardMaterial({ roughness: 0.48, metalness: 0 });
@@ -327,7 +329,13 @@ export function createFans(groups: readonly { readonly fans: readonly Fan[]; rea
       });
       mesh.castShadow = true;
       // 坐在看台里的人,影子落在自己脚下的座位上,走远了就看不出来。
-      castWith(mesh, plain, 0);
+      const cast = share(plain);
+      // 每个人的节拍跟着 `who` 走,影子那份网格也得有,不然全场影子同一个拍子。
+      cast.setAttribute('who', geometry.getAttribute('who'));
+      let shadow = shadows.get(name);
+      if (shadow === undefined) shadows.set(name, (shadow = movingShadow(`fan-${name}`, 'attribute float who;', motion(pose))));
+      mesh.customDepthMaterial = shadow;
+      castWith(mesh, cast, 0);
       mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       group.add(mesh);

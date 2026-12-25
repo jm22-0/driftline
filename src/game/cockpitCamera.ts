@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { clamp, damp, lerp, normalize01 } from '../core/mathx';
 import { prefersReducedMotion } from '../core/reducedMotion';
-import { CAMERA, COCKPIT, REFERENCE_TOP_SPEED } from './tuning';
+import { CAMERA, COCKPIT, DAMAGE_LOOK, REFERENCE_TOP_SPEED } from './tuning';
 import type { Vehicle } from './vehicle';
 
 const X_AXIS = new Vector3(1, 0, 0);
@@ -23,6 +23,7 @@ export class CockpitCamera {
   private readonly reducedMotion: boolean;
   private eyeY: number = COCKPIT.eyeHeight;
   private eyeZ: number = COCKPIT.eyeZ;
+  private duck = 0;
   private lookYaw = 0;
   private lookPitch = 0;
   private sway = 0;
@@ -42,6 +43,11 @@ export class CockpitCamera {
   sitAt(shift: { readonly y: number; readonly z: number }): void {
     this.eyeY = COCKPIT.eyeHeight + shift.y;
     this.eyeZ = COCKPIT.eyeZ + shift.z;
+  }
+
+  /** 车顶压下来多少(0..1),人缩多少。 */
+  crouch(roof: number): void {
+    this.duck = DAMAGE_LOOK.eyeDuck * roof;
   }
 
   setLookAngles(yaw: number, pitch: number, dt: number): void {
@@ -79,7 +85,7 @@ export class CockpitCamera {
   present(position: Vector3, orientation: Quaternion, alpha: number): void {
     local.set(
       COCKPIT.eyeX + lerp(this.prevSway, this.sway, alpha),
-      this.eyeY,
+      this.eyeY - this.duck,
       this.eyeZ + lerp(this.prevSurge, this.surge, alpha),
     );
     this.camera.position.copy(local.applyQuaternion(orientation)).add(position);

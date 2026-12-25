@@ -332,6 +332,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
         // 车顶压下来,人缩在座椅里;不挪头盔会从瘪下去的车顶里戳出来。
         interior.position.y = 0 - DAMAGE_LOOK.roofDuck * top;
         crackPane.visible = Math.max(zones.front, zones.rear, zones.left, zones.right, top) > glassCrack;
+        glassDamage.roof.set(crack(top), (spots.roof ?? 0) < 0 ? -1 : 1);
         glassDamage.at.set(spots.front * 0.4 - 0.15, spots.rear * 0.4 + 0.15);
       }
       bendWheels(bends, wheels.nodes, zones, spots);
