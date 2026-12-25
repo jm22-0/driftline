@@ -309,7 +309,7 @@ export class World {
   /** 上一次照着重画路面的湿度。 */
   private shownDamp = -1;
   /** 赛线、积水的湿度,每次重画时原地改写。 */
-  private readonly wetness: RoadWetness = { lineDamp: 0, offDamp: 0, fill: 0 };
+  private readonly roadWet: RoadWetness = { lineDamp: 0, offDamp: 0, fill: 0 };
   /** 没有积水时水雾的倍数;积水打滑时在它上面再加。 */
   private sprayBase = 1;
   private readonly blimp: Blimp | null;
@@ -570,11 +570,11 @@ export class World {
   private gripRoad(): void {
     if (this.weather.damp <= 0 || this.track === null) return;
     const layout = this.track;
-    roadWetness(this.wetness, this.weather.damp, this.shift, this.raceSeconds);
+    roadWetness(this.roadWet, this.weather.damp, this.shift, this.raceSeconds);
     const field = wetRoadField(layout);
     let playerGrip = 1;
     for (const car of this.cars) {
-      const g = roadGripScale(field, layout, car.arc, car.lateral, car.groundSpeed, this.wetness);
+      const g = roadGripScale(field, layout, car.arc, car.lateral, car.groundSpeed, this.roadWet);
       car.setRoadGrip(g);
       if (car === this.vehicle) playerGrip = g;
     }
@@ -586,8 +586,8 @@ export class World {
   /** 把当前湿度和积水画到路面上(着色器里读的是这一组数)。 */
   private paintRoadWet(mesh: Group): void {
     if (this.track === null) return;
-    roadWetness(this.wetness, this.weather.damp, this.shift, this.raceSeconds);
-    applyRoadWet(mesh, this.wetness, wetRoadField(this.track));
+    roadWetness(this.roadWet, this.weather.damp, this.shift, this.raceSeconds);
+    applyRoadWet(mesh, this.roadWet, wetRoadField(this.track));
   }
 
   /** 记下所有对手车上一帧的位姿,给渲染插值用。 */

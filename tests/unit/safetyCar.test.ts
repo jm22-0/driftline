@@ -91,6 +91,8 @@ describe('安全车', () => {
         if (stays) victim.groundSpeed = 0;
         race.run(DT * 0.5);
       }
+      // 领先的车可能还差大半圈,等它靠近出口。
+      race.run(SAFETY_CAR.decideWithin, () => race.safety.active);
       expect(race.safety.active).toBe(out);
     }
   });
