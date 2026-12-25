@@ -178,6 +178,35 @@ describe('PerfGovernor', () => {
     expect(feed(governor, 1000 / 30, 3000)).toBe(0);
   });
 
+  /** 按档位喂一串循环的间隔:垂直同步下,一帧只能是 16.7 的整数倍。 */
+  function feedByLevel(governor: PerfGovernor, byLevel: readonly (readonly number[])[], frames: number): void {
+    for (let i = 0; i < frames; i++) {
+      const pattern = byLevel[governor.levelIndex] as readonly number[];
+      governor.sample(pattern[i % pattern.length] as number);
+    }
+  }
+
+  const [ONE, TWO, THREE] = [HZ60, HZ60 * 2, HZ60 * 3];
+
+  it('雨天间隔在 33 和 50 之间跳(约 27 帧):头两档看不出变快也不能跳回最高档', () => {
+    const governor = new PerfGovernor();
+    const rainy = [TWO, TWO, TWO, TWO, TWO, THREE];
+    feedByLevel(governor, [rainy, rainy, rainy, rainy, [ONE], [ONE]], 6000);
+    expect(governor.levelIndex).toBeGreaterThanOrEqual(3);
+  });
+
+  it('每帧都是整齐的 50 毫秒不是锁帧,是带不动:继续往下降', () => {
+    const governor = new PerfGovernor();
+    feedByLevel(governor, [[THREE], [THREE], [THREE], [THREE], [THREE], [ONE]], 6000);
+    expect(governor.levelIndex).toBeGreaterThanOrEqual(3);
+  });
+
+  it('不锁帧、降到底也一点没快(卡的不是显卡):最后还是把画质还回去', () => {
+    const governor = new PerfGovernor();
+    for (let i = 0; i < 6000; i++) governor.sample(i % 4 === 0 ? 50 : HZ60 * 2);
+    expect(governor.levelIndex).toBe(0);
+  });
+
   it('120 Hz 的屏上稳定六十帧不算掉帧', () => {
     const governor = new PerfGovernor();
     feed(governor, 1000 / 120, WARMUP);
