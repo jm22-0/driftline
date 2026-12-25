@@ -603,7 +603,7 @@ export class World {
   }
 
   /** 把载具放到起跑线,车头朝赛道前进方向。平地场景就是原点朝 +Z。 */
-  spawnAtStart(formation = false): void {
+  spawnAtStart(formation = false, warmed = false): void {
     this.endShow();
     for (const smoke of this.smokes) smoke.clear();
     this.debris?.clear();
@@ -619,7 +619,7 @@ export class World {
     this.formation?.begin();
     this.recorder.clear();
     this.trace.clear();
-    this.ghost?.restartLap(formation);
+    this.ghost?.restartLap(warmed);
     if (this.track === null || this.track.samples[0] === undefined) {
       // 平地场景:没有赛道也就没有发车格,原点起步。
       this.vehicle.reset();
@@ -651,7 +651,7 @@ export class World {
     // ——把车扶回赛道是回收,不是修车(见 condition.ts 的类注释)。
     this.vehicle.condition.reset();
     // 暖胎圈演完的车是暖胎发车;没有暖胎圈就微凉起步(见 `tyreHeat.ts`)。
-    this.vehicle.tyres.startRace(formation);
+    this.vehicle.tyres.startRace(warmed);
     /*
      * 起步油量按**赛程 + 余量**算,不是灌满一箱(见 `fuel.ts`)。所以改
      * `RACE_FORMAT.lapCount` 或者换一条更长的赛道,加油量会自己跟着变。
@@ -667,7 +667,7 @@ export class World {
     this.tyreChoice = null;
     for (const rival of this.rivals) {
       rival.condition.reset();
-      rival.tyres.startRace(formation);
+      rival.tyres.startRace(warmed);
       rival.fuel.reset(startFuel);
     }
     for (const recovery of this.rivalRecoveries) {
@@ -698,7 +698,7 @@ export class World {
   /** 暖胎圈结束(跑完了或者跳过):所有车摆回发车格,车况还原,开始倒计时。 */
   endFormation(): void {
     if (!this.forming) return;
-    this.spawnAtStart();
+    this.spawnAtStart(false, true);
     this.prevPosition.copy(this.vehicle.position);
     this.prevOrientation.copy(this.vehicle.orientation);
     this.saveRivalPrevious();
@@ -1223,6 +1223,8 @@ export class World {
       resumed: (step) => {
         debris?.cut(step);
         for (const car of this.cars) car.resume();
+        // 钟倒回去了,路也得跟着:下一步里对手决定进不进站先读湿度,之后才轮到重算天气。
+        this.changeWeather();
         this.recorder.truncate(this.recordedLength);
         this.trace.truncate(this.recordedLength);
         this.ghost?.resumeAt(this.ghostCursor);
