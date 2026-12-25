@@ -64,6 +64,10 @@ import { loadCockpit } from './gfx/cockpit';
 import { MouseLook } from './core/mouseLook';
 import { CAMERA } from './game/tuning';
 import { Menu } from './game/menu';
+import { PhotoView } from './game/photoView';
+
+/** 护墙的大致高度(米):拍照模式下低于它的墙外位置视为墙里。 */
+const PHOTO_WALL_HEIGHT = 3;
 import { initPhysics, isPhysicsReady } from './game/physics';
 import { Stage } from './game/stage';
 import { warmUp } from './gfx/warmUp';
@@ -73,6 +77,7 @@ import { startStagePreview } from './gfx/stagePreview';
 import { dissolve, flyIn, placement } from './start/flyIn';
 import { type Choice, StartScreen } from './start/startScreen';
 import { type CourseKind, World } from './game/world';
+import { createGroundHit } from './game/groundQuery';
 import './style.css';
 
 const DEFAULT_SEED = 1337;
@@ -961,6 +966,23 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     };
     const curated = getCuratedTrack(seed);
     const pauseMap = world.track === null ? null : new Minimap(world.track, world.pitLane, world.liveries.map(hudColor));
+    // 拍照模式要的是停住的世界,所以不碰 loop;它自己的循环只重画。
+    const probe = createGroundHit();
+    const photo = new PhotoView(
+      container,
+      renderer.domElement,
+      (x, z) => {
+        world.field.sample(x, z, probe);
+        return probe.height;
+      },
+      // 墙在走廊两侧:走廊外、又低于墙顶高度的点算墙里。
+      (x, y, z) => {
+        world.field.sample(x, z, probe);
+        return (probe.lateral < probe.wallLeft || probe.lateral > probe.wallRight) && y < probe.height + PHOTO_WALL_HEIGHT;
+      },
+      (camera) => draw(camera),
+      () => pause(),
+    );
     const pause = (): void => {
       loop.stop();
       const { race, session, standings } = world;
@@ -989,6 +1011,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         onResume: () => {
           audio?.triggerUiClick();
           resume();
+        },
+        onPhotoMode: () => {
+          menu?.hide();
+          photo.enter(world.vehicle.position, world.camera);
         },
         onRestart: () => {
           // 开始按钮自己解锁一次,不指望 pointerdown 冒泡到 window 那个监听器
@@ -1057,7 +1083,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
 
     window.addEventListener('keydown', (event) => {
       // 镜头还在飞:这时按键是「跳过」,不是切机位、开菜单。
-      if (arriving) return;
+      if (arriving || photo.active) return;
       if (world.showing === 'grid' && event.code !== 'Escape') {
         skipShow();
         return;

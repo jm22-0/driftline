@@ -35,7 +35,7 @@ export function readPhotoKeys(down: ReadonlySet<string>, out: PhotoInput): void 
   out.panRight = axis(down, 'KeyA', 'KeyD');
   out.panUp = 0;
   out.roll = axis(down, 'KeyQ', 'KeyE');
-  out.fov = axis(down, 'BracketLeft', 'BracketRight');
+  out.fov = axis(down, 'KeyZ', 'KeyX');
 }
 
 function axis(down: ReadonlySet<string>, negative: string, positive: string): number {
@@ -73,6 +73,19 @@ export class PhotoCamera {
     private readonly ground: GroundHeight,
     private readonly blocked: Blocked,
   ) {}
+
+  /** 鼠标拖拽:弧度增量,直接改机位,不经过按键的速度。 */
+  orbitBy(yaw: number, pitch: number): void {
+    this.yaw += yaw;
+    this.pitch = clamp(this.pitch + pitch, -0.1, 1.4);
+    this.place();
+  }
+
+  /** 滚轮:正数拉远。 */
+  zoomBy(steps: number): void {
+    this.distance = clamp(this.distance * REPLAY_TUNING.photoZoomFactor ** steps, REPLAY_TUNING.photoDistanceMin, REPLAY_TUNING.photoDistanceMax);
+    this.place();
+  }
 
   /** 进入拍照模式时调用:对准车,从当前朝向开始绕。 */
   attach(car: Vector3, yaw: number): void {
