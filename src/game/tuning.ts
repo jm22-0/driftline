@@ -3684,3 +3684,49 @@ export const MARSHAL_LIGHTS = {
   /** HDR 亮度:白天太阳底下也要看得出亮着,夜里靠泛光带出光晕。 */
   glow: 5,
 } as const;
+
+/*
+ * 回放、电视机位、拍照模式的数字。放在一块里,和手感数字分开:这些只影响看片,
+ * 不进物理。
+ */
+export const REPLAY_TUNING = {
+  /** 录像采样率(Hz)。20 Hz 配上插值,车身看着是顺的,内存也小。 */
+  sampleHz: 20,
+  /**
+   * 缓冲按「最长一局约 8 分钟」预留。满了就停录、不循环覆盖:循环覆盖会丢掉
+   * 开头,回放时一半的车从半路冒出来,比没有更糟。
+   */
+  maxSeconds: 480,
+  /** 回放倍速档位。 */
+  speeds: [0.25, 1, 2] as readonly number[],
+  /** 跳转的步长(秒)。 */
+  skipSeconds: 5,
+  /** 电视机位多久切一次(秒)。 */
+  cutSeconds: 6,
+  /** 机位离地高度(米)。 */
+  tvHeight: 6,
+  /** 机位离车超过这个距离就算看不到,切到别的机位。 */
+  tvRange: 90,
+  /** 机位离地至少这么高(米),防止摄像机钻进路面。 */
+  tvClearance: 1.5,
+  /** 机位焦距随距离收放:距离每超过这么多米,视场角收窄一档。 */
+  tvZoomStep: 30,
+  tvFovWide: 60,
+  tvFovTight: 25,
+  /** 损伤分区数:前、后、左、右、车顶。与 `DamageZones` 的字段一一对应。 */
+  damageZones: 5,
+  /** 拍照模式:视场角、距离、离地、转速。 */
+  photoFovMin: 20,
+  photoFovMax: 90,
+  photoFovDefault: 50,
+  photoDistanceMin: 3,
+  photoDistanceMax: 60,
+  photoDistanceDefault: 12,
+  photoClearance: 0.8,
+  photoOrbitSpeed: 1.6,
+  photoPanSpeed: 12,
+  photoZoomFactor: 0.9,
+  photoRollSpeed: 0.8,
+  photoRollLimit: 0.6,
+  photoFovSpeed: 40,
+} as const;
