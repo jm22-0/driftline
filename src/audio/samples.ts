@@ -6,18 +6,30 @@
 export class Samples {
   private readonly files = new Map<string, Promise<ArrayBuffer | null>>();
 
+  private readonly absent = new Set<string>();
+
   constructor(
     private readonly context: AudioContext,
     private readonly base: string,
   ) {}
+
+  /** 下载过、确知拿不到。还没下完的不算。 */
+  missing(name: string): boolean {
+    return this.absent.has(name);
+  }
 
   /** 只下载,不解码。 */
   fetch(name: string): Promise<ArrayBuffer | null> {
     let file = this.files.get(name);
     if (file === undefined) {
       file = fetch(`${this.base}sounds/${name}.mp3`)
-        .then((response) => (response.ok ? response.arrayBuffer() : null))
-        .catch(() => null);
+        // 开发服务器对没有的文件回 200 的首页。
+        .then((response) => (response.ok && response.headers.get('content-type')?.startsWith('text/html') !== true ? response.arrayBuffer() : null))
+        .catch(() => null)
+        .then((data) => {
+          if (data === null) this.absent.add(name);
+          return data;
+        });
       this.files.set(name, file);
     }
     return file;

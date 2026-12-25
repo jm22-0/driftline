@@ -3367,6 +3367,32 @@ export const RACE_CALL = {
   stretch: 0.6,
   rewindEvery: 45,
 
+  /** 积水 / 雨量高过前一个算湿,雨量低过后一个算停了。 */
+  wetTrack: 0.2,
+  dryTrack: 0.03,
+  /** 前轮偏角(弧度)到这么大,手上才觉得出车跑偏。 */
+  pull: 0.006,
+  /** 翻着还快过这个(米/秒)才算「还在跑」。 */
+  roofSpeed: 6,
+  /** 对手出界这么久(秒)才算失误;被碰过之后这么久(秒)内出界算别人的账。 */
+  astray: 0.4,
+  shoved: 4,
+  /** 同一类场面隔多久(秒)才能再说:新场面多,不压着就没有安静的时候了。 */
+  again: {
+    playerPit: 20,
+    rivalPit: 30,
+    tyres: 20,
+    wrongTyres: 90,
+    duel: 25,
+    unforced: 30,
+    overheat: 75,
+    dryLine: 90,
+    aquaplane: 25,
+    damagePull: 90,
+    roofRun: 30,
+    darkSection: 150,
+  },
+
   /** 搭档:多大机会接一句、再被回一句、先叫一声;接话前停多久(从…到…);真人接话几乎不留空,停久了像在一段段放录音。 */
   reply: 0.75,
   answer: 0.4,

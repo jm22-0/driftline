@@ -36,6 +36,7 @@ import { SafetyCar } from './safetyCar';
 import { createSafetyCar, type SafetyCarModel } from '../gfx/safetyCarModel';
 import type { RigidBody } from '@dimforge/rapier3d-compat';
 import { findStartLamps, setStartLamps, startLampsLit } from '../gfx/startFacilities';
+import { lampShare } from '../gfx/trackside';
 import type { MeshStandardMaterial } from 'three';
 import { normalize01 } from '../core/mathx';
 import { raceFuelLitres } from './fuel';
@@ -1099,6 +1100,12 @@ export class World {
   get lapFraction(): number {
     const row = this.standings?.rows[0];
     return row === undefined || this.track === null ? 0 : row.distance / this.track.totalLength - row.laps;
+  }
+
+  /** 夜里、且玩家所在的这一段没有立灯。解说听它。 */
+  get unlit(): boolean {
+    if (!this.night || this.course === null) return false;
+    return lampShare(this.course, Math.floor(this.lapFraction * this.course.layout.samples.length)) === 0;
   }
 
   get rewindSpeed(): number {

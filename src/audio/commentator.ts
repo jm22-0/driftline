@@ -108,11 +108,27 @@ export function callFor(moment: Moment, lineup: readonly number[] = FIRST_LINEUP
     case 'rivalRoll':
     case 'rainStart':
     case 'rainStop':
+    case 'wetTyres':
+    case 'dryTyres':
+    case 'insidePass':
+    case 'defendInside':
+    case 'aquaplane':
+    case 'roofRun':
       return { group: moment.kind, urgency: 2 };
     case 'flat':
     case 'stuck':
     case 'wreck':
     case 'fuel':
+    case 'rivalPit':
+    case 'playerPit':
+    case 'wrongTyres':
+    case 'failedPass':
+    case 'unforced':
+    case 'coldTyres':
+    case 'overheat':
+    case 'dryLine':
+    case 'damagePull':
+    case 'darkSection':
       return { group: moment.kind, urgency: 1 };
     case 'finish':
       return { group: moment.position <= 3 ? (`finish${moment.position}` as LineGroup) : 'finish', urgency: 4 };
@@ -123,6 +139,8 @@ export function callFor(moment: Moment, lineup: readonly number[] = FIRST_LINEUP
 export interface Mouth {
   /** 开始说,返回这句有多长(秒);还不知道就返回 0,说没说完看 `talking`。 */
   say(name: string): number;
+  /** 已经确知这句没有录音。 */
+  lacks?(name: string): boolean;
   /** 马上要说这句,先备好。 */
   prepare?(name: string): void;
   /** 立刻收声。 */
@@ -233,7 +251,8 @@ export class Commentator {
       this.parked = [];
     }
     const call = callFor(moment, this.lineup);
-    if (call === null) return;
+    // 整组都没录音的事不能占排队的位子,否则会挤掉说得出来的。
+    if (call === null || this.mute(call.group)) return;
     if (!this.speaking && (this.script.length === 0 || call.urgency >= RACE_CALL.cutIn)) this.speak(call);
     else if (this.waiting === null || call.urgency >= this.waiting.urgency) {
       this.waiting = call;
@@ -251,6 +270,8 @@ export class Commentator {
       this.primed = coming;
       this.mouthOf(coming.who).prepare?.(`voice/${coming.name}`);
     }
+    // 发声时还不知道缺不缺,下完才知道:字幕跟着撤。
+    if (this.saying !== null && this.lacks(this.saying)) this.caption = null;
     if (this.speaking) return;
     this.caption = null;
     this.saying = null;
@@ -296,14 +317,16 @@ export class Commentator {
 
   /** 只在没人说话的时候调。 */
   private speak(call: Call): void {
+    const { group } = call;
+    const report: Turn = { who: 'lead', name: this.clip(group, LINE_COUNTS[group]) };
+    // 缺这一句就整件事不说:不换别的句子,也不留下没头没脑的叫声和接话。
+    if (this.lacks(report)) return;
     if (this.chatting && this.script.length > 0) {
       this.parked = this.script;
       this.parkedAge = 0;
     }
     this.script = [];
     this.chatting = false;
-    const { group } = call;
-    const report: Turn = { who: 'lead', name: this.clip(group, LINE_COUNTS[group]) };
     const C = RACE_CALL;
     const shout = SHOUT[group];
     if (this.partner !== null && shout !== undefined && this.rng.next() < C.shout) {
@@ -334,6 +357,8 @@ export class Commentator {
     const fits = TALKS.map((_, i) => i).filter((i) => {
       const talk = TALKS[i];
       if (talk === undefined || !talk.about.every((id) => this.lineup.includes(id))) return false;
+      // 少一句的聊天整段不聊,免得只剩半问半答。
+      if (talk.who.some((who, k) => this.lacks({ who, name: `talk-${talk.topic}-${k}` }))) return false;
       const { when } = talk;
       if (due !== undefined) return when === due;
       if (this.queue !== '') return when === this.queue || when === 'any';
@@ -358,11 +383,21 @@ export class Commentator {
     return `${group}-${pick}`;
   }
 
+  private lacks({ who, name }: Turn): boolean {
+    return this.mouthOf(who).lacks?.(`voice/${name}`) === true;
+  }
+
+  private mute(group: LineGroup): boolean {
+    for (let k = 0; k < LINE_COUNTS[group]; k++) if (!this.lacks({ who: 'lead', name: `${group}-${k}` })) return false;
+    return true;
+  }
+
   private mouthOf(who: Speaker): Mouth {
     return who === 'partner' && this.partner !== null ? this.partner : this.mouth;
   }
 
   private utter(turn: Turn): void {
+    if (this.lacks(turn)) return;
     const { who, name } = turn;
     const mouth = this.mouthOf(who);
     this.silence = 0;
@@ -391,7 +426,7 @@ export class RecordedVoice implements Mouth {
   constructor(
     private readonly context: AudioContext,
     output: AudioNode,
-    private readonly samples: { load(name: string): Promise<AudioBuffer | null> },
+    private readonly samples: { load(name: string): Promise<AudioBuffer | null>; missing?(name: string): boolean },
     private readonly ready: ReadonlyMap<string, AudioBuffer>,
     pan = 0,
   ) {
@@ -404,6 +439,10 @@ export class RecordedVoice implements Mouth {
 
   get talking(): boolean {
     return this.loading || this.context.currentTime < this.endsAt;
+  }
+
+  lacks(name: string): boolean {
+    return this.samples.missing?.(name) === true;
   }
 
   /** 解码要几十毫秒,等轮到了再解,接话就慢半拍。 */
@@ -427,6 +466,7 @@ export class RecordedVoice implements Mouth {
       if (turn !== this.turn) return;
       this.loading = false;
       if (loaded !== null) this.play(loaded);
+      else if (this.lacks(name)) return;
       // 没有声音也留够看字幕的时间。
       else this.endsAt = this.context.currentTime + RACE_CALL.guessSeconds;
     });

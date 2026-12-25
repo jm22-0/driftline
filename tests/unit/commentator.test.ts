@@ -280,3 +280,45 @@ describe('两个人一起解说', () => {
     for (const { lines: turns } of Object.values(banter.talks)) expect(new Set(turns.map((t) => t[0]))).toEqual(new Set(['lead', 'partner']));
   });
 });
+
+describe('还没录的句子', () => {
+  const booth2 = (absent: (name: string) => boolean) => {
+    const said: string[] = [];
+    const mouth: Mouth = { talking: false, lacks: (n) => absent(n.replace('voice/', '')), say: (n) => (said.push(n.replace('voice/', '')), 2), stop: () => {} };
+    const box = new Commentator(mouth, new Rng(5), false, mouth, 107);
+    const run = (seconds: number): void => {
+      for (let i = 0; i < Math.round(seconds * 60); i++) box.update(3, true, 1 / 60);
+    };
+    return { said, box, run };
+  };
+
+  it('整组没有录音的事当没发生:不出声、没字幕,也不挤掉排队的', () => {
+    const said: string[] = [];
+    const mouth: Mouth = { talking: false, lacks: (n) => n.startsWith('voice/aquaplane-'), say: (n) => (said.push(n.replace(/^voice\/|-\d+$/g, '')), 2), stop: () => {} };
+    const box = new Commentator(mouth, new Rng(5), false);
+    box.hear({ kind: 'aquaplane' });
+    expect(said).toEqual([]);
+    expect(box.caption).toBeNull();
+    box.hear({ kind: 'lap', lap: 2, last: false });
+    box.hear({ kind: 'crash', hard: 0.1 });
+    box.hear({ kind: 'aquaplane' });
+    for (let i = 0; i < 180; i++) box.update(3, true, 1 / 60);
+    expect(said).toEqual(['lap', 'knock']);
+  });
+
+  it('聊天缺一句就整段不聊', () => {
+    const { said, run } = booth2((n) => /^talk-.*-1$/.test(n));
+    run(200);
+    expect(said.length).toBeGreaterThan(0);
+    expect(said.some((s) => s.startsWith('talk-'))).toBe(false);
+  });
+});
+
+describe('新事件说哪一组', () => {
+  it('每个新场面都接到自己那一组台词上', () => {
+    for (const kind of ['rivalPit', 'playerPit', 'wetTyres', 'dryTyres', 'wrongTyres', 'insidePass', 'defendInside', 'failedPass', 'unforced', 'coldTyres', 'overheat', 'dryLine', 'aquaplane', 'damagePull', 'roofRun', 'darkSection'] as const) {
+      expect(callFor({ kind })?.group).toBe(kind);
+      expect(lines[kind].length).toBeGreaterThan(1);
+    }
+  });
+});
