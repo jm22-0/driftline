@@ -1,0 +1,208 @@
+import { hash } from '../core/hash';
+import type { InputFrame } from '../core/input';
+import { clamp } from '../core/mathx';
+import { raceFuelLitres } from './fuel';
+import { type PitLane, type PitService, PitStop, pitLaneWidthAt, planService, rowAtArc } from './pitLane';
+import type { TrackLayout } from './trackLayout';
+import { FUEL, PIT, PIT_AI } from './tuning';
+import { CROSSOVER_DAMP, type TyreKind, suitedTyre } from './tyres';
+import type { Vehicle } from './vehicle';
+
+/** 按剩下的圈数加油:加满等于白背几十公斤出去。 */
+export function serviceFor(car: Vehicle, lapsDone: number, totalLaps: number, trackLength: number, next: TyreKind): PitService {
+  const wanted = raceFuelLitres(Math.max(0, totalLaps - lapsDone) + PIT.refuelReserveLaps, trackLength);
+  return planService(car.fuel, car.condition, wanted, car.tyre, next);
+}
+
+export function applyService(car: Vehicle, service: PitService): void {
+  if (service.refuelLitres > 0) car.fuel.refill(car.fuel.litres + service.refuelLitres);
+  if (service.changeTires) {
+    car.condition.tireWear = 0;
+    car.fitTyre(service.tyre ?? car.tyre);
+    car.tyres.fitFresh();
+  }
+  if (service.repair) car.condition.repair();
+  // 停了十几秒,刹车当然也凉了。
+  car.condition.brakeHeat = 0;
+}
+
+export type PitReason = 'damage' | 'wear' | 'fuel' | 'tyres';
+
+/** 这一圈末尾要不要进站。`lapsDone` = 已经跑完几圈。 */
+export function pitReason(car: Vehicle, index: number, lapsDone: number, totalLaps: number, damp: number, trackLength: number): PitReason | null {
+  if (car.condition.damage >= PIT_AI.undriveable) return 'damage';
+  // 最后一圈进站只会丢名次。
+  if (lapsDone >= totalLaps - 1) return null;
+  const jitter = 1 + PIT_AI.jitter * (2 * hash(index, 1) - 1);
+  if (car.condition.damage >= PIT_AI.damage * jitter) return 'damage';
+  if (car.condition.tireWear >= PIT_AI.wear * jitter) return 'wear';
+  const need = ((totalLaps - lapsDone) * trackLength) / 1000 / FUEL.kmPerLitre;
+  if (car.fuel.litres < need) return 'fuel';
+  if (suitedTyre(damp) !== car.tyre && Math.abs(damp - CROSSOVER_DAMP) > PIT_AI.tyreMargin && hash(index, lapsDone + 7) < PIT_AI.reactChance) return 'tyres';
+  return null;
+}
+
+export type CrewStage = 'racing' | 'in' | 'service' | 'out';
+
+export interface CrewCar {
+  stage: CrewStage;
+  readonly slot: number;
+  /** 上一次拿主意时跑完了几圈,每圈只拿一次。 */
+  decided: number;
+  stalled: number;
+  readonly stop: PitStop;
+}
+
+/** 对手的进站:决定、开进去、停在自己的车位、作业、开出来。 */
+export class PitCrew {
+  readonly cars: CrewCar[] = [];
+  private readonly entryArc: number;
+  private readonly boxArc: number;
+  private readonly wallEndArc: number;
+  private readonly slots: number;
+
+  constructor(private readonly layout: TrackLayout, private readonly lane: PitLane, count: number) {
+    this.entryArc = lane.entryRow * lane.spacing;
+    this.boxArc = (lane.boxEndRow + 1) * lane.spacing + PIT_AI.boxFirst;
+    this.wallEndArc = lane.wallEndRow * lane.spacing;
+    const room = this.signed(this.wallEndArc - this.boxArc) - PIT_AI.boxLast;
+    this.slots = Math.max(1, Math.floor(room / PIT_AI.boxSpacing) + 1);
+    for (let i = 0; i < count; i++) this.cars.push({ stage: 'racing', slot: i % this.slots, decided: -1, stalled: 0, stop: new PitStop() });
+  }
+
+  reset(): void {
+    for (const car of this.cars) {
+      car.stage = 'racing';
+      car.decided = -1;
+      car.stalled = 0;
+      car.stop.reset();
+    }
+  }
+
+  busy(index: number): boolean {
+    return (this.cars[index]?.stage ?? 'racing') !== 'racing';
+  }
+
+  /** 车位中心的弧长。 */
+  boxOf(index: number): number {
+    return this.boxArc + (this.cars[index]?.slot ?? 0) * PIT_AI.boxSpacing;
+  }
+
+  private signed(distance: number): number {
+    const length = this.lane.trackLength;
+    return ((((distance + length / 2) % length) + length) % length) - length / 2;
+  }
+
+  /**
+   * 在车手给出 `out` 之后调:进站途中改写它。进了维修道就整个接管;
+   * 还在赛道上时只接方向,油门刹车取更保守的,弯速仍由车手管。
+   */
+  drive(
+    index: number,
+    car: Vehicle,
+    out: InputFrame,
+    others: readonly Vehicle[],
+    dt: number,
+    lapsDone: number,
+    totalLaps: number,
+    damp: number,
+    mayEnter: boolean,
+  ): void {
+    const state = this.cars[index];
+    if (state === undefined) return;
+    const lane = this.lane;
+    const toEntry = this.signed(this.entryArc - car.arc);
+    if (state.stage === 'racing') {
+      if (!mayEnter || toEntry <= 0 || toEntry > PIT_AI.decideMetres || state.decided === lapsDone) return;
+      state.decided = lapsDone;
+      if (pitReason(car, index, lapsDone, totalLaps, damp, lane.trackLength) === null) return;
+      // 车位被占着就下一圈再说。
+      for (const other of this.cars) if (other !== state && other.stage !== 'racing' && other.stage !== 'out' && other.slot === state.slot) return;
+      state.stage = 'in';
+      state.stalled = 0;
+      state.stop.phase = 'idle';
+    }
+
+    const toBox = this.signed(this.boxOf(index) - car.arc);
+    const fast = (lane.lateralMin + lane.boxLateralMin) / 2;
+    const boxSide = (lane.boxLateralMin + lane.lateralMax) / 2;
+    const speed = car.groundSpeed;
+    const wasServicing = state.stage === 'service';
+
+    if (state.stage !== 'out') {
+      const inside = Math.abs(toBox) < 3 && car.lateral > lane.boxLateralMin;
+      const busy = state.stop.update(dt, inside, speed, () => serviceFor(car, lapsDone, totalLaps, lane.trackLength, suitedTyre(damp)));
+      if (busy) state.stage = 'service';
+      else if (wasServicing) {
+        if (state.stop.service !== null) applyService(car, state.stop.service);
+        state.stop.service = null;
+        state.stage = 'out';
+      } else if (toBox < -4 && toEntry < -PIT_AI.decideMetres / 2) {
+        // 冲过了车位就直接开出去,不在维修道里倒车。
+        state.stage = 'out';
+      }
+    }
+
+    if (state.stage === 'service') {
+      out.throttle = 0;
+      out.reverse = 0;
+      out.steer = 0;
+      out.airBrake = 1;
+      state.stalled = 0;
+      return;
+    }
+
+    const pulling = state.stage === 'in' ? toBox < PIT_AI.pullIn : toBox > -2;
+    // 引道是楔形的:沿着张开的那条边走,没张开的地方贴着赛道右缘。
+    const ahead = car.arc + PIT_AI.lookAhead;
+    const width = pitLaneWidthAt(lane, rowAtArc(lane, ahead));
+    const open = lane.lateralMin + width - 1.5;
+    const lateral = pulling && toBox > -4 ? boxSide : clamp(open, lane.lateralMin - 1.5, fast);
+    this.steer(car, ahead, lateral, out);
+
+    let target = PIT.speedLimit * PIT_AI.speedShare;
+    const approaching = state.stage === 'in' && toEntry > 0 && toEntry <= PIT_AI.decideMetres;
+    if (approaching) target = Math.sqrt(target * target + 2 * PIT_AI.approachBrake * toEntry);
+    if (state.stage === 'in') target = Math.min(target, toBox < 0.8 ? 0 : Math.max(1.5, Math.sqrt(2 * PIT_AI.brake * toBox)));
+    let held = false;
+    for (const other of others) {
+      if (other === car) continue;
+      const gap = this.signed(other.arc - car.arc);
+      // 要出车位:快车道上有车过来就等它过去。
+      if (state.stage === 'out' && car.lateral > lane.boxLateralMin && speed < 3 && other.groundSpeed > 3 && other.inPit && gap < PIT_AI.followGap && gap > -PIT_AI.releaseBehind) held = true;
+      if (gap > 0 && gap < 40 && Math.abs(other.lateral - car.lateral) < 2.5) {
+        target = Math.min(target, Math.sqrt(2 * PIT_AI.brake * Math.max(0, gap - PIT_AI.followGap)));
+      }
+    }
+    if (held) target = 0;
+
+    const margin = target - speed;
+    const throttle = margin > 0 ? clamp(0.2 + margin * 0.15, 0, 0.6) : 0;
+    const brake = target === 0 ? 1 : clamp(-margin * 0.3, 0, 1);
+    const onTrack = approaching && !car.inPit;
+    out.reverse = 0;
+    out.throttle = onTrack ? Math.min(out.throttle, margin > 0 ? 1 : 0) : throttle;
+    out.airBrake = onTrack ? Math.max(out.airBrake, brake) : brake;
+
+    state.stalled = speed < 1 && !held ? state.stalled + dt : 0;
+    const left = state.stage === 'out' && !car.inPit && this.signed(car.arc - this.wallEndArc) > 0;
+    if (left || state.stalled > PIT_AI.stallSeconds) state.stage = 'racing';
+  }
+
+  private steer(car: Vehicle, arc: number, lateral: number, out: InputFrame): void {
+    const { samples, spacing } = this.layout;
+    const count = samples.length;
+    const at = arc / spacing;
+    const i = Math.floor(at);
+    const a = samples[((i % count) + count) % count];
+    const b = samples[(((i + 1) % count) + count) % count];
+    if (a === undefined || b === undefined) return;
+    const t = at - i;
+    const x = a.x + (b.x - a.x) * t - a.tangentZ * lateral;
+    const z = a.z + (b.z - a.z) * t + a.tangentX * lateral;
+    let error = Math.atan2(x - car.position.x, z - car.position.z) - car.yaw;
+    while (error > Math.PI) error -= Math.PI * 2;
+    while (error < -Math.PI) error += Math.PI * 2;
+    out.steer = clamp(-error * PIT_AI.steerGain, -1, 1);
+  }
+}

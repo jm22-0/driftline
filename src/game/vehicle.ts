@@ -31,6 +31,7 @@ import {
 } from './tuning';
 import { FuelTank } from './fuel';
 import { pitLimiterScale } from './pitLane';
+import { type TyreKind, tyreGripScale, tyreWearScale } from './tyres';
 import {
   NEUTRAL_WEATHER,
   type Weather,
@@ -412,14 +413,26 @@ export class Vehicle {
     this.weatherWear = weatherWearScale(weather);
     this.trackTempC = weather.trackTempC;
     this.damp = weather.damp;
+    this.fitTyre(this.tyre);
+  }
+
+  tyre: TyreKind = 'dry';
+  private tyreGrip = 1;
+  private tyreWear = 1;
+
+  fitTyre(kind: TyreKind): void {
+    this.tyre = kind;
+    this.tyreGrip = tyreGripScale(kind, this.damp);
+    this.tyreWear = tyreWearScale(kind, this.damp);
   }
 
   get gripScale(): number {
-    return this.condition.tireGripScale * this.weatherGrip * this.tyres.gripScale;
+    return this.condition.tireGripScale * this.weatherGrip * this.tyreGrip * this.tyres.gripScale;
   }
 
+  /** 和 AI 读的 `gripScale` 是同一个数:两处各写一遍,迟早会漏乘一项。 */
   private get mu(): number {
-    return TIRE.mu0 * this.condition.tireGripScale * this.weatherGrip * this.tyres.gripScale;
+    return TIRE.mu0 * this.gripScale;
   }
 
   get speed(): number {
@@ -1150,7 +1163,7 @@ export class Vehicle {
       this.gripSaturation,
       this.groundSpeed,
       this.lastBrakeInput,
-      this.weatherWear,
+      this.weatherWear * this.tyreWear,
     );
     this.tyres.update(dt, this.gripSaturation, this.groundSpeed, this.lastBrakeInput, this.trackTempC, this.damp);
     this.fuel.burn(dt, this.lastThrottleInput, this.gearbox.rpm);

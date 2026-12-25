@@ -2137,6 +2137,47 @@ export const PIT = {
   refuelReserveLaps: 0.6,
 } as const;
 
+/** 雨胎,和对手进站的决策与开法。 */
+export const PIT_AI = {
+  /** 湿度到这儿算「完全是雨天」,雨胎的好处到头。 */
+  wetFullDamp: 0.7,
+  /** 雨胎在全湿路面上比干胎多的抓地、在干路上少的抓地、干路上多磨的倍数。 */
+  wetGripGain: 0.1,
+  wetDryLoss: 0.07,
+  wetDryWear: 1.8,
+  /** 湿度离干湿分界不到这么多时不为换胎进站,免得来回换。 */
+  tyreMargin: 0.05,
+  /** 离入口多远以内玩家可以改下一套胎(米)。 */
+  choiceMetres: 400,
+  /** 对手离入口多远时拿主意(米)。要够从全速刹到限速。 */
+  decideMetres: 250,
+  /** 进站门槛;每辆车按哈希在上下 `jitter` 内浮动。 */
+  damage: 0.4,
+  wear: 0.6,
+  jitter: 0.15,
+  /** 坏到这个程度,最后一圈也得进。 */
+  undriveable: 0.85,
+  /** 为天气换胎时,这一圈就进的概率;其余拖到下一圈,免得全挤在一圈。 */
+  reactChance: 0.6,
+  /** 对手车位之间隔多远、第一个离玩家车位末端多远、最后一个离隔离墙尽头多远(米)。 */
+  boxSpacing: 16,
+  boxFirst: 10,
+  boxLast: 8,
+  /** 维修道里开到限速的几成、刹车按多少减速度算(米/秒²)。 */
+  speedShare: 0.93,
+  brake: 4,
+  approachBrake: 6,
+  /** 瞄点前视(米)、转向增益、离车位多远开始往里拐。 */
+  lookAhead: 9,
+  steerGain: 2.2,
+  pullIn: 13,
+  /** 排在前车后面要留的距离;出车位时后方多远内有车就等。 */
+  followGap: 8,
+  releaseBehind: 18,
+  /** 不该停的时候停了这么久(秒)就放弃,交给出界回收。 */
+  stallSeconds: 8,
+} as const;
+
 export const RACE_FORMAT = {
   /**
    * 一场比赛跑几圈。

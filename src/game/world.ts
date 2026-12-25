@@ -40,12 +40,13 @@ import { lampShare } from '../gfx/trackside';
 import type { MeshStandardMaterial } from 'three';
 import { normalize01 } from '../core/mathx';
 import { raceFuelLitres } from './fuel';
+import { PitCrew, applyService, serviceFor } from './pitStrategy';
+import { type TyreKind, suitedTyre } from './tyres';
 import {
   type PitLane,
   PitStop,
   insidePitBox,
   pitBoxCentre,
-  planService,
 } from './pitLane';
 import { type Weather, type WeatherShift, createWeather, dampAt, dampened, rainShare } from './weather';
 import { RacingPilot } from './racingPilot';
@@ -83,7 +84,7 @@ import { LapTrace } from './lapTrace';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, WEATHER_SHIFT, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, WEATHER_SHIFT, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -210,6 +211,10 @@ export class World {
   readonly pitLane: PitLane | null;
   /** 玩家的进站状态机。 */
   readonly pit = new PitStop();
+  /** 对手的进站;没有赛道时是 null。 */
+  crew: PitCrew | null = null;
+  /** 玩家点名要的下一套胎;null = 按进站时的天气。 */
+  private tyreChoice: TyreKind | null = null;
 
   private readonly craft: Craft;
   private readonly reflections: CarReflections;
@@ -441,6 +446,7 @@ export class World {
     this.cars.push(this.vehicle, ...this.rivals);
     this.changeWeather();
     for (const car of this.cars) car.setWeather(this.weather);
+    if (this.pitLane !== null && track !== null) this.crew = new PitCrew(track, this.pitLane, this.rivals.length);
     this.crafts.push(this.craft, ...this.rivalCrafts);
     for (const craft of this.crafts) {
       craft.setNight(this.night || this.rainfall > 0);
@@ -621,6 +627,9 @@ export class World {
         : raceFuelLitres(RACE_FORMAT.lapCount, this.track.totalLength);
     this.vehicle.fuel.reset(startFuel);
     this.pit.reset();
+    this.crew?.reset();
+    this.tyreChoice = null;
+    for (const car of this.cars) car.fitTyre(suitedTyre(this.weather.damp));
     for (const rival of this.rivals) {
       rival.condition.reset();
       rival.tyres.startRace(formation);
@@ -921,6 +930,7 @@ export class World {
         const rival = this.rivals[i];
         // 在格子里停好、排队等前车,都不是卡住。
         if ((this.rivalPilots[i]?.escort?.cap ?? Infinity) < RACING_AI.minTargetSpeed) continue;
+        if (this.crew?.busy(i) === true) continue;
         this.rivalRecoveries[i]?.update(rival as Vehicle, dt, rival?.arc ?? 0, rivalOpponents);
       }
     }
@@ -1120,7 +1130,7 @@ export class World {
     const camera = ['camera', 'field', 'lookYaw', 'lookPitch'];
     const fine = new StateTape(history);
     fine.pick(this, [
-      'sceneTime', 'airflow', 'safetyPrev', 'ghostCursor', 'recordedLength', 'input', 'rivalInputs',
+      'tyreChoice', 'sceneTime', 'airflow', 'safetyPrev', 'ghostCursor', 'recordedLength', 'input', 'rivalInputs',
       'prevPosition', 'prevOrientation', 'rivalPrevPositions', 'rivalPrevOrientations',
     ]);
     for (const car of this.cars) fine.add(car, vehicle);
@@ -1132,6 +1142,7 @@ export class World {
     if (this.standings !== null) fine.add(this.standings);
     if (this.control !== null) fine.add(this.control);
     if (this.safety !== null) fine.add(this.safety, ['pace', 'out', 'back']);
+    if (this.crew !== null) fine.add(this.crew, ['layout', 'lane']);
     fine.add(this.pit).add(this.chase, camera).add(this.cockpitCamera, camera);
     this.ghost?.recordOn(fine);
 
@@ -1369,6 +1380,11 @@ export class World {
       }
       // RacingPilot 自己会跳过 `other === vehicle`,不用在这里剔除自己。
       pilot.drive(rival, input, rivalOpponents);
+      if (this.crew !== null && this.session !== null && !this.forming) {
+        const laps = this.standings?.rowOf(`rival${i}`)?.laps ?? 0;
+        const racing = this.session.phase === 'running' && pilot.escort === null;
+        this.crew.drive(i, rival, input, rivalOpponents, dt, laps, this.session.totalLaps, this.weather.damp, racing);
+      }
       if (locked) {
         // 冲线之后对手也收手。
         input.throttle = 0;
@@ -1424,6 +1440,9 @@ export class World {
       // 楔形段的边界是按段内参数插值的,重算一次必然差一点,HUD 就会在
       // 引道上闪。
       inLane: this.vehicle.inPit,
+      tyre: this.vehicle.tyre,
+      nextTyre: this.nextTyre,
+      offerTyre: this.nearPit && (this.vehicle.inPit || this.tyreChoice !== null || this.nextTyre !== this.vehicle.tyre),
       limited: this.vehicle.inPit && this.vehicle.groundSpeed > PIT.speedLimit,
     };
   }
@@ -1434,6 +1453,23 @@ export class World {
    * 作业做完的那一刻才真的加油/换胎/修车 —— 不是一进站就瞬间恢复。时间代价
    * 和收益必须绑在一起,否则「进站」就变成一个没有取舍的免费按钮。
    */
+  get nextTyre(): TyreKind {
+    return this.tyreChoice ?? suitedTyre(this.weather.damp);
+  }
+
+  private get nearPit(): boolean {
+    const lane = this.pitLane;
+    if (lane === null) return false;
+    const toEntry = (lane.entryRow * lane.spacing - this.vehicle.arc + lane.trackLength) % lane.trackLength;
+    return this.vehicle.inPit || toEntry <= PIT_AI.choiceMetres;
+  }
+
+  /** 换下一套胎的种类。只在维修道里和快到入口时有效;作业开始后不能改。 */
+  toggleTyreChoice(): void {
+    if (this.rewinding || !this.nearPit || this.pit.phase === 'servicing') return;
+    this.tyreChoice = this.nextTyre === 'dry' ? 'wet' : 'dry';
+  }
+
   private updatePit(dt: number): boolean {
     const lane = this.pitLane;
     const track = this.track;
@@ -1442,29 +1478,20 @@ export class World {
     }
     const session = this.session;
     const inside = insidePitBox(lane, this.vehicle.arc, this.vehicle.lateral);
-    const busy = this.pit.update(dt, inside, this.vehicle.groundSpeed, () => {
-      // 加到「还剩几圈 + 余量」,不一律加满 —— 加满等于白背几十公斤出去。
-      const done = this.standings?.rowOf('player')?.laps ?? 0;
-      const left = Math.max(0, (session?.totalLaps ?? RACE_FORMAT.lapCount) - done);
-      const wanted = raceFuelLitres(left + PIT.refuelReserveLaps, track.totalLength);
-      return planService(this.vehicle.fuel, this.vehicle.condition, wanted);
-    });
+    const busy = this.pit.update(dt, inside, this.vehicle.groundSpeed, () =>
+      serviceFor(
+        this.vehicle,
+        this.standings?.rowOf('player')?.laps ?? 0,
+        session?.totalLaps ?? RACE_FORMAT.lapCount,
+        track.totalLength,
+        this.nextTyre,
+      ),
+    );
 
     if (!busy && this.pit.phase === 'released' && this.pit.service !== null) {
-      const service = this.pit.service;
-      if (service.refuelLitres > 0) {
-        this.vehicle.fuel.refill(this.vehicle.fuel.litres + service.refuelLitres);
-      }
-      if (service.changeTires) {
-        this.vehicle.condition.tireWear = 0;
-        this.vehicle.tyres.fitFresh();
-      }
-      if (service.repair) {
-        this.vehicle.condition.repair();
-      }
-      // 停了十几秒,刹车当然也凉了。
-      this.vehicle.condition.brakeHeat = 0;
+      applyService(this.vehicle, this.pit.service);
       this.pit.service = null;
+      this.tyreChoice = null;
     }
     return busy;
   }

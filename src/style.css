@@ -2164,7 +2164,8 @@ body {
   border-radius: 4px;
   background: rgb(4 6 10 / 45%);
   color: rgb(255 255 255 / 70%);
-  font: 12px/1.2 system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.2;
   letter-spacing: 0.02em;
   white-space: nowrap;
   pointer-events: auto;
@@ -2214,4 +2215,15 @@ body {
 .hud-results-replay:focus-visible {
   background: var(--hud-white);
   color: #0b0d12;
+}
+
+.hud-tyre {
+  position: absolute;
+  right: 1rem;
+  top: 42%;
+  padding: 0.15em 0.6em;
+  font-size: 0.9rem;
+  font-weight: 700;
+  border: 2px solid currentColor;
+  border-radius: 0.3em;
 }

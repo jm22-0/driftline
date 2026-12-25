@@ -1127,6 +1127,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         if (!event.repeat && menu?.isOpen !== true) holdRewind(true);
         return;
       }
+      if (event.code === 'KeyT' && !event.repeat && menu?.isOpen !== true) {
+        world.toggleTyreChoice();
+        return;
+      }
       if (event.code === 'KeyC' && !event.repeat) {
         setView(!cockpitView);
         return;

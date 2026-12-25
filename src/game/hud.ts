@@ -20,6 +20,10 @@ import { type Weather, rainOf } from './weather';
 
 /** HUD 要显示的进站状态。用一个窄接口而不是整个 `PitStop`,HUD 不该知道状态机。 */
 export interface PitStatus {
+  /** 现在装的胎、下一套、要不要提示改胎。 */
+  readonly tyre?: 'dry' | 'wet';
+  readonly nextTyre?: 'dry' | 'wet';
+  readonly offerTyre?: boolean;
   readonly phase: 'idle' | 'servicing' | 'released';
   readonly remaining: number;
   /** 停在车位里(可以开始作业)。 */
@@ -93,6 +97,7 @@ export class Hud {
   private readonly bestTimeVal: HTMLSpanElement;
   private readonly trackState: HTMLParagraphElement;
   private readonly pitBanner: HTMLDivElement;
+  private readonly tyreMarker: HTMLDivElement;
   private readonly countdownEl: HTMLDivElement;
   private readonly resultsEl: HTMLDivElement;
   private readonly resultsBody: HTMLDivElement;
@@ -211,6 +216,7 @@ export class Hud {
     this.lapPanel.hidden = true;
     this.pitBanner = element('div', 'hud-pit-banner');
     this.pitBanner.hidden = true;
+    this.tyreMarker = element('div', 'hud-tyre');
     this.countdownEl = element('div', 'hud-countdown');
     this.countdownEl.hidden = true;
     this.resultsEl = element('div', 'hud-results');
@@ -244,6 +250,7 @@ export class Hud {
       this.deltaBadge,
       this.lapPanel,
       this.pitBanner,
+      this.tyreMarker,
       this.countdownEl,
       this.resultsEl,
     );
@@ -322,7 +329,10 @@ export class Hud {
    * 是"你太快了",不是"可以停了"。
    */
   private updatePit(pit: PitStatus): void {
-    const text =
+    const next = pit.offerTyre === true && pit.phase !== 'servicing' ? `NEXT ${(pit.nextTyre ?? 'dry').toUpperCase()} [T]` : '';
+    const marker = (pit.tyre ?? 'dry').toUpperCase();
+    if (marker !== this.tyreMarker.textContent) this.tyreMarker.textContent = marker;
+    const status =
       pit.phase === 'servicing'
         ? `SERVICING ${Math.ceil(pit.remaining)}s`
         : pit.limited
@@ -332,6 +342,7 @@ export class Hud {
             : pit.inLane
               ? 'PIT LANE'
               : '';
+    const text = next === '' ? status : status === '' ? `PIT ${next}` : `${status} · ${next}`;
     if (text !== this.lastPitText) {
       this.lastPitText = text;
       this.pitBanner.textContent = text;
