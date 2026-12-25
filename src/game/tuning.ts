@@ -1081,6 +1081,11 @@ export const NIGHT = {
   /** 路中间不到这么亮(正下方的几分之几)就在旁边补一根高杆灯。 */
   fillBelow: 0.62,
   floodColor: [0.93, 1, 1.06],
+  /** 起跑线前后多少米照得通亮、再用多少米暗下去;出去以后只有弯里(40 米转过这么多弧度)亮着,亮到几成。 */
+  litAround: 300,
+  litFade: 160,
+  cornerTurn: 0.3,
+  cornerShare: 0.3,
   /** 一盏灯照多远(米)、光照图边长(像素)。 */
   floodReach: 46,
   mapSize: 1024,
@@ -1103,9 +1108,9 @@ export const NIGHT = {
   windowGlow: 1.6,
   signGlow: 1.1,
   /** 车灯。 */
-  beamPower: 5200,
+  beamPower: 9500,
   beamColor: [0.9, 0.97, 1.1],
-  beamReach: 120,
+  beamReach: 170,
   /** 灯头本身的亮度(HDR,过泛光阈值)。 */
   lampGlow: 34,
 } as const;
@@ -2249,8 +2254,13 @@ export const CONDITION = {
    * 比赛的常态,那种接触坏车只会让人觉得莫名其妙。
    */
   damageMinSpeed: 2.5,
-  /** 撞击速度(m/s)到多少一下就把挨撞的区撞满。30 = 法向 108 km/h。 */
-  damageRefSpeed: 30,
+  /**
+   * 撞击速度(m/s)到多少一下就把挨撞的区撞满。18 = 法向 65 km/h。
+   *
+   * 原来是 30(108 km/h),人类说车太耐撞。现实里 50~64 km/h 正面撞刚性墙就是整车碰撞试验的
+   * 量级:乘员舱还在,车头报废。
+   */
+  damageRefSpeed: 18,
   /**
    * 严重度 = (v / damageRefSpeed)^这个数。大于 1 是因为撞击能量按速度平方走,
    * 小磕碰要明显轻;不直接取 2 是怕日常擦墙轻到察觉不出。
@@ -2259,7 +2269,7 @@ export const CONDITION = {
   /** 轮胎墙吸能,损伤打几折。 */
   damageSoftScale: 0.5,
   /** 总损伤里「最重的那个区」占多少,其余给四区平均。 */
-  damagePeakWeight: 0.5,
+  damagePeakWeight: 0.7,
   /** 翻滚时砸、磨掉多少焦耳算那一区全毁:车顶、侧面;以及同一下算到车头车尾的份额。 */
   roofEnergy: 48_000,
   hullEnergy: 110_000,

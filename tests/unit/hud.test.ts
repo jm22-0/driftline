@@ -496,6 +496,13 @@ describe('仪表组', () => {
     expect([0, 0.04, 0.05, 0.3, 0.6, 1].map(damageStep)).toEqual([0, 0, 1, 2, 3, 3]);
   });
 
+  it('车身和轮胎各写各的百分比', () => {
+    const root = mount({ damageTotal: 0.37, tireWear: 0.1 });
+    expect(root.querySelector('.hud-body')?.textContent).toBe('BODY 63%');
+    expect(root.querySelector('.hud-body')?.getAttribute('class')).toContain('is-level-2');
+    expect(root.querySelector('.hud-tyre-life')?.textContent).toBe('TYRE 90%');
+  });
+
   it('油快没了变红', () => {
     expect(mount({ fuel: 0.5 }).querySelector('.hud-fuel')?.getAttribute('class')).toBe('hud-fuel');
     expect(mount({ fuel: 0.1 }).querySelector('.hud-fuel')?.getAttribute('class')).toContain('is-low');

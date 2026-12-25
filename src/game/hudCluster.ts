@@ -89,6 +89,8 @@ export class HudCluster {
   private readonly fuelGroup: SVGGElement;
   private readonly odometer: SVGTextElement;
   private readonly tyreLife: SVGTextElement;
+  private readonly body: SVGTextElement;
+  private bodyStep = -1;
   private readonly tires: SVGRectElement[] = [];
   private readonly zones: SVGPathElement[] = [];
   private readonly lamps: Record<LampName, { node: SVGGElement; on: boolean; until: number }>;
@@ -120,7 +122,8 @@ export class HudCluster {
       // 刹车盘。
       svg('path', { class: 'hud-icon', d: 'M-714,63 A10,10 0 1 1 -714.1,63 M-714,69 A4,4 0 1 1 -714.1,69 M-729,66 Q-733,73 -729,80' }),
     );
-    this.tyreLife = text('100%', CAR_X, 20, 'middle', 'hud-label hud-tyre-life');
+    this.tyreLife = text('TYRE 100%', CAR_X, 134, 'middle', 'hud-label hud-tyre-life');
+    this.body = text('BODY 100%', CAR_X, 20, 'middle', 'hud-label hud-body');
     this.buildCar(wing);
     [this.fuelGroup, this.fuel] = this.buildFuel(wing);
     this.odometer = text('000000.0', FUEL_X, 118, 'middle', 'hud-odo');
@@ -219,6 +222,7 @@ export class HudCluster {
 
     this.updateTyres(r.tireWear);
     this.updateZones(r.damage);
+    this.updateBody(r.damageTotal);
     this.updateLamps(r, pit, fuel);
   }
 
@@ -228,7 +232,7 @@ export class HudCluster {
       return;
     }
     this.tireStep = left;
-    this.tyreLife.textContent = `${left}%`;
+    this.tyreLife.textContent = `TYRE ${left}%`;
     const height = (37 * left) / 100;
     const worn = wear >= HUD_TUNING.lamps.tyreWorn;
     for (const tire of this.tires) {
@@ -237,6 +241,15 @@ export class HudCluster {
       tire.setAttribute('y', (bottom - height).toFixed(1));
       tire.setAttribute('class', worn ? 'hud-tire is-worn' : 'hud-tire');
     }
+  }
+
+  /** 车身还剩几成。原来这儿只有轮胎的百分比,撞了不掉,玩家以为车撞不坏。 */
+  private updateBody(total: number): void {
+    const left = Math.round((1 - clamp(total, 0, 1)) * 100);
+    if (left === this.bodyStep) return;
+    this.bodyStep = left;
+    this.body.textContent = `BODY ${left}%`;
+    this.body.setAttribute('class', `hud-label hud-body is-level-${damageStep(total)}`);
   }
 
   private updateZones(damage: DamageZones): void {
@@ -390,7 +403,7 @@ export class HudCluster {
         d: `M${x - 12},81 H${x + 12} V87 H${x + 8} V91 H${x - 8} V87 H${x - 12} Z`,
       }),
       this.tyreLife,
-      text('TYRE', x, 134, 'middle', 'hud-label'),
+      this.body,
     );
     for (const [sx, top] of [
       [-1, 26],

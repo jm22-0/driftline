@@ -828,6 +828,19 @@ body {
   fill: rgb(255 255 255 / 62%);
 }
 
+/* 车身剩下的百分比,颜色和车损小图一套。 */
+.hud-body.is-level-1 {
+  fill: #ffe08a;
+}
+
+.hud-body.is-level-2 {
+  fill: var(--hud-amber);
+}
+
+.hud-body.is-level-3 {
+  fill: var(--hud-red);
+}
+
 /* 座舱比车壳暗一点,没坏的时候和发动机一个颜色。 */
 .hud-zone-roof {
   fill: rgb(255 255 255 / 45%);
