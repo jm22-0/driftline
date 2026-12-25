@@ -25,6 +25,7 @@ import {
   TIRE,
   TIRE_WALL,
   TYRE_HEAT,
+  RACE_CALL,
   WALL_HIT,
   IMPACT_TILT,
   TRACTION,
@@ -427,6 +428,21 @@ export class Vehicle {
   tyre: TyreKind = 'dry';
   private tyreGrip = 1;
   private tyreWear = 1;
+
+  /** 给解说听的三样。 */
+  get tyreCompound(): TyreKind {
+    return this.tyre;
+  }
+
+  get tyreHeat(): 'cold' | 'ready' | 'overheated' {
+    const { dryFront, dryRear } = this.tyres;
+    if (Math.max(dryFront, dryRear) > TYRE_HEAT.windowHiC + RACE_CALL.tyreSlackC) return 'overheated';
+    return Math.min(dryFront, dryRear) < TYRE_HEAT.windowLoC - RACE_CALL.tyreSlackC ? 'cold' : 'ready';
+  }
+
+  get aquaplaning(): boolean {
+    return this.roadGrip < RACE_CALL.aquaplaneBelow;
+  }
 
   fitTyre(kind: TyreKind): void {
     this.tyre = kind;

@@ -823,7 +823,7 @@ export class RacingPilot {
   }
 
   /** 前面第一个像样的弯,弯心在瞄点偏移的哪一侧(+1 / -1);前面是直道就是 0。 */
-  private insideAhead(vehicle: Vehicle, within: number = RACING_AI.scanDistance): number {
+  insideAhead(vehicle: Vehicle, within: number = RACING_AI.scanDistance): number {
     const { samples, spacing } = this.layout;
     const count = samples.length;
     const here = ((Math.floor(vehicle.arc / spacing) % count) + count) % count;

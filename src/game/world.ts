@@ -40,6 +40,8 @@ import { lampShare } from '../gfx/trackside';
 import type { MeshStandardMaterial } from 'three';
 import { normalize01 } from '../core/mathx';
 import { raceFuelLitres } from './fuel';
+import type { Duel } from '../audio/raceMoments';
+import { DuelWatch } from './duelWatch';
 import { PitCrew, applyService, serviceFor } from './pitStrategy';
 import { type TyreKind, suitedTyre } from './tyres';
 import {
@@ -85,7 +87,7 @@ import { LapTrace } from './lapTrace';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, PODIUM, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, PODIUM, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -216,6 +218,7 @@ export class World {
   crew: PitCrew | null = null;
   /** 玩家点名要的下一套胎;null = 按进站时的天气。 */
   private tyreChoice: TyreKind | null = null;
+  private readonly duels = new DuelWatch();
 
   private readonly craft: Craft;
   private readonly reflections: CarReflections;
@@ -678,6 +681,7 @@ export class World {
     this.pit.reset();
     this.crew?.reset();
     this.tyreChoice = null;
+    this.duels.reset();
     for (const rival of this.rivals) {
       rival.condition.reset();
       rival.tyres.startRace(warmed);
@@ -1007,6 +1011,10 @@ export class World {
     }
     this.gripRoad();
     this.runSafetyCar(dt);
+    const guide = this.rivalPilots[0];
+    if (this.track !== null && guide !== undefined) {
+      this.duels.update(dt, this.vehicle, this.rivals, this.track.totalLength, guide.insideAhead(this.vehicle, RACECRAFT.insideCorner), this.input.airBrake > 0.3);
+    }
     if (this.control !== null && this.standings !== null && this.session !== null) {
       this.control.update(dt, this.cars, this.standings, this.session, this.vehicle.inPit);
     }
@@ -1157,6 +1165,7 @@ export class World {
   /** 按下倒带键。返回有没有开始倒(刚发车、已经完赛、正在倒的时候都不会)。 */
   pressRewind(): boolean {
     if (this.rewind === null || this.session?.phase === 'finished' || this.session?.phase === 'countdown' || this.forming) return false;
+    this.duels.reset();
     return this.rewind.press();
   }
 
@@ -1174,6 +1183,20 @@ export class World {
   }
 
   /** 玩家在这一圈里跑到了哪儿,0..1。 */
+  /** 给解说听的:赛线多湿、跑没跑出干线、玩家身边在演哪一出。 */
+  get wetness(): number {
+    return this.tyreDamp;
+  }
+
+  get dryLine(): boolean {
+    const { lineDamp, offDamp } = this.roadWet;
+    return this.shift?.kind === 'stop' && lineDamp < RACE_CALL.dryLineBelow && offDamp - lineDamp > RACE_CALL.dryLineApart;
+  }
+
+  get duel(): Duel | null {
+    return this.duels.duel;
+  }
+
   get lapFraction(): number {
     const row = this.standings?.rows[0];
     return row === undefined || this.track === null ? 0 : row.distance / this.track.totalLength - row.laps;

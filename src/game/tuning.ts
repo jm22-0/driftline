@@ -3582,8 +3582,8 @@ export const RACE_CALL = {
   /** 积水 / 雨量高过前一个算湿,雨量低过后一个算停了。 */
   wetTrack: 0.2,
   dryTrack: 0.03,
-  /** 积水从上面降到这个以下,才说「干胎快得多、还不进站」。轮胎模型接进来之后,照它两种胎抓地相等的那一点改。 */
-  slicksFaster: 0.2,
+  /** 湿度从上面降到这个以下,才说「干胎快得多、还不进站」。比两种胎抓地相等的那一点(`CROSSOVER_DAMP`,约 0.29)低一点。 */
+  slicksFaster: 0.26,
   /** 前轮偏角(弧度)到这么大,手上才觉得出车跑偏;撞车那句加接话要说六七秒,等它们说完(秒)再提。 */
   pull: 0.006,
   pullAfter: 7,
@@ -3593,6 +3593,17 @@ export const RACE_CALL = {
   astray: 0.4,
   shoved: 4,
   inSight: [20, 150],
+  /**
+   * 身边的缠斗:快过 `speed`(米/秒)才算;前后差到 `alongside` 米以内、横向差到 `aside` 米算并排;
+   * 差出 `apart` 米算分开;并排过 `tried` 秒才算试过;一个结论挂 `show` 秒。
+   */
+  duel: { speed: 18, alongside: 4.5, aside: 1.4, apart: 9, tried: 0.6, show: 2.5 },
+  /** 赛线湿度低到这么多、线外还湿出这么多,才算跑出了干线。积水让抓地少到这么多以下算打滑。 */
+  dryLineBelow: 0.2,
+  dryLineApart: 0.15,
+  aquaplaneBelow: 0.92,
+  /** 胎温比窗口低、高出这么多度才说。 */
+  tyreSlackC: 4,
   /** 同一类场面隔多久(秒)才能再说:新场面多,不压着就没有安静的时候了。 */
   again: {
     playerPit: 20,

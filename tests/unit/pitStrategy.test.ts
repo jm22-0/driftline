@@ -78,3 +78,29 @@ describe('对手进站', () => {
     expect(wet).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe('玩家在车位里', () => {
+  it('别人照开,不会一起松手', () => {
+    const world = new World(new Rng(110), 'race', { skipCountdown: true });
+    for (let i = 0; i < 60 * 6; i++) world.update(idle, FIXED_DT);
+    world.vehicle.condition.tireWear = 0.5;
+    world.spawnAtPit('box');
+    const stop = { ...idle, airBrake: 1 };
+    let serviced = 0;
+    let driven = 0;
+    for (let i = 0; i < 60 * 12 && serviced < 180; i++) {
+      world.update(stop, FIXED_DT);
+      if (world.pit.phase !== 'servicing') continue;
+      serviced++;
+      if (world.rivalControls.some((c) => c.throttle > 0 || c.airBrake > 0)) driven++;
+    }
+    expect(serviced).toBe(180);
+    expect(driven).toBe(180);
+  });
+
+  it('安全车停的地方让出快车道', () => {
+    const world = new World(new Rng(110), 'race', { skipCountdown: true, safety: true });
+    expect(world.safety!.lateralAt(0)).toBeGreaterThan(world.pitLane!.boxLateralMin);
+    expect(world.safety!.lateralAt(200)).toBeLessThan(world.pitLane!.lateralMin);
+  });
+});
