@@ -140,13 +140,13 @@ export function forecastDamp(seed: number): number {
 /**
  * 侧向抓地缩放。倒 U 形的温度曲线 × 潮湿的折扣。
  *
- * 有下限(`gripFloor`):再凉再湿也不该变成冰面,那已经不是"难开"是"没法开"。
+ * 温度那一份有下限(`gripFloor`)。湿滑单独往下扣,量级照真实的湿沥青(见 `dampGripLoss`)。
  */
 export function weatherGripScale(weather: Weather): number {
   const off = (weather.trackTempC - WEATHER.optimalTrackC) / WEATHER.trackSpreadC;
   const temperature = 1 - WEATHER.tempGripLoss * off * off;
   const wet = 1 - WEATHER.dampGripLoss * clamp(weather.damp, 0, 1);
-  return Math.max(WEATHER.gripFloor, temperature * wet);
+  return Math.max(WEATHER.gripFloor, temperature) * wet;
 }
 
 /**
