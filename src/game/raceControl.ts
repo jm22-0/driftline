@@ -1,3 +1,4 @@
+import { wrap } from '../core/mathx';
 import type { RaceSession } from './raceSession';
 import type { Standings } from './standings';
 import { RACE_CONTROL } from './tuning';
@@ -196,7 +197,7 @@ export class RaceControl {
 
   /** 从 `from` 往前到 `to` 多远(米)。 */
   private ahead(from: number, to: number): number {
-    return (((to - from) % this.length) + this.length) % this.length;
+    return wrap(to - from, this.length);
   }
 }
 

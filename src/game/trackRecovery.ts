@@ -27,8 +27,8 @@ export class TrackRecovery {
 
   /**
    * `detectStall` 只给 AI 开。玩家在赛道上停着是合法操作(看风景、等发车),
-   * 把玩家传送走会非常突兀;AI 则**没有自救手段** —— `RacingPilot` 从不挂
-   * 倒挡,顶在墙上就永远出不来。
+   * 把玩家传送走会非常突兀;AI 虽然会倒车(`RacingPilot.mustBackUp()`),
+   * 那只管车头朝外和顶住停着的车,顶在墙上照样可能出不来。
    */
   constructor(layout: TrackLayout, options: { detectStall?: boolean } = {}) {
     this.layout = layout;

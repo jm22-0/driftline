@@ -44,3 +44,15 @@ export function smoothstep(edge0: number, edge1: number, value: number): number 
   const t = clamp((value - edge0) / span, 0, 1);
   return t * t * (3 - 2 * t);
 }
+
+/** 把 `value` 绕回 `[0, period)`。 */
+export function wrap(value: number, period: number): number {
+  return ((value % period) + period) % period;
+}
+
+/** 把角度(弧度)折回 `[-π, π]`。 */
+export function wrapAngle(angle: number): number {
+  while (angle > Math.PI) angle -= Math.PI * 2;
+  while (angle < -Math.PI) angle += Math.PI * 2;
+  return angle;
+}

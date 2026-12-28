@@ -1,5 +1,5 @@
 import { FIXED_DT } from '../core/loop';
-import { clamp, lerp, normalize01 } from '../core/mathx';
+import { clamp, lerp, normalize01, wrapAngle } from '../core/mathx';
 import type { InputFrame } from '../core/input';
 import { type Temperament, lapseChance, temperamentOf, toss } from './temperament';
 import { CAR, RACECRAFT, RACING_AI, SAFETY_CAR, TEMPERAMENT } from './tuning';
@@ -170,7 +170,9 @@ export class RacingPilot {
     // 前视点走 `aheadIndex()`,不在这儿再算一遍 —— 测试断言 `aimOffset()` 时
     // 用的是同一个口径,两边各算一份迟早会漂开。
     let aheadIdx = this.aheadIndex(vehicle);
-    if (!launching && blocker !== null && blockerAhead > 0 && this.canPass(vehicle, blocker, blockerAhead)) {
+    // 这一步里它的输入不变,只问一次:里面要朝前扫弯速。
+    const passable = blocker !== null && this.canPass(vehicle, blocker, blockerAhead);
+    if (!launching && passable && blockerAhead > 0) {
       /*
        * 挡路车比前视点还近时,瞄点改到**挡路车旁边**。纯追踪的前视距离在
        * 低速下也有 14 米:离前车只剩 8 米时照着 16 米外的点打方向,横向挪得
@@ -186,8 +188,8 @@ export class RacingPilot {
     }
     let offset = launching
       ? this.launchOffset
-      : this.leaveRoom(vehicle, rivals, this.aimOffset(vehicle, rivals, aheadIdx, blocker));
-    let committed = !launching && blocker !== null && this.canPass(vehicle, blocker, blockerAhead);
+      : this.leaveRoom(vehicle, rivals, this.aimOffset(vehicle, rivals, aheadIdx, blocker, passable));
+    let committed = !launching && passable;
     if (committed && blocker !== null && Math.abs(offset + blocker.lateral) < RACING_AI.rivalLateralGap) {
       // 选中的那一侧已经有别的车了。换另一侧;两侧都没空就老实跟着,别往中间扎。
       const theirs = -blocker.lateral;
@@ -297,13 +299,7 @@ export class RacingPilot {
     const aimX = target.x + target.tangentZ * offset;
     const aimZ = target.z - target.tangentX * offset;
 
-    let error = Math.atan2(aimX - vehicle.position.x, aimZ - vehicle.position.z) - vehicle.yaw;
-    while (error > Math.PI) {
-      error -= Math.PI * 2;
-    }
-    while (error < -Math.PI) {
-      error += Math.PI * 2;
-    }
+    const error = wrapAngle(Math.atan2(aimX - vehicle.position.x, aimZ - vehicle.position.z) - vehicle.yaw);
     // 离开走线变线的时候压一压横摆:只看角度差的话,两百公里时速上方向会左右打满,越摆越大。
     // 按离走线多远渐入,守着走线跑的时候一点不加。
     let settle = 0;
@@ -660,11 +656,9 @@ export class RacingPilot {
     rivals: readonly Vehicle[],
     aheadIdx: number,
     blocker: Vehicle | null = this.findBlocker(vehicle, rivals),
+    passable = blocker !== null && this.canPass(vehicle, blocker, this.arcAhead(vehicle, blocker, this.layout.totalLength)),
   ): number {
-    if (
-      blocker !== null &&
-      this.canPass(vehicle, blocker, this.arcAhead(vehicle, blocker, this.layout.totalLength))
-    ) {
+    if (blocker !== null && passable) {
       return this.passingLine(blocker, this.insideAhead(vehicle));
     }
     const offset = this.line.offset[aheadIdx] ?? 0;
@@ -856,14 +850,15 @@ export class RacingPilot {
     const reachScale = this.temper === null ? 1 : lerp(TEMPERAMENT.boldReach[0], TEMPERAMENT.boldReach[1], this.temper.bold);
     const start = RACING_AI.passStart + Math.max(0, vehicle.groundSpeed - blocker.groundSpeed) * RACING_AI.passStartTime;
     // 吸着尾流时两车车速几乎一样,抽头距离要看自己本来能快多少,等贴上了再出去就来不及了。
-    const surplus = clamp(this.freePace(vehicle) - blocker.groundSpeed, 0, RACECRAFT.slingSurplus);
+    const free = this.freePace(vehicle);
+    const surplus = clamp(free - blocker.groundSpeed, 0, RACECRAFT.slingSurplus);
     if (ahead > (start + surplus * RACECRAFT.slingTime) * reachScale) {
       return false;
     }
     if (
       ahead <= start * reachScale &&
       blocker.groundSpeed <
-        Math.min(this.freePace(vehicle), vehicle.groundSpeed + RACING_AI.passReach) * RACING_AI.passPaceRatio
+        Math.min(free, vehicle.groundSpeed + RACING_AI.passReach) * RACING_AI.passPaceRatio
     ) {
       return true;
     }

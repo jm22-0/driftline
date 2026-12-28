@@ -1,4 +1,4 @@
-import { clamp } from '../core/mathx';
+import { clamp, wrap } from '../core/mathx';
 import type { PitLane } from './pitLane';
 import type { RaceSession } from './raceSession';
 import type { Standings } from './standings';
@@ -85,10 +85,10 @@ export class SafetyCar {
     this.before = new Array<number>(count + 1).fill(0);
     this.robbed = new Array<number>(count + 1).fill(0);
     this.laneLateral = lane.lateralMin + PIT.fastLaneWidth / 2;
-    this.home = this.wrap(lane.wallEndRow * lane.spacing - C.parkBefore);
-    const entry = this.wrap(lane.entryRow * lane.spacing - this.home);
+    this.home = wrap(lane.wallEndRow * lane.spacing - C.parkBefore, this.length);
+    const entry = wrap(lane.entryRow * lane.spacing - this.home, this.length);
     this.out = [C.parkBefore, C.parkBefore + C.merge];
-    this.back = [entry - C.merge / 2, this.wrap(lane.wallStartRow * lane.spacing - this.home)];
+    this.back = [entry - C.merge / 2, wrap(lane.wallStartRow * lane.spacing - this.home, this.length)];
 
     const { samples, spacing } = layout;
     const n = samples.length;
@@ -126,7 +126,7 @@ export class SafetyCar {
   }
 
   arcAt(gone: number): number {
-    return this.wrap(this.home + gone);
+    return wrap(this.home + gone, this.length);
   }
 
   /** 横向位置(米),和 `Course` 同向:正 = 维修道那边。 */
@@ -190,7 +190,7 @@ export class SafetyCar {
   private near(cars: readonly Runner[], standings: Standings): boolean {
     const leader = cars[standings.rows.indexOf(standings.order[0] as Standings['rows'][number])];
     if (leader === undefined) return false;
-    const gap = this.wrap(this.home + this.out[0] - leader.arc);
+    const gap = wrap(this.home + this.out[0] - leader.arc, this.length);
     return gap > SAFETY_CAR.pickUp[1] && gap < SAFETY_CAR.reach;
   }
 
@@ -227,7 +227,7 @@ export class SafetyCar {
       const row = standings.order.find((r) => !this.stopped(cars[standings.rows.indexOf(r)]));
       const leader = row === undefined ? undefined : cars[standings.rows.indexOf(row)];
       if (leader === undefined) return;
-      const gap = this.wrap(this.home + this.out[0] - leader.arc);
+      const gap = wrap(this.home + this.out[0] - leader.arc, this.length);
       if (gap < C.pickUp[0] || gap > C.pickUp[1]) return;
       this.phase = 'leading';
     }
@@ -238,7 +238,7 @@ export class SafetyCar {
     if (this.onTrack && this.gone > this.out[1]) {
       // 领先的车没跟上就等等它。
       const follower = this.follower(cars);
-      const gap = follower < 0 ? Infinity : this.wrap(this.arc - (cars[follower] as Runner).arc);
+      const gap = follower < 0 ? Infinity : wrap(this.arc - (cars[follower] as Runner).arc, this.length);
       if (gap > C.waitGap) wanted = Math.min(wanted, C.waitSpeed);
     }
     // 停进车位。
@@ -282,14 +282,14 @@ export class SafetyCar {
         const other = cars[j];
         // 停在路上的可以绕过去;玩家正在还位置,别跟在他后面。
         if (j === i || other === undefined || this.stopped(other) || (j === 0 && this.robbed[i] === 1)) continue;
-        const gap = this.wrap(other.arc - car.arc);
+        const gap = wrap(other.arc - car.arc, this.length);
         if (gap < nearest) {
           nearest = gap;
           speed = other.groundSpeed;
         }
       }
       if (this.onTrack) {
-        const gap = this.wrap(this.arc - car.arc);
+        const gap = wrap(this.arc - car.arc, this.length);
         if (gap < nearest) {
           nearest = gap;
           speed = this.speed;
@@ -311,7 +311,7 @@ export class SafetyCar {
       if (car === undefined) continue;
       const arc = car === null ? this.arc : car.arc;
       const gone = car === null ? !this.onTrack : this.stopped(car);
-      let gap = this.wrap(arc - player.arc);
+      let gap = wrap(arc - player.arc, this.length);
       if (gap > this.length / 2) gap -= this.length;
       this.robbed[j] = 0;
       if (gone || Math.abs(gap) > C.watchReach) this.before[j] = 0;
@@ -345,17 +345,13 @@ export class SafetyCar {
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i] as Runner;
       if (this.stopped(car)) continue;
-      const gap = this.wrap(this.arc - car.arc);
+      const gap = wrap(this.arc - car.arc, this.length);
       if (gap < nearest) {
         nearest = gap;
         best = i;
       }
     }
     return best;
-  }
-
-  private wrap(arc: number): number {
-    return ((arc % this.length) + this.length) % this.length;
   }
 }
 

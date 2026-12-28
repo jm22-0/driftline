@@ -99,9 +99,9 @@ setStorageEnabled(!testMode);
  * 调试、截图、存下来的链接都还照旧。
  */
 const direct = testMode || ['seed', 'course', 'pit'].some((name) => params.has(name));
-// ?course=flat 切回 M1 那块带跳台的平地。调手感时没有赛道干扰更干净。
 /** `?night=1`:夜赛。启动界面里是一个开关。 */
 const nightParam = params.get('night') === '1';
+// ?course=flat 切回 M1 那块带跳台的平地。调手感时没有赛道干扰更干净。
 const courseKind: CourseKind = params.get('course') === 'flat' ? 'flat' : 'race';
 /**
  * 手机和平板。显卡带不动电脑那一套:光追、叠帧、分块阴影、光柱、动态模糊和热浪都不开,分辨率也低一些。
@@ -120,15 +120,6 @@ const stages: readonly PostStage[] =
         (ALL_STAGES as readonly string[]).includes(name),
       );
 
-/*
- * ?exposure=0.42&bloom=0.12 覆盖 tuning 里的两个逆光相关数值。
- *
- * 和 ?post= / ?course= 是同一类东西:把一个变量单独拎出来,才能判断画面问题
- * 出在哪一层。逆光强度已经被人类打回来三次,而每次「再收一档」原本都要
- * 重新 build 才能跟上一版对比 —— 有了这两个开关,一次构建就能拍完两档。
- *
- * **定稿的值仍然只住在 `tuning.ts` 里**,URL 参数不参与部署,也不进任何基准。
- */
 /**
  * `?quality=N` 把画质锁在第 N 档,不再自动调。
  *
@@ -179,6 +170,15 @@ const qualityParam = params.get('quality');
 const forcedQuality =
   qualityParam === null ? null : Math.min(PERF.levels.length - 1, Math.max(0, Number(qualityParam) | 0));
 
+/*
+ * ?exposure=0.42&bloom=0.12 覆盖 tuning 里的两个逆光相关数值。
+ *
+ * 和 ?post= / ?course= 是同一类东西:把一个变量单独拎出来,才能判断画面问题
+ * 出在哪一层。逆光强度已经被人类打回来三次,而每次「再收一档」原本都要
+ * 重新 build 才能跟上一版对比 —— 有了这两个开关,一次构建就能拍完两档。
+ *
+ * **定稿的值仍然只住在 `tuning.ts` 里**,URL 参数不参与部署,也不进任何基准。
+ */
 const exposure = parseKnob(params.get('exposure'), SKY.exposure);
 const bloomStrength = parseKnob(params.get('bloom'), POST.bloomStrength);
 
@@ -223,6 +223,11 @@ type Arrival = Pick<StartScreen, 'land' | 'follow' | 'leave' | 'outline'>;
 /** 没有显卡、靠处理器画的浏览器追不动光线,一开就掉到几帧;`?rt=1` 仍然可以硬开。 */
 function wantsRays(renderer: WebGLRenderer): boolean {
   return raysParam !== null ? raysParam === '1' : !testMode && !handheld && !drawnBySoftware(renderer);
+}
+
+/** 两条进场路径造 `World` 时相同的那几项。 */
+function worldOptions(renderer: WebGLRenderer): { rays: boolean; rewind: boolean; replay: boolean; safety: boolean } {
+  return { rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar };
 }
 
 /** 叠帧要连着画才有意义,截图是隔很多步画一张,默认不开;`?taa=1` 可以硬开。 */
@@ -369,7 +374,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
 
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
-  const world = new World(rng, courseKind, { car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar }, stage);
+  const world = new World(rng, courseKind, { ...worldOptions(renderer), car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode }, stage);
   await boot(container, { seed, rng, renderer, stage, post, world }, null);
 }
 
@@ -390,7 +395,8 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   let queue: Promise<unknown> = Promise.resolve();
   let timer = 0;
 
-  const release = ({ post, stage }: Pick<Prepared, 'post' | 'stage'>): void => {
+  const release = ({ post, stage, world }: Pick<Prepared, 'post' | 'stage'> & { readonly world?: World | undefined }): void => {
+    world?.dispose();
     post.dispose();
     stage.atmosphere.dispose();
     disposeScene(stage.scene);
@@ -411,8 +417,9 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     const built = await buildStage(renderer, seed, rng, night, alive);
     if (built === null) return null;
     const { stage, post } = built;
+    let made3d: World | undefined;
     const discard = (): null => {
-      release({ post, stage });
+      release({ post, stage, world: made3d });
       return null;
     };
     await breathe();
@@ -421,7 +428,8 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     const own = ALL_STYLES[car.car];
     const grid = [own, ...FIRST_LINEUP.map((_, i) => rivalStyle(i, own))];
     if ((await inTurns(preheatCars(grid), alive)) === null) return discard();
-    const world = new World(rng, courseKind, { car, lineup: drawLineup(new Rng(Date.now())), skipCountdown: false, rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar }, stage);
+    const world = new World(rng, courseKind, { ...worldOptions(renderer), car, lineup: drawLineup(new Rng(Date.now())), skipCountdown: false }, stage);
+    made3d = world;
     await breathe();
     if (!alive()) return discard();
     // 着色器按「画进渲染目标」编译,和后处理链里真正用的那一套才对得上。
@@ -1127,6 +1135,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           easing = null;
           loop.timeScale = 1;
           hudCar.tripMetres = 0;
+          cut();
           resume();
         },
         // 整页重来:World 只在进场时造一次。先淡到太空的底色,启动界面就从那片黑里亮起来。
@@ -1183,6 +1192,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     window.addEventListener('keydown', (event) => {
       // 镜头还在飞:这时按键是「跳过」,不是切机位、开菜单。
       if (arriving || photo.active || replay?.active === true) return;
+      // 浏览器快捷键(刷新、复制、地址栏)不算游戏按键,不然复制一下就改掉了存着的机位。
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (world.showing === 'grid' && event.code !== 'Escape') {
         skipShow();
         return;
@@ -1211,6 +1222,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         return;
       }
       event.preventDefault();
+      // 按住不放不能让菜单一开一关地闪。
+      if (event.repeat) return;
       if (menu?.isOpen) resume();
       else pause();
     });
@@ -1421,10 +1434,6 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
   }
 }
 
-/**
- * 解析一个调试用的数值 URL 参数。**拿不准就退回 tuning 里的默认值** ——
- * 打错一个字母不该让画面变成黑屏,那会把排查引到完全错误的方向上去。
- */
 /** 车漆在画面上是压得很暗的深色,拿来当标记看不清:只留色相,提亮提艳。 */
 function hudColor(paint: Color): string {
   const hsl = { h: 0, s: 0, l: 0 };
@@ -1434,6 +1443,10 @@ function hudColor(paint: Color): string {
   return `#${paint.clone().setHSL(hsl.h, 0.9, 0.3).getHexString()}`;
 }
 
+/**
+ * 解析一个调试用的数值 URL 参数。**拿不准就退回 tuning 里的默认值** ——
+ * 打错一个字母不该让画面变成黑屏,那会把排查引到完全错误的方向上去。
+ */
 function parseKnob(raw: string | null, fallback: number): number {
   if (raw === null) {
     return fallback;

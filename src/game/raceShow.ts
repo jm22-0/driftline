@@ -17,6 +17,7 @@ export interface Anchor {
 
 const from = new Vector3();
 const look = new Vector3();
+const ahead3 = new Vector3();
 
 /** 局部的 (前, 右, 上) → 世界。 */
 function place(out: Vector3, anchor: Anchor, ahead: number, right: number, up: number): Vector3 {
@@ -89,7 +90,7 @@ export function filmGrid(t: number, scene: GridScene, camera: PerspectiveCamera)
     const { goal } = scene;
     goal.updateMatrixWorld();
     place(from, scene.player, lerp(-24, -7, u), lerp(-7, 0, u), lerp(8.5, 2.6, u));
-    look.copy(goal.position).addScaledVector(goal.getWorldDirection(new Vector3()), 14);
+    look.copy(goal.position).addScaledVector(goal.getWorldDirection(ahead3), 14);
     aim(camera, lerp(G.fov + 6, goal.fov, u));
     // 后半段收到跟车机位上,演完那一帧和它重合,接着就能开。
     const hand = ease(clamp((u - 0.35) / 0.65, 0, 1));
