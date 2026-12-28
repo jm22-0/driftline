@@ -186,6 +186,10 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
     normalScale: new Vector2(1.1, 1.1),
     vertexColors: true,
     metalness: 0,
+    // 外缘里面留的那半米和维修道路面一样高,不让一让就从路面里冒出来。
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
   });
   applyTracksideShader(material, gravelColor(palette.themeName));
   const mesh = new Mesh(geometry, material);

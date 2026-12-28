@@ -13,13 +13,15 @@ import type { Course } from '../game/course';
 import type { Rng } from '../core/rng';
 import { finish, type Steps } from '../core/steps';
 import type { Palette } from './palette';
-import { type PitLane, pitRowIndex, pitWallAtRow, rowWithin } from '../game/pitLane';
+import { type PitLane, pitRowIndex, pitWallAtRow } from '../game/pitLane';
+import { createPitSurface } from './pitSurface';
 import { createSurfaceTextures } from './textures';
 import { clamp, lerp } from '../core/mathx';
 import { RACE_FORMAT, TRACK, WEATHER, WET_ROAD } from '../game/tuning';
 import { racingLine } from '../game/racingLine';
 import type { RoadWetness, WetRoadField } from '../game/wetRoad';
 import { gridPlacement } from '../game/startGrid';
+import { createBarriers } from './barriers';
 import { createBrakeBoards } from './brakeBoards';
 import { createTrackLettering } from './trackLettering';
 import { createStartFacilities } from './startFacilities';
@@ -28,6 +30,8 @@ import { createSurroundings, planSurroundings } from './surroundings';
 import { createTrackside } from './trackside';
 import { createTireWalls } from './tireWalls';
 import { GRAVEL_GLSL, gravelColor, meadowTint } from './groundDetail';
+import { grassFrom } from './grass';
+import { WEAR_GLSL } from './wearGlsl';
 
 /**
  * 路面标线的尺寸(米)。**在着色器里按真实宽度画,不走顶点色。**
@@ -88,32 +92,6 @@ const RUBBER_FULL_CURVATURE = 0.02;
 /** 走线沿赛道方向平滑多长(米)。真车切弯是渐进的,不是 AI 瞄点那样一步跳过去。 */
 const RUBBER_SMOOTH_METRES = 24;
 
-/** 顶点色当贴图乘数用时的中性值。 */
-const WHITE = new Color().setRGB(1, 1, 1);
-/**
- * 混凝土护墙的横截面,单位米。
- * `out` = 从条带外缘向外的横向距离,`up` = 从外缘顶点起算的高度。
- *
- * 这是 Jersey barrier 的剖面:底缘竖直一小段,中段 55° 斜面(真实作用是把
- * 蹭上来的车「托」回赛道而不是直接拦停),上段近垂直,顶上一道压顶。
- * 剖面从最靠近赛道的底缘起,绕到外侧落地为止 —— 底面朝下看不见,不画。
- */
-const WALL_PROFILE: readonly (readonly [number, number])[] = [
-  [0, 0],
-  [0, 0.08],
-  [0.18, 0.34],
-  [0.25, 0.98],
-  [0.25, 1.08],
-  [0.55, 1.08],
-  [0.55, 0],
-];
-
-/** 顶面那一段在剖面里的下标(`WALL_PROFILE[4] → [5]`),用来单独上压顶色。 */
-const WALL_TOP_SEGMENT = 4;
-
-/** 预制段长度(米)。真实护墙是一段段拼的,接缝是最省的「这不是一整块」的线索。 */
-const WALL_SEGMENT_LENGTH = 12;
-
 /**
  * 赛道条带、边线、路肩、护栏、起跑线。
  *
@@ -147,7 +125,7 @@ export function* trackMeshSteps(course: Course, rng: Rng, palette: Palette, pit:
     group.add(createPitSurface(course, rng, palette, pit));
     yield;
   }
-  group.add(createGuardrails(course, rng, palette, pit));
+  group.add(createBarriers(course, rng, palette, pit));
   yield;
   // 不消耗随机数:放在最后也不影响前面几样拿到的随机序列。
   group.add(createBrakeBoards(course, pit));
@@ -332,6 +310,8 @@ export interface RoadMarkingUniforms {
   /** 路肩上散碎石、墙根草皮的绝对反照率。 */
   gravelAlbedo: [number, number, number];
   vergeAlbedo: [number, number, number];
+  /** 草皮从硬路面外多远开始(米)。 */
+  vergeFrom: number;
   /** 沥青贴图的基色 —— 用来把贴图采样换算成「颗粒系数」。 */
   asphaltAlbedo: [number, number, number];
   kerbWidth: number;
@@ -381,6 +361,7 @@ export function roadMarkingUniforms(course: Course, palette: Palette): RoadMarki
       (ground[1] ?? 0) * meadow[1] * 0.75,
       (ground[2] ?? 0) * meadow[2] * 0.75,
     ],
+    vergeFrom: grassFrom(palette.themeName),
     asphaltAlbedo: [base[0] ?? 0.055, base[1] ?? 0.055, base[2] ?? 0.055],
     kerbWidth: TRACK.kerbWidth,
     kerbStripeLength: KERB_STRIPE_LENGTH,
@@ -447,6 +428,7 @@ function applyRoadMarkings(material: MeshStandardMaterial, course: Course, palet
     shader.uniforms['uMarkStart'] = { value: new Color(...u.startAlbedo) };
     shader.uniforms['uMarkShoulder'] = { value: new Color(...u.shoulderAlbedo) };
     shader.uniforms['uMarkGravel'] = { value: new Color(...u.gravelAlbedo) };
+    shader.uniforms['uMarkVergeFrom'] = { value: u.vergeFrom };
     shader.uniforms['uMarkVerge'] = { value: new Color(...u.vergeAlbedo) };
     shader.uniforms['uMarkAsphalt'] = { value: new Color(...u.asphaltAlbedo) };
     shader.uniforms['uMarkKerbWidth'] = { value: u.kerbWidth };
@@ -495,6 +477,7 @@ uniform vec3 uMarkStart;
 uniform vec3 uMarkShoulder;
 uniform vec3 uMarkGravel;
 uniform vec3 uMarkVerge;
+uniform float uMarkVergeFrom;
 uniform vec3 uMarkAsphalt;
 uniform float uMarkKerbWidth;
 uniform float uMarkKerbStripe;
@@ -520,25 +503,7 @@ float markBand(float x, float lo, float hi) {
   return clamp((x - lo) / w + 0.5, 0.0, 1.0) * clamp((hi - x) / w + 0.5, 0.0, 1.0);
 }
 
-// 路面磨损用的哈希与值噪声。种子固定在着色器里,不碰世界 RNG。
-float wearHash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-float wearNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(wearHash(i), wearHash(i + vec2(1.0, 0.0)), f.x),
-             mix(wearHash(i + vec2(0.0, 1.0)), wearHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-// 一条细痕的高斯掩码。远处细于像素时加宽并按比例变淡,不闪也不凭空变粗变黑。
-float thinMark(float d, float width) {
-  float w = max(width, fwidth(d) * 1.5);
-  float x = d / w;
-  return exp(-0.5 * x * x) * (width / w);
-}
+${WEAR_GLSL}
 ${GRAVEL_GLSL}`,
       )
       .replace(
@@ -569,7 +534,7 @@ float puddleMask = 0.0;
    * 的观感来源之一。
    */
   float patchTone = wearNoise(vec2(lateral * 0.09, arc * 0.025)) * 0.6 + wearNoise(vec2(lateral * 0.4, arc * 0.11)) * 0.4;
-  diffuseColor.rgb *= 0.8 + 0.4 * patchTone;
+  diffuseColor.rgb *= 0.88 + 0.24 * patchTone;
 
   /*
    * 沥青的粗糙感。照片贴图的颗粒只有几毫米,三五米外就被 mip 平均成一张匀净的
@@ -585,10 +550,12 @@ float puddleMask = 0.0;
   float streak = (wearNoise(vec2(lateral * 2.6, arc * 0.05)) - 0.5) + (wearNoise(vec2(lateral * 7.0, arc * 0.11)) - 0.5) * 0.6;
   roadMask = onRoad;
   roadRelief = chip * 0.003 + clump * 0.0024 + mottle * 0.003;
-  vec3 coarse = mix(vec3(1.0), clamp(grain, 0.3, 2.2), 0.55);
-  // 晒旧的干沥青比新铺的灰:反照率 0.055 是新沥青,跑了几年的赛道在 0.08 上下。
-  coarse *= 1.45;
-  diffuseColor.rgb *= mix(vec3(1.0), coarse * (1.0 + chip * 0.75 + clump * 0.4 + mottle * 0.45 + streak * 0.45), onRoad);
+  // 照片放大了看每颗石子颜色都不一样,带紫的、带绿的;路面整体要读成中性灰。
+  vec3 chips = mix(vec3(dot(grain, vec3(0.2126, 0.7152, 0.0722))), grain, 0.25) * vec3(1.03, 1.0, 0.94);
+  vec3 coarse = mix(vec3(1.0), clamp(chips, 0.45, 1.8), 0.42) / max(sampledDiffuseColor.rgb, vec3(1e-3)) * uMarkAsphalt;
+  // 晒旧的干沥青比新铺的灰:反照率 0.055 是新沥青,跑了几年的赛道在 0.1 上下,赛车线才显得深。
+  coarse *= 1.85;
+  diffuseColor.rgb *= mix(vec3(1.0), coarse * (1.0 + chip * 0.65 + clump * 0.32 + mottle * 0.26 + streak * 0.34), onRoad);
 
   /*
    * 摊铺留下的痕迹:分幅摊铺的纵向接缝(每幅颜色略有不同)、隔一段一道的横向
@@ -732,9 +699,15 @@ float puddleMask = 0.0;
     float rut = thinMark(beyond - rutAt - 0.78 + rutRagged, 0.17) + thinMark(beyond - rutAt + 0.78 + rutRagged, 0.17);
     ground = mix(ground, dirt * 0.55, clamp(rut * rutOn, 0.0, 1.0) * 0.95);
 
-    float verge = smoothstep(4.6, 6.6, beyond + (wearNoise(gp * vec2(0.8, 0.4) + 19.0) - 0.5) * 2.6);
-    float vergeTone = 0.65 + 0.7 * mix(wearNoise(gp * 7.0), 0.5, smoothstep(0.05, 0.14, fwidth(lateral) + fwidth(arc) * 0.3));
-    ground = mix(ground, uMarkVerge * vergeTone, verge * 0.8);
+    // 草皮:潮湿的赛道一直长到离路一米多,干旱的只在墙根有。
+    float verge = smoothstep(uMarkVergeFrom, uMarkVergeFrom + 1.1, beyond - pavedTo * 0.6 + (wearNoise(gp * vec2(0.8, 0.4) + 19.0) - 0.5) * 1.8 + (wearNoise(gp * 5.0) - 0.5) * 0.7);
+    float near = 1.0 - smoothstep(0.01, 0.05, footprint);
+    float blades = (wearNoise(gp * vec2(46.0, 38.0)) - 0.5) * near + (wearNoise(gp * vec2(17.0, 13.0) + 4.0) - 0.5) * (1.0 - smoothstep(0.04, 0.16, footprint));
+    float mown = wearNoise(gp * vec2(1.3, 0.5) + 61.0);
+    vec3 grass = uMarkVerge * (1.0 + 0.7 * blades) * (0.78 + 0.44 * wearNoise(gp * vec2(2.4, 1.6) + 27.0));
+    // 一块块晒黄的。
+    grass = mix(grass, grass * vec3(1.55, 1.18, 0.9), 0.75 * smoothstep(0.5, 0.8, mown));
+    ground = mix(ground, grass, verge * 0.92);
 
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * ground, looseGround);
   }
@@ -747,6 +720,14 @@ float puddleMask = 0.0;
   float wave = abs(fract(arc / (2.0 * uMarkKerbStripe)) - 0.5) * 2.0;
   float white = clamp((wave - 0.5) / max(fwidth(wave), 1e-4) + 0.5, 0.0, 1.0);
   vec3 kerbColor = mix(uMarkKerbRed, uMarkPaint, white);
+  // 每个弯都有车轮骑上去:靠路面这半边磨出灰底、蹭满黑胶,外半边落灰。崭新的红白条只有模型里才有。
+  float kerbAcross = clamp((side - uMarkHalfWidth) / uMarkKerbWidth, 0.0, 1.0);
+  float kerbScuff = wearNoise(vec2(arc * 0.22, side * 5.0)) * 0.6 + wearNoise(vec2(arc * 1.7, side * 11.0) + 23.0) * 0.4;
+  float kerbBlack = (1.0 - smoothstep(0.1, 0.8, kerbAcross)) * smoothstep(0.32, 0.72, kerbScuff);
+  float kerbBare = smoothstep(0.62, 0.72, wearNoise(vec2(arc * 3.1, side * 9.0) + 47.0)) * (1.0 - 0.5 * kerbAcross);
+  kerbColor = mix(kerbColor, vec3(0.2, 0.195, 0.185), 0.6 * kerbBare);
+  kerbColor = mix(kerbColor, uMarkShoulder, 0.22 * smoothstep(0.4, 0.8, wearNoise(vec2(arc * 0.6, side * 3.0) + 9.0)));
+  kerbColor *= 1.0 - 0.55 * kerbBlack;
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * kerbColor * paintGrain, kerbBand * kerbOn);
 
   // 红白条外面的绿漆带:刷在硬边上,靠外的一侧被带上来的碎石盖掉一些。
@@ -833,424 +814,6 @@ material.specularF90 = roadShine;`,
   };
   // 不同的 onBeforeCompile 要有不同的缓存键,否则 three 会把别的材质编好的程序拿来复用。
   material.customProgramCacheKey = () => 'driftline-road-markings';
-}
-
-/**
- * 维修道的路面。
- *
- * 几何体来自 `Course.buildPitTriangles()`,和物理查询共用同一份顶点表 ——
- * 和主条带同一条不变量。**必须让 `Course` 认识这条道**,不能只在这里画一块
- * 好看的路面:那样物理上它仍然是出界区,车开进去会被回收传送走。
- *
- * 上色分三档:内侧快车道、外侧车位区、以及车位本身。真实维修道就是这么分的,
- * 而且分开之后「停进车位」是一个横向动作,不是"停在道中间"。
- */
-function createPitSurface(course: Course, rng: Rng, palette: Palette, pit: PitLane): Mesh {
-  const { positions, normals, uvs, lateral, row } = course.buildPitTriangles();
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new BufferAttribute(normals, 3));
-  geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
-
-  const triangles = positions.length / 9;
-  const colors = new Float32Array(triangles * 9);
-  const tint = new Color();
-
-  // 快车道 / 车位区的分界,换算成 0..1 的归一化横向。
-  const boxEdge = (pit.boxLateralMin - pit.lateralMin) / (pit.lateralMax - pit.lateralMin);
-
-  for (let t = 0; t < triangles; t++) {
-    const across = lateral[t] ?? 0;
-    const trackRow = row[t] ?? 0;
-    const inBoxRows = rowWithin(pit, pit.boxStartRow, pit.boxEndRow, trackRow);
-
-    if (across >= boxEdge && inBoxRows) {
-      tint.copy(palette.pitBox);
-    } else if (across >= boxEdge) {
-      tint.copy(palette.pitApron);
-    } else {
-      // 快车道留中性色,让沥青贴图自己说话 —— 它就是一段普通路面。
-      tint.copy(WHITE);
-    }
-
-    tint.multiplyScalar(1 + rng.range(-0.03, 0.03));
-    for (let v = 0; v < 3; v++) {
-      const o = (t * 3 + v) * 3;
-      colors[o] = tint.r;
-      colors[o + 1] = tint.g;
-      colors[o + 2] = tint.b;
-    }
-  }
-
-  geometry.setAttribute('color', new BufferAttribute(colors, 3));
-
-  const textures = createSurfaceTextures(rng, palette.roadSurface, 'road');
-  const material = new MeshStandardMaterial({
-    map: textures.map,
-    normalMap: textures.normalMap,
-    roughnessMap: textures.roughnessMap,
-    normalScale: new Vector2(0.8, 0.8),
-    vertexColors: true,
-    metalness: 0.02,
-  });
-  applyPitMarkings(material, pit, palette);
-  const mesh = new Mesh(geometry, material);
-  mesh.name = 'pit-surface';
-  mesh.userData['roadSurface'] = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-/** 维修道标线着色器的参数。坐标是维修道路面 UV 的那一套:横向从内缘起算,弧长不回绕。 */
-export interface PitMarkingUniforms {
-  /** 快车道和车位区之间那条纵线离内缘多远(米)。 */
-  laneDivider: number;
-  /** 隔离墙起止处的弧长:限速区两端各一道横线,纵线也只画在这一段。 */
-  wallStartArc: number;
-  wallEndArc: number;
-  /** 车位起止处的弧长:车位区里前后各一道横线。 */
-  boxStartArc: number;
-  boxEndArc: number;
-  lineWidth: number;
-  paintAlbedo: [number, number, number];
-  asphaltAlbedo: [number, number, number];
-}
-
-/** 维修道标线宽度(米)。和发车格同一档。 */
-const PIT_LINE_WIDTH = 0.15;
-
-export function pitMarkingUniforms(pit: PitLane, palette: Palette): PitMarkingUniforms {
-  const base = palette.roadSurface.base;
-  // 维修道路面的 v = (entryRow + j) × 行距,j 是从入口起算的行数 —— 跨过终点线
-  // 也不回绕,所以这里同样从入口往后数,不能直接拿行号乘行距。
-  const arcOf = (row: number): number =>
-    (pit.entryRow + ((((row - pit.entryRow) % pit.rowCount) + pit.rowCount) % pit.rowCount)) *
-    pit.spacing;
-  return {
-    laneDivider: pit.boxLateralMin - pit.lateralMin,
-    wallStartArc: arcOf(pit.wallStartRow),
-    wallEndArc: arcOf(pit.wallEndRow),
-    boxStartArc: arcOf(pit.boxStartRow),
-    // 车位的最后一行是「含」的,它那一格的后沿在下一行。
-    boxEndArc: arcOf(pit.boxEndRow) + pit.spacing,
-    lineWidth: PIT_LINE_WIDTH,
-    paintAlbedo: [palette.roadEdge.r, palette.roadEdge.g, palette.roadEdge.b],
-    asphaltAlbedo: [base[0] ?? 0.055, base[1] ?? 0.055, base[2] ?? 0.055],
-  };
-}
-
-/**
- * 维修道上的白线:快车道 / 车位区的分界线、限速区两端的横线、车位前后的横线。
- *
- * 真实维修道就是靠这几条线读的:过了第一道横线开始限速,纵线右边是作业区,
- * 两道短横线之间是你的车位。原来只有顶点色涂的色块,最细一列,看不出是「线」。
- * 画法和 `applyRoadMarkings()` 一样:着色器里按真实宽度、按绝对反照率。
- */
-function applyPitMarkings(material: MeshStandardMaterial, pit: PitLane, palette: Palette): void {
-  const u = pitMarkingUniforms(pit, palette);
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms['uPitDivider'] = { value: u.laneDivider };
-    shader.uniforms['uPitWall'] = { value: new Vector2(u.wallStartArc, u.wallEndArc) };
-    shader.uniforms['uPitBox'] = { value: new Vector2(u.boxStartArc, u.boxEndArc) };
-    shader.uniforms['uPitLine'] = { value: u.lineWidth };
-    shader.uniforms['uPitScale'] = { value: TRACK.textureScale };
-    shader.uniforms['uPitPaint'] = { value: new Color(...u.paintAlbedo) };
-    shader.uniforms['uPitAsphalt'] = { value: new Color(...u.asphaltAlbedo) };
-
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vPitPos;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvPitPos = uv;');
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-uniform float uPitDivider;
-uniform vec2 uPitWall;
-uniform vec2 uPitBox;
-uniform float uPitLine;
-uniform float uPitScale;
-uniform vec3 uPitPaint;
-uniform vec3 uPitAsphalt;
-varying vec2 vPitPos;
-
-float pitBand(float x, float lo, float hi) {
-  float w = max(fwidth(x), 1e-4);
-  return clamp((x - lo) / w + 0.5, 0.0, 1.0) * clamp((hi - x) / w + 0.5, 0.0, 1.0);
-}
-
-// 路面磨损用的哈希与值噪声。种子固定在着色器里,不碰世界 RNG。
-float wearHash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-float wearNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(wearHash(i), wearHash(i + vec2(1.0, 0.0)), f.x),
-             mix(wearHash(i + vec2(0.0, 1.0)), wearHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-// 一条细痕的高斯掩码。远处细于像素时加宽并按比例变淡,不闪也不凭空变粗变黑。
-float thinMark(float d, float width) {
-  float w = max(width, fwidth(d) * 1.5);
-  float x = d / w;
-  return exp(-0.5 * x * x) * (width / w);
-}`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-{
-  float across = vPitPos.x * uPitScale;
-  float arc = vPitPos.y * uPitScale;
-  float halfLine = uPitLine * 0.5;
-  // 纵线:快车道和车位区的分界,只在有隔离墙的那一段(两端是引道,没有车位区)。
-  float divider = pitBand(across, uPitDivider - halfLine, uPitDivider + halfLine) * pitBand(arc, uPitWall.x, uPitWall.y);
-  // 限速线:隔离墙起止处横跨快车道。比别的线宽一倍,这是要让人看见的那条。
-  float limit = (pitBand(arc, uPitWall.x - uPitLine, uPitWall.x + uPitLine) + pitBand(arc, uPitWall.y - uPitLine, uPitWall.y + uPitLine)) * step(across, uPitDivider);
-  // 车位前后的横线,只在车位区那一侧。
-  float bay = (pitBand(arc, uPitBox.x - halfLine, uPitBox.x + halfLine) + pitBand(arc, uPitBox.y - halfLine, uPitBox.y + halfLine)) * step(uPitDivider, across);
-  vec3 grain = sampledDiffuseColor.rgb / max(uPitAsphalt, vec3(1e-3));
-  float paint = clamp(max(divider, max(limit, bay)), 0.0, 1.0);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * uPitPaint * mix(vec3(1.0), grain, 0.35), paint);
-}`,
-      );
-  };
-  material.customProgramCacheKey = () => 'driftline-pit-markings';
-}
-
-/**
- * 混凝土护墙:赛道两侧 + 维修道外缘。
- *
- * 存在的意义首先是给驾驶员一条**看得见的边界** —— 没有它,高速下根本判断不出
- * 赛道从哪里拐弯;车撞上去的响应在 `Vehicle.resolveWall()`,吃的是
- * `GroundHit.wallLeft/wallRight`,和这里的外观无关。
- *
- * 墙体沿 `Course.buildEdgeLine()` / `buildPitEdgeLine()` 给的**路面自己的外缘
- * 顶点**扫掠 —— 不要自己按 bank 另算一套高度,那样墙底和路肩对不上,远看就是
- * 一条浮在地上的带子。
- *
- * ## 维修道带来的两件事
- *
- * 1. **右侧护墙在维修道那一段兼作隔离墙**,而且两端要开缺口 —— 那是引道。
- *    缺口的行号和 `Course.sample()` 判走廊开口用的是同一个 `pitWallAtRow()`,
- *    **差一行就是一堵看不见的墙**。
- * 2. 维修道外缘另起一道墙,否则那条道没有可见边界,开出去就直接进了地形。
- *
- * 三段墙的行数不一样,所以缓冲区改成先收集再一次性转 Float32Array;这只在
- * 建场时跑一次,不在每帧路径上。
- */
-function createGuardrails(course: Course, rng: Rng, palette: Palette, pit: PitLane | null): Mesh {
-  const samples = course.layout.samples;
-  const rows = samples.length;
-  const segments = WALL_PROFILE.length - 1;
-
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const colors: number[] = [];
-
-  // 剖面上每个点的累积弧长,拿来做 v 方向的 UV,贴图才不会在斜面上被拉伸。
-  const profileArc = new Float64Array(WALL_PROFILE.length);
-  for (let i = 1; i < WALL_PROFILE.length; i++) {
-    const previous = WALL_PROFILE[i - 1] ?? [0, 0];
-    const current = WALL_PROFILE[i] ?? [0, 0];
-    profileArc[i] =
-      (profileArc[i - 1] ?? 0) +
-      Math.hypot((current[0] ?? 0) - (previous[0] ?? 0), (current[1] ?? 0) - (previous[1] ?? 0));
-  }
-
-  // 每个预制段给一点明暗差:真实护墙是一段段浇出来再拼起来的,批次之间对不齐。
-  // 这比画一道接缝线便宜,粒度也正好落在采样间距上。
-  const spacing = course.layout.spacing;
-  const segmentCount = Math.max(1, Math.ceil((rows * spacing) / WALL_SEGMENT_LENGTH));
-  const segmentShade = new Float32Array(segmentCount);
-  for (let i = 0; i < segmentCount; i++) {
-    segmentShade[i] = 1 + rng.range(-0.05, 0.05);
-  }
-
-  const tint = new Color();
-
-  const push = (
-    x: number,
-    y: number,
-    z: number,
-    nx: number,
-    ny: number,
-    nz: number,
-    u: number,
-    v: number,
-    shade: number,
-  ): void => {
-    positions.push(x, y, z);
-    normals.push(nx, ny, nz);
-    uvs.push(u, v);
-    colors.push(tint.r * shade, tint.g * shade, tint.b * shade);
-  };
-
-  /**
-   * 扫掠一段墙。
-   *
-   * `edge` 是墙底那条线(xyz 依次排列),`sampleOf(i)` 给出第 i 段用哪个中心线
-   * 采样(墙的朝向跟着赛道切线转),`side` 决定墙往哪边长,`arcAt(i)` 是那一
-   * 行的弧长(UV 和预制段明暗要用)。`count` 是要画多少段。
-   */
-  const sweep = (
-    edge: Float64Array,
-    count: number,
-    side: -1 | 1,
-    indexOf: (i: number) => number,
-    sampleOf: (i: number) => { tangentX: number; tangentZ: number } | undefined,
-    arcOf: (i: number) => number,
-  ): void => {
-    for (let i = 0; i < count; i++) {
-      const here = sampleOf(i);
-      const there = sampleOf(i + 1);
-      if (here === undefined || there === undefined) {
-        continue;
-      }
-      const a = indexOf(i);
-      const b = indexOf(i + 1);
-
-      // 向外 = 远离赛道中心。right 是 (-tangentZ, tangentX),乘 side 翻到对应一侧。
-      const outHereX = -here.tangentZ * side;
-      const outHereZ = here.tangentX * side;
-      const outThereX = -there.tangentZ * side;
-      const outThereZ = there.tangentX * side;
-
-      const baseHereX = edge[a * 3] ?? 0;
-      const baseHereY = edge[a * 3 + 1] ?? 0;
-      const baseHereZ = edge[a * 3 + 2] ?? 0;
-      const baseThereX = edge[b * 3] ?? 0;
-      const baseThereY = edge[b * 3 + 1] ?? 0;
-      const baseThereZ = edge[b * 3 + 2] ?? 0;
-
-      const arcHere = arcOf(i);
-      const arcThere = arcOf(i + 1);
-      const uHere = arcHere / 4;
-      const uThere = arcThere / 4;
-
-      const shadeHere = segmentShade[Math.floor(arcHere / WALL_SEGMENT_LENGTH) % segmentCount] ?? 1;
-      const shadeThere =
-        segmentShade[Math.floor(arcThere / WALL_SEGMENT_LENGTH) % segmentCount] ?? 1;
-
-      for (let k = 0; k < segments; k++) {
-        const lo = WALL_PROFILE[k] ?? [0, 0];
-        const hi = WALL_PROFILE[k + 1] ?? [0, 0];
-        const dOut = (hi[0] ?? 0) - (lo[0] ?? 0);
-        const dUp = (hi[1] ?? 0) - (lo[1] ?? 0);
-        const length = Math.hypot(dOut, dUp) || 1;
-        // 剖面段的 2D 外法线。(-dUp, dOut) 这个取向让内侧面朝赛道、顶面朝上。
-        const nOut = -dUp / length;
-        const nUp = dOut / length;
-
-        // 横截面方向硬边、沿赛道方向平滑:法线在剖面上逐段给死,但 out 向量
-        // 跟着切线转,所以弯道上不会出现 6 米一节的折面。
-        const nHereX = outHereX * nOut;
-        const nHereY = nUp;
-        const nHereZ = outHereZ * nOut;
-        const nThereX = outThereX * nOut;
-        const nThereY = nUp;
-        const nThereZ = outThereZ * nOut;
-
-        // 顶面单独上色,其余留 1 让混凝土贴图自己说话。
-        tint.copy(k === WALL_TOP_SEGMENT ? palette.wallCap : WHITE);
-
-        const vLo = (profileArc[k] ?? 0) / 4;
-        const vHi = (profileArc[k + 1] ?? 0) / 4;
-
-        const aX = baseHereX + outHereX * (lo[0] ?? 0);
-        const aY = baseHereY + (lo[1] ?? 0);
-        const aZ = baseHereZ + outHereZ * (lo[0] ?? 0);
-        const bX = baseThereX + outThereX * (lo[0] ?? 0);
-        const bY = baseThereY + (lo[1] ?? 0);
-        const bZ = baseThereZ + outThereZ * (lo[0] ?? 0);
-        const cX = baseThereX + outThereX * (hi[0] ?? 0);
-        const cY = baseThereY + (hi[1] ?? 0);
-        const cZ = baseThereZ + outThereZ * (hi[0] ?? 0);
-        const dX = baseHereX + outHereX * (hi[0] ?? 0);
-        const dY = baseHereY + (hi[1] ?? 0);
-        const dZ = baseHereZ + outHereZ * (hi[0] ?? 0);
-
-        // 绕序必须分左右侧。两侧的 out 向量互为反向,同一套绕序会让其中一侧
-        // 整面朝里、被背面剔除掉 —— 而且是「墙凭空消失」这种只有看图才发现的错。
-        // `tests/unit/trackMesh.test.ts` 拿三角形自己的叉乘断言这件事。
-        if (side < 0) {
-          push(aX, aY, aZ, nHereX, nHereY, nHereZ, uHere, vLo, shadeHere);
-          push(bX, bY, bZ, nThereX, nThereY, nThereZ, uThere, vLo, shadeThere);
-          push(cX, cY, cZ, nThereX, nThereY, nThereZ, uThere, vHi, shadeThere);
-          push(aX, aY, aZ, nHereX, nHereY, nHereZ, uHere, vLo, shadeHere);
-          push(cX, cY, cZ, nThereX, nThereY, nThereZ, uThere, vHi, shadeThere);
-          push(dX, dY, dZ, nHereX, nHereY, nHereZ, uHere, vHi, shadeHere);
-        } else {
-          push(aX, aY, aZ, nHereX, nHereY, nHereZ, uHere, vLo, shadeHere);
-          push(cX, cY, cZ, nThereX, nThereY, nThereZ, uThere, vHi, shadeThere);
-          push(bX, bY, bZ, nThereX, nThereY, nThereZ, uThere, vLo, shadeThere);
-          push(aX, aY, aZ, nHereX, nHereY, nHereZ, uHere, vLo, shadeHere);
-          push(dX, dY, dZ, nHereX, nHereY, nHereZ, uHere, vHi, shadeHere);
-          push(cX, cY, cZ, nThereX, nThereY, nThereZ, uThere, vHi, shadeThere);
-        }
-      }
-    }
-  };
-
-  for (const side of [-1, 1] as const) {
-    const edge = course.buildEdgeLine(side);
-    for (let row = 0; row < rows; row++) {
-      // 右侧墙在引道那两段要断开,不然进不去也出不来。左侧永远是完整的。
-      if (side > 0 && pit !== null && pitRowIndex(pit, row) >= 0 && !pitWallAtRow(pit, row)) {
-        continue;
-      }
-      sweep(
-        edge,
-        1,
-        side,
-        (i) => (row + i) % rows,
-        (i) => samples[(row + i) % rows],
-        // 闭环最后一行要用整圈长度,不能用 next=0 反推,否则 UV 在接缝处倒着走一圈。
-        (i) => (row + i) * spacing,
-      );
-    }
-  }
-
-  if (pit !== null) {
-    const edge = course.buildPitEdgeLine('outer');
-    sweep(
-      edge,
-      pit.laneRowCount,
-      1,
-      (i) => i,
-      (i) => samples[(pit.entryRow + i) % rows],
-      (i) => (pit.entryRow + i) * spacing,
-    );
-  }
-
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(Float32Array.from(positions), 3));
-  geometry.setAttribute('normal', new BufferAttribute(Float32Array.from(normals), 3));
-  geometry.setAttribute('uv', new BufferAttribute(Float32Array.from(uvs), 2));
-  geometry.setAttribute('color', new BufferAttribute(Float32Array.from(colors), 3));
-
-  const textures = createSurfaceTextures(rng, palette.wallSurface, 'wall');
-  const mesh = new Mesh(
-    geometry,
-    new MeshStandardMaterial({
-      map: textures.map,
-      normalMap: textures.normalMap,
-      roughnessMap: textures.roughnessMap,
-      normalScale: new Vector2(0.7, 0.7),
-      vertexColors: true,
-      // 混凝土是电介质。上一版给了 metalness 0.3 还带自发光,所以远看是一条
-      // 发白的金属带 —— 写实方向下护墙不该自己发光。
-      metalness: 0.02,
-    }),
-  );
-  mesh.name = 'guardrail';
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
 }
 
 /**

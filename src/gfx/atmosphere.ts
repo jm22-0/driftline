@@ -1,21 +1,24 @@
 import {
+  CircleGeometry,
   Color,
   DirectionalLight,
   type IUniform,
-  type Mesh,
+  Mesh,
+  MeshBasicMaterial,
   PMREMGenerator,
   Scene,
   type Texture,
   Vector3,
   type WebGLRenderer,
+  type WebGLRenderTarget,
 } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { clamp } from '../core/mathx';
+import { clamp, lerp } from '../core/mathx';
 import type { Rng } from '../core/rng';
 import { NIGHT, RAIN, SKY } from '../game/tuning';
 import { type FloodMap, nightBeams } from './nightLight';
 import { ShadowTiles, installShadowTiles, useShadowTiles } from './shadowTiles';
-import { RAIN_SKY_SCALE } from './skyPhoto';
+import { PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U, RAIN_SKY_SCALE } from './skyPhoto';
 import { setSunHaze } from './lightShaping';
 import { buildNightEnvironment, createNightSky } from './nightSky';
 
@@ -33,7 +36,7 @@ export function sunColor(elevation: number): Color {
  * 真实大气。更关键的是**把这片天空烘成环境贴图喂给 PBR 材质** —— 金属和光滑
  * 表面开始反射真实的天空和地面,这一步比任何贴图都更能拉开「照片」和「插画」。
  *
- * 全程零素材文件:天空是 shader 算的,环境贴图是运行时从 shader 渲出来的。
+ * 环境贴图运行时烘:有实拍天空就从照片烘(颜色和看得见的天空一致),没有才用 shader 天空。
  */
 export class Atmosphere {
   readonly sky: Mesh;
@@ -51,7 +54,8 @@ export class Atmosphere {
   private readonly lightFrom = new Vector3();
   private readonly across = new Vector3();
   private readonly along = new Vector3();
-  private environmentTexture: Texture | null = null;
+  // 留着整个渲染目标:只释放它的贴图,帧缓冲还占着显存,换一次赛道漏一份。
+  private environment: WebGLRenderTarget | null = null;
   private tiles: ShadowTiles | null = null;
 
   constructor(rng: Rng, private readonly night = false, private readonly rain = 0) {
@@ -134,62 +138,74 @@ export class Atmosphere {
   }
 
   /**
-   * 把天空烘成环境贴图。**必须在渲染器就绪后调用。**
+   * 把天空烘成环境贴图。**必须在渲染器就绪后调用。** 只烘一次:天空是静态的,每帧重烘要几十毫秒。
    *
-   * 只烘一次:天空是静态的,每帧重烘会直接吃掉几十毫秒。
+   * `photo` 是画面里看得见的那片天(晴天的实拍天空,或者下雨的云)。光必须从它来:原来晴天
+   * 用的是没有云的 Preetham 天空,朝上的面接到的蓝光是红光的 3.2 倍,沥青成了藏青色,而照片里
+   * 只有 1.4 倍。没有照片(加载失败)才退回 Preetham。
+   *
+   * `bounce` 是地面平均反掉几成光。地平线以下要放一块地面:没有它,下半边是「地平线的天」,
+   * 朝下的面反而比朝上的亮一倍,屋檐底下、车身下沿都在发亮。
    */
-  buildEnvironment(renderer: WebGLRenderer, clouds: Texture | null = null): Texture {
+  buildEnvironment(renderer: WebGLRenderer, bounce: Color, photo: Texture | null = null): Texture {
     if (this.night) {
-      this.environmentTexture = buildNightEnvironment(renderer, this.moon());
-      return this.environmentTexture;
+      this.environment = buildNightEnvironment(renderer, this.moon());
+      return this.environment.texture;
     }
-    if (clouds !== null) {
-      // 阴天的光就是整片云的光,照片里没有太阳那一点,不会过曝成 NaN。
-      const overcast = new Scene();
-      overcast.background = clouds;
-      overcast.backgroundIntensity = RAIN_SKY_SCALE * RAIN.skyIntensity;
-      const maker = new PMREMGenerator(renderer);
-      this.environmentTexture = maker.fromScene(overcast).texture;
-      maker.dispose();
-      return this.environmentTexture;
-    }
-    const generator = new PMREMGenerator(renderer);
     // 单独用一个只装天空的场景,免得把赛道和车也烘进反射里。
     const scene = new Scene();
-
-    // three 里一个对象只能有一个父节点,add 会把天空从世界场景里摘走。
-    // 烘完必须放回去,否则天上就是一片纯黑 —— 而且黑得很干净,乍看像
-    // 「天空还没做」而不像 bug。
-    const previousParent = this.sky.parent;
+    const wet = this.rain > 0;
+    const share = lerp(SKY.ambientLow, SKY.ambientHigh, clamp((this.sunElevation - SKY.elevationMin) / (SKY.elevationMax - SKY.elevationMin), 0, 1));
+    // three 里一个对象只能有一个父节点,`add` 会把天空从世界场景里摘走,烘完必须放回去,否则天上一片纯黑。
+    const home = this.sky.parent;
     const wasVisible = this.sky.visible;
-    this.sky.visible = true;
-    scene.add(this.sky);
-
-    const target = generator.fromScene(scene);
-    generator.dispose();
-
-    if (previousParent !== null) {
-      previousParent.add(this.sky);
+    if (photo === null) {
+      this.sky.visible = true;
+      scene.add(this.sky);
     } else {
-      scene.remove(this.sky);
+      scene.background = photo;
+      if (wet) {
+        scene.backgroundIntensity = RAIN_SKY_SCALE * RAIN.skyIntensity;
+      } else {
+        this.aim(scene);
+        scene.backgroundIntensity = PHOTO_SKY_SCALE * SKY.photoSkyIntensity * share;
+      }
     }
-    this.sky.visible = wasVisible;
+    const lit = wet
+      ? new Color(...RAIN.skyOnGround)
+      : new Color(...SKY.skyOnGround).multiplyScalar(share).add(sunColor(this.sunElevation).multiplyScalar((SKY.sunIntensity * SKY.sunlitShare * this.sunDirection.y) / Math.PI));
+    // 场景里的 `environmentIntensity` 最后还要乘一遍,这里先除掉。
+    const ground = new Mesh(
+      new CircleGeometry(90, 24).rotateX(-Math.PI / 2).translate(0, -0.5, 0),
+      new MeshBasicMaterial({ color: lit.multiply(bounce).multiplyScalar(1 / (wet ? RAIN.environmentIntensity : SKY.environmentIntensity)), toneMapped: false }),
+    );
+    scene.add(ground);
 
-    this.environmentTexture = target.texture;
-    return target.texture;
+    const generator = new PMREMGenerator(renderer);
+    this.environment = generator.fromScene(scene);
+    generator.dispose();
+    ground.geometry.dispose();
+    ground.material.dispose();
+    if (photo === null) {
+      if (home !== null) home.add(this.sky);
+      else scene.remove(this.sky);
+      this.sky.visible = wasVisible;
+    }
+    return this.environment.texture;
   }
 
-  /**
-   * 换成实拍天空背景。照片的太阳方位转到和 `sunDirection` 一致,影子才对得上云里那团亮光。
-   * Preetham 天空只是隐藏,`buildEnvironment` 烘 IBL 时仍然用它。
-   */
-  useSkyPhoto(scene: Scene, texture: Texture, sunU: number, scale: number): void {
-    // three 的等距柱面采样:u = atan2(z, x) / 2π + 0.5。
-    const target = Math.atan2(this.sunDirection.z, this.sunDirection.x);
-    const source = (sunU - 0.5) * 2 * Math.PI;
+  /** 照片的太阳方位转到和 `sunDirection` 一致,影子才对得上云里那团亮光。 */
+  private aim(scene: Scene): void {
+    // three 的等距柱面采样:u = atan2(z, x) / 2π + 0.5;`backgroundRotation` 转的是采样方向,所以是照片减太阳。
+    const sun = Math.atan2(this.sunDirection.z, this.sunDirection.x);
+    scene.backgroundRotation.set(0, (PHOTO_SKY_SUN_U - 0.5) * 2 * Math.PI - sun, 0);
+  }
+
+  /** 换成实拍天空背景。Preetham 天空只是隐藏。 */
+  useSkyPhoto(scene: Scene, texture: Texture): void {
     scene.background = texture;
-    scene.backgroundRotation.set(0, target - source, 0);
-    scene.backgroundIntensity = scale * SKY.photoSkyIntensity;
+    this.aim(scene);
+    scene.backgroundIntensity = PHOTO_SKY_SCALE * SKY.photoSkyIntensity;
     this.sky.visible = false;
   }
 
@@ -229,7 +245,7 @@ export class Atmosphere {
   }
 
   dispose(): void {
-    this.environmentTexture?.dispose();
+    this.environment?.dispose();
     this.lamps?.dispose();
     this.tiles?.dispose();
     this.sky.geometry.dispose();

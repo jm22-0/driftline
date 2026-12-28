@@ -3,7 +3,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  CylinderGeometry,
   DataTexture,
   DoubleSide,
   Group,
@@ -11,23 +10,23 @@ import {
   LinearFilter,
   LinearMipmapLinearFilter,
   Matrix4,
-  Mesh,
   MeshStandardMaterial,
   type Object3D,
   Quaternion,
   RGBAFormat,
-  RepeatWrapping,
   SRGBColorSpace,
   UnsignedByteType,
   Vector3,
 } from 'three';
 import type { Steps } from '../core/steps';
 import type { Course } from '../game/course';
-import { pitRowIndex, type PitLane } from '../game/pitLane';
+import { paddockZones } from './paddock';
+import type { PitLane } from '../game/pitLane';
 import type { Palette } from './palette';
 import type { SurroundingsPlan } from './surroundings';
 import { createCrowd, planCrowd } from './crowd';
 import { crowdSources } from './crowdSources';
+import { createFences, planFences } from './fences';
 import { createGrass, createTurf } from './grass';
 import { cardGeometry, photoTrees, treeMaterials, type TreeName } from './photoPlants';
 import { PLANTS } from '../game/tuning';
@@ -599,157 +598,6 @@ function createTrees(
   return group;
 }
 
-/** 铁丝网贴图:菱形网格,透明底。用 alpha 裁剪(见材质处的 alphaHash)而不是半透明混合 —— 几公里长的透明面排序会闪。 */
-export function meshFencePixels(): Uint8Array {
-  // 64 像素铺 1.2 米、铁丝 1 像素宽(~2 厘米):原来 32 像素 2 像素宽,近看像 7 厘米粗的白栅栏。
-  const n = 64;
-  const data = new Uint8Array(n * n * 4);
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      const a = (x + y) % 32;
-      const b = (x - y + 64) % 32;
-      const wire = a < 1 || b < 1;
-      const o = (y * n + x) * 4;
-      data[o] = 96;
-      data[o + 1] = 99;
-      data[o + 2] = 102;
-      data[o + 3] = wire ? 255 : 0;
-    }
-  }
-  return data;
-}
-
-/** 护墙外沿(离中心线)和墙顶高度,跟 `trackMesh.ts` 的 `WALL_PROFILE` 对齐。 */
-const WALL_TOP = 1.08;
-const FENCE_OUT = 0.42;
-const FENCE_HEIGHT = 2.6;
-const POST_EVERY = 3;
-
-/**
- * 同一个形状立在很多处,合成一个网格。`places` 依次排 x、y、z。
- *
- * 逐个克隆、平移再合并慢得多:圆柱的 `clone()` 每次都先造一个默认的圆柱再扔掉,上千根立柱要半秒多。
- */
-function planted(shape: BufferGeometry, places: readonly number[]): BufferGeometry {
-  const index = shape.getIndex();
-  const count = shape.getAttribute('position').count;
-  const copies = places.length / 3;
-  const merged = new BufferGeometry();
-  if (index !== null) {
-    const joined = new (count * copies > 65535 ? Uint32Array : Uint16Array)(index.count * copies);
-    for (let i = 0; i < joined.length; i++) joined[i] = index.getX(i % index.count) + Math.floor(i / index.count) * count;
-    merged.setIndex(new BufferAttribute(joined, 1));
-  }
-  for (const [name, source] of Object.entries(shape.attributes)) {
-    const one = source.array;
-    const joined = new Float32Array(one.length * copies);
-    for (let copy = 0; copy < copies; copy++) joined.set(one, copy * one.length);
-    if (name === 'position') {
-      for (let i = 0; i < joined.length; i++) joined[i] = (joined[i] as number) + (places[Math.floor(i / one.length) * 3 + (i % 3)] as number);
-    }
-    merged.setAttribute(name, new BufferAttribute(joined, source.itemSize));
-  }
-  return merged;
-}
-
-/**
- * 护墙顶上的碎片防护网:每 3 米一根立柱,柱间铁丝网,顶端往赛道一侧折一小段。
- * 维修道那一侧的维修区段落不装(那里是开口)。
- */
-function createFences(course: Course, pit: PitLane | null): Group {
-  const group = new Group();
-  group.name = 'catch-fences';
-  const samples = course.layout.samples;
-  const count = samples.length;
-  const spacing = course.layout.spacing;
-  const every = Math.max(1, Math.round(POST_EVERY / spacing));
-  const netPos: number[] = [];
-  const netUv: number[] = [];
-  const posts: number[] = [];
-  for (const side of [-1, 1] as const) {
-    let prev: [number, number, number, number] | null = null;
-    for (let r = 0; r <= count; r += every) {
-      const row = r % count;
-      const s = samples[row];
-      if (s === undefined) continue;
-      if (side === 1 && pit !== null && pitRowIndex(pit, row) >= 0) {
-        prev = null;
-        continue;
-      }
-      const d = side * (course.outerHalfWidth + FENCE_OUT);
-      const x = s.x - s.tangentZ * d;
-      const z = s.z + s.tangentX * d;
-      const y =
-        course.groundHeightAt(
-          s.x - s.tangentZ * side * course.outerHalfWidth,
-          s.z + s.tangentX * side * course.outerHalfWidth,
-        ) + WALL_TOP;
-      posts.push(x, y, z);
-      if (prev !== null) {
-        const [px, py, pz, u0]: [number, number, number, number] = prev;
-        const u1: number = u0 + Math.hypot(x - px, z - pz) / 1.2;
-        const vTop = FENCE_HEIGHT / 1.2;
-        netPos.push(px, py, pz, x, y, z, px, py + FENCE_HEIGHT, pz);
-        netPos.push(x, y, z, x, y + FENCE_HEIGHT, z, px, py + FENCE_HEIGHT, pz);
-        netUv.push(u0, 0, u1, 0, u0, vTop, u1, 0, u1, vTop, u0, vTop);
-        prev = [x, y, z, u1];
-      } else {
-        prev = [x, y, z, 0];
-      }
-    }
-  }
-  if (netPos.length > 0) {
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(netPos), 3));
-    g.setAttribute('uv', new BufferAttribute(new Float32Array(netUv), 2));
-    g.computeVertexNormals();
-    const tex = new DataTexture(meshFencePixels(), 64, 64, RGBAFormat, UnsignedByteType);
-    tex.wrapS = RepeatWrapping;
-    tex.wrapT = RepeatWrapping;
-    tex.generateMipmaps = true;
-    tex.minFilter = LinearMipmapLinearFilter;
-    tex.magFilter = LinearFilter;
-    tex.needsUpdate = true;
-    const net = new Mesh(
-      g,
-      new MeshStandardMaterial({
-        map: tex,
-        // 背后是深色的树,铁丝本色太亮,远处会散成一片白点。
-        color: 0x9ba0a3,
-        /*
-         * alphaHash 而不是 alphaTest:远处 mip 把细铁丝的 alpha 平均到 ~0.2,
-         * 低于阈值就整片消失、在阈值附近就逐帧闪。哈希按平均 alpha 抖动保留覆盖率,
-         * 远处读成一层灰纱(真实照片里远处的铁丝网也是这样),近处 alpha 非 0 即 1,
-         * 和 alphaTest 一样锐。仍然不排序,所以不会有透明面排序闪烁。
-         */
-        alphaHash: true,
-        side: DoubleSide,
-        // 镀锌铁丝是哑光的;金属度高了会把整片亮天空反射进来,网读成一面白墙。
-        roughness: 0.65,
-        metalness: 0.35,
-      }),
-    );
-    net.name = 'catch-fence-net';
-    group.add(net);
-  }
-  if (posts.length > 0) {
-    const post = new CylinderGeometry(0.04, 0.04, FENCE_HEIGHT, 5);
-    post.translate(0, FENCE_HEIGHT / 2, 0);
-    const m = new Mesh(
-      planted(post, posts),
-      new MeshStandardMaterial({
-        color: 0x5a5d60,
-        roughness: 0.5,
-        metalness: 0.7,
-      }),
-    );
-    m.name = 'catch-fence-posts';
-    m.castShadow = true;
-    group.add(m);
-  }
-  return group;
-}
-
 /** 主看台和弯道看台的占位:树冠不能长进看台里。 */
 export function standZones(course: Course, pit: PitLane | null): { x: number; z: number; r: number }[] {
   const samples = course.layout.samples;
@@ -786,17 +634,18 @@ export function* landscapeSteps(
   const crowd = planCrowd(course, pit, buildings);
   // 给声音用(`findCrowdSources`),省得再规划一遍。
   group.userData['crowdSources'] = crowdSources(course, pit, crowd);
-  const built = [...crowd.zones, ...standZones(course, pit)];
+  const paddock = pit === null ? [] : paddockZones(course, pit);
+  const built = [...crowd.zones, ...standZones(course, pit), ...paddock];
   yield;
   const trees = createTrees(course, palette, buildings, built);
   group.userData['woodland'] = trees.userData['woodland'];
   group.add(trees);
   yield;
-  group.add(createFences(course, pit));
+  group.add(createFences(course, pit, palette.themeName, planFences(course, pit, crowd.lined)));
   yield;
   group.add(createCrowd(course, crowd));
   yield;
-  group.add(createGrass(course, palette.themeName, pit, crowd.zones));
+  group.add(createGrass(course, palette.themeName, pit, [...crowd.zones, ...paddock]));
   // 造的时候还不知道是不是真显卡,留给 `thickenGrass()`。
   group.userData['turf'] = (shade?: (x: number, z: number) => number): Group => createTurf(course, palette.themeName, built, shade);
   return group;

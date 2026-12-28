@@ -4,10 +4,9 @@ import { EquirectangularReflectionMapping, SRGBColorSpace, type Texture, Texture
  * 实拍天空(Poly Haven `evening_road_01_puresky`,CC0,来源见 `public/textures/SOURCES.md`)。
  *
  * Preetham 天空的颜色梯度是对的,但它没有云 —— 一整片无纹理的渐变正是「CG 天空」
- * 最直接的破绽。这里只把照片当**背景**,光照与环境反射(IBL)仍然由 Preetham 天空
- * 烘出来:那条链路的强度、阴影比、bloom 阈值都已经和人类一起调定,换掉它等于全部
- * 重调。照片里的太阳藏在云后(峰值只有 ~20),所以和程序化太阳的仰角差几度看不出来;
- * 方位角则在 `Atmosphere.useSkyPhoto` 里转到和阴影一致。
+ * 最直接的破绽。照片既是背景,也是环境光的来源(`Atmosphere.buildEnvironment`):
+ * Preetham 的天光太蓝,会把灰的沥青照成藏青。照片里的太阳藏在云后(峰值只有 ~20),
+ * 所以直射光仍然另给;方位角转到和阴影一致。
  *
  * 原始 4k HDR 离线转成 sRGB JPG:线性值 / PHOTO_SKY_SCALE 后编码,地平线以下用地平线
  * 那一行填平(反正被地形挡住)。运行时 `backgroundIntensity` 把这个比例乘回来。

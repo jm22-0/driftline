@@ -32,17 +32,16 @@ export interface Palette {
   /** 路肩红白条里的红。**绝对反照率**,和 `roadEdge` 同一套口径;白条直接用 `roadEdge`。 */
   kerbRed: Color;
   /**
-   * 维修车位。和下面的 `pitApron` 一样是**顶点色乘数**,乘在沥青贴图上。
-   * **故意用一个赛道上不会出现的颜色**(偏蓝的冷色)——
-   * 它是功能标识不是装饰,玩家要能一眼认出停哪儿,而路肩、标线、起跑线
-   * 已经把中性灰白那一档占满了。
+   * 玩家的维修车位:整块刷的蓝漆(线性反照率)。
+   * **故意用一个赛道上不会出现的颜色**:它是功能标识不是装饰,玩家要能一眼认出停哪儿,而路肩、
+   * 标线、起跑线已经把中性灰白那一档占满了。
    */
   pitBox: Color;
-  /**
-   * 引道与车位区的底色。比车位淡一档:它标的是「这一片属于维修道」这个范围,
-   * 抢眼程度不该和「停这里」一样 —— 两个都刺眼的话玩家反而找不到车位。
-   */
+  /** 引道:乘在沥青贴图上的系数。比赛道浅一档、旧一点,看得出「从这里切出去」。 */
   pitApron: Color;
+
+  /** 地面(草、土、沥青混在一起)平均反掉几成光(线性)。朝下和朝侧面的东西靠它照亮。 */
+  bounce: Color;
 
   /** 载具。 */
   craftHull: Color;
@@ -63,6 +62,7 @@ interface Theme {
   name: string;
   /** 地形基色(线性空间)。 */
   terrain: readonly [number, number, number];
+  bounce: readonly [number, number, number];
 }
 
 /**
@@ -70,9 +70,9 @@ interface Theme {
  * 玄武岩 0.08 上下 —— 都比「好看的颜色」暗得多,这正是写实的一部分。
  */
 const THEMES: readonly Theme[] = [
-  { name: '荒漠', terrain: [0.29, 0.22, 0.14] },
-  { name: '高原岩地', terrain: [0.19, 0.19, 0.17] },
-  { name: '火山', terrain: [0.08, 0.07, 0.07] },
+  { name: '荒漠', terrain: [0.29, 0.22, 0.14], bounce: [0.3, 0.24, 0.17] },
+  { name: '高原岩地', terrain: [0.19, 0.19, 0.17], bounce: [0.16, 0.17, 0.12] },
+  { name: '火山', terrain: [0.08, 0.07, 0.07], bounce: [0.12, 0.115, 0.11] },
 ];
 
 export function createPalette(rng: Rng): Palette {
@@ -122,8 +122,9 @@ export function createPalette(rng: Rng): Palette {
     startLine: linear(0.5, 0.49, 0.46),
     // 晒过、被轮胎磨过的路肩漆,不是消防车那种饱和红。
     kerbRed: linear(0.46, 0.07, 0.05),
-    pitBox: linear(0.24, 0.42, 0.62),
-    pitApron: linear(0.44, 0.52, 0.62),
+    bounce: linear(...theme.bounce),
+    pitBox: linear(0.028, 0.095, 0.32),
+    pitApron: linear(1.5, 1.47, 1.4),
 
     // 金属材质下基色是**反射的色调**而不是亮度,所以要比直觉暗:
     // 上一版取 0.34 亮度,配上高强度太阳和 IBL 直接过曝成一片惨白。

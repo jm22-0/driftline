@@ -17,9 +17,9 @@ import { cornerRowMask, rowCurvature } from '../../src/gfx/corners';
 import { createPalette } from '../../src/gfx/palette';
 import {
   createTrackMesh,
-  pitMarkingUniforms,
   roadMarkingUniforms,
 } from '../../src/gfx/trackMesh';
+import { pitMarkingUniforms } from '../../src/gfx/pitSurface';
 
 const SEEDS = [42, 7, 135, 1337];
 

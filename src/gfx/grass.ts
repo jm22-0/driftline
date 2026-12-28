@@ -21,7 +21,7 @@ import {
 import type { Course } from '../game/course';
 import { createGroundHit } from '../game/groundQuery';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
-import { PLANTS } from '../game/tuning';
+import { PLANTS, TRACK } from '../game/tuning';
 import { vanish } from './detail';
 import { grassTint, photoGrass, photoGrassMaterial } from './photoPlants';
 import { GRAVEL_WIDTH } from './terrainMesh';
@@ -216,6 +216,45 @@ export function planVerge(course: Course, theme: string, pit: PitLane | null, la
   return spots;
 }
 
+/** 护墙内侧的草皮从硬路面外多远开始(米):湿润的赛道一直长到路边,沙漠里只有墙根那一点。 */
+export function grassFrom(theme: string): number {
+  return theme === '荒漠' ? 4.6 : theme === '火山' ? 1.9 : 0.9;
+}
+
+/**
+ * 护墙内侧割过的矮草,从碎石边一直到墙根。真实赛道的路边就是这一条草皮,只有一层贴图的话
+ * 低机位看过去是一张印着绿色的纸。只给真显卡用。
+ */
+export function planMown(course: Course, theme: string, pit: PitLane | null): GrassSpot[] {
+  const from = grassFrom(theme);
+  const style = styleFor(theme);
+  const spots: GrassSpot[] = [];
+  if (from > 3) return spots;
+  const hit = createGroundHit();
+  const { samples, spacing } = course.layout;
+  const inner = course.halfWidth + TRACK.pavedMargin + from + 0.5;
+  const width = course.outerHalfWidth - 0.2 - inner;
+  const perRow = Math.round(PLANTS.mownPerMetre * spacing);
+  samples.forEach((s, row) => {
+    for (const side of [-1, 1] as const) {
+      if (side === 1 && pit !== null && pitRowIndex(pit, row) >= 0) continue;
+      for (let k = 0; k < perRow; k++) {
+        const seed = row * 1024 + (side + 1) * 256 + k;
+        if (plantHash(seed, 1, 59) > style.density) continue;
+        const d = side * (inner + width * plantHash(seed, 2, 59));
+        const along = (plantHash(seed, 3, 59) - 0.5) * spacing;
+        const x = s.x - s.tangentZ * d + s.tangentX * along;
+        const z = s.z + s.tangentX * d + s.tangentZ * along;
+        course.sample(x, z, hit);
+        // 红白条外沿的硬边、轮胎墙底下不长。
+        if (!hit.onTrack || hit.inPit || hit.softLeft || hit.softRight || hit.loose < 1) continue;
+        spots.push({ x, z, scale: style.height * (0.26 + 0.22 * plantHash(seed, 4, 59)), seed: seed * 8 + 3, y: hit.height });
+      }
+    }
+  });
+  return spots;
+}
+
 /** 图集里的八丛。 */
 const TILES = [0, 1, 2, 3, 4, 5, 6, 7];
 
@@ -285,6 +324,12 @@ export function createTurf(
       if (list === undefined) chunks.set(key, [spot]);
       else list.push(spot);
     }
+  }
+  for (const spot of planMown(course, theme, course.pit)) {
+    const key = `${Math.floor(spot.x / TURF_CHUNK)},${Math.floor(spot.z / TURF_CHUNK)}`;
+    const list = chunks.get(key);
+    if (list === undefined) chunks.set(key, [spot]);
+    else list.push(spot);
   }
   const matrix = new Matrix4();
   const q = new Quaternion();

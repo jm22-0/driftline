@@ -39,8 +39,8 @@ import {
   type Seating,
   startLamps,
   sweep,
-  tiledTexture,
 } from './startFacilities';
+import { tiledTexture } from './textures';
 
 /**
  * 沿途设施:弯道外侧的广告牌和小看台、灯柱、裁判岗亭。

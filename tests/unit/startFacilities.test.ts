@@ -4,16 +4,14 @@ import { Rng } from '../../src/core/rng';
 import { Course } from '../../src/game/course';
 import { type PitLane, createPitLane } from '../../src/game/pitLane';
 import { generateTrack } from '../../src/game/trackLayout';
-import { RACE_FORMAT, TRACK } from '../../src/game/tuning';
+import { PIT_BUILDING, RACE_FORMAT, TRACK } from '../../src/game/tuning';
 import { createPalette } from '../../src/gfx/palette';
 import {
-  GARAGE_SETBACK,
   START_LAMP_COUNT,
   STAND_SETBACK,
   createStartFacilities,
   crowdPixels,
   findStartLamps,
-  garagePixels,
   setStartLamps,
   startLampsLit,
 } from '../../src/gfx/startFacilities';
@@ -116,7 +114,7 @@ describe('起跑直道的设施都在护墙外面', () => {
       const garages = group.getObjectByName('pit-garages');
       expect(garages).toBeInstanceOf(Mesh);
       const range = lateralRange(course, garages as Mesh);
-      expect(range.min, `seed ${seed}`).toBeGreaterThan(lane.lateralMax + GARAGE_SETBACK - 0.5);
+      expect(range.min, `seed ${seed}`).toBeGreaterThan(lane.lateralMax + PIT_BUILDING.setback - 0.5);
     }
   });
 
@@ -141,14 +139,5 @@ describe('程序化贴图', () => {
     const share = people / (pixels.length / 4);
     expect(share).toBeGreaterThan(0.25);
     expect(share).toBeLessThan(0.7);
-  });
-
-  it('车库立面最左一列是纯墙色(屋顶和背面的 UV 指在那儿),中间是深色的门', () => {
-    const pixels = garagePixels();
-    const at = (x: number, y: number): number => pixels[(y * 96 + x) * 4] ?? 0;
-    for (let y = 0; y < 64; y++) {
-      expect(at(1, y)).toBe(168);
-    }
-    expect(at(48, 10)).toBeLessThan(60);
   });
 });

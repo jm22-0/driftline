@@ -90,6 +90,8 @@ export interface CrowdPlan {
   zones: { x: number; z: number; r: number }[];
   /** 岗亭里的裁判:每个岗亭一到两个人,站在平台上。 */
   marshals: CrowdSpot[];
+  /** 左、右两侧哪几行挂了围挡或者有人,后面要立防护网。 */
+  lined: readonly [Uint8Array, Uint8Array];
 }
 
 /** 每个采样点的有符号曲率(左转为正)。 */
@@ -113,7 +115,7 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
   const samples = course.layout.samples;
   const n = samples.length;
   const kappa = curvatures(course);
-  const plan: CrowdPlan = { people: [], stands: [], boards: [], tents: [], flags: [], zones: [], marshals: [] };
+  const plan: CrowdPlan = { people: [], stands: [], boards: [], tents: [], flags: [], zones: [], marshals: [], lined: [new Uint8Array(n), new Uint8Array(n)] };
   const blockers = [...buildings.offices, ...buildings.sheds, ...buildings.paddock, ...buildings.trucks];
   const blocked = (x: number, z: number): boolean => {
     for (const b of blockers) if (Math.hypot(b.x - x, b.z - z) < Math.hypot(b.w, b.d) / 2 + 3) return true;
@@ -150,6 +152,7 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
       const nx = -s.tangentZ * side;
       const nz = s.tangentX * side;
       const yawToTrack = Math.atan2(-nx, -nz);
+      plan.lined[side < 0 ? 0 : 1][row] = 1;
 
       // 围挡:每块板长 5.6 米,大约每块一个采样间距的整数倍。
       const boardEvery = Math.max(1, Math.round(BOARD_LENGTH / spacing));

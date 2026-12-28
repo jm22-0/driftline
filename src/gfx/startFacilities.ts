@@ -5,20 +5,13 @@ import {
   BufferGeometry,
   Color,
   CylinderGeometry,
-  DataTexture,
   DoubleSide,
   Group,
-  LinearFilter,
-  LinearMipmapLinearFilter,
   Mesh,
   MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
-  RGBAFormat,
-  RepeatWrapping,
-  SRGBColorSpace,
   SphereGeometry,
-  UnsignedByteType,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -26,16 +19,18 @@ import type { Lamp } from './nightLight';
 import type { Course } from '../game/course';
 import type { PitLane } from '../game/pitLane';
 import type { Palette } from './palette';
+import { createPitBuilding } from './pitBuilding';
 import { SignCanvas, textWidth } from './signText';
+import { tiledTexture } from './textures';
 
 /**
- * 起跑直道上的设施:主看台、发车龙门架和起跑灯、维修区建筑。
+ * 起跑直道上的设施:主看台、发车龙门架和起跑灯,维修楼(`pitBuilding.ts`)。
  *
  * 全部立在护墙**外面**,所以不做碰撞 —— 车到不了那儿。全部**不消耗随机数**:
  * 人群的颜色用整数哈希算,不走注入的 PRNG(那会改动 `World` 里后面所有东西拿到的
  * 随机序列)。
  *
- * 造型是这一类东西里程序化做得像的那一半:看台、龙门架、车库都是方盒子和台阶。
+ * 造型是这一类东西里程序化做得像的那一半:看台、龙门架都是方盒子和台阶。
  * 人群近看是贴图,不是一个个人 —— CLAUDE.md 说的那条天花板。
  */
 
@@ -72,13 +67,6 @@ export const STAND_DEPTH = STAND_TIERS * STAND_TIER_RUN;
 const STAND_FRONT_HEIGHT = 1.4;
 /** 地形不平:结构往地面以下多埋这么深,免得悬空露缝。 */
 export const SKIRT = 3;
-
-/** 维修区建筑离维修道外缘多远(米)、进深、檐高。 */
-export const GARAGE_SETBACK = 1.6;
-export const GARAGE_DEPTH = 8;
-const GARAGE_HEIGHT = 5.6;
-/** 一个车库开间的宽度(米)。贴图按它平铺。 */
-const GARAGE_BAY = 6;
 
 export const CROWD_TEX_WIDTH = 1024;
 export const CROWD_TEX_HEIGHT = 512;
@@ -170,59 +158,6 @@ export function crowdPixels(): Uint8Array {
     }
   }
   return data;
-}
-
-const GARAGE_TEX_WIDTH = 96;
-const GARAGE_TEX_HEIGHT = 64;
-
-/**
- * 车库正立面贴图,一个开间:中间一扇深色卷帘门,上面一条玻璃带。导出给单测。
- * 最左边一列是纯墙色 —— 屋顶和背面的 UV 都指到那一列,省一个材质。
- */
-export function garagePixels(): Uint8Array {
-  const data = new Uint8Array(GARAGE_TEX_WIDTH * GARAGE_TEX_HEIGHT * 4);
-  for (let y = 0; y < GARAGE_TEX_HEIGHT; y++) {
-    for (let x = 0; x < GARAGE_TEX_WIDTH; x++) {
-      const u = x / GARAGE_TEX_WIDTH;
-      const v = y / GARAGE_TEX_HEIGHT;
-      let r = 168;
-      let g = 170;
-      let b = 172;
-      if (u > 0.16 && u < 0.84 && v < 0.58) {
-        // 卷帘门:深灰,带横向的叶片纹。
-        const slat = y % 4 === 0 ? 10 : 0;
-        r = 38 + slat;
-        g = 40 + slat;
-        b = 44 + slat;
-      } else if (v > 0.68 && v < 0.9 && u > 0.05) {
-        // 玻璃带:偏蓝的深色,竖框把它分成几格。
-        const mullion = x % 16 === 0;
-        r = mullion ? 120 : 42;
-        g = mullion ? 122 : 62;
-        b = mullion ? 124 : 84;
-      }
-      const o = (y * GARAGE_TEX_WIDTH + x) * 4;
-      data[o] = r;
-      data[o + 1] = g;
-      data[o + 2] = b;
-      data[o + 3] = 255;
-    }
-  }
-  return data;
-}
-
-export function tiledTexture(data: Uint8Array, width: number, height: number): DataTexture {
-  const texture = new DataTexture(data, width, height, RGBAFormat, UnsignedByteType);
-  texture.colorSpace = SRGBColorSpace;
-  texture.wrapS = RepeatWrapping;
-  texture.wrapT = RepeatWrapping;
-  texture.generateMipmaps = true;
-  texture.minFilter = LinearMipmapLinearFilter;
-  texture.magFilter = LinearFilter;
-  // 看台、车库、围挡几乎都是斜着看的。
-  texture.anisotropy = 8;
-  texture.needsUpdate = true;
-  return texture;
 }
 
 /** 剖面上的一个点:`out` 从基线向外(米),`up` 从基线地面向上(米),`v` 是贴图纵坐标。 */
@@ -469,55 +404,6 @@ function createGrandstand(course: Course, palette: Palette): Group {
   return group;
 }
 
-function createGarages(course: Course, pit: PitLane): Mesh {
-  const rows: number[] = [];
-  const span = (((pit.boxEndRow - pit.boxStartRow) % pit.rowCount) + pit.rowCount) % pit.rowCount;
-  // 车位前后各多盖两行:真实的维修区建筑比单个车位长得多。
-  for (let i = -2; i <= span + 3; i++) {
-    rows.push(pit.boxStartRow + i);
-  }
-  const profile: ProfilePoint[] = [
-    { out: 0, up: -SKIRT, v: -SKIRT / GARAGE_HEIGHT },
-    { out: 0, up: GARAGE_HEIGHT, v: 1 },
-  ];
-  const facade = sweep(
-    course,
-    rows,
-    1,
-    () => pit.lateralMax + GARAGE_SETBACK,
-    profile,
-    1 / GARAGE_BAY,
-  );
-  // 屋顶和背面:u 固定在贴图最左边那一列纯墙色。
-  const box: ProfilePoint[] = [
-    { out: 0, up: GARAGE_HEIGHT, v: 0.62 },
-    { out: GARAGE_DEPTH, up: GARAGE_HEIGHT, v: 0.62 },
-    { out: GARAGE_DEPTH, up: -SKIRT, v: 0.62 },
-  ];
-  const rest = sweep(course, rows, 1, () => pit.lateralMax + GARAGE_SETBACK, box, 0, 0.02);
-  const merged = new BufferGeometry();
-  for (const name of ['position', 'uv', 'normal'] as const) {
-    const a = facade.getAttribute(name);
-    const b = rest.getAttribute(name);
-    const array = new Float32Array(a.array.length + b.array.length);
-    array.set(a.array as Float32Array, 0);
-    array.set(b.array as Float32Array, a.array.length);
-    merged.setAttribute(name, new BufferAttribute(array, a.itemSize));
-  }
-  const mesh = new Mesh(
-    merged,
-    new MeshStandardMaterial({
-      map: tiledTexture(garagePixels(), GARAGE_TEX_WIDTH, GARAGE_TEX_HEIGHT),
-      roughness: 0.8,
-      side: DoubleSide,
-    }),
-  );
-  mesh.name = 'pit-garages';
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
 const LAMP_OFF = new Color(0x1a0303);
 const LAMP_ON = new Color(0xff1a10);
 
@@ -660,10 +546,9 @@ export function startLamps(course: Course, pit: PitLane | null): Lamp[] {
     add(row, -(base + STAND_DEPTH * 0.45), roof + 0.3, 0.9);
   }
   if (pit !== null) {
-    const span = (((pit.boxEndRow - pit.boxStartRow) % pit.rowCount) + pit.rowCount) % pit.rowCount;
-    for (let i = -1; i <= span + 2; i += every) {
-      add(pit.boxStartRow + i, pit.lateralMax + GARAGE_SETBACK - 0.15, GARAGE_HEIGHT - 0.1, 1.6);
-    }
+    // 维修楼屋檐前沿的灯,照维修道。
+    const span = (((pit.wallEndRow - pit.wallStartRow) % pit.rowCount) + pit.rowCount) % pit.rowCount;
+    for (let i = 1; i < span; i += every) add(pit.wallStartRow + i, pit.lateralMax - 0.2, 7.4, 1.6);
   }
   return lamps;
 }
@@ -673,8 +558,6 @@ export function createStartFacilities(course: Course, palette: Palette, pit: Pit
   group.name = 'start-facilities';
   group.add(createGrandstand(course, palette));
   group.add(createGantry(course));
-  if (pit !== null) {
-    group.add(createGarages(course, pit));
-  }
+  if (pit !== null) group.add(createPitBuilding(course, pit, palette.themeName));
   return group;
 }
