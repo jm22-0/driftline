@@ -17,11 +17,13 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course } from '../game/course';
+import type { PitLane } from '../game/pitLane';
 import { CROWD_DETAIL } from '../game/tuning';
 import { castWith } from './detail';
 import { type CrowdSpot, hash01, limb, personGeometry, pick, zoned } from './crowd';
 import { type FigureName, figure } from './figures';
 import { movingShadow, SCENE_MOTION } from './sceneMotion';
+import { pitCrew } from './pitCrew';
 import { type Seating, STAND_TIER_RISE, STAND_TIER_RUN } from './startFacilities';
 
 /*
@@ -63,6 +65,8 @@ export interface Fan {
   readonly height: number;
   readonly pose: FanPose;
   readonly shirt: number;
+  /** 队服的颜色(线性);不给就按 `shirt` 从观众的衣服里挑。 */
+  readonly colour?: readonly [number, number, number];
   /** 0..1,肤色、发色、动作节奏都从它来,远近两套模型才是同一个人。 */
   readonly who: number;
 }
@@ -326,8 +330,8 @@ export function createFans(groups: readonly { readonly fans: readonly Fan[]; rea
         p.set(fan.x, fan.y, fan.z).sub(centre);
         m.compose(p, q.setFromAxisAngle(up, fan.yaw), size.set(girth, fan.height, girth));
         mesh.setMatrixAt(i, m);
-        const c = pick<readonly [number, number, number]>(CROWD_DETAIL.shirts, fan.shirt);
-        const fade = 0.8 + 0.35 * hash01(Math.floor(fan.who * 1e6), 2, 79);
+        const c = fan.colour ?? pick<readonly [number, number, number]>(CROWD_DETAIL.shirts, fan.shirt);
+        const fade = fan.colour === undefined ? 0.8 + 0.35 * hash01(Math.floor(fan.who * 1e6), 2, 79) : 1;
         mesh.setColorAt(i, tint.setRGB(c[0] * fade, c[1] * fade, c[2] * fade));
       });
       mesh.castShadow = true;
@@ -375,7 +379,7 @@ export function createFans(groups: readonly { readonly fans: readonly Fan[]; rea
 }
 
 /** 把简版观众和看台贴图换成精细版。人物模型没加载上就什么都不换。 */
-export function fillStands(scene: Object3D, course: Course | null): void {
+export function fillStands(scene: Object3D, course: Course | null, pit: PitLane | null): void {
   const crowd = scene.getObjectByName('crowd');
   if (course === null || crowd === undefined || figure('fan_sit') === null || scene.getObjectByName('fans') !== undefined) return;
   const groups: { fans: Fan[]; seats: Seat[] }[] = [
@@ -396,5 +400,6 @@ export function fillStands(scene: Object3D, course: Course | null): void {
     steps.color.setRGB(0.3, 0.3, 0.29);
     steps.needsUpdate = true;
   });
+  if (pit !== null) groups.push({ fans: pitCrew(course, pit), seats: [] });
   crowd.add(createFans(groups));
 }

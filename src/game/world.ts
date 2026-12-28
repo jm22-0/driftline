@@ -1336,7 +1336,7 @@ export class World {
     trackMesh?.traverse((child) => {
       if (!(child instanceof Mesh)) return;
       if (child.userData['roadSurface'] === true) roads.push(child);
-      if (child.name === 'guardrail') walls = child.geometry as BufferGeometry;
+      if (child.name === 'guardrail') walls = child.userData['rayWalls'] as BufferGeometry;
     });
     const cars = [this.craft, ...this.rivalCrafts].map((craft, i) => ({
       style: i === 0 ? this.style : rivalStyle(i - 1, this.style),

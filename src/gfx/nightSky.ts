@@ -8,9 +8,9 @@ import {
   Scene,
   ShaderMaterial,
   SphereGeometry,
-  type Texture,
   Vector3,
   type WebGLRenderer,
+  type WebGLRenderTarget,
 } from 'three';
 import { NIGHT } from '../game/tuning';
 
@@ -103,7 +103,7 @@ export function createNightSky(moon: Vector3, overcast = false): Mesh {
 }
 
 /** 夜里的环境反射:夜空,加上绕车一圈的灯具 —— 夜赛的车身上一条条白色高光就是它们。 */
-export function buildNightEnvironment(renderer: WebGLRenderer, moon: Vector3): Texture {
+export function buildNightEnvironment(renderer: WebGLRenderer, moon: Vector3): WebGLRenderTarget {
   const scene = new Scene();
   const sky = createNightSky(moon);
   scene.add(sky);
@@ -129,5 +129,5 @@ export function buildNightEnvironment(renderer: WebGLRenderer, moon: Vector3): T
   }
   box.dispose();
   lamp.dispose();
-  return target.texture;
+  return target;
 }

@@ -1,4 +1,5 @@
 import { fillStands } from './gfx/fans';
+import { installGt7ToneMapping } from './gfx/gt7ToneMap';
 import { thickenGrass } from './gfx/landscape';
 import { growWoodland } from './gfx/woodland';
 import { LensPass } from './gfx/lens';
@@ -6,9 +7,9 @@ import { LightShafts } from './gfx/lightShafts';
 import { loadPhotoPlants } from './gfx/photoPlants';
 import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { type WeatherShift, forecastDamp, planShift, rainOf } from './game/weather';
-import { loadSkyPhoto, PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U } from './gfx/skyPhoto';
+import { loadSkyPhoto } from './gfx/skyPhoto';
 import {
-  ACESFilmicToneMapping,
+  CustomToneMapping,
   type BufferGeometry,
   type Color,
   HalfFloatType,
@@ -257,10 +258,11 @@ function createRenderer(container: HTMLDivElement): WebGLRenderer {
     powerPreference: 'high-performance',
   });
   renderer.setPixelRatio(basePixelRatio());
-  // ACES:把高动态范围压进屏幕能显示的范围。没有它,亮部会直接切平成一片死白,
+  // 把高动态范围压进屏幕能显示的范围。没有它,亮部会直接切平成一片死白,
   // 那是「电脑画的」最明显的特征之一。
   // 实际做这一步的是链末的 OutputPass,它从 renderer 上读这两个设置。
-  renderer.toneMapping = ACESFilmicToneMapping;
+  installGt7ToneMapping();
+  renderer.toneMapping = CustomToneMapping;
   renderer.toneMappingExposure = exposure;
   renderer.shadowMap.enabled = true;
   // PCF soft:硬阴影边缘在低仰角太阳下像贴纸,而 VSM 在 SwiftShader 上不稳。
@@ -319,12 +321,13 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
     await breathe();
     await growWoodland(stage.scene, import.meta.env.BASE_URL);
   }
-  if (crowdParam === '1' || (crowdParam !== '0' && wantsRichShadows(renderer))) fillStands(stage.scene, stage.course);
+  if (crowdParam === '1' || (crowdParam !== '0' && wantsRichShadows(renderer))) fillStands(stage.scene, stage.course, stage.pitLane);
   // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
-  stage.scene.environment = stage.atmosphere.buildEnvironment(renderer, clouds);
+  stage.scene.environment = stage.atmosphere.buildEnvironment(renderer, stage.palette.bounce, clouds ?? skyPhoto);
   stage.scene.environmentIntensity = stage.night ? NIGHT.environmentIntensity : clouds !== null ? RAIN.environmentIntensity : SKY.environmentIntensity;
+  renderer.toneMappingExposure = exposure * (stage.night ? NIGHT.exposure : clouds !== null ? RAIN.exposure : 1);
   if (clouds !== null) stage.atmosphere.useClouds(stage.scene, clouds);
-  else if (skyPhoto !== null && !stage.night) stage.atmosphere.useSkyPhoto(stage.scene, skyPhoto, PHOTO_SKY_SUN_U, PHOTO_SKY_SCALE);
+  else if (skyPhoto !== null && !stage.night) stage.atmosphere.useSkyPhoto(stage.scene, skyPhoto);
 
   // 相机每帧由 `render()` 传进来,这里先给一个占位的:加载预览要用同一条后处理链,而
   // 那时 World 还没造出来。

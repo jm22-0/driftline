@@ -41,7 +41,7 @@ function makeWall(seed: number): { wall: Mesh; course: Course } {
   const rng = new Rng(seed);
   const course = new Course(generateTrack(rng.fork()), rng.fork());
   const group = createTrackMesh(course, rng.fork(), createPalette(rng.fork()));
-  const wall = group.children.find((child) => child.name === 'guardrail');
+  const wall = group.getObjectByName('guardrail');
   if (wall === undefined) {
     throw new Error('赛道网格里没有 guardrail');
   }
@@ -181,7 +181,7 @@ function makePitMesh(seed: number): {
   const palette = createPalette(rng.fork());
   const group = createTrackMesh(course, rng.fork(), palette, lane);
   const surface = group.children.find((child) => child.name === 'pit-surface');
-  const wall = group.children.find((child) => child.name === 'guardrail');
+  const wall = group.getObjectByName('guardrail');
   if (surface === undefined || wall === undefined) {
     throw new Error('赛道网格里缺维修道或护墙');
   }
@@ -557,7 +557,8 @@ describe('路面标线', () => {
     expect(shader.fragmentShader).toContain('float markBand(');
     expect(shader.fragmentShader).toContain('diffuse * uMarkStart * paintGrain, start');
     // 19 → 23:雨后赛线与积水新增的四个 uniform(uWetOff/uWetLine/uPuddleFill/uPuddles),见 game/wetRoad.ts。
-    expect(Object.keys(shader.uniforms).length).toBe(23);
+    // 23 → 24:护墙内侧草皮从多远开始(uMarkVergeFrom),各地不同。
+    expect(Object.keys(shader.uniforms).length).toBe(24);
     expect(shader.fragmentShader).toContain('looseGround = smoothstep(');
     expect(shader.fragmentShader).toContain('mix(1.0, roughness, 0.4), looseGround)');
     expect(shader.vertexShader).toContain('vRubber = rubber;');

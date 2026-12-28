@@ -220,6 +220,8 @@ export const RAYS = {
  * 实现见 `gfx/rain.ts`、`gfx/rainSurface.ts`、`gfx/windscreen.ts`、`audio/rain.ts`。
  */
 export const RAIN = {
+  /** 阴雨天压多少:湿路要比干路深。 */
+  exposure: 0.82,
   /** 湿度从多少起算在下雨;湿透时是满的。再低就只是路面还没干。 */
   fromDamp: 0.4,
   /** 雨点落下的速度、被风带着走的速度(东西、南北),米/秒。 */
@@ -253,6 +255,8 @@ export const RAIN = {
   sunIntensity: 1.1,
   skyIntensity: 1.2,
   environmentIntensity: 1.15,
+  /** 这片云照在平地上的光(线性)。 */
+  skyOnGround: [1.94, 1.94, 1.93],
   fogColor: 0xc0c7ce,
   fogDensity: 0.0032,
   /** 车速过了 `creepFrom`(米/秒),风把玻璃上的水珠往上推:每多 1 米/秒每秒推多少米。 */
@@ -842,6 +846,8 @@ export const SKY = {
    * 那两个只打光晕,不动整幅画面的基调。
    */
   exposure: 0.38,
+  /** 曝光再乘多少喂给色调曲线(`gt7ToneMap.ts`):它的中灰定在 0.45,ACES 定在 0.18 附近。 */
+  toneGain: 2.75,
 
   /*
    * 太阳与环境光的**比值**决定阴影有多深,这比两者各自的绝对值重要得多。
@@ -866,6 +872,15 @@ export const SKY = {
    * 亮度对齐,否则换了天空整张图的曝光就跟着跳。
    */
   photoSkyIntensity: 1.7,
+  /**
+   * 环境光取照片天空的几成,太阳最低和最高时各多少(太阳越低天越暗)。按原来那片计算出来的
+   * 天空照在平地上的亮度对齐,换的只是颜色和方向,不动画面的明暗基调。
+   */
+  ambientLow: 0.32,
+  ambientHigh: 0.74,
+  /** 照片天空照在平地上的光(取满时,线性);太阳照得到的地面占几成。算地面反光用。 */
+  skyOnGround: [1.54, 1.88, 2.22],
+  sunlitShare: 0.7,
 
   /** 阴影图分辨率。翻倍会让 SwiftShader 的截图回路明显变慢,先取够用的值。 */
   shadowMapSize: 4096,
@@ -978,6 +993,8 @@ export const GROUNDING = {
  * 曝光不变,车灯、尾灯、泛光的数值才不用另配一套。
  */
 export const NIGHT = {
+  /** 夜里曝光压多少:不压的话没灯的地方也看得一清二楚,车灯就没用了。 */
+  exposure: 0.58,
   /** 一盏赛道灯正下方的亮度。真实夜赛路面大约是晴天的五十分之一,这里按「眼睛适应之后」给。 */
   floodPeak: 13,
   /** 路中间不到这么亮(正下方的几分之几)就在旁边补一根高杆灯。 */
@@ -1269,13 +1286,13 @@ export const POST = {
   /*
    * 暗角。`offset` 控制范围、`darkness` 控制混向的目标色。
    * darkness 要贴近 1(混向纯黑),否则暗部会被这个 pass 反过来提亮。
-   * 现在的取值让四角约降 30%,画面中心完全不动。
+   * 现在的取值让四角约降 18%,画面中心完全不动。原来降 30%,看得出是加上去的黑边。
    */
-  vignetteOffset: 0.8,
+  vignetteOffset: 0.6,
   vignetteDarkness: 1,
   /** 调色(和暗角同一级,显示空间)。暗部偏冷、亮部偏暖各多少,饱和度、反差。 */
   gradeSplit: 0.022,
-  gradeSaturation: 1.1,
+  gradeSaturation: 1,
   gradeContrast: 0.06,
 
   /*
@@ -2035,6 +2052,19 @@ export const PIT = {
    * (见 `FUEL.reserveLaps`)。
    */
   refuelReserveLaps: 0.6,
+} as const;
+
+/** 维修楼(`gfx/pitBuilding.ts`)。只是样子,不碰撞。 */
+export const PIT_BUILDING = {
+  /** 一间车库多宽、进深、外墙离维修道外缘多远(米)。 */
+  bay: 6,
+  depth: 14,
+  setback: 1.6,
+  /** 往地下多埋多深,免得地不平时露缝。 */
+  skirt: 3,
+  /** 车库里的灯照在白墙上有多亮,白天、夜里。 */
+  lampsByDay: 0.5,
+  lampsAtNight: 1.5,
 } as const;
 
 /** 雨胎,和对手进站的决策与开法。 */
@@ -3631,6 +3661,8 @@ export const PLANTS = {
   turfWidth: 38,
   turfPerMetre: 56,
   turfReach: 130,
+  /** 护墙内侧割过的草,赛道每米每侧几丛。 */
+  mownPerMetre: 22,
   /** 墙根那一条再叠几层。 */
   vergeLayers: 6,
   /** 颜色往各地原来定好的叶色靠多少;剩下的留给照片自己。 */

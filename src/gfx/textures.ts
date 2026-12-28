@@ -1,4 +1,4 @@
-import { DataTexture, LinearMipmapLinearFilter, RGBAFormat, RepeatWrapping, SRGBColorSpace, UnsignedByteType } from 'three';
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, RepeatWrapping, SRGBColorSpace, UnsignedByteType } from 'three';
 import type { Rng } from '../core/rng';
 import { type PhotoKey, photoSurface } from './photoTextures';
 
@@ -200,4 +200,19 @@ function srgb(linear: number): number {
 
 function toByte(value: number): number {
   return Math.round(Math.min(1, Math.max(0, value)) * 255);
+}
+
+/** 平铺的颜色贴图(sRGB,第 0 行在底部)。 */
+export function tiledTexture(data: Uint8Array, width: number, height: number): DataTexture {
+  const texture = new DataTexture(data, width, height, RGBAFormat, UnsignedByteType);
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = RepeatWrapping;
+  texture.wrapT = RepeatWrapping;
+  texture.generateMipmaps = true;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.magFilter = LinearFilter;
+  // 看台、车库、围挡几乎都是斜着看的。
+  texture.anisotropy = 8;
+  texture.needsUpdate = true;
+  return texture;
 }

@@ -78,7 +78,7 @@ describe('精细观众', () => {
     const crowd = new Object3D();
     crowd.name = 'crowd';
     scene.add(crowd);
-    fillStands(scene, course);
+    fillStands(scene, course, null);
     expect(crowd.children).toEqual([]);
   });
 });

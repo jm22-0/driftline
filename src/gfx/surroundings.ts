@@ -2,7 +2,9 @@ import { buildingHash } from '../core/hash';
 import { BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, NoColorSpace } from 'three';
 import type { Course } from '../game/course';
 import type { PitLane } from '../game/pitLane';
-import { GARAGE_DEPTH, GARAGE_SETBACK, tiledTexture } from './startFacilities';
+import { PIT_BUILDING } from '../game/tuning';
+import { truckBoxes } from './paddock';
+import { tiledTexture } from './textures';
 
 /**
  * 赛场外的建筑群:围场(车队运输车 + 接待楼 + 塔台)和散布在赛道周边的
@@ -181,7 +183,7 @@ function pushBox(course: Course, box: Box, sink: number, pos: number[], uv: numb
   }
 }
 
-function geometryOf(pos: number[], uv: number[], colors?: number[]): BufferGeometry | null {
+function geometryOf(pos: number[], uv: number[]): BufferGeometry | null {
   if (pos.length === 0) {
     return null;
   }
@@ -189,9 +191,6 @@ function geometryOf(pos: number[], uv: number[], colors?: number[]): BufferGeome
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   if (uv.length > 0) {
     g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-  }
-  if (colors !== undefined) {
-    g.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
   }
   g.computeVertexNormals();
   return g;
@@ -211,7 +210,7 @@ export interface SurroundingsPlan {
   readonly offices: Box[];
   readonly sheds: Box[];
   readonly trucks: Box[];
-  /** 围场里的接待楼和塔台:故意贴着车库背后,不受「离赛道够远」的限制。 */
+  /** 围场里的接待楼:故意贴着车库背后,不受「离赛道够远」的限制。 */
   readonly paddock: Box[];
 }
 
@@ -243,63 +242,26 @@ export function planSurroundings(course: Course, pit: PitLane | null): Surroundi
     return true;
   };
 
-  // 围场:维修区车库背后,车队运输车顺着车库排成两列,一头是接待楼。
+  // 围场:维修楼背后,车队的运输车停成一排(`paddock.ts`),再往外是接待楼。
   if (pit !== null) {
-    const span = (((pit.boxEndRow - pit.boxStartRow) % pit.rowCount) + pit.rowCount) % pit.rowCount;
-    const back = pit.lateralMax + GARAGE_SETBACK + GARAGE_DEPTH;
-    const step = Math.max(1, Math.round(5 / course.layout.spacing));
-    for (let i = 0; i <= span; i += step) {
-      const sample = samples[(pit.boxStartRow + i) % count];
-      if (sample === undefined) continue;
-      const yaw = Math.atan2(sample.tangentX, sample.tangentZ);
-      for (const [lane, out] of [
-        [0, back + 9],
-        [1, back + 21],
-      ] as const) {
-        if (buildingHash(i, lane, 7) < 0.22) continue;
-        const truck: Box = {
-          x: sample.x - sample.tangentZ * out,
-          z: sample.z + sample.tangentX * out,
-          // 车头朝向随机一半顺一半逆,真实围场就是这么乱停的。
-          yaw: yaw + (buildingHash(i, lane, 9) < 0.5 ? 0 : Math.PI),
-          w: 2.5,
-          d: 16.5,
-          h: 4,
-        };
-        trucks.push(truck);
-      }
-    }
-    const mid = samples[(pit.boxStartRow + Math.round(span / 2)) % count];
+    trucks.push(...truckBoxes(course, pit));
+    const span = (((pit.wallEndRow - pit.wallStartRow) % pit.rowCount) + pit.rowCount) % pit.rowCount;
+    const mid = samples[(pit.wallStartRow + Math.round(span / 2)) % count];
     if (mid !== undefined) {
-      const out = back + 40;
+      const out = pit.lateralMax + PIT_BUILDING.setback + PIT_BUILDING.depth + 44;
       const hospitality: Box = {
         x: mid.x - mid.tangentZ * out,
         z: mid.z + mid.tangentX * out,
         yaw: Math.atan2(mid.tangentX, mid.tangentZ) + Math.PI / 2,
-        w: Math.min(60, span * course.layout.spacing * 0.8),
+        w: 60,
         d: 14,
         h: STOREY * 3,
       };
       paddock.push(hospitality);
       placed.push(hospitality);
     }
-    // 塔台:车库末端,高出周围一截,赛道上远远就能看到。
-    const end = samples[(pit.boxEndRow + 3) % count];
-    if (end !== undefined) {
-      const out = back + 12;
-      const tower: Box = {
-        x: end.x - end.tangentZ * out,
-        z: end.z + end.tangentX * out,
-        yaw: Math.atan2(end.tangentX, end.tangentZ),
-        w: 9,
-        d: 9,
-        h: STOREY * 6,
-      };
-      paddock.push(tower);
-      placed.push(tower);
-    }
     // 围场整片算占用,散布的楼别插进来。
-    for (const t of trucks) placed.push({ ...t, w: 6, d: 18 });
+    placed.push(...trucks);
   }
 
   /*
@@ -353,53 +315,6 @@ export function planSurroundings(course: Course, pit: PitLane | null): Surroundi
   return { offices, sheds, trucks, paddock };
 }
 
-/**
- * 运输车:拖挂车厢 + 车头,顶点色。车厢涂几种车队色,车头统一深色。
- * `box.d` 是全长,车头占前 3.2 米。
- */
-function pushTruck(course: Course, box: Box, index: number, pos: number[], colors: number[]): void {
-  const liveries: readonly (readonly [number, number, number])[] = [
-    [0.82, 0.82, 0.84],
-    [0.08, 0.09, 0.1],
-    [0.55, 0.06, 0.05],
-    [0.06, 0.16, 0.42],
-    [0.72, 0.62, 0.12],
-  ];
-  const livery = liveries[Math.floor(buildingHash(index, 3, 11) * liveries.length)] as readonly [number, number, number];
-  const c = Math.cos(box.yaw);
-  const s = Math.sin(box.yaw);
-  const part = (offset: number, length: number, height: number, lift: number, color: readonly number[]): void => {
-    const start = pos.length;
-    const uv: number[] = [];
-    pushBox(
-      course,
-      {
-        x: box.x + offset * s,
-        z: box.z + offset * c,
-        yaw: box.yaw,
-        w: box.w,
-        d: length,
-        h: height,
-      },
-      0.3 - lift,
-      pos,
-      uv,
-    );
-    // 抬离地面:车厢底下是轮子那一层空隙,不是贴地的方块。
-    for (let i = start; i < pos.length; i += 3) {
-      const y = pos[i + 1] as number;
-      pos[i + 1] = y + lift;
-      colors.push(color[0] as number, color[1] as number, color[2] as number);
-    }
-  };
-  const half = box.d / 2;
-  part(-1.6, box.d - 3.2, 3.0, 1.0, livery);
-  part(half - 1.6, 3.0, 2.8, 0.6, [0.12, 0.12, 0.13]);
-  // 车厢底下的轮组:一条深色的矮带,读出「车」而不是「集装箱」。
-  part(-half + 3, 4, 0.9, 0.05, [0.03, 0.03, 0.03]);
-  part(half - 2, 2, 0.9, 0.05, [0.03, 0.03, 0.03]);
-}
-
 export function createSurroundings(course: Course, pit: PitLane | null): Group {
   const group = new Group();
   group.name = 'surroundings';
@@ -431,25 +346,5 @@ export function createSurroundings(course: Course, pit: PitLane | null): Group {
   };
   build([...plan.offices, ...plan.paddock], officeFacade(), 'surroundings-offices');
   build(plan.sheds, shedFacade(), 'surroundings-sheds');
-
-  const pos: number[] = [];
-  const colors: number[] = [];
-  plan.trucks.forEach((truck, i) => pushTruck(course, truck, i, pos, colors));
-  const g = geometryOf(pos, [], colors);
-  if (g !== null) {
-    const mesh = new Mesh(
-      g,
-      new MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.4,
-        metalness: 0.3,
-        side: DoubleSide,
-      }),
-    );
-    mesh.name = 'paddock-trucks';
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  }
   return group;
 }

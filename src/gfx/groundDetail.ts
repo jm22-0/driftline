@@ -54,8 +54,8 @@ float gravelStones(vec2 p) {
 }
 float gravelTone(vec2 p) {
   float px = max(length(dFdx(p)), length(dFdy(p)));
-  float coarse = mix(gravelStones(p * 15.0), 1.0, smoothstep(0.018, 0.066, px));
-  float fine = mix(gravelStones(p * 34.0 + 7.3), 1.0, smoothstep(0.008, 0.03, px));
+  float coarse = mix(gravelStones(p * 27.0), 1.0, smoothstep(0.01, 0.037, px));
+  float fine = mix(gravelStones(p * 58.0 + 7.3), 1.0, smoothstep(0.005, 0.018, px));
   // 石子看不清之后还得有一堆一堆的疏密,不然十来米外就平得像一张纸。
   float clumps = mix(gravelNoise(p * 2.6 + 3.1), 0.5, smoothstep(0.12, 0.4, px));
   float drifts = mix(gravelNoise(p * 1.1 + 8.7), 0.5, smoothstep(0.3, 0.9, px));
