@@ -116,9 +116,9 @@ export class Atmosphere {
   }
 
   /** `rich`:近、中、远分块画,夜里大灯也有影子;否则只有车周围一块。 */
-  useShadows(renderer: WebGLRenderer, rich: boolean): void {
+  useShadows(renderer: WebGLRenderer, rich: boolean, small = false): void {
     installShadowTiles(renderer);
-    this.tiles = new ShadowTiles(this.sunLight, this.night, rich, nightBeams);
+    this.tiles = new ShadowTiles(this.sunLight, this.night, rich, nightBeams, small);
     useShadowTiles(this.sunLight, this.tiles);
   }
 
@@ -223,7 +223,7 @@ export class Atmosphere {
     this.tiles?.place(x, y, z, from);
     if (this.lamps === null) {
       // 按阴影图的一格一格挪:不对齐的话车一动,所有影子的边都在爬。夜里方向自己在转,对齐也没用。
-      const texel = (2 * SKY.shadowExtent) / SKY.shadowMapSize;
+      const texel = (2 * SKY.shadowExtent) / this.sunLight.shadow.mapSize.x;
       this.across.set(from.z, 0, -from.x).normalize();
       this.along.crossVectors(from, this.across);
       const a = x * this.across.x + z * this.across.z;

@@ -1,3 +1,4 @@
+import { WEAR_GLSL } from './wearGlsl';
 import { buildingHash } from '../core/hash';
 import { BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, NoColorSpace } from 'three';
 import type { Course } from '../game/course';
@@ -93,9 +94,9 @@ export function officeFacade(): Facade {
        * 三块玻璃色调与粗糙度各差一点,免得整面墙是同一块镜子。
        */
       const tint = 0.9 + 0.2 * buildingHash(pane, 0, 7);
-      out[0] = 96 * tint;
-      out[1] = 116 * tint;
-      out[2] = 132 * tint;
+      out[0] = 104 * tint;
+      out[1] = 114 * tint;
+      out[2] = 122 * tint;
       out[3] = 0.05 + buildingHash(pane, 1, 7) * 0.06;
       out[4] = 0.85;
     }
@@ -315,6 +316,29 @@ export function planSurroundings(course: Course, pit: PitLane | null): Surroundi
   return { offices, sheds, trucks, paddock };
 }
 
+/*
+ * 每扇窗各过各的:有的百叶放到一半,有的屋里暗、有的透着光。贴图一格一格重复,
+ * 没有这层,楼面就是从上到下一样的蓝条纹。格子的算法和夜里开灯那段(`nightBuildings.ts`)一致。
+ */
+const WINDOWS = /* glsl */ `
+float officeBlind = 0.0;
+{
+  vec2 cell = vec2(floor(vMapUv.x * 3.0476), floor(vMapUv.y));
+  vec2 at = vec2(fract(vMapUv.x * 3.0476), fract(vMapUv.y));
+  vec2 block = floor((cameraPosition - vViewPosition * mat3(viewMatrix)).xz / 60.0);
+  vec2 id = cell + block * 7.0;
+  float pane = step(0.05, at.x) * step(0.24, at.y) * step(at.y, 0.92) * step(0.02, vMapUv.x);
+  float drop = wearHash(id + 3.0) < 0.42 ? 0.2 + 0.5 * wearHash(id + 11.0) : 0.0;
+  officeBlind = pane * step(0.92 - drop, at.y);
+  // 叶片一条条的横缝,远了就糊成一片。
+  float slat = mix(0.82 + 0.18 * step(0.35, fract(at.y * 34.0)), 0.88, smoothstep(0.1, 0.4, fwidth(at.y * 34.0)));
+  float room = 0.4 + 0.75 * wearHash(id + 29.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, room, pane), vec3(0.5, 0.485, 0.45) * slat * (0.75 + 0.3 * wearHash(id + 41.0)), officeBlind);
+  // 清水混凝土上往下淌的雨痕。
+  float streak = wearNoise(vec2(vMapUv.x * 9.0, vMapUv.y * 0.35)) * 0.6 + wearNoise(vec2(vMapUv.x * 31.0, vMapUv.y * 0.8)) * 0.4;
+  diffuseColor.rgb *= 1.0 - 0.38 * (1.0 - pane) * smoothstep(0.45, 0.8, streak);
+}`;
+
 export function createSurroundings(course: Course, pit: PitLane | null): Group {
   const group = new Group();
   group.name = 'surroundings';
@@ -340,6 +364,15 @@ export function createSurroundings(course: Course, pit: PitLane | null): Group {
       }),
     );
     mesh.name = name;
+    if (name === 'surroundings-offices') {
+      mesh.material.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', `#include <common>\n${WEAR_GLSL}`)
+          .replace('#include <map_fragment>', `#include <map_fragment>\n${WINDOWS}`)
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.6, officeBlind);')
+          .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - officeBlind;');
+      };
+    }
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);

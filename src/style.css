@@ -2276,3 +2276,10 @@ body {
   border: 2px solid currentColor;
   border-radius: 0.3em;
 }
+
+/* 右上角的小地图和天气在触屏上排得更高更密,轮胎牌要让到它们下面。 */
+@media (pointer: coarse) {
+  .hud-tyre {
+    top: 47.5%;
+  }
+}

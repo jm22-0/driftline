@@ -8,6 +8,7 @@ import {
   PIN_VERTEX,
   SCREEN_VERTEX,
 } from './globeShaders';
+import { EARTH_RADIUS } from './land';
 import { CLOSE_KM, type Place } from './places';
 import { type TrackInfo, trackInfo } from './trackInfo';
 
@@ -51,6 +52,8 @@ export interface GlobeOptions {
   readonly circuits: readonly Place[];
   /** 系统开了「减少动态效果」:镜头直接到位,不飞。 */
   readonly still: boolean;
+  /** 手机:贴图都缩小一半,不拿 8k 的。 */
+  readonly frugal: boolean;
 }
 
 /** 地球 → 主线程。 */
@@ -71,9 +74,9 @@ export const LENS = Math.tan(17 * RAD);
 export const widenFor = (aspect: number): number => Math.max(1, 1.05 / aspect);
 const FAR = 4.15;
 /** 看明细时离赛道中心多远(赛道半径的倍数)。每条画的大小不一样,这样在画面上才一样大。 */
-const NEAR = 10.5;
-/** 确认之后推到多近停着等。再近,真赛道那边地形的边就露出来了。 */
-const HOLD = 5.2;
+const NEAR = 11.5;
+/** 确认之后推到多近停着等。再近照片就糊了,后面交给真赛道和它周围那一片(`region.ts`)。 */
+const HOLD = 8;
 /** 赛场上空的云散开多大一片(弧度)。 */
 const CLEARING = 0.12;
 
@@ -203,7 +206,7 @@ export class Globe {
     this.earth = this.compile(SCREEN_VERTEX, EARTH_FRAGMENT);
     this.line = this.compile(LINE_VERTEX, LINE_FRAGMENT);
     this.pin = this.compile(PIN_VERTEX, PIN_FRAGMENT);
-    this.places = options.circuits.map(({ at, seed, size, patch }) => ({ seed, size, patch, lat: at[0] * RAD, lon: at[1] * RAD, point: onGlobe(at[0] * RAD, at[1] * RAD) }));
+    this.places = options.circuits.map(({ at, seed, reach, patch }) => ({ seed, size: reach / EARTH_RADIUS, patch, lat: at[0] * RAD, lon: at[1] * RAD, point: onGlobe(at[0] * RAD, at[1] * RAD) }));
     this.highlight = this.places.map(() => new Spring(0));
     this.tracks = this.places.map(() => null);
 
@@ -401,7 +404,7 @@ export class Globe {
     if (this.mode === 'dive') {
       // 赛道还没造好也不停下来,一直慢慢往前推;造好了由主线程接过去(`pose`)。
       this.diving += dt;
-      far = Math.log(near * (HOLD + 1.3 * Math.exp(-this.diving / 6)));
+      far = Math.log(near * (HOLD + 1.6 * Math.exp(-this.diving / 6)));
       tilt = 0.5;
     }
     const layoutX = this.mode === 'dive' ? 0 : this.layoutX;
@@ -476,7 +479,7 @@ export class Globe {
     gl.uniform4f(at['patchBox'] ?? null, patch[0] / 360 + 0.5, 0.5 - patch[3] / 180, 360 / (patch[1] - patch[0]), 180 / (patch[3] - patch[2]));
     gl.uniform1f(at['patchAmount'] ?? null, this.patchShown);
     gl.uniform1f(at['clearing'] ?? null, CLEARING);
-    gl.uniform1f(at['closeHalf'] ?? null, CLOSE_KM / 2 / 6371);
+    gl.uniform1f(at['closeHalf'] ?? null, (CLOSE_KM * 500) / EARTH_RADIUS / (this.options.frugal ? 2 : 1));
     gl.uniform1f(at['closeAmount'] ?? null, this.closeOf === this.focused ? this.closeShown : 0);
     gl.uniform1f(at['focusAmount'] ?? null, Math.max(0, Math.min(1, this.near.value)));
     gl.uniform1f(at['dawn'] ?? null, this.dawn * this.dawn * (3 - 2 * this.dawn));
@@ -512,7 +515,7 @@ export class Globe {
     gl.uniform1i(at['glowMap'] ?? null, 4);
     // 往下推的时候收掉:化成真赛道那一刻,地面得是本来的亮度。
     const height = Math.exp(this.far.value) / (chosen?.size ?? 1);
-    gl.uniform1f(at['glowAmount'] ?? null, track === null ? 0 : Math.max(0, this.near.value * 3 - 2) * this.reveal * Math.max(0, Math.min(1, (height - 4) / 4)));
+    gl.uniform1f(at['glowAmount'] ?? null, track === null ? 0 : Math.max(0, this.near.value * 3 - 2) * this.reveal * Math.max(0, Math.min(1, (height - 7) / 2.5)));
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.screen);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -682,8 +685,14 @@ export class Globe {
   private async loadClose(index: number): Promise<void> {
     const place = this.places[index];
     if (place === undefined || this.closeOf === index) return;
-    const image = await this.fetchImage(`close-${place.seed}.jpg`);
+    let image = await this.fetchImage(`close-${place.seed}.jpg`, true);
     if (image === null) return;
+    if (this.options.frugal) {
+      // 手机上只留正中那一半,不缩小:缩小了镜头一落下来就是糊的。
+      const whole = image;
+      image = await createImageBitmap(whole, whole.width >> 2, whole.height >> 2, whole.width >> 1, whole.height >> 1);
+      whole.close();
+    }
     if (this.stopped || this.focused !== index || this.closeOf === index) {
       image.close();
       return;
@@ -698,11 +707,15 @@ export class Globe {
     this.closeShown = this.options.still ? 1 : 0;
   }
 
-  private async fetchImage(name: string): Promise<ImageBitmap | null> {
+  private async fetchImage(name: string, whole = false): Promise<ImageBitmap | null> {
     try {
       const response = await fetch(this.options.assets + name);
       if (!response.ok) throw new Error(String(response.status));
-      return await createImageBitmap(await response.blob());
+      const image = await createImageBitmap(await response.blob());
+      if (whole || !this.options.frugal || image.width <= 1536) return image;
+      const small = await createImageBitmap(image, { resizeWidth: image.width >> 1, resizeHeight: image.height >> 1, resizeQuality: 'high' });
+      image.close();
+      return small;
     } catch (error) {
       console.warn(`地球贴图 ${name} 没拿到:`, error);
       return null;
@@ -722,7 +735,7 @@ export class Globe {
       this.fetchImage('data.jpg').then((image) => image !== null && !this.stopped && put(this.dataMap, image)),
     ]);
     // 手机上不拿 8k 的:显存吃不消,屏幕也看不出来。
-    if (this.width < 900 || (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) < 8192) return;
+    if (this.options.frugal || this.width < 900 || (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) < 8192) return;
     const image = await this.fetchImage('day-8k.jpg');
     if (image === null || this.stopped) return;
     // 一口气上传会顿一下,切成条,一帧一条。

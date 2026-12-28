@@ -1,8 +1,10 @@
 import {
-  BufferAttribute, BufferGeometry, DoubleSide, LinearMipmapLinearFilter, type Material, MeshDepthMaterial, MeshStandardMaterial, NoColorSpace,
-  RGBADepthPacking, SRGBColorSpace, type Texture, TextureLoader, type WebGLProgramParametersWithUniforms,
+  BufferAttribute, BufferGeometry, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, type Material, MeshDepthMaterial, MeshStandardMaterial, NoColorSpace,
+  RepeatWrapping, RGBADepthPacking, RGFormat, SRGBColorSpace, UnsignedByteType, type Texture, TextureLoader, type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { PLANTS } from '../game/tuning';
+import { hash01 } from './crowd';
+import { capped } from './frugal';
 import { SCENE_MOTION } from './sceneMotion';
 
 /*
@@ -47,7 +49,7 @@ export async function loadPhotoPlants(baseUrl: string): Promise<void> {
   const root = `${baseUrl}models/trees/`;
   const loader = new TextureLoader();
   const image = async (name: string, srgb: boolean): Promise<Texture> => {
-    const t = await loader.loadAsync(`${root}${name}.webp`);
+    const t = capped(await loader.loadAsync(`${root}${name}.webp`));
     t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
     t.minFilter = LinearMipmapLinearFilter;
     t.anisotropy = 4;
@@ -69,6 +71,65 @@ export async function loadPhotoPlants(baseUrl: string): Promise<void> {
   } catch (error) {
     console.warn('实拍的树没加载到,用程序化的:', error);
   }
+}
+
+const LEAF_TILE = 256;
+
+/**
+ * 叶子的细节:R 是这一点有没有叶子(平均约 0.5,越远 mip 越平,自然退回整块),G 是哪片叶子的明暗。
+ *
+ * 图集里一棵 16 米的树只有九百来像素高,一簇针叶糊成一块实心的片,近看是剪纸。这张图按
+ * 一米多一格重复铺,把边缘和中间重新切成一根根、一片片。左右上下都接得上。
+ */
+export function leafDetailPixels(needles: boolean): Uint8Array {
+  const data = new Uint8Array(LEAF_TILE * LEAF_TILE * 2);
+  for (let i = 0; i < LEAF_TILE * LEAF_TILE; i++) data[i * 2 + 1] = 70;
+  const kind = needles ? 1 : 2;
+  const count = needles ? 1900 : 620;
+  for (let k = 0; k < count; k++) {
+    const cx = hash01(k, kind, 1) * LEAF_TILE;
+    const cy = hash01(k, kind, 2) * LEAF_TILE;
+    // 针叶大多往外、往下垂;阔叶朝哪边都有。
+    const lean = needles ? (hash01(k, kind, 3) < 0.5 ? 0 : Math.PI) + (hash01(k, kind, 4) - 0.35) * 1.5 : hash01(k, kind, 3) * Math.PI;
+    const long = needles ? 9 + 9 * hash01(k, kind, 5) : 7 + 5 * hash01(k, kind, 5);
+    const wide = needles ? 0.9 + 0.7 * hash01(k, kind, 6) : 3.2 + 2 * hash01(k, kind, 6);
+    // 后画的在上面、更亮:外层的叶子照得到光,缝里露出来的是暗的。
+    const tone = 90 + (120 * k) / count + 45 * hash01(k, kind, 7);
+    const [c, s] = [Math.cos(lean), Math.sin(lean)];
+    const reach = Math.ceil(long);
+    for (let dy = -reach; dy <= reach; dy++) {
+      for (let dx = -reach; dx <= reach; dx++) {
+        const along = (dx * c + dy * s) / long;
+        const across = (dy * c - dx * s) / (wide * (1 - 0.6 * along * along));
+        const inside = 1 - along * along - across * across;
+        if (inside <= 0) continue;
+        const x = (Math.floor(cx) + dx + LEAF_TILE * 2) % LEAF_TILE;
+        const y = (Math.floor(cy) + dy + LEAF_TILE * 2) % LEAF_TILE;
+        const o = (y * LEAF_TILE + x) * 2;
+        const cover = Math.min(255, 110 + 190 * inside);
+        if (cover < (data[o] ?? 0) - 60) continue;
+        data[o] = Math.max(cover, data[o] ?? 0);
+        data[o + 1] = tone;
+      }
+    }
+  }
+  return data;
+}
+
+const details = new Map<boolean, DataTexture>();
+function leafDetail(needles: boolean): DataTexture {
+  const made = details.get(needles);
+  if (made !== undefined) return made;
+  const t = new DataTexture(leafDetailPixels(needles), LEAF_TILE, LEAF_TILE, RGFormat, UnsignedByteType);
+  t.wrapS = RepeatWrapping;
+  t.wrapT = RepeatWrapping;
+  t.generateMipmaps = true;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.magFilter = LinearFilter;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  details.set(needles, t);
+  return t;
 }
 
 /** 每张卡片四个角。`card`:朝外的方向(x、z)、第几组;框和深度直接写进位置里。 */
@@ -155,17 +216,34 @@ const cut = (extra: string, boost: number): string => /* glsl */ `
 const GRASS_CUT = cut('', 0.35);
 /** 每帧换一批网点,时域抗锯齿叠起来就是平滑的淡入淡出。 */
 const CUT = cut(`
+    vec2 leaf = texture2D( leafMap, vAlphaMapUv * leafScale ).rg;
+    #ifdef USE_MAP
+      // 树干、树枝不切。
+      float woody = smoothstep( 1.0, 1.12, diffuseColor.r / max( diffuseColor.g, 1e-3 ) );
+      // 树冠里头照不到天光,只有外沿的枝梢是亮的。
+      float deep = texture2D( alphaMap, vAlphaMapUv, 4.5 ).g;
+      diffuseColor.rgb *= mix( mix( 0.1, 1.75, leaf.g ) * mix( 1.15, 0.55, smoothstep( 0.35, 0.95, deep ) ), 1.0, woody );
+    #else
+      float woody = 0.0;
+    #endif
+    float soft = texture2D( alphaMap, vAlphaMapUv, 1.0 ).g * ( 1.0 + level * 0.1 );
+    float ragged = min( soft + ( leaf.r - 0.62 ) * 0.9, leaf.r + 0.16 );
+    if ( mix( ragged, 1.0, woody ) < 0.5 ) discard;
     float grain = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * mod( floor( plantTime * 60.0 + 0.5 ), 32.0 ), vec2( 0.06711056, 0.00583715 ) ) ) );
     if ( cardShare < grain ) discard;`, 0.1);
 const FRAGMENT = /* glsl */ `
   uniform float plantTime;
+  uniform sampler2D leafMap;
+  uniform float leafScale;
   varying float cardShare;
   varying vec3 cardRight;
   varying vec3 cardUp;
   varying vec3 cardOut;
 `;
 
-function placed(shader: WebGLProgramParametersWithUniforms): void {
+function placed(shader: WebGLProgramParametersWithUniforms, detail: Texture, scale: number): void {
+  shader.uniforms['leafMap'] = { value: detail };
+  shader.uniforms['leafScale'] = { value: scale };
   shader.uniforms['plantTime'] = SCENE_MOTION.time;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${PICK}`)
@@ -176,10 +254,13 @@ function placed(shader: WebGLProgramParametersWithUniforms): void {
 }
 
 /** `tint` 乘在照片颜色上:各地的树绿得不一样。 */
-export function treeMaterials(tree: PhotoTree): { look: Material; shadow: Material } {
+export function treeMaterials(tree: PhotoTree, needles: boolean): { look: Material; shadow: Material } {
+  const detail = leafDetail(needles);
+  const [, , x0 = 0, , x1 = 1, , , , , w = 1] = tree.cards.find((c) => c[1] === 0) ?? [];
+  const scale = (x1 - x0) / w / PLANTS.leafTile;
   const look = new MeshStandardMaterial({ map: tree.color, alphaMap: tree.mask, normalMap: tree.normal, side: DoubleSide, roughness: 0.9, metalness: 0 });
   look.onBeforeCompile = (shader): void => {
-    placed(shader);
+    placed(shader, detail, scale);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <normal_fragment_maps>',
@@ -212,7 +293,7 @@ export function treeMaterials(tree: PhotoTree): { look: Material; shadow: Materi
       );
   };
   const shadow = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, alphaMap: tree.mask, side: DoubleSide });
-  shadow.onBeforeCompile = placed;
+  shadow.onBeforeCompile = (shader): void => placed(shader, detail, scale);
   return { look, shadow };
 }
 

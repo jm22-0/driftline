@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Rng } from '../../src/core/rng';
 import { CURATED_TRACKS } from '../../src/game/curatedTracks';
 import { Stage } from '../../src/game/stage';
-import { PLACES } from '../../src/start/places';
+import { PLACES, placeOf } from '../../src/start/places';
 import { placement } from '../../src/start/flyIn';
 import { trackInfo } from '../../src/start/trackInfo';
 
@@ -44,6 +44,8 @@ describe('启动界面上的赛道信息', () => {
       if (layout === null) throw new Error('没有赛道');
       const { outline } = trackInfo(seed);
       const { x, z, reach, turned } = placement(layout, outline);
+      // 真的多大就画多大。
+      expect(Math.abs(placeOf(seed).reach - reach)).toBeLessThan(2);
       layout.samples.forEach((sample, i) => {
         const [east, north] = [outline[i * 3] ?? 0, outline[i * 3 + 1] ?? 0];
         const [c, s] = [Math.cos(turned), Math.sin(turned)];

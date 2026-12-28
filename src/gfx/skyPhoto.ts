@@ -1,4 +1,5 @@
 import { EquirectangularReflectionMapping, SRGBColorSpace, type Texture, TextureLoader } from 'three';
+import { capped } from './frugal';
 
 /*
  * 实拍天空(Poly Haven `evening_road_01_puresky`,CC0,来源见 `public/textures/SOURCES.md`)。
@@ -21,7 +22,7 @@ export const RAIN_SKY_SCALE = 6;
 export async function loadSkyPhoto(baseUrl: string, name = 'evening_road_01_puresky'): Promise<Texture | null> {
   if (typeof document === 'undefined') return null;
   try {
-    const texture = await new TextureLoader().loadAsync(`${baseUrl}textures/${name}_sky.jpg`);
+    const texture = capped(await new TextureLoader().loadAsync(`${baseUrl}textures/${name}_sky.jpg`));
     texture.mapping = EquirectangularReflectionMapping;
     texture.colorSpace = SRGBColorSpace;
     return texture;

@@ -34,7 +34,9 @@ export function lightBuildings(root: Object3D): void {
 }
 
 function patch(material: MeshStandardMaterial, name: string, code: string): void {
-  material.onBeforeCompile = (shader) => {
+  const day = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    day.call(material, shader, renderer);
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>\n{${code.replaceAll('WINDOW', NIGHT.windowGlow.toFixed(2))}\n}`,

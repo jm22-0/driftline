@@ -15,7 +15,7 @@ const CELL = 9;
  * 赛道 AABB 之外再铺多远。够远到地平线上看不到边界。压平走廊加宽到 360 米之后,
  * 山只剩走廊外这一圈,所以从 420 放到 720,远景还留得住起伏的轮廓。
  */
-const MARGIN = 720;
+export const TERRAIN_MARGIN = 720;
 
 /**
  * 地形在路面下面**留多少不切**(米)。着色器丢掉「离路面外缘向里超过这么多」
@@ -59,10 +59,10 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
     minZ = Math.min(minZ, sample.z);
     maxZ = Math.max(maxZ, sample.z);
   }
-  minX -= MARGIN;
-  maxX += MARGIN;
-  minZ -= MARGIN;
-  maxZ += MARGIN;
+  minX -= TERRAIN_MARGIN;
+  maxX += TERRAIN_MARGIN;
+  minZ -= TERRAIN_MARGIN;
+  maxZ += TERRAIN_MARGIN;
 
   const cols = Math.ceil((maxX - minX) / CELL);
   const rows = Math.ceil((maxZ - minZ) / CELL);

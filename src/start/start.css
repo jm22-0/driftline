@@ -480,6 +480,21 @@
 
 /* 再矮就连左上角的名字都会和明细撞上。 */
 @media (max-height: 460px) {
+  /* 手机横着拿:四列会压到右边的赛道上,名字占两行又把返回键顶出屏幕。 */
+  .start:not(.is-tall) .start-detail {
+    font-size: 12px;
+  }
+
+  .start:not(.is-tall) .start-stats {
+    grid-template-columns: repeat(3, max-content);
+    gap: 0.35em 1.4em;
+  }
+
+  .start:not(.is-tall) .start-card h2 {
+    font-size: 1.8em;
+    white-space: nowrap;
+  }
+
   .start.is-in[data-mode='focus'] .start-brand {
     opacity: 0;
   }
