@@ -30,6 +30,7 @@ import { createFences, planFences } from './fences';
 import { createGrass, createTurf } from './grass';
 import { cardGeometry, photoTrees, treeMaterials, type TreeName } from './photoPlants';
 import { PLANTS } from '../game/tuning';
+import { meadowTint } from './groundDetail';
 import { canopyOf, type WoodlandSite } from './woodland';
 import { STAND_AFTER, STAND_BEFORE, STAND_DEPTH, STAND_SETBACK } from './startFacilities';
 import { CORNER_STAND_DEPTH, CORNER_STAND_SETBACK, planTrackside } from './trackside';
@@ -565,7 +566,7 @@ function createTrees(
     const kind = `trees-${photo !== undefined ? species : conifer ? 'conifer' : 'broadleaf'}${far ? '-far' : ''}`;
     const shape = shapes.get(kind) ?? (photo !== undefined ? cardGeometry(photo.cards, far) : (conifer ? coniferGeometry : broadleafGeometry)(flora.leaf, far));
     shapes.set(kind, shape);
-    const look = photo === undefined ? undefined : (looks.get(species) ?? treeMaterials(photo));
+    const look = photo === undefined ? undefined : (looks.get(species) ?? treeMaterials(photo, conifer));
     if (look !== undefined) looks.set(species, look);
     const mesh = new InstancedMesh(shape, look?.look ?? material, chosen.length);
     if (look !== undefined) mesh.customDepthMaterial = look.shadow;
@@ -583,7 +584,7 @@ function createTrees(
       matrix.compose(pos, q, scl);
       mesh.setMatrixAt(i, matrix);
       // 每棵树明度和冷暖差一点:一片林子同一个绿是最假的。
-      const v = 0.8 + 0.4 * plantHash(Math.round(s.x), Math.round(s.z), 11);
+      const v = (photo === undefined ? 1 : PLANTS.leafShade) * (0.8 + 0.4 * plantHash(Math.round(s.x), Math.round(s.z), 11));
       const warm = plantHash(Math.round(s.x), Math.round(s.z), 12) - 0.5;
       // 照片自己已经有枯有绿,只轻轻错开。
       const shift = photo === undefined ? 0.5 : 0.22;
@@ -643,7 +644,9 @@ export function* landscapeSteps(
   yield;
   group.add(createFences(course, pit, palette.themeName, planFences(course, pit, crowd.lined)));
   yield;
-  group.add(createCrowd(course, crowd));
+  const ground = palette.terrainSurface.base;
+  const meadow = meadowTint(palette.themeName);
+  group.add(createCrowd(course, crowd, [(ground[0] ?? 0) * meadow[0] * 0.75, (ground[1] ?? 0) * meadow[1] * 0.75, (ground[2] ?? 0) * meadow[2] * 0.75]));
   yield;
   group.add(createGrass(course, palette.themeName, pit, [...crowd.zones, ...paddock]));
   // 造的时候还不知道是不是真显卡,留给 `thickenGrass()`。

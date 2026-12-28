@@ -2,14 +2,20 @@ import { FogExp2, Matrix4, PerspectiveCamera, Quaternion, type Scene, Vector3 } 
 import { clamp, lerp, smoothstep } from '../core/mathx';
 import type { TrackLayout } from '../game/trackLayout';
 import { LENS, type Pose, widenFor } from './globe';
+import type { Region } from './region';
 
 /** 从接手到停在车后面多久(秒)。 */
-const SECONDS = 6;
-/** 地球在这两个距离(赛道半径的倍数)之间化成真赛道。再远,真赛道那边就看得见地形的边了。 */
-const FADE_FROM = 3.9;
-const FADE_TO = 1.6;
-/** 雾是给地面视角调的,从高处往下看整张图都是灰的:离得比这远(米)就按比例调淡。 */
-const FOG_REACH = 420;
+const SECONDS = 7;
+/** 地球在这两个距离(赛道半径的倍数)之间化成真赛道和它周围那一片。再近,地球上的照片就糊了。 */
+const FADE_FROM = 7.6;
+const FADE_TO = 5;
+/** 没有周围那一片时(照片没下到)只能等低一点再换,不然看得见地形的边。 */
+const BARE_FROM = 3.9;
+const BARE_TO = 1.6;
+/** 看得见多远的地(米),和落到多低开始往回收(离地米数的倍数)。 */
+const REGION_FAR = 42_000;
+/** 雾是给地面视角调的,从高处往下看整张图都是灰的:按离地多远调淡,镜头到地面最多这么厚。晴天雨天一样。 */
+const FOG_DEPTH = 0.33;
 
 /** 太阳低,从正上方看地面比刚才的地球暗一截:高处把曝光抬这么多倍,落下来时还回去。 */
 const HIGH_EXPOSURE = 1.9;
@@ -56,6 +62,8 @@ export interface Flight {
   readonly where: Placement;
   readonly from: { readonly pose: Pose; readonly speed: number };
   readonly renderer: { toneMappingExposure: number };
+  /** 赛道周围那一片,飞完就拆。 */
+  readonly region: Region | null;
   readonly draw: (camera: PerspectiveCamera) => void;
   /** 每帧:地球该摆在哪、还剩几成不透明。 */
   readonly globe: (pose: Pose, opacity: number) => void;
@@ -70,7 +78,7 @@ export interface Flight {
  *
  * 比赛这时还没开始走(主循环没启动),倒计时等镜头到位。按任意键或点一下就快进。
  */
-export function flyIn({ renderer, scene, goal, car, where, from, draw, globe }: Flight): Promise<void> {
+export function flyIn({ renderer, scene, goal, car, where, from, region, draw, globe }: Flight): Promise<void> {
   const camera = goal.clone();
   goal.updateMatrixWorld();
   const back = goal.position.clone().sub(car);
@@ -116,18 +124,19 @@ export function flyIn({ renderer, scene, goal, car, where, from, draw, globe }: 
     camera.quaternion.copy(aim).slerp(goal.quaternion, smoothstep(0.75, 1, near));
     camera.fov = lerp((wide * 180) / Math.PI, goal.fov, smoothstep(0.35, 1, near));
     camera.near = Math.max(goal.near, r * 0.02);
-    camera.far = Math.max(goal.far, r * 6);
+    camera.far = Math.max(goal.far, region === null ? r * 6 : Math.min(REGION_FAR, r * 60));
+    region?.update(smoothstep(0.1, 0.5, near));
     camera.updateProjectionMatrix();
     // 地球偏在画面一边,真赛道也得偏同样多。
     camera.projectionMatrix.elements[8] = -x;
     camera.projectionMatrix.elements[9] = -y;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camera.updateMatrixWorld();
-    if (fog !== null) fog.density = density * Math.min(1, FOG_REACH / r);
+    if (fog !== null) fog.density = Math.min(density, FOG_DEPTH / r);
 
     renderer.toneMappingExposure = exposure * lerp(HIGH_EXPOSURE, 1, smoothstep(0.35, 0.95, near));
 
-    const opacity = smoothstep(Math.log(FADE_TO), Math.log(FADE_FROM), l);
+    const opacity = region === null ? smoothstep(Math.log(BARE_TO), Math.log(BARE_FROM), l) : smoothstep(Math.log(FADE_TO), Math.log(FADE_FROM), l);
     // 中心往车那边挪了多少,地球上也跟着挪:换成画面上的偏移最省事。
     const shown = 1 / (distance * LENS * Math.sqrt(widenFor(goal.aspect)));
     const [dx, dz] = [(where.x - focus.x) / where.reach, (where.z - focus.z) / where.reach];
@@ -168,6 +177,7 @@ export function flyIn({ renderer, scene, goal, car, where, from, draw, globe }: 
       window.removeEventListener('keydown', skip);
       window.removeEventListener('pointerdown', skip);
       if (fog !== null) fog.density = density;
+      region?.dispose();
       resolve();
     };
     requestAnimationFrame(frame);

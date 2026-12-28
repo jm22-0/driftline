@@ -183,6 +183,7 @@ export class StartScreen {
       assets: new URL(`${import.meta.env.BASE_URL}earth/`, window.location.href).href,
       circuits: CURATED_TRACKS.map(({ seed }) => placeOf(seed)),
       still: prefersReducedMotion(),
+      frugal: window.matchMedia('(pointer: coarse) and (hover: none)').matches,
     };
     const place = (): HTMLCanvasElement => {
       const canvas = element('canvas', 'start-globe');

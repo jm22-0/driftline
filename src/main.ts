@@ -4,6 +4,7 @@ import { thickenGrass } from './gfx/landscape';
 import { growWoodland } from './gfx/woodland';
 import { LensPass } from './gfx/lens';
 import { LightShafts } from './gfx/lightShafts';
+import { capTextures, forgetOnUpload } from './gfx/frugal';
 import { loadPhotoPlants } from './gfx/photoPlants';
 import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { type WeatherShift, forecastDamp, planShift, rainOf } from './game/weather';
@@ -75,6 +76,7 @@ import { ALL_STYLES, rivalStyle } from './gfx/carStyles';
 import { preheatCars } from './gfx/craft';
 import { startStagePreview } from './gfx/stagePreview';
 import { dissolve, flyIn, placement } from './start/flyIn';
+import { createRegion } from './start/region';
 import { type Choice, StartScreen } from './start/startScreen';
 import { type CourseKind, World } from './game/world';
 import { createGroundHit } from './game/groundQuery';
@@ -292,6 +294,7 @@ function loadCarKit(): Promise<void> {
 
 /** 造场景要用的图和模型。换赛道不用重新下载。 */
 function loadAssets(): Promise<[Texture | null, void, void, void, void]> {
+  if (handheld) capTextures(PERF.handheldTexture);
   const base = import.meta.env.BASE_URL;
   assets ??= Promise.all([loadSkyPhoto(base), loadPhotoSurfaces(base), loadCarKit(), loadPhotoPlants(base), loadFigures(base)]);
   return assets;
@@ -314,7 +317,7 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
   // 半路没人要了就丢下:还没画过,显存里什么都没有,不用收拾。
   const stage = await inTurns(stageSteps(rng, courseKind, night, rain, shift), alive);
   if (stage === null) return null;
-  stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer));
+  stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer), handheld);
   if (woodsParam === '1' || (woodsParam !== '0' && wantsRichShadows(renderer))) {
     await breathe();
     thickenGrass(stage.scene);
@@ -335,6 +338,7 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
   post.setBloomStrength(bloomStrength);
   if (shaftsParam !== '0' && wantsTemporal(renderer) && wantsRichShadows(renderer)) post.useShafts(new LightShafts(stage.atmosphere.sunLight, stage.night, rain));
   if (lensParam !== '0' && wantsTemporal(renderer)) post.useLens(new LensPass(stage.atmosphere.sunLight, stage.night, rain));
+  if (handheld) forgetOnUpload(stage.scene);
   return { stage, post };
 }
 
@@ -1418,9 +1422,14 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       showCard.update(world);
       const goal = world.camera;
       // 着色器和贴图趁地球还盖着先上好,不然镜头一动就卡。
+      const { track } = world;
+      const { course, atmosphere, night } = stage;
+      const where = track === null ? null : placement(track, arrival.outline);
+      const region = where === null || course === null ? null : await createRegion(world.scene, course, where, seed, atmosphere.sunDirection, night, handheld, import.meta.env.BASE_URL);
       draw(goal);
       const from = await arrival.land();
-      if (from === null || world.track === null) {
+      if (from === null || where === null) {
+        region?.dispose();
         arrival.leave();
       } else {
         audio?.welcome();
@@ -1429,8 +1438,9 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           scene: world.scene,
           goal,
           car: (world.rivals[0] ?? world.vehicle).position,
-          where: placement(world.track, arrival.outline),
+          where,
           from,
+          region,
           draw: (camera) => {
             audio?.arriving();
             showCaption();

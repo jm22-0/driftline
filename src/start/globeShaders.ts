@@ -5,6 +5,8 @@
  * 大气按单次散射真算一遍(瑞利 + 米氏),蓝边、晨昏线上的橙红都是算出来的结果,不是贴上去的渐变。
  */
 
+import { EARTH_RADIUS, LAND_GLSL } from './land';
+
 export const SCREEN_VERTEX = `#version 300 es
 in vec2 corner;
 out vec2 ndc;
@@ -82,6 +84,8 @@ uniform vec3 glowEast, glowNorth;
 uniform vec2 runner;
 uniform float cloudReady;
 ${NOISE}
+${LAND_GLSL}
+const float METRES = ${EARTH_RADIUS.toFixed(1)};
 const float PI = 3.14159265;
 const float TOP = 1.03;
 const float H_R = .0062, H_M = .0021;
@@ -207,10 +211,12 @@ void main() {
     // 当地的卫星照片。边上淡掉,接得上外面那一层;亮度按外面那层压一压,不然是一块补丁。
     vec2 local = vec2(dot(n - spot, glowEast), -dot(n - spot, glowNorth)) / closeHalf * .5 + .5;
     vec2 localEdge = smoothstep(vec2(0.), vec2(.24), local) * smoothstep(vec2(0.), vec2(.24), 1. - local);
-    vec2 ldx = dFdx(local), ldy = dFdy(local);
+    // 照片正中往东、往北多少米。
+    vec2 metres = vec2(dot(n - spot, glowEast), dot(n - spot, glowNorth)) * METRES;
+    vec2 mdx = dFdx(metres), mdy = dFdy(metres);
     float close = localEdge.x * localEdge.y * closeAmount * step(0., dot(n, spot));
     if (close > 0.) {
-      vec3 photo = pow(textureGrad(closeMap, local, ldx, ldy).rgb, vec3(2.2)) * .62;
+      vec3 photo = landColor(closeMap, metres, closeHalf * METRES, mdx, mdy);
       albedo = mix(albedo, photo, close);
       land = mix(land, 1., close);
     }
@@ -246,21 +252,7 @@ void main() {
     float night = 1. - smoothstep(-.14, .06, mu);
     float lamp = data.g * data.g * 1.3 + data.g * .16;
     // 灯光图一个像素五公里,凑近了是一团雾:换成一盏一盏的灯,撒在照片里开阔的地方(村镇、田边路旁)。
-    float sparks = 0.;
-    if (close > 0.) {
-      for (int k = 0; k < 2; k++) {
-        vec2 cell = local * (k == 0 ? 260. : 620.);
-        vec2 id = floor(cell);
-        vec3 h = hash33(vec3(id, 3. + float(k) * 9.));
-        vec2 at = (id + .2 + .6 * h.xy) / (k == 0 ? 260. : 620.);
-        float open = smoothstep(.16, .5, dot(textureLod(closeMap, at, 4.).rgb, vec3(.33)));
-        // 聚成一片一片的,不是均匀撒。
-        float town = smoothstep(.5, .78, vnoise(vec3(at * 15., 5.)));
-        float on = step(h.z, (.03 + .36 * town) * open * (.35 + lamp));
-        float r = length(cell - id - .2 - .6 * h.xy);
-        sparks += on * (exp(-r * r * 55.) * 2.6 + exp(-r * r * 7.) * .16) * (k == 0 ? 1. : .5);
-      }
-    }
+    float sparks = close > 0. ? landLamps(closeMap, metres, closeHalf * METRES, lamp) : 0.;
     lit += land * night * mix(lamp * 1.9 * (.85 + .3 * vnoise(n * 900. + time * .6)), sparks * .55, close) * vec3(1., .60, .24) * (1. - .7 * shade);
     // 月光:近处的山谷和林子还看得出轮廓。
     lit += night * close * albedo * vec3(.10, .15, .27);

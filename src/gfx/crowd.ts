@@ -29,6 +29,7 @@ import { castWith } from './detail';
 import { CROWD_MOTION_GLSL, movingShadow, SCENE_MOTION } from './sceneMotion';
 import { SignCanvas, textWidth } from './signText';
 import type { SurroundingsPlan } from './surroundings';
+import { WEAR_GLSL } from './wearGlsl';
 import { MARSHAL_FLOOR, MARSHAL_OFFSET, type SideRun, planTrackside } from './trackside';
 
 /*
@@ -477,7 +478,69 @@ const FLAG_MOTION_GLSL = /* glsl */ `
 }
 #endif`;
 
-export function createCrowd(course: Course, plan: CrowdPlan): Group {
+/**
+ * 观众站的土台:真实赛道的弯道外多是一级级的草坡,拿混凝土块或枕木挡边,踩得露出泥。
+ * 原来是一整块光板灰台子,人像站在积木上。`turf`:各地草皮的反照率。
+ */
+function terraceMaterial(turf: readonly [number, number, number]): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms['terraceTurf'] = { value: new Color(...turf) };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTerraceAt;\nvarying vec3 vTerraceLocal;\nvarying vec3 vTerraceFace;\nvarying float vTerraceLong;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vTerraceAt = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
+        vTerraceLong = length(instanceMatrix[0].xyz);
+        vTerraceLocal = position;
+        vTerraceFace = normal;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform vec3 terraceTurf;
+varying vec3 vTerraceAt;
+varying vec3 vTerraceLocal;
+varying vec3 vTerraceFace;
+varying float vTerraceLong;
+${WEAR_GLSL}`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  vec2 at = vTerraceAt.xz;
+  float px = length(fwidth(at));
+  vec3 concrete = vec3(0.3, 0.29, 0.265) * (0.72 + 0.4 * wearNoise(vec2(dot(at, vec2(0.7, 0.71)) * 1.9, vTerraceAt.y * 2.5)));
+  if (vTerraceFace.y > 0.5) {
+    // 每级前沿 18 厘米是挡边块的顶面,后面是踩秃了一半的草。
+    float back = fract((${(CROWD_DEPTH / 2).toFixed(1)} - vTerraceLocal.z) / ${(CROWD_DEPTH / STAND_STEPS).toFixed(2)}) * ${(CROWD_DEPTH / STAND_STEPS).toFixed(2)};
+    float worn = smoothstep(0.38, 0.66, wearNoise(at * 0.9) * 0.6 + wearNoise(at * 3.7 + 5.0) * 0.4);
+    float fine = 0.7 + 0.6 * mix(wearNoise(at * 21.0), 0.5, smoothstep(0.03, 0.12, px));
+    vec3 mud = mix(vec3(0.115, 0.09, 0.062), terraceTurf, 0.25);
+    diffuseColor.rgb = mix(terraceTurf, mud, worn) * fine;
+    diffuseColor.rgb = mix(concrete, diffuseColor.rgb, smoothstep(0.17, 0.2, back));
+  } else {
+    diffuseColor.rgb = concrete;
+    // 一块块一米二长的挡边,接缝和底下渗出来的水渍。
+    if (abs(vTerraceFace.z) > 0.5) diffuseColor.rgb *= 1.0 - 0.6 * thinMark((fract(vTerraceLocal.x * vTerraceLong / 1.2) - 0.5) * 1.2, 0.015);
+    diffuseColor.rgb *= 0.62 + 0.38 * smoothstep(0.25, 0.7, wearNoise(vec2(dot(at, vec2(0.7, 0.71)) * 5.0, vTerraceAt.y * 0.7)));
+  }
+}`,
+      );
+  };
+  return material;
+}
+
+/** 台子最高一级背后的扶手:立柱一段两根,横杆两道。 */
+function terraceRail(length: number): BufferGeometry {
+  const top = standStepTop(STAND_STEPS - 1);
+  const parts: BufferGeometry[] = [];
+  for (const h of [0.55, 1.05]) parts.push(new BoxGeometry(1, 0.045, 0.045).translate(0, top + h, -CROWD_DEPTH / 2 + 0.06));
+  for (const x of [-0.25, 0.25]) parts.push(new BoxGeometry(0.05 / length, 1.05, 0.05).translate(x, top + 0.525, -CROWD_DEPTH / 2 + 0.06));
+  return mergeGeometries(parts) ?? new BufferGeometry();
+}
+
+export function createCrowd(course: Course, plan: CrowdPlan, turf: readonly [number, number, number] = [0.06, 0.075, 0.03]): Group {
   const group = new Group();
   group.name = 'crowd';
   // 真显卡上换成精细人物(`fans.ts`)时要用。
@@ -540,7 +603,7 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
   }
 
   if (plan.stands.length > 0) {
-    // 每段看台 = STAND_STEPS 级实心台阶,镀锌灰;一个 InstancedMesh 画完。
+    // 每段看台 = STAND_STEPS 级实心台阶;一个 InstancedMesh 画完。
     const parts: BufferGeometry[] = [];
     const tread = CROWD_DEPTH / STAND_STEPS;
     for (let k = 0; k < STAND_STEPS; k++) {
@@ -553,7 +616,7 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
     const standGeo = mergeGeometries(parts) ?? new BufferGeometry();
     const stands = new InstancedMesh(
       standGeo,
-      new MeshStandardMaterial({ color: new Color(0.42, 0.43, 0.44), roughness: 0.55, metalness: 0.5 }),
+      terraceMaterial(turf),
       plan.stands.length,
     );
     stands.name = 'crowd-stands';
@@ -567,6 +630,16 @@ export function createCrowd(course: Course, plan: CrowdPlan): Group {
     stands.receiveShadow = true;
     stands.computeBoundingSphere();
     group.add(stands);
+    const rails = new InstancedMesh(
+      terraceRail(plan.stands[0]?.length ?? 6),
+      new MeshStandardMaterial({ color: new Color(0.32, 0.33, 0.34), roughness: 0.5, metalness: 0.6 }),
+      plan.stands.length,
+    );
+    rails.name = 'crowd-rails';
+    rails.instanceMatrix = stands.instanceMatrix;
+    rails.receiveShadow = true;
+    rails.computeBoundingSphere();
+    group.add(rails);
   }
 
   if (plan.boards.length > 0) {

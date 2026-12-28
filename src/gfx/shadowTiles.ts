@@ -121,9 +121,9 @@ export class ShadowTiles {
   /** 最远那块多久没画了。 */
   private farAge: number = SHADOWS.farEvery;
 
-  constructor(private readonly sun: DirectionalLight, private readonly night: boolean, rich: boolean, private readonly beams: Float32Array) {
+  constructor(private readonly sun: DirectionalLight, private readonly night: boolean, rich: boolean, private readonly beams: Float32Array, small = false) {
     this.cells = rich ? 2 : 1;
-    const size = rich ? SHADOWS.tileSize : SKY.shadowMapSize;
+    const size = rich ? SHADOWS.tileSize : small ? SKY.shadowMapSize / 2 : SKY.shadowMapSize;
     sun.shadow.mapSize.set(size, size);
     if (!rich) this.add(SKY.shadowExtent, new Vector4(0, 0, 1, 1), size);
     else {
