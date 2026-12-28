@@ -149,6 +149,7 @@ export class CockpitScreens {
   private offsetZ = 0;
   private clusterKey = -1;
   private clusterText = -1;
+  private clusterRace = -1;
   private mapKey = -1;
 
   constructor(track: readonly { readonly x: number; readonly z: number }[]) {
@@ -169,9 +170,11 @@ export class CockpitScreens {
     const kmh = r.speed * 3.6;
     const key = Math.round(r.rpm / COCKPIT.gaugeRpmStep) * 4096 + Math.round(kmh * 2);
     const info = Math.floor(r.lapTime * 10) * 8 + (r.gear + 1);
-    if (key !== this.clusterKey || info !== this.clusterText) {
+    const race = ((r.lap * 100 + r.position) * 256 + Math.round(r.fuel * 200)) * 128 + Math.round(r.trackTemp);
+    if (key !== this.clusterKey || info !== this.clusterText || race !== this.clusterRace) {
       this.clusterKey = key;
       this.clusterText = info;
+      this.clusterRace = race;
       this.paintCluster(r, kmh);
       this.cluster.needsUpdate = true;
     }

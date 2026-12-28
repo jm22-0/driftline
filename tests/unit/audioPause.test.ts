@@ -85,6 +85,22 @@ describe('画面停住的时候', () => {
     expect(context.suspend).toHaveBeenCalledTimes(1);
   });
 
+  it('暂停时赛道上的声音整个收掉,接着跑又回来;菜单的点击声不受影响', () => {
+    fakeContext();
+    const bus = new AudioBus();
+    const level = bus.master.gain;
+    bus.hold(true);
+    expect(level.value).toBe(0);
+    // 暂停中解说收尾、倒带收尾都不能把它顶回来。
+    bus.speech(true);
+    bus.speech(false);
+    expect(level.value).toBe(0);
+    expect(bus.over.gain.value).toBeGreaterThan(0);
+    bus.hold(false);
+    expect(level.value).toBe(1);
+    bus.dispose();
+  });
+
   it('暂停时轮胎尖叫、刮墙、碾土石都收掉', () => {
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')));
     const { gains } = fakeContext();

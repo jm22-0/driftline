@@ -1,4 +1,5 @@
 import { clamp } from '../core/mathx';
+import { browserStorage } from '../core/storage';
 import { AUDIO, RACE_CALL, REWIND_SOUND } from '../game/tuning';
 
 const STORAGE_KEY = 'driftline:audio';
@@ -8,32 +9,8 @@ interface StoredAudioSettings {
   muted: boolean;
 }
 
-/**
- * 拿可用的 Storage 对象。**不能直接写 `window.localStorage`**——单测跑在
- * Node 环境下没有 `window`,直接引用会抛 `ReferenceError`,被下面的 try/catch
- * 悄悄吞掉,音量偏好就永远读不到也存不下,而且不会有任何测试变红(这个项目
- * 在 `records.ts` 上已经踩过一次同样的坑,见 `getStorage()` 的写法)。
- */
-function getStorage(): Storage | null {
-  try {
-    if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
-      return window.localStorage;
-    }
-    if (
-      typeof globalThis !== 'undefined' &&
-      'localStorage' in globalThis &&
-      (globalThis as unknown as { localStorage?: Storage }).localStorage
-    ) {
-      return (globalThis as unknown as { localStorage: Storage }).localStorage;
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
 function loadSettings(): StoredAudioSettings {
-  const storage = getStorage();
+  const storage = browserStorage();
   if (storage === null) {
     return { volume: AUDIO.masterVolume, muted: false };
   }
@@ -55,7 +32,7 @@ function loadSettings(): StoredAudioSettings {
 }
 
 function saveSettings(settings: StoredAudioSettings): void {
-  const storage = getStorage();
+  const storage = browserStorage();
   if (storage === null) {
     return;
   }
@@ -71,7 +48,7 @@ const COMMENTARY_KEY = 'driftline:commentary';
 /** 解说开没开。没存过、读不到都算开。 */
 export function loadCommentary(): boolean {
   try {
-    return getStorage()?.getItem(COMMENTARY_KEY) !== 'off';
+    return browserStorage()?.getItem(COMMENTARY_KEY) !== 'off';
   } catch {
     return true;
   }
@@ -79,7 +56,7 @@ export function loadCommentary(): boolean {
 
 export function saveCommentary(on: boolean): void {
   try {
-    getStorage()?.setItem(COMMENTARY_KEY, on ? 'on' : 'off');
+    browserStorage()?.setItem(COMMENTARY_KEY, on ? 'on' : 'off');
   } catch {
     // 存不下就算了,这一局仍然按选的来。
   }
@@ -105,6 +82,7 @@ export class AudioBus {
   private muted: boolean;
   private rewinding = false;
   private speaking = false;
+  private held = false;
 
   constructor() {
     this.context = new AudioContext();
@@ -206,8 +184,15 @@ export class AudioBus {
     this.settle(on ? 0.12 : 0.5);
   }
 
+  /** 暂停:赛道上的声音整个收掉,界面的声音还在。每一步都会来问,没变就不重排。 */
+  hold(on: boolean): void {
+    if (on === this.held) return;
+    this.held = on;
+    this.settle(on ? 0.06 : 0.15);
+  }
+
   private settle(seconds: number): void {
-    const level = this.rewinding ? REWIND_SOUND.duck : this.speaking ? RACE_CALL.duck : 1;
+    const level = this.held ? 0 : this.rewinding ? REWIND_SOUND.duck : this.speaking ? RACE_CALL.duck : 1;
     this.master.gain.setTargetAtTime(level, this.context.currentTime, seconds);
   }
 

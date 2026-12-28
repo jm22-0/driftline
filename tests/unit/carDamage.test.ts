@@ -1,4 +1,4 @@
-import { type BufferAttribute, Group, Mesh } from 'three';
+import { type BufferAttribute, Group, Mesh, type Sphere } from 'three';
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../../src/core/rng';
 import type { DamageZones } from '../../src/game/condition';
@@ -70,6 +70,42 @@ describe('车身变形', () => {
     steps.setDamage(zones(0.9, 0.5, 0.7));
     steps.setDamage(zones(0.9, 0.5, 0.7, 0.4));
     expect(snapshot(steps)).toEqual(snapshot(once));
+  });
+
+  it('摊到几帧里算,和一口气算完的逐位相同;没算完之前画面还是旧样子', () => {
+    const once = make();
+    once.setDamage(zones(0.9, 0.5));
+    const sliced = make();
+    const versions = (): number[] =>
+      sliced.group.children.flatMap((child) => (child instanceof Mesh ? [(child.geometry.getAttribute('position') as BufferAttribute).version] : []));
+    const before = versions();
+    // 前半截按第一下算,后半截又挨一下:先把手上的算完,再从头算新的。
+    expect(sliced.setDamage(zones(0.4), undefined, 20000)).toBe('working');
+    expect(versions()).toEqual(before);
+    let frames = 1;
+    let finished = 0;
+    for (; frames < 200; frames++) {
+      const dent = sliced.setDamage(zones(0.9, 0.5), undefined, 20000);
+      if (dent === 'done') finished++;
+      if (dent === 'idle') break;
+    }
+    expect(finished).toBe(2);
+    expect(frames).toBeGreaterThan(6);
+    expect(versions()).not.toEqual(before);
+    expect(snapshot(sliced)).toEqual(snapshot(once));
+  });
+
+  it('变形不会伸出包围球:球只在造车时算一次,小了会被当成在镜头外面', () => {
+    const craft = make();
+    craft.setDamage(zones(1, 1, 1, 1));
+    for (const child of craft.group.children) {
+      if (!(child instanceof Mesh) || child.geometry.getAttribute('aRest') === undefined) continue;
+      const { center, radius } = child.geometry.boundingSphere as Sphere;
+      const position = child.geometry.getAttribute('position') as BufferAttribute;
+      let far = 0;
+      for (let i = 0; i < position.count; i++) far = Math.max(far, Math.hypot(position.getX(i) - center.x, position.getY(i) - center.y, position.getZ(i) - center.z));
+      expect(far).toBeLessThanOrEqual(radius);
+    }
   });
 
   it('一辆车撞坏不影响别的车', () => {

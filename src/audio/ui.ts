@@ -17,7 +17,8 @@ export function playUiClick(bus: AudioBus): void {
   gain.gain.exponentialRampToValueAtTime(0.0001, now + AUDIO.uiClickDuration);
 
   osc.connect(gain);
-  gain.connect(bus.master);
+  // 暂停时赛道那条总线是静音的,菜单照样要有声。
+  gain.connect(bus.over);
 
   osc.start(now);
   osc.stop(now + AUDIO.uiClickDuration + 0.01);

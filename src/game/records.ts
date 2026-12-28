@@ -5,6 +5,8 @@
  * 测试模式下通过 `setStorageEnabled(false)` 完全旁路,防止测试用例污染真实存储或互相影响。
  */
 
+import { browserStorage } from '../core/storage';
+
 export interface LapRecord {
   /** 最佳单圈用时(秒)。 */
   bestLapTime: number;
@@ -80,26 +82,8 @@ export function decodeGhostInput(base64: string): Int8Array | null {
 const STORAGE_PREFIX = 'driftline:record:';
 let storageEnabled = true;
 
-/** 获取可用的 Storage 对象(支持浏览器 window.localStorage 与测试环境 globalThis.localStorage)。 */
 function getStorage(): Storage | null {
-  if (!storageEnabled) {
-    return null;
-  }
-  try {
-    if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
-      return window.localStorage;
-    }
-    if (
-      typeof globalThis !== 'undefined' &&
-      'localStorage' in globalThis &&
-      (globalThis as unknown as { localStorage?: Storage }).localStorage
-    ) {
-      return (globalThis as unknown as { localStorage: Storage }).localStorage;
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  return storageEnabled ? browserStorage() : null;
 }
 
 /** 检查当前环境是否支持并启用了 localStorage。 */

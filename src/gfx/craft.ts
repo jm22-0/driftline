@@ -41,7 +41,7 @@ import type { Steps } from '../core/steps';
 import type { DamageZones } from '../game/condition';
 import { clamp } from '../core/mathx';
 import { type CarPart, carveParts, hang, splitBumper, strain } from './carParts';
-import { CarDamageRig, type DamageTarget } from './carDamage';
+import { CarDamageRig, type DamageTarget, type Denting } from './carDamage';
 import { wet } from './rainSurface';
 import { Windscreen } from './windscreen';
 import { addGlassCracks, addScuffs, crackedLensTexture, insideCracks } from './carScuffs';
@@ -67,11 +67,11 @@ export interface Craft {
   setThrust(level: number): void;
   /**
    * 按分区损伤变形、刮漆、碎灯碎玻璃、掉零件。每帧调用即可,变化够大才重算;归零完全复原。
-   * `spots` 是每个区撞在哪儿,不给就当正中间。
+   * `spots` 是每个区撞在哪儿,不给就当正中间。`slice` 是一次最多重算几个顶点,见 `CarDamageRig.update()`。
    *
-   * 返回这一次有没有重算钣金(几十毫秒),几辆车一起撞时 `World` 靠它错开。
+   * 返回钣金算到哪儿了,几辆车一起撞时 `World` 靠它错开。
    */
-  setDamage(zones: DamageZones, spots?: DamageZones): boolean;
+  setDamage(zones: DamageZones, spots?: DamageZones, slice?: number): Denting;
   /** 左右后视镜还牢不牢。 */
   mirrorFirm(side: 'mirrorLeft' | 'mirrorRight'): boolean;
   /** 雨天才有。 */
@@ -310,9 +310,9 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       return night ? (frontBroken ? 0.12 : 1) : 0;
     },
     mirrorFirm: (side) => !parts.some((part) => part.name === side && (part.gone || part.node.position.lengthSq() > 0)),
-    setDamage(zones: DamageZones, spots: DamageZones = NO_SPOTS): boolean {
-      const changed = rig.update(zones, spots);
-      if (changed) {
+    setDamage(zones: DamageZones, spots: DamageZones = NO_SPOTS, slice?: number): Denting {
+      const dent = rig.update(zones, spots, slice);
+      if (dent === 'done') {
         for (const part of parts) {
           const load = strain(part.name, zones, spots);
           hang(part, load);
@@ -350,7 +350,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
         if (headCover !== null && clearCover !== undefined) headCover.material = front ? cracked : clearCover;
         lightLamps();
       }
-      return changed;
+      return dent;
     },
     setBrakeGlow: (level) => wheels.setBrakeGlow(level),
     setWheel(index: number, suspensionLength: number, steerAngle: number, rollAngle: number): void {

@@ -15,6 +15,7 @@ import { type InputFrame, InputRecorder, createInputFrame } from '../core/input'
 import { rollAt } from './wheelView';
 import { Rng } from '../core/rng';
 import { ALL_STYLES, cabinShift, type CarStyle, rivalStyle } from '../gfx/carStyles';
+import type { Denting } from '../gfx/carDamage';
 import { type Craft, createCraft } from '../gfx/craft';
 import { CarDebris } from '../gfx/carDebris';
 import { LooseTires } from '../gfx/looseTires';
@@ -256,6 +257,8 @@ export class World {
 
   /** 测试模式:跳过发车倒计时,理由见 `raceSession.ts` 的类注释。 */
   private readonly skipCountdown: boolean;
+  /** 一帧最多重算几个钣金顶点。 */
+  private readonly dentSlice: number;
   /** 安全车。单测和截图默认不带(`safety` 选项)。 */
   readonly safety: SafetyCar | null = null;
   private readonly safetyModel: SafetyCarModel | null = null;
@@ -323,7 +326,7 @@ export class World {
   constructor(
     rng: Rng,
     kind: CourseKind = 'race',
-    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; replay?: boolean; safety?: boolean } = {},
+    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; replay?: boolean; safety?: boolean; dentSlice?: number } = {},
     stage: Stage = new Stage(rng, kind),
   ) {
     if (stage.kind !== kind) {
@@ -331,6 +334,7 @@ export class World {
     }
     this.lineup = options.lineup ?? FIRST_LINEUP;
     this.skipCountdown = options.skipCountdown === true;
+    this.dentSlice = options.dentSlice ?? Infinity;
     this.scene = stage.scene;
     this.car = options.car ?? DEFAULT_CAR;
     this.style = ALL_STYLES[this.car.car];
@@ -1617,14 +1621,13 @@ export class World {
     }
   }
 
-  /** 返回这一帧有没有重算钣金。 */
-  private showDamage(craft: Craft, car: Vehicle): boolean {
-    const heavy = craft.setDamage(car.condition.zones, car.condition.spots);
-    if (heavy) this.dented.add(this.cars.indexOf(car));
+  private showDamage(craft: Craft, car: Vehicle, slice = this.dentSlice): Denting {
+    const dent = craft.setDamage(car.condition.zones, car.condition.spots, slice);
+    if (dent === 'done') this.dented.add(this.cars.indexOf(car));
     // 倒带时零件的来去由磁带管。
     if (!this.rewinding) for (const part of craft.fallen) this.debris?.drop(part, car);
     craft.fallen.length = 0;
-    return heavy;
+    return dent;
   }
 
   present(fraction: number): void {
@@ -1637,9 +1640,10 @@ export class World {
 
     this.craft.group.position.copy(shownPosition);
     this.craft.group.quaternion.copy(shownOrientation);
-    // 一帧只重算一辆车的钣金,其余的下一帧轮到:连环撞时不会卡成一大顿。
-    let heavy = this.showDamage(this.craft, this.vehicle);
-    if (heavy) this.batterCockpit();
+    // 一帧只重算一辆车的钣金,其余的等它算完:连环撞时不会卡成一大顿。
+    const dent = this.showDamage(this.craft, this.vehicle);
+    if (dent === 'done') this.batterCockpit();
+    let busy = dent !== 'idle';
     for (const smoke of this.smokes) smoke.present(drift, FIXED_DT);
     this.effects?.present(drift, FIXED_DT, this.vehicle.velocity);
     this.craft.setBrakeGlow(brakeGlow(this.vehicle));
@@ -1682,7 +1686,7 @@ export class World {
       rivalShownOrientation.copy(prevRot).slerp(rival.orientation, alpha);
       craft.group.position.copy(rivalShownPosition);
       craft.group.quaternion.copy(rivalShownOrientation);
-      if (!heavy) heavy = this.showDamage(craft, rival);
+      if (!busy) busy = this.showDamage(craft, rival) !== 'idle';
       craft.setBrakeGlow(brakeGlow(rival));
       craft.setThrust(
         input.throttle * CRAFT.thrustThrottleWeight +
@@ -1747,7 +1751,7 @@ export class World {
     const { replay } = this;
     if (replay === null) return;
     this.replayTime = time;
-    let heavy = false;
+    let busy = false;
     for (let n = 0; n < this.crafts.length; n++) {
       // 钣金一帧只重算一辆,先轮到镜头里那辆。
       const i = (focus + n) % this.crafts.length;
@@ -1755,7 +1759,7 @@ export class World {
       const pose = replay.frames[i] as PoseFrame;
       craft.group.position.copy(pose.position);
       craft.group.quaternion.copy(pose.quaternion);
-      if (!heavy) heavy = craft.setDamage(replay.zones[i] as DamageZones, this.cars[i]?.condition.spots);
+      if (!busy) busy = craft.setDamage(replay.zones[i] as DamageZones, this.cars[i]?.condition.spots, this.dentSlice) !== 'idle';
       craft.fallen.length = 0;
       craft.setBrakeGlow(pose.brake);
       craft.setThrust(pose.throttle * CRAFT.thrustThrottleWeight + normalize01(pose.speed, 0, REFERENCE_TOP_SPEED) * CRAFT.thrustSpeedWeight);
@@ -1804,6 +1808,8 @@ export class World {
   /** 拍照:世界停着,换一台相机看。从车外看就不能再用第一人称那套内饰。null = 还给比赛。 */
   lookThrough(camera: PerspectiveCamera | null): void {
     this.photoCamera = camera;
+    // 世界停着,没算完的钣金等不到下一帧。
+    if (camera !== null) this.cars.forEach((car, i) => this.showDamage(this.crafts[i] as Craft, car, Infinity));
     this.cockpit?.show(camera === null && this.preset === COCKPIT_PRESET && this.show === null);
   }
 

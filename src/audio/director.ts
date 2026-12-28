@@ -143,6 +143,7 @@ export class AudioDirector {
 
   /** 每个固定步调一次,和物理同频率——引擎/气流的参数平滑内建在节点自己的 setTargetAtTime 里。 */
   update(vehicle: Vehicle, input: InputFrame, scene?: SoundScene): void {
+    this.bus.hold(false);
     const speed01 = normalize01(vehicle.groundSpeed, 0, REFERENCE_TOP_SPEED);
     /*
      * 引擎音读**物理变速箱**的真转速与真挡位,不再按车速自己编一套。
@@ -210,7 +211,7 @@ export class AudioDirector {
     }
   }
 
-  /** 暂停:解说别对着菜单说下去;尖叫、刮墙、碾土石是「正在发生」的声音,车停在半空里不该一直响。 */
+  /** 暂停:赛道静下来,解说别对着菜单说下去。尖叫、刮墙、碾土石归零:接着跑的头一刻它们不该还在。 */
   pause(): void {
     const { context } = this.bus;
     this.squeal.update(0, 0, context);
@@ -218,6 +219,7 @@ export class AudioDirector {
     this.surface.update(0, 0, context);
     this.commentator.hush();
     this.bus.speech(false);
+    this.bus.hold(true);
   }
 
   /** 正在说的那句,字幕用。 */

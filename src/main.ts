@@ -43,7 +43,7 @@ import { Rng, parseSeed } from './core/rng';
 import type { Steps } from './core/steps';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SKY, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
+import { AUDIO, CAR, DAMAGE_LOOK, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SKY, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -226,8 +226,9 @@ function wantsRays(renderer: WebGLRenderer): boolean {
 }
 
 /** 两条进场路径造 `World` 时相同的那几项。 */
-function worldOptions(renderer: WebGLRenderer): { rays: boolean; rewind: boolean; replay: boolean; safety: boolean } {
-  return { rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar };
+function worldOptions(renderer: WebGLRenderer): { rays: boolean; rewind: boolean; replay: boolean; safety: boolean; dentSlice: number } {
+  // 截图隔很多步才画一张,等不了钣金慢慢算。
+  return { rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar, dentSlice: testMode ? Infinity : DAMAGE_LOOK.slice };
 }
 
 /** 叠帧要连着画才有意义,截图是隔很多步画一张,默认不开;`?taa=1` 可以硬开。 */
@@ -758,18 +759,18 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     if (now === shot) return;
     shot = now;
     // 扫格的最后一段落在车后;第一人称是另一个位置,淡过去。
-    if (now === -1 && world.cameraPreset === 'cockpit') dissolve(renderer.domElement, container);
+    if (now === -1 && world.cameraPreset === 'cockpit') fadeCut();
     post.forgetFrames();
     container.classList.toggle('is-show-grid', world.showing === 'grid');
     container.classList.toggle('is-show-podium', world.showing === 'podium');
   };
   const skipShow = (): void => {
     if (world.showing !== 'grid' || menu?.isOpen === true) return;
-    dissolve(renderer.domElement, container);
+    fadeCut();
     world.endShow();
   };
   const skipFormation = (): void => {
-    dissolve(renderer.domElement, container);
+    fadeCut();
     world.endFormation();
   };
   /** 比赛结束几秒后切到领奖台。 */
@@ -781,7 +782,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     if (world.showing !== null) return;
     afterFinish += dt;
     if (afterFinish < PODIUM.after) return;
-    dissolve(renderer.domElement, container);
+    fadeCut();
     world.playShow('podium');
     audio?.podium(world.session.results.map(({ id }) => id));
   };
@@ -949,7 +950,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
 
   // 倒影和后视镜都是画面里的贴图,要赶在整帧之前画好。
   const usualLens = Math.tan((CAMERA.fovBase * Math.PI) / 360);
+  /** 画布上现在这一帧是用哪台镜头画的。 */
+  let drawnWith = world.camera;
   const draw = (camera: PerspectiveCamera = world.camera): void => {
+    drawnWith = camera;
     // 转播镜头是长焦,把远处的车拉到眼前:网格粗细按拉近之后的距离挑。
     world.detail.begin(camera.position, Math.min(1, Math.tan((camera.fov * Math.PI) / 360) / usualLens));
     try {
@@ -959,6 +963,12 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     } finally {
       world.detail.end();
     }
+  };
+
+  /** 切机位时旧画面淡出去。上过屏的画布已经清空了,抄之前得照旧镜头再画一遍。 */
+  const fadeCut = (): void => {
+    draw(drawnWith);
+    dissolve(renderer.domElement, container);
   };
 
   /** 换成一台不跟着车跑的镜头:径向模糊和热浪都是照着比赛镜头算的,对不上。 */
@@ -1186,8 +1196,12 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     };
 
     openMenu = () => {
-      if (!arriving && menu?.isOpen !== true && replay?.active !== true) pause();
+      if (!arriving && menu?.isOpen !== true && !photo.active && replay?.active !== true) pause();
     };
+    // 切走标签页画面就停了;不开菜单的话,一切回来车就在两百公里的时速上接着跑。
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) openMenu?.();
+    });
 
     window.addEventListener('keydown', (event) => {
       // 镜头还在飞:这时按键是「跳过」,不是切机位、开菜单。
@@ -1423,7 +1437,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         });
       }
       if (world.cameraPreset !== 'cockpit' && loadCockpitView()) {
-        dissolve(renderer.domElement, container);
+        fadeCut();
         enterCockpit();
         draw();
       }

@@ -1025,7 +1025,7 @@ export const NIGHT = {
  */
 export const CRAFT = {
   /*
-   * 尾焰亮度的倍率,乘在 `palette.craftGlow` 上,结果落在**线性 HDR** 空间。
+   * 尾灯亮度的倍率,乘在 `CAR_COLORS.tailLamp` 上,结果落在**线性 HDR** 空间。
    *
    * 关键是这两个值要**跨过 `POST.bloomThreshold`**:滑行时压在阈值以下,
    * 尾焰只是一块亮色;全油门时冲过去,bloom 自然烧出光晕。速度感就来自这个
@@ -3260,8 +3260,10 @@ export const CAR_EFFECTS = {
 
 /** 车损的**外观**(钣金变形、灯碎、冒烟)。性能损失另在 `CONDITION`。 */
 export const DAMAGE_LOOK = {
-  /** 任一区域变化超过它才重算钣金。重算要几十毫秒,不能每帧来。 */
+  /** 任一区域变化超过它才重算钣金。 */
   updateStep: 0.02,
+  /** 重算一次要几十毫秒,摊到几帧里:一帧最多算这么多个顶点(整个车头约七万个)。 */
+  slice: 8000,
   /** 满损伤时车头/车尾端面往里缩(米)。前悬只有 0.8 米,再大就顶到轮子了。 */
   endCrush: 0.35,
   /** 满损伤时车门往里凹(米)。 */
