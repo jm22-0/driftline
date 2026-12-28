@@ -2231,7 +2231,8 @@ body {
   }
 
   .bar-key,
-  .for-keys {
+  .for-keys,
+  .hud-results-hint {
     display: none;
   }
 

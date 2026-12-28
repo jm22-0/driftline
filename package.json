@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "写实风格的反重力计时赛 —— 零二进制资产,一切程序化生成",
+  "description": "写实向赛车游戏,Web / TypeScript / three.js",
   "license": "MIT",
   "engines": {
     "node": ">=22.12.0"

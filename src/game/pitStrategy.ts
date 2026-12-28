@@ -1,6 +1,6 @@
 import { hash } from '../core/hash';
 import type { InputFrame } from '../core/input';
-import { clamp } from '../core/mathx';
+import { clamp, wrap, wrapAngle } from '../core/mathx';
 import { raceFuelLitres } from './fuel';
 import { type PitLane, type PitService, PitStop, pitLaneWidthAt, planService, rowAtArc } from './pitLane';
 import type { TrackLayout } from './trackLayout';
@@ -103,7 +103,7 @@ export class PitCrew {
 
   private signed(distance: number): number {
     const length = this.lane.trackLength;
-    return ((((distance + length / 2) % length) + length) % length) - length / 2;
+    return wrap(distance + length / 2, length) - length / 2;
   }
 
   /**
@@ -246,9 +246,7 @@ export class PitCrew {
     const t = at - i;
     const x = a.x + (b.x - a.x) * t - a.tangentZ * lateral;
     const z = a.z + (b.z - a.z) * t + a.tangentX * lateral;
-    let error = Math.atan2(x - car.position.x, z - car.position.z) - car.yaw;
-    while (error > Math.PI) error -= Math.PI * 2;
-    while (error < -Math.PI) error += Math.PI * 2;
+    const error = wrapAngle(Math.atan2(x - car.position.x, z - car.position.z) - car.yaw);
     out.steer = clamp(-error * PIT_AI.steerGain, -1, 1);
   }
 }

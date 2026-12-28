@@ -116,10 +116,16 @@ export class LensPass extends Pass {
     this.eye.setFromMatrixPosition(camera.matrixWorld);
     for (let i = 0; i < LAMPS; i++) {
       const o = i * 8;
-      const [x, y, z, power] = [nightBeams[o] ?? 0, nightBeams[o + 1] ?? 0, nightBeams[o + 2] ?? 0, nightBeams[o + 3] ?? 0];
-      const [ax, ay, az] = [nightBeams[o + 4] ?? 0, nightBeams[o + 5] ?? 0, nightBeams[o + 6] ?? 0];
-      this.at.copy(this.eye);
-      const [dx, dy, dz] = [this.at.x - x, this.at.y - y, this.at.z - z];
+      const x = nightBeams[o] ?? 0;
+      const y = nightBeams[o + 1] ?? 0;
+      const z = nightBeams[o + 2] ?? 0;
+      const power = nightBeams[o + 3] ?? 0;
+      const ax = nightBeams[o + 4] ?? 0;
+      const ay = nightBeams[o + 5] ?? 0;
+      const az = nightBeams[o + 6] ?? 0;
+      const dx = this.eye.x - x;
+      const dy = this.eye.y - y;
+      const dz = this.eye.z - z;
       const away = Math.max(1, Math.hypot(dx, dy, dz));
       // 正对着灯才晃眼,偏开十几度就弱下去了。
       const facing = Math.max(0, (dx * ax + dy * ay + dz * az) / away);
@@ -129,7 +135,8 @@ export class LensPass extends Pass {
       this.at.applyMatrix4(camera.projectionMatrix);
       // 灯自己的壳也在深度图里,往镜头这边让一点。
       (this.lamps[i] as Vector4).set(this.at.x, this.at.y, ahead ? glare * onScreen(this.at) : 0, this.at.z * 0.5 + 0.5 - (0.5 * camera.near) / (away * away));
-      const [cx, cy] = [this.at.x, this.at.y];
+      const cx = this.at.x;
+      const cy = this.at.y;
       this.at.set(x + az * HALF_TRACK, y, z - ax * HALF_TRACK).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
       (this.apart[i] as Vector2).set(this.at.x - cx, this.at.y - cy);
     }

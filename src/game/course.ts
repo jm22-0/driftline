@@ -28,18 +28,6 @@ const SEGMENT_STRIDE = 5;
 const NEAR_INDEX_PAD = 130;
 
 /**
- * 赛道 + 赛道外地形,合成一个统一的向下查询。
- *
- * **条带部分是物理与渲染的共享真相**,做法和 M1 的高度场一样:预先算好一张
- * 顶点网格(行 = 中心线采样,列 = 横向分档),渲染网格和 `sample()` 都吃这张表,
- * 而且 `sample()` 返回的是所在三角面的**精确平面高度和面法线** —— 车贴合的面
- * 就是屏幕上那个面。带侧倾之后这一点尤其重要:用 4 米格点的高度场表达 26 米宽
- * 的侧倾条带,只有 6 个格子横跨,倾角会被量化成台阶。
- *
- * 赛道外的地形是噪声函数 + 有限差分法线,**没有做到面级精确**。那里是出界区,
- * 踩上去会被重置回检查点,不值得为它多维护一张网格。
- */
-/**
  * 起跑线归零窗口(米)。**单位是米,不是段长的比例 —— 这一条是修出来的。**
  *
  * 交付的第一版写的是 `(1 - bestT) * spacing <= spacing * 0.5`,化简就是
@@ -68,6 +56,18 @@ export interface GroundSurvey {
   onTrack: boolean;
 }
 
+/**
+ * 赛道 + 赛道外地形,合成一个统一的向下查询。
+ *
+ * **条带部分是物理与渲染的共享真相**,做法和 M1 的高度场一样:预先算好一张
+ * 顶点网格(行 = 中心线采样,列 = 横向分档),渲染网格和 `sample()` 都吃这张表,
+ * 而且 `sample()` 返回的是所在三角面的**精确平面高度和面法线** —— 车贴合的面
+ * 就是屏幕上那个面。带侧倾之后这一点尤其重要:用 4 米格点的高度场表达 26 米宽
+ * 的侧倾条带,只有 6 个格子横跨,倾角会被量化成台阶。
+ *
+ * 赛道外的地形是噪声函数 + 有限差分法线,**没有做到面级精确**。那里是出界区,
+ * 踩上去会被重置回检查点,不值得为它多维护一张网格。
+ */
 export class Course implements GroundQuery {
   readonly layout: TrackLayout;
   readonly halfWidth: number;
@@ -277,11 +277,6 @@ export class Course implements GroundQuery {
     out.height = this.heightFromNearest(row, x, z);
   }
 
-  /** 赛道外地形的高度。条带内也能问,用来做路肩到地形的过渡。 */
-  terrainHeightAt(x: number, z: number): number {
-    return this.terrain.heightAt(x, z);
-  }
-
   /**
    * 向下查询。先用空间索引找出附近的中心线段,再判断落在条带内还是外。
    *
@@ -341,23 +336,7 @@ export class Course implements GroundQuery {
      */
     const pitOuter = this.pitOuterAt(bestRow, bestT);
 
-    const applyTrackFields = (): void => {
-      out.lateral = lateral;
-      out.segment = bestRow;
-      out.arc = arc;
-      out.tangentX = a.tangentX;
-      out.tangentZ = a.tangentZ;
-      // 轮胎墙把墙面往里挪出轮胎的厚度;头尾按段内参数插值成楔形,见
-      // `tireWallShare()`。没有轮胎墙的行两个比例都是 0,和原来逐位相同。
-      const softL = tireWallShare(this.tireWalls, bestRow, bestT, -1);
-      const softR = openToPit ? 0 : tireWallShare(this.tireWalls, bestRow, bestT, 1);
-      out.wallLeft = -this.outerHalfWidth + softL * TIRE_WALL.depth;
-      out.wallRight = openToPit ? pitOuter : this.outerHalfWidth - softR * TIRE_WALL.depth;
-      out.softLeft = softL > 0;
-      out.softRight = softR > 0;
-      out.tires = Math.max(softL, softR) * TIRE_WALL.depth;
-    };
-    applyTrackFields();
+    this.fillTrackFields(bestRow, bestT, a, lateral, arc, openToPit, pitOuter, out);
 
     if (Math.abs(lateral) > this.outerHalfWidth) {
       const pitRow = pit === null ? -1 : pitRowIndex(pit, bestRow);
@@ -374,7 +353,7 @@ export class Course implements GroundQuery {
         return;
       }
       this.fillFromTerrain(x, z, out);
-      applyTrackFields();
+      this.fillTrackFields(bestRow, bestT, a, lateral, arc, openToPit, pitOuter, out);
       return;
     }
 
@@ -382,6 +361,33 @@ export class Course implements GroundQuery {
     out.inPit = false;
     out.loose = openToPit && lateral > 0 ? 0 : this.looseAt(bestRow, bestT, lateral);
     this.fillFromRibbon(x, z, bestRow, bestT, lateral, out);
+  }
+
+  /** 中心线那一侧的几项:横向、弧长、切线和两道墙。单列出来是免得 `sample()` 每次造一个闭包。 */
+  private fillTrackFields(
+    row: number,
+    t: number,
+    a: TrackSample,
+    lateral: number,
+    arc: number,
+    openToPit: boolean,
+    pitOuter: number,
+    out: GroundHit,
+  ): void {
+    out.lateral = lateral;
+    out.segment = row;
+    out.arc = arc;
+    out.tangentX = a.tangentX;
+    out.tangentZ = a.tangentZ;
+    // 轮胎墙把墙面往里挪出轮胎的厚度;头尾按段内参数插值成楔形,见
+    // `tireWallShare()`。没有轮胎墙的行两个比例都是 0。
+    const softL = tireWallShare(this.tireWalls, row, t, -1);
+    const softR = openToPit ? 0 : tireWallShare(this.tireWalls, row, t, 1);
+    out.wallLeft = -this.outerHalfWidth + softL * TIRE_WALL.depth;
+    out.wallRight = openToPit ? pitOuter : this.outerHalfWidth - softR * TIRE_WALL.depth;
+    out.softLeft = softL > 0;
+    out.softRight = softR > 0;
+    out.tires = Math.max(softL, softR) * TIRE_WALL.depth;
   }
 
   /** 条带上 `lateral` 处的松软程度。硬路面的边界和路面着色器里的 `pavedTo` 是同一条。 */

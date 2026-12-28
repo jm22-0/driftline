@@ -70,14 +70,16 @@ export class Race {
   /** 关联赛道 seed,并加载该 seed 下的历史最佳记录。 */
   setSeed(seed: number): void {
     this.seed = seed;
+    this.adoptRecord(seed);
+  }
+
+  /** 只收比手上更快的:存不了盘(被禁、满了)时,这一局跑出来的最佳圈不能被重开抹掉。 */
+  private adoptRecord(seed: number): void {
     const record = loadRecord(seed);
-    if (record !== null && record.bestLapTime > 0) {
-      this.bestLapTime = record.bestLapTime;
-      if (Array.isArray(record.bestSectorTimes)) {
-        for (let i = 0; i < this.checkpointCount; i++) {
-          this.bestSectorTimes[i] = record.bestSectorTimes[i] ?? 0;
-        }
-      }
+    if (record === null || (this.bestLapTime > 0 && record.bestLapTime >= this.bestLapTime)) return;
+    this.bestLapTime = record.bestLapTime;
+    for (let i = 0; i < this.checkpointCount; i++) {
+      this.bestSectorTimes[i] = record.bestSectorTimes[i] ?? 0;
     }
   }
 
@@ -99,16 +101,7 @@ export class Race {
     this.isNewBestLap = false;
 
     if (this.seed !== null) {
-      const record = loadRecord(this.seed);
-      if (record !== null && record.bestLapTime > 0) {
-        this.bestLapTime = record.bestLapTime;
-        for (let i = 0; i < this.checkpointCount; i++) {
-          this.bestSectorTimes[i] = record.bestSectorTimes[i] ?? 0;
-        }
-      } else {
-        this.bestLapTime = 0;
-        this.bestSectorTimes.fill(0);
-      }
+      this.adoptRecord(this.seed);
     } else {
       this.bestLapTime = 0;
       this.bestSectorTimes.fill(0);
@@ -197,10 +190,5 @@ export class Race {
   private handleOutOfBounds(vehicle: Vehicle, dt: number): void {
     // 玩家送回**最近通过的检查点**,不是当前弧长——否则出界抄近道反而有赚。
     this.recovery.update(vehicle, dt, this.lastCheckpoint * this.checkpointArc);
-  }
-
-  /** 把载具放回最近通过的检查点,速度清零、车头朝赛道方向。 */
-  respawn(vehicle: Vehicle): void {
-    this.recovery.respawn(vehicle, this.lastCheckpoint * this.checkpointArc);
   }
 }

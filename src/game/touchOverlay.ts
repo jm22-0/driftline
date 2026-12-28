@@ -29,6 +29,10 @@ export class TouchOverlay {
   private readonly container: HTMLElement;
   private readonly rewind: HTMLDivElement | null = null;
   private readonly pause: HTMLButtonElement;
+  /** 摇杆上次画成什么样:没按着是 null,`layout` 之后是 undefined(要重写)。 */
+  private shownX: number | null | undefined;
+  private shownY = 0;
+  private shownValue = 0;
 
   /** @param onRewind 倒带键按下、松开。不给就不放这个键。 */
   constructor(container: HTMLElement, onPause: () => void, onRewind?: (held: boolean) => void) {
@@ -103,6 +107,7 @@ export class TouchOverlay {
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
     this.input.resize(width, height);
+    this.shownX = undefined;
     const unit = Math.min(width, height);
 
     place(this.stickRing, TOUCH.stickCentre[0] * width, TOUCH.stickCentre[1] * height, TOUCH.stickRadius * unit);
@@ -126,18 +131,26 @@ export class TouchOverlay {
    */
   present(): void {
     const stick = this.input.stick;
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
-    const unit = Math.min(width, height);
-    const radius = TOUCH.stickRadius * unit;
-    if (stick === null) {
-      this.stickRing.style.opacity = '';
-      place(this.stickRing, TOUCH.stickCentre[0] * width, TOUCH.stickCentre[1] * height, radius);
-      this.stickKnob.style.transform = 'translate(-50%, -50%)';
-    } else {
-      this.stickRing.style.opacity = '1';
-      place(this.stickRing, stick.originX, stick.originY, radius);
-      this.stickKnob.style.transform = `translate(calc(-50% + ${stick.value * radius}px), -50%)`;
+    const x = stick === null ? null : stick.originX;
+    const y = stick?.originY ?? 0;
+    const value = stick?.value ?? 0;
+    // 绝大多数帧摇杆没动,不碰 DOM。
+    if (x !== this.shownX || y !== this.shownY || value !== this.shownValue) {
+      this.shownX = x;
+      this.shownY = y;
+      this.shownValue = value;
+      const width = this.container.clientWidth || window.innerWidth;
+      const height = this.container.clientHeight || window.innerHeight;
+      const radius = TOUCH.stickRadius * Math.min(width, height);
+      if (stick === null) {
+        this.stickRing.style.opacity = '';
+        place(this.stickRing, TOUCH.stickCentre[0] * width, TOUCH.stickCentre[1] * height, radius);
+        this.stickKnob.style.transform = 'translate(-50%, -50%)';
+      } else {
+        this.stickRing.style.opacity = '1';
+        place(this.stickRing, stick.originX, stick.originY, radius);
+        this.stickKnob.style.transform = `translate(calc(-50% + ${stick.value * radius}px), -50%)`;
+      }
     }
     for (const [action, element] of this.buttons) {
       element.classList.toggle('is-held', this.input.isHeld(action as 'throttle'));

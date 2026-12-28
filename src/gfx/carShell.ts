@@ -26,7 +26,7 @@ export const enum Part {
   TailHousing = 8,
   Reflector = 9,
 }
-export const PART_COUNT = 10;
+const PART_COUNT = 10;
 /** 切掉不要的部分(轮拱开口)。 */
 export const HOLE = -1;
 
@@ -106,11 +106,10 @@ export interface ShellPoint {
 
 export interface Region {
   readonly part: Part | typeof HOLE;
-  /** 负 = 里面。`band` 给了就取零线两侧各半个宽度的一条细带(缝线)。 */
+  /** 负 = 里面。 */
   readonly field: (p: ShellPoint) => number;
   /** `field` 的下界,要比它便宜得多:全车几万个点,绝大多数光看下界就知道离得远。 */
   readonly bound?: (p: ShellPoint) => number;
-  readonly band?: number;
   /** 只在这几种材质上切;默认只切车漆。 */
   readonly on?: readonly Part[];
   /** 轮廓附近的三角形先细分到这个边长,小图形(灯珠)才切得圆。 */
@@ -401,8 +400,8 @@ function subdivide(shell: Shell, region: Region, near: readonly number[], size: 
   }
 }
 
-/** 沿 `f = level` 把三角形切开;每个切点按边缓存,两侧共用。 */
-function splitAt(shell: Shell, near: readonly number[], level: number): void {
+/** 沿 `f = 0` 把三角形切开;每个切点按边缓存,两侧共用。 */
+function splitAt(shell: Shell, near: readonly number[]): void {
   const cuts = new Map<number, number>();
   const cut = (a: number, b: number): number => {
     const lo = Math.min(a, b);
@@ -410,17 +409,17 @@ function splitAt(shell: Shell, near: readonly number[], level: number): void {
     const key = edgeKey(lo, hi);
     let m = cuts.get(key);
     if (m === undefined) {
-      const fa = (shell.f[lo] as number) - level;
-      const fb = (shell.f[hi] as number) - level;
+      const fa = shell.f[lo] as number;
+      const fb = shell.f[hi] as number;
       m = shell.lerp(lo, hi, fa / (fa - fb));
-      shell.f[m] = level;
+      shell.f[m] = 0;
       shell.known[m] = Known.Exact;
       cuts.set(key, m);
     }
     return m;
   };
   const side = (i: number): number => {
-    const d = (shell.f[i] as number) - level;
+    const d = shell.f[i] as number;
     return Math.abs(d) < 1e-6 ? 0 : Math.sign(d);
   };
   for (const t of near) {
@@ -488,8 +487,7 @@ function carve(shell: Shell, region: Region): void {
   // 下标是材质编号加一:洞是 -1。
   const on = new Uint8Array(WALL + PART_COUNT + 1);
   for (const part of region.on ?? PAINT_ONLY) on[part + 1] = 1;
-  const half = region.band === undefined ? 0 : region.band / 2;
-  const near = reachable(shell, region, on, half + 2e-6);
+  const near = reachable(shell, region, on, 2e-6);
   let seen = shell.triangles;
   // 换出来的新三角形接在末尾,编号仍然从小到大。
   const follow = (): void => {
@@ -499,11 +497,7 @@ function carve(shell: Shell, region: Region): void {
     subdivide(shell, region, near, region.detail, on);
     follow();
   }
-  if (half > 0) {
-    splitAt(shell, near, -half);
-    follow();
-  }
-  splitAt(shell, near, half);
+  splitAt(shell, near);
   follow();
   const { f, tris, parts } = shell;
   const inside: number[] = [];
@@ -511,8 +505,7 @@ function carve(shell: Shell, region: Region): void {
     const a = f[tris[t * 3] as number] as number;
     const b = f[tris[t * 3 + 1] as number] as number;
     const c = f[tris[t * 3 + 2] as number] as number;
-    const m = (a + b + c) / 3;
-    if (half > 0 ? Math.abs(m) >= half : m >= 0) continue;
+    if ((a + b + c) / 3 >= 0) continue;
     parts[t] = region.part;
     inside.push(t);
   }

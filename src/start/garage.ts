@@ -239,7 +239,9 @@ function holdToRepeat(button: HTMLButtonElement, act: () => void): void {
   let timer = 0;
   let held = false;
   const stop = (): void => window.clearTimeout(timer);
-  button.addEventListener('pointerdown', () => {
+  button.addEventListener('pointerdown', (event) => {
+    // 右键弹出菜单后收不到松手,号码会自己一直走下去。
+    if (event.button !== 0) return;
     held = false;
     stop();
     const again = (): void => {
@@ -250,8 +252,9 @@ function holdToRepeat(button: HTMLButtonElement, act: () => void): void {
     timer = window.setTimeout(again, 420);
   });
   for (const type of ['pointerup', 'pointerleave', 'pointercancel'] as const) button.addEventListener(type, stop);
-  button.addEventListener('click', () => {
-    if (!held) act();
+  button.addEventListener('click', (event) => {
+    // detail 为 0 是键盘按的:上次按住后拖出按钮松手不会有 click,held 还挂着。
+    if (!held || event.detail === 0) act();
     held = false;
   });
 }

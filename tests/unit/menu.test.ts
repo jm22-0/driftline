@@ -61,6 +61,12 @@ class MockNode {
 
   focus(): void {}
 
+  /** 测试用:模拟在这个节点上按下一个键。 */
+  press(code: string): void {
+    const event = { code, preventDefault: () => {} };
+    for (const handler of this.listeners.get('keydown') ?? []) handler(event);
+  }
+
   remove(): void {
     if (this.parent !== null) {
       const idx = this.parent.children.indexOf(this);
@@ -241,5 +247,35 @@ describe('Menu 暂停菜单', () => {
     expect(container.querySelector('#menu-overlay')).not.toBeNull();
     menu.dispose();
     expect(container.querySelector('#menu-overlay')).toBeNull();
+  });
+});
+
+describe('菜单的方向键', () => {
+  it('藏起来的开关(没有光追)不挡住往下走', () => {
+    const container = new MockNode('div');
+    new Menu(container as unknown as HTMLElement, { volume: 0.5, muted: false, commentary: true, captions: true }, { ...NOOP_CALLBACKS });
+    const overlay = container.querySelector('#menu-overlay') as MockNode;
+    const all: MockNode[] = [];
+    const walk = (node: MockNode): void => {
+      if (node.tagName === 'BUTTON' || node.tagName === 'INPUT') all.push(node);
+      node.children.forEach(walk);
+    };
+    walk(overlay);
+    let focused: MockNode = all[0] as MockNode;
+    for (const node of all) {
+      const inHidden = (): boolean => {
+        for (let at: MockNode | null = node; at !== null; at = at.parent) if (at !== overlay && at.hidden) return true;
+        return false;
+      };
+      // 和浏览器一样:藏起来的聚不上焦。
+      node.focus = () => {
+        if (!inHidden()) focused = node;
+      };
+      Object.assign(node, { closest: () => (inHidden() ? node : null) });
+    }
+    Object.assign(overlay, { querySelectorAll: () => all });
+    Object.defineProperty(document, 'activeElement', { get: () => focused, configurable: true });
+    for (let i = 0; i < all.length; i++) overlay.press('ArrowDown');
+    expect(focused.className).toBe('menu-mute');
   });
 });

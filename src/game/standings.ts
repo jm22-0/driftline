@@ -36,6 +36,8 @@
  * 也不会让它跳变,拿来比位置是对的。
  */
 
+import { wrap } from '../core/mathx';
+
 /** 一辆车的名次行。**对象复用**,不要持有引用跨帧比较。 */
 export interface StandingRow {
   readonly id: string;
@@ -113,7 +115,7 @@ export class RaceProgress {
       this.prevArc = null;
       return;
     }
-    const wrapped = ((arc % this.trackLength) + this.trackLength) % this.trackLength;
+    const wrapped = wrap(arc, this.trackLength);
     this.distance = wrapped > this.halfLength ? wrapped - this.trackLength : wrapped;
     this.floor = this.distance;
     this.prevArc = arc;
@@ -184,12 +186,12 @@ export class Standings {
     }
   }
 
-  /** 按 id 取行,找不到返回 null。 */
   /** 倒带改写了每一行之后,把顺序也排回去。 */
   restack(): void {
     this.order.sort((a, b) => a.position - b.position);
   }
 
+  /** 按 id 取行,找不到返回 null。 */
   rowOf(id: string): StandingRow | null {
     return this.rows.find((row) => row.id === id) ?? null;
   }

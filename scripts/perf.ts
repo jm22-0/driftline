@@ -28,7 +28,7 @@ interface PerfOptions {
 }
 
 const USAGE = `用法: npm run perf -- [--seed=42] [--samples=40] [--warmup=20]
-                    [--camera=chase] [--extra=post%3Dnone] [--no-build]`;
+                    [--camera=chase] [--extra=post=none] [--no-build]`;
 
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));

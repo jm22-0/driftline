@@ -9,12 +9,9 @@ import { PosePlayer, PoseTape, createPoseFrame, type PoseSource } from '../../sr
 import { placeTvSpots } from '../../src/game/replayView';
 import { REPLAY_TUNING } from '../../src/game/tuning';
 import { World } from '../../src/game/world';
+import { pedals } from './pedals';
 
 beforeAll(initPhysics);
-
-function pedals(step: number): InputFrame {
-  return { throttle: step % 170 < 140 ? 1 : 0, reverse: 0, steer: Math.sin(step / 40) * 0.12, airBrake: step % 170 > 150 ? 0.6 : 0 };
-}
 
 function run(world: World, from: number, to: number): void {
   for (let i = from; i < to; i++) world.update(pedals(i), FIXED_DT);

@@ -92,7 +92,7 @@ export class RivalEngines {
   }
 
   /** 换成真车录音,几个声部各用一圈不同转速的,音色不一样。拿不到就一直用合成的。 */
-  async useRecordings(samples: Samples, context: AudioContext): Promise<void> {
+  async useRecordings(samples: Pick<Samples, 'load'>, context: AudioContext): Promise<void> {
     const sheet = await samples.load('engine');
     if (sheet === null || this.gone) return;
     const loops = cutEngine(context, sheet);

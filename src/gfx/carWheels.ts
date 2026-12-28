@@ -145,7 +145,7 @@ const WALL_IN = 0.24;
 const WALL_OUT = 0.305;
 
 /** 轮胎:带轮缘保护圈、鼓胎侧和圆胎肩的截面。 */
-export function createTireGeometry(): BufferGeometry {
+function createTireGeometry(): BufferGeometry {
   const w = HALF_WIDTH;
   // [x, r, v],只写内侧一半,外侧镜像。
   const half: readonly (readonly [number, number, number])[] = [
@@ -526,7 +526,7 @@ function addSpoke(mold: Mold, design: Design, spoke: Spoke, color: Rgb, face: Rg
 }
 
 /** 轮圈(外唇台阶 + 深筒)、辐条、轮毂、中心盖和螺栓,合成一个网格,靠顶点色分件。 */
-export function createRimGeometry(style: WheelStyle): BufferGeometry {
+function createRimGeometry(style: WheelStyle): BufferGeometry {
   const design = DESIGNS[style.kind];
   const { color, face } = style;
   const mold = new Mold();
@@ -625,7 +625,7 @@ function skinAt(shape: BodyShape, z: number, y: number): number {
  * 车壳下半往里收的地方不然会戳出一排黑刺。
  * 不受光:受光的黑塑料在掠射角上反天空,轮胎周围是一圈蓝色亮片。
  */
-export function createArchLinerGeometry(shape: BodyShape): BufferGeometry {
+function createArchLinerGeometry(shape: BodyShape): BufferGeometry {
   const r = ARCH_R + 0.004;
   const steps = 24;
   const positions: number[] = [];
@@ -696,7 +696,7 @@ function mipped(data: Uint8Array, width: number, height: number): DataTexture {
 }
 
 /** 一个车轮的两级节点:外层管转向(绕车身 Y),内层管滚转(绕轮轴 X)。 */
-export interface WheelNode {
+interface WheelNode {
   readonly steer: Group;
   readonly roll: Group;
   /** 完好时在车身坐标的前后位置。 */
@@ -707,8 +707,6 @@ export interface Wheels {
   readonly nodes: readonly WheelNode[];
   /** 刹车盘烧红的程度 0..1。后轮分到的制动力少,红得也浅。 */
   setBrakeGlow(level: number): void;
-  /** 几何和材质挂在树上由整车扫掉,贴图扫不到,单独释放。 */
-  dispose(): void;
 }
 
 /** 四个轮子共用同一份几何与材质。 */
@@ -784,11 +782,6 @@ export function createWheels(parent: Group, style: WheelStyle): Wheels {
     setBrakeGlow(level): void {
       glowDisc(disc, level);
       glowDisc(rearDisc, level * 0.62);
-    },
-    dispose(): void {
-      ringTex.dispose();
-      tireTex.dispose();
-      discTex.dispose();
     },
   };
 }

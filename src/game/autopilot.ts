@@ -1,4 +1,4 @@
-import { clamp, normalize01 } from '../core/mathx';
+import { clamp, normalize01, wrapAngle } from '../core/mathx';
 import type { InputFrame } from '../core/input';
 import type { TrackLayout } from './trackLayout';
 import { REFERENCE_TOP_SPEED } from './tuning';
@@ -52,13 +52,7 @@ export class Autopilot {
     const toTargetX = target.x - vehicle.position.x;
     const toTargetZ = target.z - vehicle.position.z;
     const targetYaw = Math.atan2(toTargetX, toTargetZ);
-    let error = targetYaw - vehicle.yaw;
-    while (error > Math.PI) {
-      error -= Math.PI * 2;
-    }
-    while (error < -Math.PI) {
-      error += Math.PI * 2;
-    }
+    const error = wrapAngle(targetYaw - vehicle.yaw);
 
     // yaw 增大是左转,而 steer 为正是右转,所以取负。
     //

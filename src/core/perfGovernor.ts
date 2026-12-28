@@ -143,6 +143,8 @@ export class PerfGovernor {
       if (this.ceilingHold === 0 && this.ceiling > 0) {
         // 慢慢放开天花板:一次只放一档,再让它重新试探。
         this.ceiling--;
+        // 还没放完就接着倒数,不然停在半路,再也升不回最高档。
+        if (this.ceiling > 0) this.ceilingHold = PERF.ceilingHoldFrames;
       }
     }
     if (this.cooldown > 0) {

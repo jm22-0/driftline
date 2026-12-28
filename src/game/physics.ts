@@ -231,17 +231,6 @@ export class Physics {
     body.addTorque(vecA, true);
   }
 
-  /** 在世界点上施加冲量(牛·秒)。撞墙这种瞬时事件用它,不用力。 */
-  applyImpulseAtPoint(
-    body: RigidBody,
-    ix: number, iy: number, iz: number,
-    px: number, py: number, pz: number,
-  ): void {
-    vecA.x = ix; vecA.y = iy; vecA.z = iz;
-    vecB.x = px; vecB.y = py; vecB.z = pz;
-    body.applyImpulseAtPoint(vecA, vecB, true);
-  }
-
   setTransform(
     body: RigidBody,
     x: number, y: number, z: number,

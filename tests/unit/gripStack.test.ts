@@ -1,5 +1,4 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { InputFrame } from '../../src/core/input';
 import { FIXED_DT } from '../../src/core/loop';
 import { Rng } from '../../src/core/rng';
 import { initPhysics } from '../../src/game/physics';
@@ -9,15 +8,13 @@ import { TyreHeat } from '../../src/game/tyreHeat';
 import { tyreGripScale } from '../../src/game/tyres';
 import { weatherGripScale } from '../../src/game/weather';
 import { World } from '../../src/game/world';
+import { pedals } from './pedals';
 
 beforeAll(initPhysics);
 
 /** 这个种子天生下雨。 */
-const WET_SEED = 107;
 
-function pedals(step: number): InputFrame {
-  return { throttle: step % 170 < 140 ? 1 : 0, reverse: 0, steer: Math.sin(step / 40) * 0.12, airBrake: step % 170 > 150 ? 0.6 : 0 };
-}
+const WET_SEED = 107;
 
 describe('抓地的几个乘数叠在一起', () => {
   it('天气、胎种、胎温、路面、磨损各乘一次', () => {

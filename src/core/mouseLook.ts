@@ -1,3 +1,5 @@
+import { clamp } from './mathx';
+
 /**
  * 鼠标自由视角:把鼠标位移累积成一对绕车的偏航/俯仰角,交给 `ChaseCamera`
  * 去转镜头。**只影响相机,不参与物理**——`?test=1` 下不注册任何监听器,
@@ -42,11 +44,8 @@ export class MouseLook {
      * 是别人举着摄影机绕着你拍,摄影机得往你的左边走。第一版把"鼠标右移"
      * 直接当成"相机正向旋转",少了这一次取反。
      */
-    this.yaw = clampTo(this.yaw - event.movementX * this.sensitivity, this.yawLimit);
-    this.pitch = Math.min(
-      this.pitchMax,
-      Math.max(this.pitchMin, this.pitch + event.movementY * this.sensitivity),
-    );
+    this.yaw = clamp(this.yaw - event.movementX * this.sensitivity, -this.yawLimit, this.yawLimit);
+    this.pitch = clamp(this.pitch + event.movementY * this.sensitivity, this.pitchMin, this.pitchMax);
   };
 
   private readonly onLockChange = (): void => {
@@ -58,7 +57,8 @@ export class MouseLook {
 
   private readonly onClick = (): void => {
     if (this.enabled && !this.locked) {
-      void this.element.requestPointerLock?.();
+      // 刚按 Esc 退出就又点,Chrome 会拒绝;不接住就是一条未处理的 rejection。
+      void Promise.resolve(this.element.requestPointerLock?.()).catch(() => undefined);
     }
   };
 
@@ -109,8 +109,4 @@ export class MouseLook {
     document.removeEventListener('pointerlockchange', this.onLockChange);
     document.removeEventListener('mousemove', this.onMouseMove);
   }
-}
-
-function clampTo(value: number, limit: number): number {
-  return Math.min(limit, Math.max(-limit, value));
 }

@@ -517,7 +517,9 @@ export class SkidMarks {
       this.ink.fill(0, i * 8, i * 8 + 8);
     }
     this.drawn = this.laid;
+    // 整张重传。要写成一段而不是清空:同一帧里接着印的新段会追加自己那一小段,清空的话就只传它。
     this.inkAt.clearUpdateRanges();
+    this.inkAt.addUpdateRange(0, this.ink.length);
     this.inkAt.needsUpdate = true;
     this.mesh.geometry.setDrawRange(0, Math.min(this.laid, this.capacity) * 6);
   }

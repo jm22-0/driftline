@@ -1,5 +1,5 @@
 import { RACE_FORMAT } from './tuning';
-import type { StandingRow, Standings } from './standings';
+import type { Standings } from './standings';
 
 /** 赛事阶段。 */
 export type RacePhase = 'formation' | 'countdown' | 'running' | 'finished';
@@ -16,8 +16,9 @@ export interface RaceResult {
 /**
  * 赛制(M7 最后一格):把「无限刷圈的计时赛」变成「跑 N 圈就结束」。
  *
- * 三个阶段:
+ * 阶段:
  *
+ * - `formation` —— 暖胎圈(只在带安全车的比赛里有),见 `formationLap.ts`。
  * - `countdown` —— 发车倒计时。这期间**输入被锁住**(`inputLocked`),
  *   `World` 会把油门/刹车/转向清零。抢跑不做判罚,只是压根动不了。
  * - `running` —— 正常比赛。每辆车跑满 `lapCount` 圈就记一次完赛。
@@ -158,10 +159,5 @@ export class RaceSession {
   private rank(): void {
     const sorted = [...this.results].sort((a, b) => a.time - b.time);
     sorted.forEach(({ id, time }, i) => (this.results[i] = { id, position: i + 1, time }));
-  }
-
-  /** 结算画面用:名次顺序的行,含没冲线的。 */
-  standingsRowFor(standings: Standings, id: string): StandingRow | null {
-    return standings.rowOf(id);
   }
 }

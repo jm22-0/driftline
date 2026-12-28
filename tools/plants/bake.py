@@ -1,5 +1,5 @@
 """把真树模型一层一层拍成透明照片,拼成图集。见 public/models/trees/SOURCES.md。
-用法:python3 -I bake.py <模型目录> <输出目录>(先把 bake.c 编成 bake.so)"""
+用法:python3 -I bake.py <模型目录> <输出目录>(先把 raster.c 编成 raster.so,命令见 README.md)"""
 import sys,os
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from tree import *

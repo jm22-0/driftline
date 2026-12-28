@@ -90,8 +90,7 @@ export class FuelTank {
   }
 
   reset(litres: number = FUEL.startLitres): void {
-    this.litres = clamp(litres, 0, FUEL.tankLitres);
-    this.reference = Math.max(this.litres, 1e-6);
+    this.refill(litres);
   }
 }
 

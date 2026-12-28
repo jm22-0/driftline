@@ -633,6 +633,34 @@ describe('过线圈时面板', () => {
   });
 });
 
+describe('赛制下的最后一圈', () => {
+  it('冲线那一圈照样弹面板、记进列表;之后的减速圈不再记', () => {
+    const container = document.createElement('div');
+    const race = new Race(generateTrack(new Rng(1)));
+    const session = new RaceSession(3);
+    session.begin({ skipCountdown: true });
+    const hud = new Hud(container, 1, null, race, null);
+    const panel = (): MockNode => container.querySelector('.hud-lap-panel') as unknown as MockNode;
+    const times = (): (string | undefined)[] =>
+      (container.querySelector('.hud-laps') as unknown as MockNode).children.filter((r) => !r.hidden).map((r) => r.children[1]?.textContent);
+
+    for (const [laps, time] of [[1, 80], [2, 79]] as const) {
+      Object.assign(race, { laps, lastLapTime: time });
+      hud.update(makeFrame({ race, session }));
+    }
+    panel().hidden = true;
+    Object.assign(race, { laps: 3, lastLapTime: 78 });
+    hud.update(makeFrame({ race, session }));
+    expect(panel().hidden).toBe(false);
+    expect(times()).toEqual(["1'20.000", "1'19.000", "1'18.000"]);
+
+    Object.assign(race, { laps: 4, lastLapTime: 120 });
+    hud.update(makeFrame({ race, session }));
+    expect(times()).toEqual(["1'20.000", "1'19.000", "1'18.000"]);
+    hud.dispose();
+  });
+});
+
 describe('车头名牌', () => {
   const cars = [0, 0, 0, 0, 0].map(() => ({ position: { x: 0, z: 0 }, yaw: 0, groundSpeed: 0 }));
   const tag = (distance: number, x: number, visible = true): { x: number; y: number; distance: number; visible: boolean } => ({

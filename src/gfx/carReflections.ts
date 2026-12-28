@@ -40,6 +40,8 @@ export class CarReflections {
   /** 远了可以不拍的东西;`reach` 为 null 的从来不拍。第一次拍的时候才收集。 */
   private details: { readonly mesh: Mesh; readonly reach: Sphere | null }[] | null = null;
   private readonly hidden: Mesh[] = [];
+  /** 拍之前每辆车看不看得见,每帧复用。 */
+  private readonly shown: boolean[] = [];
   private readonly takenAt = new Vector3(Infinity, 0, 0);
 
   /** @param rays 开着光追时别的车由它画,倒影里就不拍车了,免得一辆车出现两次。 */
@@ -58,6 +60,13 @@ export class CarReflections {
         }
       });
     }
+    // 换赛道时上一个世界只走一遍「扫场景、逐个释放材质」,渲染目标不在场景里,跟着第一份车漆一起放。
+    const [first] = this.materials;
+    const release = (): void => {
+      first?.removeEventListener('dispose', release);
+      this.dispose();
+    };
+    first?.addEventListener('dispose', release);
   }
 
   /**
@@ -85,9 +94,12 @@ export class CarReflections {
     renderer.shadowMap.autoUpdate = first;
     // 车自己不进倒影:探头就在车里,拍到的会是自己的内壁。
     const traced = this.rays?.on === true;
-    const away = traced ? this.cars : this.cars.slice(0, 1);
-    const shown = away.map((car) => car.visible);
-    for (const car of away) car.visible = false;
+    const away = traced ? this.cars.length : Math.min(1, this.cars.length);
+    for (let i = 0; i < away; i++) {
+      const car = this.cars[i] as Object3D;
+      this.shown[i] = car.visible;
+      car.visible = false;
+    }
     this.rays?.setProbe(null, null);
     if (this.rays !== null) this.rays.on = false;
     const hidden = this.hideFar(scene);
@@ -100,7 +112,7 @@ export class CarReflections {
       // 六面看的是同一个太阳,阴影图画一次就够。
       renderer.shadowMap.autoUpdate = false;
     }
-    away.forEach((car, i) => (car.visible = shown[i] as boolean));
+    for (let i = 0; i < away; i++) (this.cars[i] as Object3D).visible = this.shown[i] as boolean;
     if (this.rays !== null) this.rays.on = traced;
     this.rays?.setProbe(this.cube.texture, this.probe.position);
     for (const mesh of hidden) mesh.visible = true;

@@ -1,6 +1,6 @@
 import { hash } from '../core/hash';
 import { BufferAttribute, type BufferGeometry, Matrix3, Matrix4, type Mesh, Quaternion, Vector3 } from 'three';
-import { clamp } from '../core/mathx';
+import { clamp, smoothstep as smooth } from '../core/mathx';
 import type { DamageZones } from '../game/condition';
 import { CAR, DAMAGE_LOOK } from '../game/tuning';
 import { WHEEL_Y } from './carBody';
@@ -23,11 +23,6 @@ const HALF_BASE = CAR.wheelBase / 2;
 /** 轮心周围这个半径内的车身一动不动,到 `ARCH_FREE` 才完全放开。 */
 const ARCH_FIXED = 0.365;
 const ARCH_FREE = 0.52;
-
-function smooth(a: number, b: number, v: number): number {
-  const t = clamp((v - a) / (b - a), 0, 1);
-  return t * t * (3 - 2 * t);
-}
 
 /**
  * 揉皱的钣金,0..1:斜三角晶格上的**线性**插值,得到一块块平面和直的折线。
@@ -180,13 +175,15 @@ const MAX_EDGE_DECAL = 0.045;
 /** 表面件额外抬起(米,按损伤程度),同样是盖住弦高差。 */
 const DECAL_LIFT = 0.009;
 const EPS = 0.006;
+/** 变形最多把钣金顶出去多远(米)。 */
+const SWELL = 0.3;
 
 /**
  * 把过大的三角形对半切开。车头尾端盖、前格栅板、尾灯盒原本只有一圈轮廓点,
  * 没有内部顶点就没法皱。按**边长**决定切不切,相邻三角形(包括不共享顶点的)
  * 得到同样的切法,不会裂缝。
  */
-export function refineGeometry(geometry: BufferGeometry, maxEdge: number): void {
+function refineGeometry(geometry: BufferGeometry, maxEdge: number): void {
   const names = ['position', 'normal', 'uv'].filter((n) => geometry.getAttribute(n) !== undefined);
   const sizes = names.map((n) => geometry.getAttribute(n).itemSize);
   // 中点按双精度往下接着算,最后才落回单精度:中途舍入的话,两侧各算各的边会差一位。
@@ -352,8 +349,14 @@ function refineShared(model: object, geometry: BufferGeometry, slot: number, max
   }
 }
 
+/** 这一次钣金重算到哪儿了:没有要算的、还没算完、刚换上新的样子。 */
+export type Denting = 'idle' | 'working' | 'done';
+
 interface SoftPart {
   readonly geometry: BufferGeometry;
+  /** 这一轮动过的顶点范围,含头不含尾;`to` 是 0 就是没动过。 */
+  from: number;
+  to: number;
   readonly position: Float32Array;
   readonly normal: Float32Array;
   /** 未变形时的车身局部坐标。 */
@@ -463,6 +466,19 @@ export function bend(at: Vector3, normal: Vector3, zones: DamageZones, spots: Da
   return centre[3] as number;
 }
 
+/** 把算好的那一段传上显卡。 */
+function show(part: SoftPart): void {
+  if (part.to === 0) return;
+  for (const name of ['position', 'normal', 'aDamage'] as const) {
+    const attribute = part.geometry.getAttribute(name) as BufferAttribute;
+    attribute.addUpdateRange(part.from * attribute.itemSize, (part.to - part.from) * attribute.itemSize);
+    attribute.needsUpdate = true;
+  }
+  part.to = 0;
+}
+
+const stepped = (now: number, was: number): boolean => Math.abs(now - was) > DAMAGE_LOOK.updateStep || (now === 0 && was !== 0);
+
 export class CarDamageRig {
   private readonly soft: SoftPart[] = [];
   private readonly rigid: RigidPart[] = [];
@@ -470,6 +486,10 @@ export class CarDamageRig {
   private readonly dirtyEnd = [false, false];
   private readonly dirtySide = [false, false];
   private dirtyRoof = false;
+  /** 正在算的这一轮:算到第几个零件、它的第几个顶点。 */
+  private working = false;
+  private part = 0;
+  private vertex = 0;
   private readonly applied = { front: 0, rear: 0, left: 0, right: 0, roof: 0 };
   private readonly spots = { front: 0, rear: 0, left: 0, right: 0, roof: 0 };
 
@@ -492,8 +512,13 @@ export class CarDamageRig {
       refineShared(model, geometry, slot, decal ? MAX_EDGE_DECAL : MAX_EDGE, toCar);
       const position = geometry.getAttribute('position') as BufferAttribute;
       const normal = geometry.getAttribute('normal') as BufferAttribute;
+      // 包围球一次放够,撞瘪、鼓包都出不去,以后不用再扫一遍顶点。
+      geometry.computeBoundingSphere();
+      if (geometry.boundingSphere !== null) geometry.boundingSphere.radius += SWELL;
       this.soft.push({
         geometry,
+        from: 0,
+        to: 0,
         position: (position.array as Float32Array).slice(),
         normal: (normal.array as Float32Array).slice(),
         rest: geometry.getAttribute('aRest').array as Float32Array,
@@ -504,18 +529,27 @@ export class CarDamageRig {
     }
   }
 
-  /** 损伤变化够大才重算。返回是否重算了。 */
-  update(zones: DamageZones, spots: DamageZones = CENTRED): boolean {
+  /**
+   * 损伤变化够大才重算。`slice` 是这一次最多算多少个顶点:整车一口气算完要几十毫秒,正好卡在撞上的
+   * 那一帧。摊开算的时候画面上还是旧样子,全算完才一起换上;不给就当场算完。
+   */
+  update(zones: DamageZones, spots: DamageZones = CENTRED, slice = Infinity): Denting {
+    if (!this.working && !this.begin(zones, spots)) return 'idle';
+    if (!this.advance(slice)) return 'working';
+    // 要当场算完的:刚收尾的可能是上一轮的旧数,再对一遍。
+    if (slice === Infinity && this.begin(zones, spots)) this.advance(slice);
+    return 'done';
+  }
+
+  private begin(zones: DamageZones, spots: DamageZones): boolean {
     const a = this.applied;
     const s = this.spots;
-    const changed = (now: number, was: number): boolean =>
-      Math.abs(now - was) > DAMAGE_LOOK.updateStep || (now === 0 && was !== 0);
     if (
-      !changed(zones.front, a.front) &&
-      !changed(zones.rear, a.rear) &&
-      !changed(zones.left, a.left) &&
-      !changed(zones.right, a.right) &&
-      !changed(zones.roof ?? 0, a.roof)
+      !stepped(zones.front, a.front) &&
+      !stepped(zones.rear, a.rear) &&
+      !stepped(zones.left, a.left) &&
+      !stepped(zones.right, a.right) &&
+      !stepped(zones.roof ?? 0, a.roof)
     ) {
       return false;
     }
@@ -535,12 +569,29 @@ export class CarDamageRig {
     s.rear = spots.rear;
     s.left = spots.left;
     s.right = spots.right;
-    for (const part of this.soft) this.deform(part, a);
-    for (const part of this.rigid) this.move(part, a);
+    this.working = true;
+    this.part = 0;
+    this.vertex = 0;
     return true;
   }
 
-  private deform(part: SoftPart, zones: DamageZones): void {
+  /** 接着算。全部算完、换上新样子才返回 true。 */
+  private advance(slice: number): boolean {
+    let left = slice;
+    while (this.part < this.soft.length) {
+      left = this.deform(this.soft[this.part] as SoftPart, this.applied, left);
+      if (left <= 0) return false;
+      this.part++;
+      this.vertex = 0;
+    }
+    for (const part of this.soft) show(part);
+    for (const part of this.rigid) this.move(part, this.applied);
+    this.working = false;
+    return true;
+  }
+
+  /** 从 `this.vertex` 接着算,最多重算 `slice` 个顶点。返回还剩几个名额,0 就是没算完。 */
+  private deform(part: SoftPart, zones: DamageZones, slice: number): number {
     const position = part.geometry.getAttribute('position') as BufferAttribute;
     const normal = part.geometry.getAttribute('normal') as BufferAttribute;
     const damage = part.geometry.getAttribute('aDamage') as BufferAttribute;
@@ -548,8 +599,8 @@ export class CarDamageRig {
     const outN = normal.array as Float32Array;
     linear.setFromMatrix4(part.toCar);
     inverseLinear.setFromMatrix4(part.fromCar);
-    let touched = false;
-    for (let i = 0; i < position.count; i++) {
+    let left = slice;
+    for (let i = this.vertex; i < position.count; i++) {
       const o = i * 3;
       p.fromArray(part.rest, o);
       const stale =
@@ -559,7 +610,13 @@ export class CarDamageRig {
       if (!stale) {
         continue;
       }
-      touched = true;
+      if (left <= 0) {
+        this.vertex = i;
+        return 0;
+      }
+      left--;
+      if (part.to === 0) part.from = i;
+      part.to = i + 1;
       if (!sample(p, zones, this.spots)) {
         // 原样拷回,归零才能逐位还原。
         for (let c = 0; c < 3; c++) {
@@ -587,13 +644,8 @@ export class CarDamageRig {
       cofactorN.toArray(outN, o);
       damage.setX(i, amount);
     }
-    if (!touched) {
-      return;
-    }
-    position.needsUpdate = true;
-    normal.needsUpdate = true;
-    damage.needsUpdate = true;
-    part.geometry.computeBoundingSphere();
+    // 名额刚好用完也算算完了这一件。
+    return Math.max(1, left);
   }
 
   private move(part: RigidPart, zones: DamageZones): void {

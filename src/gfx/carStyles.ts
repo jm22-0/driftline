@@ -107,6 +107,7 @@ const YELLOW = [0.8, 0.45, 0.01] as const;
 const GRAPHITE = [0.09, 0.09, 0.095] as const;
 
 const box = (x0: number, x1: number, y0: number, y1: number): Line => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+/** 圆灯:一个小方块外扩 `r`。 */
 const disc = (x: number, y: number, r: number): Pick<Graphic, 'shape' | 'round'> => ({
   shape: [[x - 0.002, y - 0.002], [x + 0.002, y - 0.002], [x + 0.002, y + 0.002], [x - 0.002, y + 0.002]],
   round: r,

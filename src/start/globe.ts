@@ -143,7 +143,6 @@ export class Globe {
   private readonly cloudMap: WebGLTexture;
   private detailMap: WebGLTexture | null = null;
   private detailReady = false;
-  private dataReady = false;
 
   private mode: 'browse' | 'focus' | 'dive' = 'browse';
   private focused = -1;
@@ -720,11 +719,7 @@ export class Globe {
     };
     await Promise.all([
       this.fetchImage('day-2k.jpg').then((image) => image !== null && !this.stopped && put(this.dayMap, image)),
-      this.fetchImage('data.jpg').then((image) => {
-        if (image === null || this.stopped) return;
-        put(this.dataMap, image);
-        this.dataReady = true;
-      }),
+      this.fetchImage('data.jpg').then((image) => image !== null && !this.stopped && put(this.dataMap, image)),
     ]);
     // 手机上不拿 8k 的:显存吃不消,屏幕也看不出来。
     if (this.width < 900 || (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) < 8192) return;
@@ -748,11 +743,6 @@ export class Globe {
     this.smooth(map);
     this.detailMap = map;
     this.detailReady = true;
-  }
-
-  /** 贴图都到了没有。截图测试等它。 */
-  get complete(): boolean {
-    return this.dataReady;
   }
 
   private blank(color: readonly number[]): WebGLTexture {

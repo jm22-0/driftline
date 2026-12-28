@@ -1,18 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { InputFrame } from '../../src/core/input';
 import { FIXED_DT } from '../../src/core/loop';
 import { Rng } from '../../src/core/rng';
 import { StateTape } from '../../src/core/stateTape';
 import { Physics, createBodyState, initPhysics } from '../../src/game/physics';
 import { REWIND } from '../../src/game/tuning';
 import { World } from '../../src/game/world';
+import { pedals } from './pedals';
 
 beforeAll(initPhysics);
-
-/** 每一步该踩什么,只看是第几步:重跑一遍输入完全一样。 */
-function pedals(step: number): InputFrame {
-  return { throttle: step % 170 < 140 ? 1 : 0, reverse: 0, steer: Math.sin(step / 40) * 0.12, airBrake: step % 170 > 150 ? 0.6 : 0 };
-}
 
 /** 能影响后面怎么跑的东西都写进来。 */
 function portrait(world: World): number[] {

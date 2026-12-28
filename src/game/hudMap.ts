@@ -85,8 +85,8 @@ export class Minimap {
     }
 
     /*
-     * 维修道入口标一个点,不画岔路:比例尺约 0.18 单位/米,维修道离中心线只有 2.6~4.7
-     * 个单位,画出来整个压在赛道的线里面。玩家真正需要的只有一条:入口在哪儿。
+     * 维修道入口标一个点,不画岔路:比例尺不到 0.1 单位/米,整条维修道离中心线只有两个
+     * 单位上下,画出来整个压在赛道的线里面。玩家真正需要的只有一条:入口在哪儿。
      */
     const entry = pit === null ? undefined : samples[pit.entryRow % samples.length];
     const pitMark = svg('circle', { class: 'hud-map-pit-entry' });

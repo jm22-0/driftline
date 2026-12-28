@@ -69,6 +69,13 @@ const LAMPS: Readonly<Record<LampName, { x: number; y: number; icon: string; ton
   damage: { x: 360, y: 93, tone: 'red', icon: 'M0,-10 L11,8 H-11 Z M0,-4 V2 M0,5 V5.5' },
 };
 
+/** 胎温偏离窗口时的色调:冷蓝、热红,窗口内不加类(白)。 */
+function tyreTint(celsius: number): string {
+  if (celsius < TYRE_HEAT.windowLoC) return 'is-cold';
+  if (celsius > TYRE_HEAT.windowHiC) return 'is-hot';
+  return '';
+}
+
 /**
  * 画面底部中间的仪表组,从左到右:刹车温度、车身与四轮、油量与里程、指示灯、
  * 刹车、转速条与车速挡位、油门、指示灯。
@@ -78,13 +85,6 @@ const LAMPS: Readonly<Record<LampName, { x: number; y: number; icon: string; ton
  *
  * 每个读数都先量化成整数再比,没变就不碰 DOM。
  */
-/** 胎温偏离窗口时的色调:冷蓝、热红,窗口内不加类(白)。 */
-function tyreTint(celsius: number): string {
-  if (celsius < TYRE_HEAT.windowLoC) return 'is-cold';
-  if (celsius > TYRE_HEAT.windowHiC) return 'is-hot';
-  return '';
-}
-
 export class HudCluster {
   readonly element: SVGSVGElement;
 

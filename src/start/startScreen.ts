@@ -60,6 +60,7 @@ export class StartScreen {
   private readonly root = element('div', 'start');
   private readonly rows: HTMLButtonElement[] = [];
   private readonly labels: HTMLButtonElement[] = [];
+  private readonly pinsShown: string[] = [];
   private readonly list = element('section', 'start-list');
   private readonly detail = element('section', 'start-detail');
   private readonly infos: (TrackInfo | null)[] = CURATED_TRACKS.map(() => null);
@@ -163,6 +164,7 @@ export class StartScreen {
   }
 
   private dispose(): void {
+    window.removeEventListener('resize', this.resize);
     this.send({ type: 'stop' });
     this.root.remove();
     this.garage.dispose();
@@ -208,6 +210,10 @@ export class StartScreen {
     const retreat = (): void => {
       worker.terminate();
       direct();
+      // 之前发给后台线程的状态跟着它一起没了。
+      this.send({ type: 'rest', on: this.mode === 'garage' });
+      if (this.mode === 'focus') this.send({ type: 'focus', index: this.index });
+      this.send({ type: 'night', on: this.night });
     };
     worker.addEventListener('message', ({ data }: MessageEvent<GlobeReport>) => {
       if (data.type === 'failed') retreat();
@@ -229,14 +235,23 @@ export class StartScreen {
         this.infos[message.index] = message.info;
         if (this.mode === 'focus' && this.index === message.index) this.fillDetail(message.index);
         break;
-      case 'pins':
+      case 'pins': {
+        const [width, height] = [this.root.clientWidth, this.root.clientHeight];
         for (const [i, label] of this.labels.entries()) {
           const seen = message.pins[i * 3 + 2] ?? 0;
-          label.style.opacity = seen.toFixed(2);
-          label.style.visibility = seen < 0.05 ? 'hidden' : 'visible';
-          label.style.transform = `translate(${((message.pins[i * 3] ?? 0) * this.root.clientWidth).toFixed(1)}px, ${((message.pins[i * 3 + 1] ?? 0) * this.root.clientHeight).toFixed(1)}px)`;
+          const opacity = seen.toFixed(2);
+          const visibility = seen < 0.05 ? 'hidden' : 'visible';
+          const transform = `translate(${((message.pins[i * 3] ?? 0) * width).toFixed(1)}px, ${((message.pins[i * 3 + 1] ?? 0) * height).toFixed(1)}px)`;
+          const shown = `${opacity} ${visibility} ${transform}`;
+          // 停在明细上时这几个名字是藏着不动的,每帧照写是白写。
+          if (shown === this.pinsShown[i]) continue;
+          this.pinsShown[i] = shown;
+          label.style.opacity = opacity;
+          label.style.visibility = visibility;
+          label.style.transform = transform;
         }
         break;
+      }
       case 'pose': {
         // 报过来的路上镜头还在往前推,补上这一小段。
         const late = Math.min(0.2, Math.max(0, (Date.now() - message.at) / 1000));

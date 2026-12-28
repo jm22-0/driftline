@@ -21,7 +21,8 @@ export class ShowCard {
 
   update(scene: RaceShowScene): void {
     const slot = scene.showing === 'grid' ? scene.filming : -1;
-    this.hint.hidden = scene.showing !== 'grid' || scene.showSeconds > GRID_SHOW.cuts[1];
+    const hinted = scene.showing === 'grid' && scene.showSeconds <= GRID_SHOW.cuts[1];
+    if (this.hint.hidden === hinted) this.hint.hidden = !hinted;
     if (slot === this.shown) return;
     this.shown = slot;
     this.root.hidden = slot < 0;

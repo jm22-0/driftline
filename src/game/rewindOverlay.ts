@@ -23,7 +23,7 @@ export class RewindOverlay {
     track.className = 'rewind-track';
     track.append(this.bar);
     const hint = document.createElement('p');
-    hint.textContent = `Hold R up to ${REWIND.seconds} s · This lap won't set a best time`;
+    hint.textContent = `Hold for up to ${REWIND.seconds} s · This lap won't set a best time`;
     box.append(head, track, hint);
     this.root.append(box);
     parent.append(this.root);

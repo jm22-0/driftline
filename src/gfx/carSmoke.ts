@@ -65,6 +65,7 @@ export function puffTexture(): DataTexture {
   return shared;
 }
 
+const ATTRIBUTES = ['position', 'velocity', 'look'] as const;
 const viewport = new Vector4();
 const spot = new Vector3();
 
@@ -203,10 +204,7 @@ export class CarSmoke {
       // 浓黑的烟飘远了被空气稀释,颜色往灰里走。
       this.look[o + 2] = (this.shade[i] as number) + t * 0.08;
     }
-    this.points.visible = this.alive > 0;
-    for (const name of ['position', 'velocity', 'look']) {
-      (this.points.geometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
-    }
+    this.upload();
   }
 
   private emit(end: number, level: number, at: Vector3, turn: Quaternion, speed: Vector3): void {
@@ -239,10 +237,12 @@ export class CarSmoke {
 
   /** 数组被倒带直接改写之后重新上传。 */
   refresh(): void {
+    this.upload();
+  }
+
+  private upload(): void {
     this.points.visible = this.alive > 0;
-    for (const name of ['position', 'velocity', 'look']) {
-      (this.points.geometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
-    }
+    for (const name of ATTRIBUTES) (this.points.geometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
   }
 
   clear(): void {

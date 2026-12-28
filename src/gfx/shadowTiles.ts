@@ -114,6 +114,10 @@ export class ShadowTiles {
   private readonly from = new Vector3(0, 1, 0);
   private casters: Caster[] = [];
   private frame = 0;
+  /** 画的时候临时顶替渲染器的 `clear`:原来那个、和这会儿要清的那一格。 */
+  private renderer: WebGLRenderer | null = null;
+  private stockClear: WebGLRenderer['clear'] | null = null;
+  private cell = new Vector4();
   /** 最远那块多久没画了。 */
   private farAge: number = SHADOWS.farEvery;
 
@@ -181,14 +185,10 @@ export class ShadowTiles {
     const first = this.tiles[0] as Tile;
     // three 每画一盏灯都先清空整张图。只清要画的那一格,最远那块没轮到时才留得住。
     const clear = renderer.clear;
-    let cell = first.rect;
-    renderer.clear = (...which): void => {
-      const { x, y } = first.light.shadow.mapSize;
-      renderer.state.setScissorTest(true);
-      renderer.state.scissor(area.set(cell.x * x, cell.y * y, cell.z * x, cell.w * y));
-      clear.apply(renderer, which);
-      renderer.state.setScissorTest(false);
-    };
+    this.renderer = renderer;
+    this.stockClear = clear;
+    this.cell = first.rect;
+    renderer.clear = this.clearCell;
     this.dress(0);
     one[0] = first.light;
     try {
@@ -199,7 +199,7 @@ export class ShadowTiles {
       for (let i = 1; i < used; i++) {
         if (i === farTile && !drawFar) continue;
         const tile = this.tiles[i] as Tile;
-        cell = tile.rect;
+        this.cell = tile.rect;
         this.dress(i === farTile ? 2 : 1);
         const { shadow } = (one[0] = tile.light);
         shadow.map = map;
@@ -213,6 +213,16 @@ export class ShadowTiles {
     state[1] = 1 / (first.light.shadow.mapSize.x * this.cells);
     for (let i = 0; i < used; i++) this.publish(i);
   }
+
+  private readonly clearCell = (color?: boolean, depth?: boolean, stencil?: boolean): void => {
+    const { renderer, stockClear, cell } = this;
+    if (renderer === null || stockClear === null) return;
+    const { x, y } = (this.tiles[0] as Tile).light.shadow.mapSize;
+    renderer.state.setScissorTest(true);
+    renderer.state.scissor(area.set(cell.x * x, cell.y * y, cell.z * x, cell.w * y));
+    stockClear.call(renderer, color, depth, stencil);
+    renderer.state.setScissorTest(false);
+  };
 
   /** 场景里哪些东西投影。零件会掉、座舱会后装,所以隔一阵重新收一次。 */
   private gather(scene: Scene): void {

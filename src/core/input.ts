@@ -11,7 +11,7 @@ export interface InputFrame {
   reverse: number;
   /** -1(左)..1(右)。 */
   steer: number;
-  /** 0..1 空气刹。 */
+  /** 0..1 刹车(字段名是悬浮车时代留下的)。 */
   airBrake: number;
 }
 
@@ -144,15 +144,20 @@ export class KeyboardInput implements InputSource {
   }
 
   private readonly onKeyDown = (event: Event): void => {
-    const code = (event as KeyboardEvent).code;
-    if (code in KEY_BINDINGS) {
-      this.pressed.add(code);
-      event.preventDefault();
-    }
+    const { code, metaKey, target } = event as KeyboardEvent;
+    // 带 Cmd 的是浏览器快捷键;macOS 上按着 Cmd 松开别的键收不到 keyup,记下来就粘住了。
+    if (metaKey || !(code in KEY_BINDINGS)) return;
+    this.pressed.add(code);
+    // 焦点在界面控件上:空格按按钮、左右键拖音量是浏览器的默认动作,不能拦掉。
+    // 藏起来的菜单里残留的焦点不算,否则开车按空格会点到「Restart race」。
+    const control = (target as Partial<Element> | null)?.closest?.('button, input');
+    if (control === null || control === undefined || control.closest('[hidden]') !== null) event.preventDefault();
   };
 
   private readonly onKeyUp = (event: Event): void => {
-    this.pressed.delete((event as KeyboardEvent).code);
+    const { code, key } = event as KeyboardEvent;
+    if (key === 'Meta') this.pressed.clear();
+    else this.pressed.delete(code);
   };
 
   private readonly onBlur = (): void => {
