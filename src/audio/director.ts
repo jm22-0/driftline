@@ -41,12 +41,11 @@ export interface SoundScene extends Pick<MomentScene, 'wetness' | 'dryLine' | 'd
 }
 
 /**
- * 音频总控。持有唯一的 `AudioContext`/`AudioBus`,拼装引擎音 + 气流噪声
- * 两个持续声源;UI 音是一次性的,不需要长期持有实例(见 `ui.ts` 的类
- * 注释)。撞击音(`ImpactPlayer`)虽然也是事件驱动,但波形要预先渲染
- * (见 `impact.ts` 的类注释),所以和引擎/气流一样长期持有一个实例。
+ * 音频总控。持有唯一的 `AudioContext`/`AudioBus` 和各路声源。UI 音是一次性的,
+ * 不需要长期持有实例(见 `ui.ts`);撞击音(`ImpactPlayer`)虽然也是事件驱动,
+ * 但波形要预先渲染(见 `impact.ts` 的类注释),所以同样长期持有一个实例。
  *
- * 八个消费者各 `rng.fork()` 一份:它们都要预先渲染自己的波形,共用同一条随机数流
+ * 要随机数的消费者各 `rng.fork()` 一份:它们都要预先渲染自己的波形,共用同一条随机数流
  * 的话,任何一处改了取数个数都会连带改掉其他几处的内容。
  *
  * 和 `Hud`/`Menu` 一样,测试模式下不构造这个类——`?test=1` 下没有真实
@@ -100,8 +99,11 @@ export class AudioDirector {
     this.dice = rng.fork();
     const samples = new Samples(this.bus.context, options.base);
     void this.crowd.useRecordings(samples);
-    void this.engine.useRecordings(samples, this.bus.context);
-    void this.rivals.useRecordings(samples, this.bus.context);
+    // 引擎和对手切的是同一张录音,解码一次两家用。
+    const sheet = samples.load('engine');
+    const tape = { load: () => sheet };
+    void this.engine.useRecordings(tape, this.bus.context);
+    void this.rivals.useRecordings(tape, this.bus.context);
     const clips = prepareVoices(samples, options.lineup ?? FIRST_LINEUP, options.player);
     this.voice = new RecordedVoice(this.bus.context, this.bus.booth, samples, clips, -RACE_CALL.pan);
     this.partner = new RecordedVoice(this.bus.context, this.bus.booth, samples, clips, RACE_CALL.pan);
@@ -193,7 +195,7 @@ export class AudioDirector {
       this.moments.update(scene, vehicle, scene.rivals, FIXED_DT);
       this.dashboard(vehicle, input, scene, player?.laps ?? 0);
       this.rain.update(scene.raining, scene.seconds, scene.cameraPreset === 'cockpit', this.bus.context);
-      const { phase } = scene.session ?? { phase: '' };
+      const phase = scene.session?.phase ?? '';
       // 第一次倒计时接着飞进来时的招呼说,重开才换话。
       if (phase === 'countdown' && this.phase !== 'countdown' && this.phase !== 'formation' && this.phase !== '') {
         if (this.commentaryOn) this.commentator.again();
@@ -208,8 +210,12 @@ export class AudioDirector {
     }
   }
 
-  /** 暂停:解说别对着菜单说下去。 */
+  /** 暂停:解说别对着菜单说下去;尖叫、刮墙、碾土石是「正在发生」的声音,车停在半空里不该一直响。 */
   pause(): void {
+    const { context } = this.bus;
+    this.squeal.update(0, 0, context);
+    this.scrape.update(0, context);
+    this.surface.update(0, 0, context);
     this.commentator.hush();
     this.bus.speech(false);
   }

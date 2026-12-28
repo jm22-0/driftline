@@ -14,7 +14,8 @@
 - **车辆**:车库里可选车型、涂装、号码与设计;车身、轮胎、内饰全部由代码生成。
 - **天气与时段**:雨量由 seed 决定,可以半路变天;支持夜赛(`?night=1`)。
 - **画面**:大气天空、IBL、阴影、程序化 PBR 材质,后处理链由 `src/gfx/postprocess.ts` 组织。
-- **音频**:Web Audio 程序化合成,包括引擎、轮胎摩擦、风声、撞击、观众与解说。
+- **音频**:引擎、观众、环境声和两人解说放录音(`public/sounds/`),轮胎、风、撞击、雨等由 Web Audio 合成;
+  录音加载失败时引擎和观众退回合成音,解说只是不出声。
 - **操作方式**:键盘、鼠标自由视角(指针锁定)、触屏控件。
 
 路线与进度见 [docs/PLAN.md](docs/PLAN.md),接手前请先读 [docs/HANDOFF.md](docs/HANDOFF.md)。
@@ -91,7 +92,7 @@ src/
   core/    循环、时间、输入、PRNG、鼠标视角、画质调节
   game/    玩法:车辆、轮胎、赛道、比赛流程、HUD、调参 tuning.ts
   gfx/     程序化几何、材质、天空、后处理
-  audio/   Web Audio 合成器与解说
+  audio/   Web Audio 合成器、录音播放与解说
   start/   启动界面(地球仪、场地、车库)
   main.ts  入口与网址参数
 tests/     unit(vitest)与 visual(Playwright 截图)

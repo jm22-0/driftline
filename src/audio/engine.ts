@@ -120,7 +120,7 @@ export class EngineSound {
   }
 
   /** 换成真车录音。拿不到就什么都不变。 */
-  async useRecordings(samples: Samples, context: AudioContext): Promise<void> {
+  async useRecordings(samples: Pick<Samples, 'load'>, context: AudioContext): Promise<void> {
     const sheet = await samples.load('engine');
     if (sheet === null || this.gone) return;
     const loops = cutEngine(context, sheet);

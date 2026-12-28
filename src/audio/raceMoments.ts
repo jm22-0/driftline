@@ -26,9 +26,11 @@ export type Moment =
   | { readonly kind: 'rewind' }
   /** 暖胎圈开始、安全车出动、安全车这圈回去、恢复比赛。 */
   | { readonly kind: 'formation' | 'safety' | 'safetyIn' | 'restart' }
-  /** 冲出赛道、甩尾、油门到底、停在路上、进站、出站、刷新最佳圈、车快散架、快没油。 */
+  /** 玩家翻车、半路下雨、半路雨停。 */
   | { readonly kind: 'roll' | 'rainStart' | 'rainStop' }
+  /** 对手翻车、进站、自己冲出去。 */
   | { readonly kind: 'rivalRoll' | 'rivalPit' | 'unforced'; readonly car?: number }
+  /** 冲出赛道、甩尾、油门到底、停在路上、进站、出站、刷新最佳圈、车快散架、快没油。 */
   | { readonly kind: 'wide' | 'slide' | 'flat' | 'stuck' | 'pitIn' | 'pitOut' | 'best' | 'wreck' | 'fuel' }
   /** 玩家停进车位开始作业、换上雨胎 / 干胎、路干了还穿着雨胎。 */
   | { readonly kind: 'playerPit' | 'wetTyres' | 'dryTyres' | 'wrongTyres' }
@@ -42,6 +44,10 @@ function rivalAt(scene: MomentScene, position: number): { readonly car?: number 
   const row = scene.standings?.rows.findIndex((r) => r.position === position) ?? -1;
   return row > 0 ? { car: row - 1 } : {};
 }
+
+// 每一步都要找,写在外面免得每步造一个闭包。
+const isFirst = (row: MomentRow): boolean => row.position === 1;
+const isOver = (car: MomentCar): boolean => car.overturned === true;
 
 /** AI 超车逻辑判出来的缠斗动作。 */
 export type Duel = 'insidePass' | 'defendInside' | 'failedPass';
@@ -435,7 +441,7 @@ export class RaceMoments {
 
   /** 领头的换成了另一台对手车。 */
   private front(scene: MomentScene, dt: number): void {
-    const now = scene.standings?.rows.findIndex((r) => r.position === 1) ?? -1;
+    const now = scene.standings?.rows.findIndex(isFirst) ?? -1;
     if (now < 0) return;
     if (this.leader < 0) this.leader = now;
     // 玩家抢到、丢掉第一由名次那条报。
@@ -456,7 +462,7 @@ export class RaceMoments {
   private crashes(player: MomentCar, rivals: readonly MomentCar[], dt: number): void {
     const C = RACE_CALL;
     if (this.due('roll', player.overturned === true, 0, C.rollEvery, dt)) this.tell({ kind: 'roll' });
-    const over = rivals.findIndex((car) => car.overturned === true);
+    const over = rivals.findIndex(isOver);
     if (this.due('rivalRoll', over >= 0, 0, C.rollEvery, dt)) this.tell({ kind: 'rivalRoll', car: over });
     for (let i = 0; i <= rivals.length; i++) {
       const left = Math.max(0, (this.cooldown[i] ?? 0) - dt);

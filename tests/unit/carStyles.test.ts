@@ -55,12 +55,19 @@ describe('车型', () => {
 
   it.each(Object.entries(ALL_STYLES))('%s:零件都在车身范围里,座椅不会戳出车顶', (_, style) => {
     const shape = new BodyShape(style);
+    // 几十万个顶点逐个 `expect` 比造车本身还慢:记下最出格的那个,最后比一次(有 NaN 一样会红)。
+    let width = 0;
+    let length = 0;
+    let poke = -Infinity;
     eachVertex(build(style), (v, mesh) => {
-      expect(Math.abs(v.x)).toBeLessThan(1);
-      expect(Math.abs(v.z)).toBeLessThan(CAR.bodyLength / 2 + 0.12);
+      width = Math.max(width, Math.abs(v.x));
+      length = Math.max(length, Math.abs(v.z));
       const inside = mesh.userData['damage'] === 'fixed' && Math.abs(v.x) < 0.6 && v.y > 0.3;
-      if (inside) expect(v.y).toBeLessThan(shape.roof(v.z));
+      if (inside) poke = Math.max(poke, v.y - shape.roof(v.z));
     });
+    expect(width).toBeLessThan(1);
+    expect(length).toBeLessThan(CAR.bodyLength / 2 + 0.12);
+    expect(poke).toBeLessThan(0);
   });
 
   it('车头的面不折叠:折过的地方会漏出亮点,格栅里长出一道斜着的侧壁', () => {

@@ -124,7 +124,25 @@ export class AudioBus {
     this.volume = settings.volume;
     this.muted = settings.muted;
     this.applyGain();
+
+    if (typeof document !== 'undefined') {
+      // 切走标签页后画面和物理都停了,循环声源却会一直按最后一帧的音量响下去:整个挂起。
+      document.addEventListener('visibilitychange', this.follow);
+      // 回来时浏览器可能不肯直接放行,下一次按键、点击再试。
+      document.addEventListener('pointerdown', this.wake);
+      document.addEventListener('keydown', this.wake);
+    }
   }
+
+  private readonly follow = (): void => {
+    if (document.hidden) void this.context.suspend().catch(() => {});
+    else this.wake();
+  };
+
+  /** 只叫醒上下文,不碰音量:看录像时的静音要保住。 */
+  private readonly wake = (): void => {
+    if (!document.hidden && this.context.state !== 'running') void this.context.resume().catch(() => {});
+  };
 
   /**
    * 在用户手势里调。**无条件调 `context.resume()`,不要按 `state` 判断是否
@@ -205,6 +223,11 @@ export class AudioBus {
   }
 
   dispose(): void {
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.follow);
+      document.removeEventListener('pointerdown', this.wake);
+      document.removeEventListener('keydown', this.wake);
+    }
     void this.context.close();
   }
 }

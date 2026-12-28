@@ -15,6 +15,7 @@ function server(...answers: readonly Answer[]) {
     if (answer === 'offline') return Promise.reject(new TypeError('Failed to fetch'));
     return Promise.resolve({
       ok: answer.status === 200,
+      status: answer.status,
       headers: new Headers({ 'content-type': answer.type ?? 'audio/mpeg' }),
       arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
     });
@@ -43,6 +44,16 @@ describe('录音下载', () => {
     expect(await samples.load('voice/crash-0')).not.toBeNull();
     expect(await samples.load('voice/crash-0')).not.toBeNull();
     expect(asked).toHaveLength(2);
+  });
+
+  it('服务器一时出错(503、限流)不算没有录音', async () => {
+    for (const status of [503, 429]) {
+      const { asked, samples } = server({ status }, { status: 200 });
+      expect(await samples.load('voice/crash-0')).toBeNull();
+      expect(samples.missing('voice/crash-0')).toBe(false);
+      expect(await samples.load('voice/crash-0')).not.toBeNull();
+      expect(asked).toHaveLength(2);
+    }
   });
 
   it('服务器说没有才算没有,也不再问第二遍', async () => {

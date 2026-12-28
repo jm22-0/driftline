@@ -22,7 +22,22 @@ import {
 import { RacingPilot } from '../../src/game/racingPilot';
 import type { Vehicle } from '../../src/game/vehicle';
 
-function buildWall(seed: number): { wall: Mesh; course: Course } {
+/**
+ * 一条赛道的网格要造几百毫秒,下面十几条断言只读不改:同一个种子造一次大家用。
+ * 要改材质、换随机数的那几条自己另造。
+ */
+function once<T>(make: (seed: number) => T): (seed: number) => T {
+  const made = new Map<number, T>();
+  return (seed) => {
+    const have = made.get(seed) ?? make(seed);
+    made.set(seed, have);
+    return have;
+  };
+}
+
+const buildWall = once(makeWall);
+
+function makeWall(seed: number): { wall: Mesh; course: Course } {
   const rng = new Rng(seed);
   const course = new Course(generateTrack(rng.fork()), rng.fork());
   const group = createTrackMesh(course, rng.fork(), createPalette(rng.fork()));
@@ -150,7 +165,9 @@ describe('护墙几何', () => {
  * - **车位没被涂出来**,玩家不知道停哪儿。
  * - **维修道外缘没有墙**,开出去直接进地形。
  */
-function buildPitMesh(seed: number): {
+const buildPitMesh = once(makePitMesh);
+
+function makePitMesh(seed: number): {
   course: Course;
   lane: PitLane;
   surface: Mesh;
@@ -406,7 +423,9 @@ describe('潮湿路面要盖到每一块沥青', () => {
  * 「脏白」0.42 × 沥青 0.055,**白线比沥青还暗**。截图上看起来像是「标线有点
  * 旧」,没人会觉得是错的,所以这里把设计意图直接钉成数字。
  */
-function ribbonOf(seed: number): {
+const ribbonOf = once(makeRibbon);
+
+function makeRibbon(seed: number): {
   ribbon: Mesh;
   course: Course;
   lane: PitLane;

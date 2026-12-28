@@ -25,8 +25,11 @@ export class Samples {
       file = fetch(`${this.base}sounds/${name}.mp3`)
         .then((response) => {
           // 开发服务器对没有的文件回 200 的首页。
-          if (response.ok && response.headers.get('content-type')?.startsWith('text/html') !== true) return response.arrayBuffer();
-          this.absent.add(name);
+          const page = response.headers.get('content-type')?.startsWith('text/html') === true;
+          if (response.ok && !page) return response.arrayBuffer();
+          // 只有「没这个文件」才记下来;服务器一时出错(5xx、限流)和断网一样,下回再要。
+          if (response.ok || response.status === 404 || response.status === 410) this.absent.add(name);
+          else this.files.delete(name);
           return null;
         })
         .catch(() => {
