@@ -259,14 +259,13 @@ export class Hud {
     this.updateLapList(0);
   }
 
+  private trackShown = NaN;
+
   /**
-   * 写一次路面状态。**不在每帧路径上** —— 它一局之内不变,由 `main.ts` 在开局调一次。
+   * 每帧都能调,变了才写。`raining`:这会儿下不下;不给就按湿度猜。
    *
    * 显示的是路温不是气温:真实转播里念的也是路温,因为抓地挂在它上面(见 `weather.ts`)。
    */
-  private trackShown = NaN;
-
-  /** 每帧都能调,变了才写。`raining`:这会儿下不下;不给就按湿度猜。 */
   setTrackState(weather: Weather, raining = rainOf(weather.damp) > 0): void {
     const state = (Math.round(weather.trackTempC) * 2 + (raining ? 1 : 0)) * 2 + (weather.damp > 0.02 ? 1 : 0);
     if (state === this.trackShown) return;
@@ -357,23 +356,25 @@ export class Hud {
   }
 
   private updateTiming(race: Race, total: number): void {
-    // 冲线之后圈数停在总圈数上,不要显示 "4/3"。
-    const raw = race.laps + 1;
-    const lap = total > 0 ? Math.min(raw, total) : raw;
-    const lapKey = lap * 100 + total;
+    // 冲线之后圈数停在总圈数上,不要显示 "4/3";减速圈也不记进列表。
+    const done = total > 0 ? Math.min(race.laps, total) : race.laps;
+    const lap = total > 0 ? Math.min(done + 1, total) : done + 1;
+    // 键里要有跑完的圈数:最后一圈冲线时显示的还是 3/3。
+    const lapKey = done * 100 + total;
     if (lapKey !== this.lastShownLaps) {
       this.lastShownLaps = lapKey;
       this.board.lapBadge.textContent = total > 0 ? `${lap}/${total}` : String(lap);
-      if (race.laps < this.seenLaps) {
+      if (done < this.seenLaps) {
         // 重开了一场,或者倒带倒过了线。
-        this.seenLaps = race.laps;
-        this.lapTimes.length = Math.min(this.lapTimes.length, race.laps);
+        this.seenLaps = done;
+        this.lapTimes.length = Math.min(this.lapTimes.length, done);
         this.lapPanel.hidden = true;
         this.lapPanelHideAt = 0;
-      } else if (race.laps > this.seenLaps) {
-        this.seenLaps = race.laps;
+      } else if (done > this.seenLaps) {
+        this.seenLaps = done;
         this.lapTimes.push(race.lastLapTime);
-        this.showLapPanel(race);
+        // 结算面板已经在正中了,不再盖一块上去。
+        if (!this.resultsShown) this.showLapPanel(race);
       }
       this.updateLapList(total);
     }
@@ -460,6 +461,8 @@ export class Hud {
 
     // 倒计时:剩余秒数向上取整,最后显示 GO。
     if (session.phase === 'countdown') {
+      // 上一场「GO」还没到点就重开的话,别让它把新的读数收掉。
+      this.countdownHideAt = 0;
       const shown = Math.ceil(session.countdown);
       if (shown !== this.lastShownCountdown) {
         this.lastShownCountdown = shown;
@@ -468,7 +471,7 @@ export class Hud {
       }
     } else if (session.phase === 'formation') {
       this.lastShownCountdown = 0;
-      this.countdownEl.hidden = true;
+      if (!this.countdownEl.hidden) this.countdownEl.hidden = true;
     } else if (this.lastShownCountdown !== 0) {
       this.lastShownCountdown = 0;
       this.countdownEl.textContent = 'GO';
@@ -526,8 +529,6 @@ function record(
   row.append(element('span', 'hud-record-label', name), value);
   return { row, value };
 }
-
-export { racerName };
 
 /** 正在走的圈时:M'SS.mmm。 */
 export function formatClock(seconds: number): string {

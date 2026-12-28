@@ -230,3 +230,40 @@ describe('MergedInput', () => {
     expect(out.throttle).toBe(0);
   });
 });
+
+describe('键盘和界面抢键', () => {
+  const down = (target: EventTarget, code: string, metaKey = false): Event => {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { code, metaKey });
+    target.dispatchEvent(event);
+    return event;
+  };
+
+  it('焦点在按钮、滑块上时不拦默认动作,藏起来的控件不算', () => {
+    // 事件的 target 就是派发它的对象,给它装一个 `closest` 冒充控件。
+    const on = (hidden: boolean): EventTarget => {
+      const control = { closest: (s: string): object | null => (s === '[hidden]' && hidden ? {} : null) };
+      return Object.assign(new EventTarget(), { closest: () => control });
+    };
+    const shown = on(false);
+    const gone = on(true);
+    const inputs = [new KeyboardInput(shown), new KeyboardInput(gone)];
+    expect(down(shown, 'ArrowLeft').defaultPrevented).toBe(false);
+    expect(down(shown, 'Space').defaultPrevented).toBe(false);
+    expect(down(gone, 'Space').defaultPrevented).toBe(true);
+    for (const input of inputs) input.dispose();
+  });
+
+  it('带 Cmd 的快捷键不当成开车,松开 Cmd 时全部放手', () => {
+    const target = new EventTarget();
+    const input = new KeyboardInput(target);
+    const frame = createInputFrame();
+    expect(down(target, 'KeyS', true).defaultPrevented).toBe(false);
+    input.sample(frame);
+    expect(frame.reverse).toBe(0);
+    down(target, 'KeyW');
+    target.dispatchEvent(Object.assign(new Event('keyup'), { code: 'MetaLeft', key: 'Meta' }));
+    input.sample(frame);
+    expect(frame.throttle).toBe(0);
+    input.dispose();
+  });
+});

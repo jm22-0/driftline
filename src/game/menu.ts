@@ -266,7 +266,8 @@ export class Menu {
   private navigate(event: KeyboardEvent): void {
     const step = event.code === 'ArrowDown' || event.code === 'KeyS' ? 1 : event.code === 'ArrowUp' || event.code === 'KeyW' ? -1 : 0;
     if (step === 0) return;
-    const stops = [...this.root.querySelectorAll<HTMLElement>('button, input')];
+    // 藏起来的项(没有光追时那两个按钮)聚不上焦,留在表里方向键就卡在它前面。
+    const stops = [...this.root.querySelectorAll<HTMLElement>('button, input')].filter((node) => node.closest('[hidden]') === null);
     const from = stops.findIndex((node) => node === document.activeElement);
     stops[clamp(from + step, 0, stops.length - 1)]?.focus();
     event.preventDefault();
