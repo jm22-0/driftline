@@ -1,3 +1,4 @@
+import { smoothstep } from '../core/mathx';
 import type { Rng } from '../core/rng';
 import type { GroundHit, GroundQuery } from './groundQuery';
 
@@ -28,7 +29,7 @@ const RIM_HEIGHT = 14;
 /**
  * 地形高度场。**物理与渲染的共同真相。**
  *
- * 悬浮控制器向下查询的是这里的三角面,地面网格也是从同一份网格、同一套
+ * 车轮向下查询的是这里的三角面,地面网格也是从同一份网格、同一套
  * 三角划分生成的 —— 所以车贴合的那个面,就是你在屏幕上看到的那个面。
  * 如果两边各算各的,车会莫名浮空或者陷进坡里,而且极难查。
  *
@@ -218,11 +219,6 @@ function rimHeight(x: number, z: number): number {
   }
   const t = 1 - Math.max(0, inset) / RIM_WIDTH;
   return RIM_HEIGHT * t * t;
-}
-
-function smoothstep(edge0: number, edge1: number, value: number): number {
-  const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
 }
 
 function buildRamps(rng: Rng): Ramp[] {

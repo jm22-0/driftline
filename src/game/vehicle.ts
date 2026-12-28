@@ -110,8 +110,6 @@ interface Wheel {
   readonly localX: number;
   readonly localZ: number;
   readonly steered: boolean;
-  readonly driveShare: number;
-  readonly brakeShare: number;
   /** 车轮角速度(弧度/秒),正 = 往前滚。 */
   spin: number;
   /**
@@ -397,20 +395,17 @@ export class Vehicle {
 
     const halfBase = CAR.wheelBase / 2;
     const halfTrack = CAR.trackWidth / 2;
-    const rearDrive = CAR.rearDriveBias;
-    const frontBrake = CAR.frontBrakeBias;
+    // 前轮转向,后轮驱动;驱动和制动怎么分见 `applyForces()`。
     this.wheels = [
-      // 前轮转向、分到大部分制动;后轮驱动。左右对称,所以左右各一份。
-      makeWheel(halfTrack, halfBase, true, (1 - rearDrive) / 2, frontBrake / 2),
-      makeWheel(-halfTrack, halfBase, true, (1 - rearDrive) / 2, frontBrake / 2),
-      makeWheel(halfTrack, -halfBase, false, rearDrive / 2, (1 - frontBrake) / 2),
-      makeWheel(-halfTrack, -halfBase, false, rearDrive / 2, (1 - frontBrake) / 2),
+      makeWheel(halfTrack, halfBase, true),
+      makeWheel(-halfTrack, halfBase, true),
+      makeWheel(halfTrack, -halfBase, false),
+      makeWheel(-halfTrack, -halfBase, false),
     ];
 
     this.reset();
   }
 
-  /** 当前轮胎摩擦系数 = 基准 μ × 磨损缩放。磨损为 0 时就是 `TIRE.mu0`。 */
   /**
    * 换赛道状态。**`World` 在构造函数最后才调**:天气本身要消耗一次
    * `rng.fork()`,排在车辆/赛道之前的话同一个 seed 会生成出另一条赛道
@@ -470,6 +465,7 @@ export class Vehicle {
     this.roadGrip = scale;
   }
 
+  /** 当前轮胎摩擦系数 = 基准 μ × 磨损、天气、胎与路面的缩放。全是 1 时就是 `TIRE.mu0`。 */
   private get mu(): number {
     return TIRE.mu0 * this.condition.tireGripScale * this.weatherGrip * this.fitGrip;
   }
@@ -492,6 +488,7 @@ export class Vehicle {
     return this.wheels;
   }
 
+  /** 只给测试用:原地把车头拧过去,速度方向不变。 */
   set yaw(value: number) {
     const delta = value - this._yaw;
     this._yaw = value;
@@ -603,10 +600,9 @@ export class Vehicle {
 
   /**
    * 单车玩法用的组合入口:`applyForces()` → `physics.step()` → `readState()`
-   * 原样拼起来,行为和拆分之前完全一致。M7 多车共享同一个 `Physics` 世界时
-   * 不走这个方法——所有车各自 `applyForces()`,由 `World`(或未来的赛事
-   * 编排层)统一调一次 `physics.step()`,再各自 `readState()`,不能让每辆车
-   * 都各自 step 把世界重复推进。见 `applyForces()`/`readState()` 的类注释。
+   * 原样拼起来。多车共享同一个 `Physics` 世界时不走这个方法 —— 所有车各自
+   * `applyForces()`,由 `World` 统一调一次 `physics.step()`,再各自
+   * `readState()`,不能让每辆车都各自 step 把世界重复推进。
    */
   update(input: InputFrame, dt: number): void {
     this.applyForces(input, dt);
@@ -1141,15 +1137,6 @@ export class Vehicle {
     this.applyAero();
   }
 
-  /**
-   * 把「空车 + 燃油」的质量写回刚体。
-   *
-   * **只在变化超过阈值时才写**,不是每帧都写:一帧烧掉的油是克级的,而
-   * `setAdditionalMassProperties` 会重算刚体的质量与惯性张量。每帧动它一遍
-   * 既浪费,又是在往求解器里塞一个每帧都在抖的参数 —— 而「同 seed 逐帧复现」
-   * 是这个项目的地基(CLAUDE.md 的无头验证契约)。50 克的台阶在 1200 公斤上
-   * 是 4e-5,手感上不可能察觉,却把写入次数降到几十次。
-   */
   /** 倒带之后:字段已经是那一刻的值,把刚体也摆成一样。 */
   resume(): void {
     const s = this.state;
@@ -1161,6 +1148,15 @@ export class Vehicle {
     this.physics.setChassisMass(this.body, this.chassisSpec, this.appliedMass);
   }
 
+  /**
+   * 把「空车 + 燃油」的质量写回刚体。
+   *
+   * **只在变化超过阈值时才写**,不是每帧都写:一帧烧掉的油是克级的,而
+   * `setAdditionalMassProperties` 会重算刚体的质量与惯性张量。每帧动它一遍
+   * 既浪费,又是在往求解器里塞一个每帧都在抖的参数 —— 而「同 seed 逐帧复现」
+   * 是这个项目的地基(CLAUDE.md 的无头验证契约)。50 克的台阶在 1200 公斤上
+   * 是 4e-5,手感上不可能察觉,却把写入次数降到几十次。
+   */
   private syncMass(): void {
     const total = CAR.mass + this.fuel.massKg;
     if (Math.abs(total - this.appliedMass) < VEHICLE.massUpdateStepKg) {
@@ -1385,7 +1381,7 @@ export class Vehicle {
     return Math.min(CAR.steerMax, kinematic + TIRE.peakSlipAngle * CAR.steerPastPeak);
   }
 
-  /** 空气阻力与下压力。 */
+  /** ABS:刹车时不让轮子慢过这个力矩该有的滑移。 */
   private antiLock(spin: number, ctx: WheelContext, torque: number): number {
     if (!ctx.grounded || ctx.vLong < ABS.minSpeed) {
       return spin;
@@ -1401,6 +1397,7 @@ export class Vehicle {
     return floor;
   }
 
+  /** 空气阻力与下压力。 */
   private applyAero(): void {
     const s = this.state;
     const speedSq = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
@@ -1750,20 +1747,12 @@ export function contactOffset(ahead: number, aside: number, crush: number, out: 
   out.left = reach * aside + t * ahead;
 }
 
-function makeWheel(
-  localX: number,
-  localZ: number,
-  steered: boolean,
-  driveShare: number,
-  brakeShare: number,
-): Wheel {
+function makeWheel(localX: number, localZ: number, steered: boolean): Wheel {
   return {
     rollAngle: 0,
     localX,
     localZ,
     steered,
-    driveShare,
-    brakeShare,
     spin: 0,
     length: CAR.suspensionRest,
     grounded: false,

@@ -76,8 +76,7 @@ describe('generateTrack', () => {
   });
 
   it('侧倾变化率换算到极速仍在姿态贴合能跟上的范围内', () => {
-    // 这条守的是「压过弯道不会被弹起来」。载具 attitudeAlign 是 9/秒,
-    // 侧倾变化率必须明显低于它,否则车追不上路面姿态。
+    // 这条守的是「压过弯道不会被弹起来」:侧倾变得太快,车追不上路面姿态。
     const maxDegreesPerSecond = (TRACK.maxBankRatePerMeter * 180 / Math.PI) * 88;
     expect(maxDegreesPerSecond).toBeLessThan(20);
   });
