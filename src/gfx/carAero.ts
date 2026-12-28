@@ -65,9 +65,9 @@ export async function loadAero(baseUrl: string): Promise<void> {
   }
 }
 
-/** 装上套件,返回释放贴图的函数;模型没拿到返回 null。 */
-export function addAero(parent: Group, shared: { readonly paint: Material; readonly trim: Material }): (() => void) | null {
-  if (loaded.size === 0) return null;
+/** 装上套件;模型没拿到返回 false。 */
+export function addAero(parent: Group, shared: { readonly paint: Material; readonly trim: Material }): boolean {
+  if (loaded.size === 0) return false;
   const weave = carbonWeave();
   for (const t of [weave.map, weave.normal]) t.repeat.setScalar(WEAVE_PER_METRE);
   const make = (name: string): Material => {
@@ -97,8 +97,5 @@ export function addAero(parent: Group, shared: { readonly paint: Material; reado
     mesh.receiveShadow = true;
     parent.add(mesh);
   }
-  return () => {
-    weave.map.dispose();
-    weave.normal.dispose();
-  };
+  return true;
 }

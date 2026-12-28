@@ -16,6 +16,7 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   Shape,
+  Texture,
   Vector2,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -124,7 +125,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
    * 薄而光滑的清漆负责高光。clearcoatRoughness 不给 0 —— 0 是镜子,在整片
    * 天空 IBL 下车身会变成一面反光镜(glb 车模时代人类说过「过于闪亮」)。
    */
-  const flakes = flakeNormalTexture();
+  const flakes = copyOf('flake', flakeNormalTexture);
   const paint = new MeshPhysicalMaterial({
     color: palette.craftHull,
     // 金属漆的底层:金属片让高光带颜色、侧光处发暗(flop),这是「车漆」和
@@ -141,7 +142,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   const trim = new MeshStandardMaterial({
     color: CAR_COLORS.trim,
     roughness: 1,
-    roughnessMap: grainTexture(),
+    roughnessMap: copyOf('grain', grainTexture),
     metalness: 0,
   });
   // 灯腔底板:不带清漆,反光交给外面那层灯罩,底板自己亮了就读不出深度。
@@ -167,7 +168,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   });
   // 车尾撞坏时右半边尾灯单独熄掉。
   const tailLampRight = tailLamp.clone();
-  const grille = new MeshStandardMaterial({ map: honeycombTexture(), roughness: 0.55, metalness: 0.2 });
+  const grille = new MeshStandardMaterial({ map: copyOf('honeycomb', honeycombTexture), roughness: 0.55, metalness: 0.2 });
   // 日行灯:白天也亮,前脸最容易被认出的特征。
   const drl = new MeshBasicMaterial({ color: CAR_COLORS.daytimeLight });
   const housing = new MeshPhysicalMaterial({
@@ -241,9 +242,8 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   // 雨珠在它外面。
   crackPane.renderOrder = 3;
   group.add(crackPane);
-  const disposeAero = style.aero === true ? addAero(group, { paint, trim }) : null;
-  if (disposeAero === null) addAeroKit(group, shape, trim);
-  const disposeRear = addRear(group, shape, { trim, paint, tailLamp }, palette.craftHull, livery?.number);
+  if (style.aero !== true || !addAero(group, { paint, trim })) addAeroKit(group, shape, trim);
+  addRear(group, shape, { trim, paint, tailLamp }, palette.craftHull, livery?.number);
 
   mergeSmallParts(group);
   const model = rain === null ? style : wetModel(style);
@@ -372,24 +372,25 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
       node.roll.rotation.set(rollAngle, 0, wobble * bend);
     },
     dispose(): void {
-      // 几何与材质全是这辆车现造的,没有跨车共享,可以整棵树扫掉。
-      wheels.dispose();
-      cracked.map?.dispose();
-      cracked.dispose();
-      clearCover?.dispose();
-      disposeRear();
-      disposeAero?.();
+      // 几何、材质、贴图全是这辆车现造的,整棵树扫掉。`material.dispose()` 不带走贴图,要逐张放。
       const seen = new Set<object>();
+      const free = (thing: { dispose(): void }): void => {
+        if (seen.has(thing)) return;
+        seen.add(thing);
+        thing.dispose();
+      };
+      const freeMaterial = (material: Material): void => {
+        // 反射图是全场共用的,归 `CarReflections` 管。
+        for (const [key, value] of Object.entries(material)) if (value instanceof Texture && key !== 'envMap') free(value);
+        free(material);
+      };
+      // 灯罩两份材质换着用,总有一份不在树上。
+      freeMaterial(cracked);
+      if (clearCover !== undefined) freeMaterial(clearCover);
       group.traverse((child) => {
-        if (!(child instanceof Mesh)) {
-          return;
-        }
-        for (const thing of [child.geometry, ...(Array.isArray(child.material) ? child.material : [child.material])]) {
-          if (!seen.has(thing)) {
-            seen.add(thing);
-            (thing as { dispose(): void }).dispose();
-          }
-        }
+        if (!(child instanceof Mesh)) return;
+        free(child.geometry as BufferGeometry);
+        for (const material of [child.material].flat() as Material[]) freeMaterial(material);
       });
     },
   };
@@ -461,8 +462,8 @@ function createCrashBay(shell: BufferGeometry): { readonly group: Group; readonl
   const dark = new MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.9 });
   const inside = new Mesh(shell, new MeshStandardMaterial({ color: 0x0d0d0e, roughness: 0.9, side: BackSide }));
   // 梁在车壳里面,常年沾着灰,不是新铝。
-  const alloy = new MeshStandardMaterial({ color: 0x55575a, roughness: 1, metalness: 0.5, roughnessMap: grainTexture() });
-  const core = new MeshStandardMaterial({ map: honeycombTexture(), roughness: 0.6, metalness: 0.5 });
+  const alloy = new MeshStandardMaterial({ color: 0x55575a, roughness: 1, metalness: 0.5, roughnessMap: copyOf('grain', grainTexture) });
+  const core = new MeshStandardMaterial({ map: copyOf('honeycomb', honeycombTexture), roughness: 0.6, metalness: 0.5 });
   const box = (material: Material, x: number, y: number, z: number, w: number, h: number, d: number): Mesh => {
     const mesh = new Mesh(new BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z);
@@ -583,6 +584,23 @@ function mergeSmallParts(group: Group): void {
   }
 }
 
+const textureMasters = new Map<string, DataTexture>();
+
+/**
+ * 每辆车一样的贴图:像素只算一次。拿到的是另一个 `Texture` 对象(随车释放),底下的图共用一份,
+ * 显存里也只传一次。
+ */
+function copyOf(key: string, make: () => DataTexture): DataTexture {
+  let master = textureMasters.get(key);
+  if (master === undefined) {
+    master = make();
+    textureMasters.set(key, master);
+  }
+  const copy = master.clone();
+  copy.needsUpdate = true;
+  return copy;
+}
+
 /**
  * 蜂窝格栅贴图:深色孔、略亮的格栅筋。进气口原来是一块平的黑塑料,远看
  * 像车身上贴了块胶布;有了孔洞的明暗,才读得出「后面是空的、在进风」。
@@ -686,7 +704,6 @@ function grainTexture(): DataTexture {
   return tex;
 }
 
-/** 内衬比车壳往里收一层厚度,两张面才不会叠在一起闪。 */
 /** 每个轮子撞歪了几成(0..1):挨着撞击的那一角才歪。 */
 export function bendWheels(out: Float32Array, nodes: readonly { readonly steer: Group; readonly home: number }[], zones: DamageZones, spots: DamageZones): void {
   const { from } = DAMAGE_LOOK.wheel;
@@ -706,6 +723,7 @@ export function bendWheels(out: Float32Array, nodes: readonly { readonly steer: 
   }
 }
 
+/** 内衬比车壳往里收一层厚度,两张面才不会叠在一起闪。 */
 function liningGeometry(shell: BufferGeometry): BufferGeometry {
   const g = shell.clone();
   const position = g.getAttribute('position');

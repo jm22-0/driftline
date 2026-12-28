@@ -139,7 +139,7 @@ const V_SPAN = 1.45;
 /** 距离图的量程(米)。 */
 const REACH = 0.03;
 
-function seamPixels(shape: BodyShape): Uint8Array {
+function seamPixels(shape: BodyShape): Uint8Array<ArrayBuffer> {
   const data = new Uint8Array(TEX_W * TEX_H * 4).fill(255);
   const du = Z_SPAN / TEX_W;
   const dv = V_SPAN / TEX_H;
@@ -177,6 +177,9 @@ function seamPixels(shape: BodyShape): Uint8Array {
   return data;
 }
 
+/** 距离图的像素按车型留着:备料时造一辆拆一辆,贴图跟着放掉,开赛时不能再算一遍(几十毫秒一款)。 */
+const seamData = new WeakMap<CarStyle, Uint8Array<ArrayBuffer>>();
+
 /** 同款车共用一张距离图,最后一台释放时才丢掉。 */
 const seamCache = new Map<CarStyle, { texture: DataTexture; users: number }>();
 
@@ -184,7 +187,9 @@ function seamTexture(shape: BodyShape, owner: Material): DataTexture {
   const { style } = shape;
   let entry = seamCache.get(style);
   if (entry === undefined) {
-    const texture = new DataTexture(seamPixels(shape), TEX_W, TEX_H);
+    const pixels = seamData.get(style) ?? seamPixels(shape);
+    seamData.set(style, pixels);
+    const texture = new DataTexture(pixels, TEX_W, TEX_H);
     texture.magFilter = LinearFilter;
     texture.minFilter = LinearFilter;
     texture.needsUpdate = true;

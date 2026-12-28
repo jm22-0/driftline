@@ -858,14 +858,14 @@ function carbonTexture(): DataTexture {
 
 const masters = new WeakMap<CarStyle, readonly Piece[]>();
 
-/** 把车尾零件装上去,返回释放这辆车独占贴图的函数(几何和材质由整车的 dispose 扫掉)。 */
+/** 把车尾零件装上去。 */
 export function addRear(
   parent: Group,
   shape: BodyShape,
   shared: { readonly trim: Material; readonly paint: Material; readonly tailLamp: Material },
   hull: Color,
   raceNumber?: number,
-): () => void {
+): void {
   let list = masters.get(shape.style);
   if (list === undefined) {
     list = rearPieces(shape);
@@ -873,22 +873,17 @@ export function addRear(
   }
   // 车身上印了号就跟着它;幽灵、安全车没有号,从车漆颜色算一个固定的。
   const number = raceNumber ?? 1 + ((hull.getHex() * 7) % 98);
-  const textures: DataTexture[] = [];
-  const own = (t: DataTexture): DataTexture => {
-    textures.push(t);
-    return t;
-  };
   const made = new Map<Skin, Material>();
   const material = (skin: Skin): Material => {
     if (skin === 'trim' || skin === 'paint' || skin === 'tailLamp') return shared[skin];
     let m = made.get(skin);
     if (m === undefined) {
       if (skin === 'steel') {
-        m = new MeshStandardMaterial({ map: own(steelTexture()), roughness: 0.28, metalness: 0.85, side: DoubleSide });
+        m = new MeshStandardMaterial({ map: steelTexture(), roughness: 0.28, metalness: 0.85, side: DoubleSide });
       } else if (skin === 'carbon') {
-        m = new MeshPhysicalMaterial({ map: own(carbonTexture()), roughness: 0.55, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.25, envMapIntensity: 0.55 });
+        m = new MeshPhysicalMaterial({ map: carbonTexture(), roughness: 0.55, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.25, envMapIntensity: 0.55 });
       } else {
-        const map = own(plateTexture(`DRFT ${String(number).padStart(2, '0')}`));
+        const map = plateTexture(`DRFT ${String(number).padStart(2, '0')}`);
         m = new MeshStandardMaterial({ map, color: new Color(0.8, 0.8, 0.8), roughness: 0.35, metalness: 0.1 });
       }
       made.set(skin, m);
@@ -905,5 +900,4 @@ export function addRear(
     if (piece.decal === true) mesh.userData['damage'] = 'decal';
     parent.add(mesh);
   }
-  return () => textures.forEach((t) => t.dispose());
 }

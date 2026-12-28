@@ -1,4 +1,5 @@
 import { type BufferGeometry, Color, Vector2 } from 'three';
+import { smoothstep as smooth } from '../core/mathx';
 import { CAR } from '../game/tuning';
 import {
   curve,
@@ -22,7 +23,7 @@ import { type CarStyle, FRONT, type Graphic, HALF_BASE, REAR } from './carStyles
  *   - 车身是一根沿 Z 放样的管子,截面由中线高、肩线高、最大半宽拼出来。
  *   - 车头车尾不是把管子切平,而是和一张弧面相交:俯视往两侧收圆,侧视照保险杠
  *     的轮廓凹凸,交线再倒一圈圆角。真车的前脸就是这么一张包过去的面。
- *   - 灯、格栅、车窗、缝线都是投影到车壳上的轮廓,由 `carShell.ts` 沿线切开。
+ *   - 灯、格栅、车窗都是投影到车壳上的轮廓,由 `carShell.ts` 沿线切开(缝线在 `carTrim.ts` 的着色器里画)。
  *
  * 局部坐标:+Z 车头,+X 车左,y = 0 是悬挂安装点,地面在 `GROUND_Y`。
  */
@@ -46,10 +47,6 @@ export const ARCH_R = VISUAL_WHEEL_R + 0.035;
 export const ARCH_INNER = 0.62;
 
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
-const smooth = (a: number, b: number, v: number): number => {
-  const t = clamp01((v - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
 
 /** 底板离地高度。 */
 export const floorLine = curve([
@@ -490,8 +487,7 @@ const SIDE_TOP = SECTION_PER * 5;
 /** 座舱(玻璃 + 车顶 + 立柱)。 */
 export function createCabinGeometry(shape: BodyShape): BufferGeometry {
   const { cabinFront: front, cabinRear: rear } = shape;
-  const { glass, bow, tumblehome } = shape.style;
-  void tumblehome;
+  const { glass, bow } = shape.style;
   // 站位按车顶线的弧长均分:掀背的车尾在二十厘米里落下半米,按 z 均分会折成几段。
   const fine = 400;
   const arc = [0];

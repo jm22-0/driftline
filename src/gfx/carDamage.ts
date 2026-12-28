@@ -1,6 +1,6 @@
 import { hash } from '../core/hash';
 import { BufferAttribute, type BufferGeometry, Matrix3, Matrix4, type Mesh, Quaternion, Vector3 } from 'three';
-import { clamp } from '../core/mathx';
+import { clamp, smoothstep as smooth } from '../core/mathx';
 import type { DamageZones } from '../game/condition';
 import { CAR, DAMAGE_LOOK } from '../game/tuning';
 import { WHEEL_Y } from './carBody';
@@ -23,11 +23,6 @@ const HALF_BASE = CAR.wheelBase / 2;
 /** 轮心周围这个半径内的车身一动不动,到 `ARCH_FREE` 才完全放开。 */
 const ARCH_FIXED = 0.365;
 const ARCH_FREE = 0.52;
-
-function smooth(a: number, b: number, v: number): number {
-  const t = clamp((v - a) / (b - a), 0, 1);
-  return t * t * (3 - 2 * t);
-}
 
 /**
  * 揉皱的钣金,0..1:斜三角晶格上的**线性**插值,得到一块块平面和直的折线。
@@ -186,7 +181,7 @@ const EPS = 0.006;
  * 没有内部顶点就没法皱。按**边长**决定切不切,相邻三角形(包括不共享顶点的)
  * 得到同样的切法,不会裂缝。
  */
-export function refineGeometry(geometry: BufferGeometry, maxEdge: number): void {
+function refineGeometry(geometry: BufferGeometry, maxEdge: number): void {
   const names = ['position', 'normal', 'uv'].filter((n) => geometry.getAttribute(n) !== undefined);
   const sizes = names.map((n) => geometry.getAttribute(n).itemSize);
   // 中点按双精度往下接着算,最后才落回单精度:中途舍入的话,两侧各算各的边会差一位。
@@ -463,6 +458,8 @@ export function bend(at: Vector3, normal: Vector3, zones: DamageZones, spots: Da
   return centre[3] as number;
 }
 
+const stepped = (now: number, was: number): boolean => Math.abs(now - was) > DAMAGE_LOOK.updateStep || (now === 0 && was !== 0);
+
 export class CarDamageRig {
   private readonly soft: SoftPart[] = [];
   private readonly rigid: RigidPart[] = [];
@@ -508,14 +505,12 @@ export class CarDamageRig {
   update(zones: DamageZones, spots: DamageZones = CENTRED): boolean {
     const a = this.applied;
     const s = this.spots;
-    const changed = (now: number, was: number): boolean =>
-      Math.abs(now - was) > DAMAGE_LOOK.updateStep || (now === 0 && was !== 0);
     if (
-      !changed(zones.front, a.front) &&
-      !changed(zones.rear, a.rear) &&
-      !changed(zones.left, a.left) &&
-      !changed(zones.right, a.right) &&
-      !changed(zones.roof ?? 0, a.roof)
+      !stepped(zones.front, a.front) &&
+      !stepped(zones.rear, a.rear) &&
+      !stepped(zones.left, a.left) &&
+      !stepped(zones.right, a.right) &&
+      !stepped(zones.roof ?? 0, a.roof)
     ) {
       return false;
     }
