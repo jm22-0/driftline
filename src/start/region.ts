@@ -269,7 +269,7 @@ export async function createRegion(scene: Scene, course: Course, where: Placemen
   }
   const roads = layRoads(towns, (east, north) => {
     const [x, z] = [worldX(east, north), worldZ(east, north)];
-    return course.corridorDistance(x, z) < 150 ? null : new Vector3(x, height(x, z) + 1.2, z);
+    return course.corridorDistance(x, z) < 60 ? null : new Vector3(x, height(x, z) + 4, z);
   });
   const road = new Mesh(roads, new MeshStandardMaterial({ color: 0x4a4b4c, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
   road.renderOrder = 1;
@@ -346,7 +346,7 @@ function plantHouses(towns: readonly (readonly [number, number, number])[], land
   return out;
 }
 
-/** 镇子之间的公路,和接到赛场门口的。`place` 答空的地方断开(赛道上)。 */
+/** 镇子之间的公路,和接到赛场门口的。从镇子那头铺起,`place` 答空(到赛道边上了)就停。 */
 function layRoads(towns: readonly (readonly [number, number, number])[], place: (east: number, north: number) => Vector3 | null): BufferGeometry {
   const links: [number, number, number, number][] = [];
   // 两个镇子的连线从赛场中间穿过去的不要。
@@ -367,7 +367,7 @@ function layRoads(towns: readonly (readonly [number, number, number])[], place: 
     if (to !== undefined) links.push([e, n, to[0], to[1]]);
     else {
       const d = Math.hypot(e, n) || 1;
-      links.push([e, n, (e / d) * 1.45, (n / d) * 1.45]);
+      links.push([e, n, (e / d) * 0.2, (n / d) * 0.2]);
     }
   });
   const at: number[] = [];
@@ -385,10 +385,7 @@ function layRoads(towns: readonly (readonly [number, number, number])[], place: 
     let joined = false;
     for (let i = 0; i <= steps; i++) {
       const [p, q] = [point(i / steps), point((i + 0.5) / steps)];
-      if (p === null || q === null) {
-        joined = false;
-        continue;
-      }
+      if (p === null || q === null) break;
       side.set(q.z - p.z, 0, p.x - q.x).setLength(6);
       const base = at.length / 3;
       at.push(p.x + side.x, p.y, p.z + side.z, p.x - side.x, p.y, p.z - side.z);
