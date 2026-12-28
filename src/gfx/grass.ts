@@ -351,7 +351,8 @@ export function createTurf(
       const w = h * (which < 3 ? 1 : 1.5);
       matrix.compose(pos.set(x, (y ?? course.groundHeightAt(x, z)) - 0.03, z), q.setFromAxisAngle(up, plantHash(seed, 5, 67) * Math.PI * 2), scl.set(w, h, w));
       mesh.setMatrixAt(i, matrix);
-      const bright = 0.8 + 0.4 * plantHash(seed, 6, 67);
+      // 割过的只剩草根那一截,没有发亮的叶尖;不压暗的话在墙的影子里一坨一坨发白。
+      const bright = (0.8 + 0.4 * plantHash(seed, 6, 67)) * (y === undefined ? 1 : PLANTS.mownShade);
       const [r, g, b] = tints[which] as [number, number, number];
       mesh.setColorAt(i, tint.setRGB(bright * r, bright * g, bright * b));
     });

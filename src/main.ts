@@ -8,6 +8,7 @@ import { capTextures, forgetOnUpload } from './gfx/frugal';
 import { loadPhotoPlants } from './gfx/photoPlants';
 import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { type WeatherShift, forecastDamp, planShift, rainOf } from './game/weather';
+import { createFarHills, loadRelief } from './gfx/farHills';
 import { loadSkyPhoto } from './gfx/skyPhoto';
 import {
   CustomToneMapping,
@@ -76,6 +77,8 @@ import { ALL_STYLES, rivalStyle } from './gfx/carStyles';
 import { preheatCars } from './gfx/craft';
 import { startStagePreview } from './gfx/stagePreview';
 import { dissolve, flyIn, placement } from './start/flyIn';
+import { trackInfo } from './start/trackInfo';
+import { PLACES } from './start/places';
 import { createRegion } from './start/region';
 import { type Choice, StartScreen } from './start/startScreen';
 import { type CourseKind, World } from './game/world';
@@ -307,6 +310,15 @@ function pickShift(natural: number): WeatherShift | null {
   return { kind, at: Number(at) || 0, peak: rainOf(natural) > 0 ? natural : WEATHER_SHIFT.peak[1] };
 }
 
+/** 远处的山。只有五个正式赛场在地球上有位置。 */
+async function raiseHills({ scene, track, atmosphere }: Stage, seed: number): Promise<void> {
+  if (track === null || !PLACES.some((place) => place.seed === seed)) return;
+  const relief = await loadRelief(seed, import.meta.env.BASE_URL);
+  if (relief === null) return;
+  const ground = track.samples.reduce((sum, { y }) => sum + y, 0) / track.samples.length;
+  scene.add(createFarHills(relief, atmosphere, placement(track, trackInfo(seed).outline), ground, handheld));
+}
+
 /** 赛道、地形、天空:不需要物理引擎的那一半。 */
 async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean, alive: () => boolean = () => true): Promise<{ stage: Stage; post: Postprocess } | null> {
   const natural = forecastDamp(seed);
@@ -325,6 +337,7 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
     await growWoodland(stage.scene, import.meta.env.BASE_URL);
   }
   if (crowdParam === '1' || (crowdParam !== '0' && wantsRichShadows(renderer))) fillStands(stage.scene, stage.course, stage.pitLane);
+  await raiseHills(stage, seed);
   // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
   stage.scene.environment = stage.atmosphere.buildEnvironment(renderer, stage.palette.bounce, clouds ?? skyPhoto);
   stage.scene.environmentIntensity = stage.night ? NIGHT.environmentIntensity : clouds !== null ? RAIN.environmentIntensity : SKY.environmentIntensity;

@@ -58,7 +58,7 @@ export class Atmosphere {
   private environment: WebGLRenderTarget | null = null;
   private tiles: ShadowTiles | null = null;
 
-  constructor(rng: Rng, private readonly night = false, private readonly rain = 0) {
+  constructor(rng: Rng, readonly night = false, readonly rain = 0) {
     const elevation = rng.range(SKY.elevationMin, SKY.elevationMax);
     this.sunElevation = elevation;
     const azimuth = rng.range(SKY.azimuthMin, SKY.azimuthMax);
@@ -67,6 +67,8 @@ export class Atmosphere {
     // Sky 是个巨大的盒子,要罩住整个可视范围;它自身不写深度,永远在最里层。
     sky.scale.setScalar(450_000);
     sky.name = 'atmosphere';
+    // 远山紧跟着天空画。
+    sky.renderOrder = -1000;
 
     const uniforms: Record<string, IUniform> = sky.material.uniforms;
     setUniform(uniforms, 'turbidity', SKY.turbidity);
