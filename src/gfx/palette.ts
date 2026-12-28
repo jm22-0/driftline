@@ -46,8 +46,6 @@ export interface Palette {
 
   /** 载具。 */
   craftHull: Color;
-  craftAccent: Color;
-  craftGlow: Color;
 
   /** 主题名,截图和调试时用来认场景。 */
   themeName: string;
@@ -55,7 +53,7 @@ export interface Palette {
 
 /** 玩家在车库里挑的漆。 */
 export function repaint(base: Palette, [h, s, l]: readonly [number, number, number]): Palette {
-  return { ...base, craftHull: new Color().setHSL(h, s, l), craftAccent: new Color().setHSL(h, Math.min(s, 0.45), 0.26) };
+  return { ...base, craftHull: new Color().setHSL(h, s, l) };
 }
 
 /** 玩家车漆的色相:高原蓝。 */
@@ -132,8 +130,6 @@ export function createPalette(rng: Rng): Palette {
     // 电介质车漆下基色直接决定车身颜色,可以给足饱和度。
     // 玩家的车固定是蓝色,和参照的那台 A110 一样;原来跟着地貌换色,换张图就认不出自己的车。
     craftHull: new Color().setHSL(PLAYER_HUE, 0.95, 0.23),
-    craftAccent: new Color().setHSL(PLAYER_HUE, 0.45, 0.26),
-    craftGlow: new Color().setHSL(0.55, 0.9, 0.62),
   };
 }
 
@@ -170,11 +166,7 @@ export function rivalCraftColors(base: Palette, index = 0, count = 1): Palette {
   const spread = (index + 1) / (count + 1);
   const rivalHue = (hsl.h + spread) % 1;
   const [s, l] = RIVAL_TONES[index % RIVAL_TONES.length] ?? [0.55, 0.16];
-  return {
-    ...base,
-    craftHull: new Color().setHSL(rivalHue, s, l),
-    craftAccent: new Color().setHSL(rivalHue, 0.45, 0.26),
-  };
+  return { ...base, craftHull: new Color().setHSL(rivalHue, s, l) };
 }
 
 /** 直接指定线性空间的值。写实反照率是查表来的,不该再过一遍 sRGB 转换。 */

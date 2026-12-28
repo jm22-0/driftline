@@ -28,7 +28,7 @@ import { Quaternion, Vector3 } from 'three';
 import type { FrameTelemetry, WheelTelemetry } from '../src/game/diagnostics';
 import { CHROMIUM_ARGS, PREVIEW_HOST, VIEWPORT, previewUrl } from './harness';
 
-/** 全项目只有这一个端口。与 perf/shoot 错开。 */
+/** 与 perf/shoot 错开;和 `loadtime.ts` 同号,两个别同时跑。 */
 const PROBE_PORT = 4176;
 const BATCH_DIR = 'tests/visual/__output__/diagnostics';
 

@@ -187,7 +187,8 @@ export class Rain {
     this.alpha.value = RAIN.alpha * Math.min(1, share * 1.6);
     this.fall.set(RAIN.wind[0] - speed.x, -RAIN.speed - speed.y, RAIN.wind[1] - speed.z);
     const eye = camera.position;
-    BOXES.forEach((box, i) => {
+    for (let i = 0; i < BOXES.length; i++) {
+      const box = BOXES[i] as (typeof BOXES)[number];
       const shift = this.shifts[i] as Vector3;
       // 先取小数再交给显卡:几分钟之后的大数在单精度里会一格一格地跳。
       shift.set(
@@ -195,7 +196,7 @@ export class Rain {
         ((-RAIN.speed * seconds - eye.y) / box[1]) % 1,
         ((RAIN.wind[1] * seconds - eye.z) / box[2]) % 1,
       );
-    });
+    }
     (this.streaks.uniforms['thin'] as { value: number }).value = (Math.tan((camera.fov * Math.PI) / 360) * 2) / RAIN.pixels;
     (this.splashes.uniforms['time'] as { value: number }).value = seconds;
     this.splash(seconds, camera);
@@ -204,6 +205,8 @@ export class Rain {
   private splash(seconds: number, camera: PerspectiveCamera): void {
     const step = seconds - this.last;
     this.last = seconds;
+    // 雨停着:不用查地面高度、不用传数据,天上最后几朵自己落完。
+    if (this.share <= 0) return;
     const every = RAIN.splashLife / RAIN.splashes;
     // 跳了一大段(倒带、跑测试)就只补一轮。
     const fresh = Math.min(RAIN.splashes, Math.floor(Math.abs(step) / every));

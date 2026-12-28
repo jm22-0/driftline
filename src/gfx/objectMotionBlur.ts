@@ -173,12 +173,7 @@ export const ObjectMotionBlurShader = {
   `,
 };
 
-/**
- * 速度缓冲。持有渲染目标和逐物体的「上一帧世界变换」。
- *
- * 上一帧的矩阵存在 `WeakMap` 里而不是挂到 `userData`:换车壳(第四十九节)
- * 会把整批网格换掉,弱引用不会把旧的那批钉在内存里。
- */
+/** 速度缓冲。持有渲染目标和逐物体的「上一帧世界变换」。 */
 export class VelocityBuffer {
   readonly target: WebGLRenderTarget;
 

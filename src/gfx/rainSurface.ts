@@ -61,8 +61,12 @@ ShaderChunk.clearcoat_normal_fragment_maps += /* glsl */ `
   #endif
   #ifdef RAIN_ROAD
     float far = length( vViewPosition );
-    vec2 slope = ( rainRings( rainAt.xz * 5.5, 0.0 ) + rainRings( rainAt.xz * 8.3 + 3.7, 19.0 ) + 0.7 * rainRings( rainAt.xz * 13.0 + 1.9, 43.0 ) ) * rainState.x;
-    slope *= 1.0 - smoothstep( ${(RAIN.rippleRange * 0.3).toFixed(1)}, ${RAIN.rippleRange.toFixed(1)}, far );
+    vec2 slope = vec2( 0.0 );
+    // 看不见涟漪的远处、雨停了的时候,三层圈整个不算。
+    if ( rainState.x > 0.0 && far < ${RAIN.rippleRange.toFixed(1)} ) {
+      slope = ( rainRings( rainAt.xz * 5.5, 0.0 ) + rainRings( rainAt.xz * 8.3 + 3.7, 19.0 ) + 0.7 * rainRings( rainAt.xz * 13.0 + 1.9, 43.0 ) ) * rainState.x;
+      slope *= 1.0 - smoothstep( ${(RAIN.rippleRange * 0.3).toFixed(1)}, ${RAIN.rippleRange.toFixed(1)}, far );
+    }
     rainRipple = ( viewMatrix * vec4( slope.x, 0.0, slope.y, 0.0 ) ).xyz * ${RAIN.ripple.toFixed(2)};
     #ifdef RAYS_HERE
     // 开着光追时水膜由它来画。

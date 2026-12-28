@@ -2,16 +2,16 @@
  * 车群探针(B4 之二,HANDOFF 第八十二节)。
  *
  * 用真的 `World`(真发车格、真维修道、真 Course),玩家那台也交给 `RacingPilot`
- * 开,于是场上四辆全是 AI。量两种工况:
+ * 开,于是场上全是 AI。量两种工况:
  *
- *   - `crowd`:四车跑 N 圈,统计每辆车的撞墙帧(`wallNormalSpeed > 0.6`)
+ *   - `crowd`:全场跑 N 圈,统计每辆车的撞墙帧(`wallNormalSpeed > 0.6`)
  *     和车间贴身帧(两车中心距 < `CONTACT`)。`--worn` 让所有车从磨光的胎开始。
- *   - `parked`:玩家那台在第 `--park` 米处刹停在赛车线上,其余三辆照常跑;
+ *   - `parked`:玩家那台在第 `--park` 米处刹停在赛车线上,其余照常跑;
  *     统计玩家那台被撞的次数(静止时车速一帧跳升 > 2 m/s)。
  *
  * 只做测量,不改默认参数。
  *
- * `World` 会 import 车模 `.glb`,tsx 直接跑不起来,所以借 vitest 的 Vite 管线跑。
+ * 借 vitest 的 Vite 管线跑(`scripts/probe.vitest.config.ts`),和单测同一套解析。
  *
  * 用法:
  *   PROBE_SEEDS=42,135,107 PROBE_LAPS=3 PROBE_WORN=1 npm run crowd-probe

@@ -392,6 +392,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
 
   const release = ({ post, stage }: Pick<Prepared, 'post' | 'stage'>): void => {
     post.dispose();
+    stage.atmosphere.dispose();
     disposeScene(stage.scene);
   };
   const prepare = async ({ seed, night, car }: Choice, key: string): Promise<Prepared | null> => {

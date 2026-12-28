@@ -70,7 +70,9 @@ export function createNightSky(moon: Vector3, overcast = false): Mesh {
         float clear = smoothstep(0.02, 0.3, d.y);
         // 银河。
         vec3 axis = normalize(vec3(0.42, 0.36, 0.83));
-        float band = exp(-pow(dot(d, axis) * 3.3, 2.0));
+        float off = dot(d, axis) * 3.3;
+        // 不用 pow:底数是负的,苹果的显卡上会算出坏值。
+        float band = exp(-off * off);
         float dust = fbm(d * 5.0 + 2.0);
         c += band * clear * smoothstep(0.3, 0.75, dust) * vec3(0.022, 0.024, 0.032);
         c += (stars(d, 90.0, 0.988 - 0.018 * band, 0.0011) + stars(d, 190.0, 0.986 - 0.04 * band, 0.0007) * 0.55) * clear;

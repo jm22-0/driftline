@@ -186,6 +186,13 @@ export class TemporalPass extends Pass {
     this.read = this.write;
     this.write = swap;
 
+    // 没有要补画的东西(晴天、没烟没火花)就不用把整个场景再过一遍。
+    let any = false;
+    for (let i = 0; i < this.late.length && !any; i++) any = (this.late[i] as Object3D).visible;
+    if (!any) {
+      renderer.autoClear = autoClear;
+      return;
+    }
     const mask = camera.layers.mask;
     const background = scene.background;
     camera.layers.set(LATE_LAYER);
@@ -243,7 +250,12 @@ const RESOLVE = /* glsl */ `
     c = max(vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z), 0.0);
     return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-4);
   }
-  vec3 seen(vec2 uv) { return pack(max(texture2D(tNow, uv).rgb + texture2D(tAir, uv).rgb * air, texture2D(tNow, uv).rgb * 0.35)); }
+  vec3 seen(vec2 uv) {
+    vec3 c = texture2D(tNow, uv).rgb;
+    // 没有光柱时(雨天白天、低画质)那张图整个不读。
+    vec3 lit = air > 0.0 ? c + texture2D(tAir, uv).rgb * air : c;
+    return pack(max(lit, c * 0.35));
+  }
   // 双三次取样:旧画面每帧都要重采一次,用普通的双线性会越叠越糊。
   vec3 old(vec2 uv) {
     vec2 at = uv / texel;
