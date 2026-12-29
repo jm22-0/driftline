@@ -120,6 +120,8 @@ export class Heightfield implements GroundQuery {
     out.wallRight = Number.POSITIVE_INFINITY;
     out.softLeft = false;
     out.softRight = false;
+    out.railLeft = false;
+    out.railRight = false;
   }
 
   /**

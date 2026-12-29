@@ -201,8 +201,8 @@ export class CarEffects {
       push.y += 0.4 + 4.6 * this.random(7) ** 2;
       this.sparks.emit(spot.x, ground + 0.12 + 0.5 * this.random(8), spot.z, push.x, push.y, push.z, 0.25 + 0.65 * this.random(9), ground);
     }
-    // 混凝土被砸下来的灰。
-    const powder = fresh && !car.wallSoft ? Math.min(10, Math.floor(hit * 0.9)) : 0;
+    // 混凝土被砸下来的灰;钢护栏只震下一点土。
+    const powder = fresh && !car.wallSoft ? Math.min(10, Math.floor(hit * (car.railGive > 0 ? 0.3 : 0.9))) : 0;
     for (let i = 0; i < powder; i++) {
       this.n++;
       spot.copy(car.position).addScaledVector(ahead, nose * 1.8 + (this.random(1) - 0.5)).addScaledVector(left, side * 0.95 * (1 - Math.abs(nose) * 0.6));

@@ -227,8 +227,8 @@ export class CarSmoke {
     this.life[i] = DAMAGE_LOOK.smokeLife * (0.75 + 0.25 * hash(n, 5));
     // 单团很淡,叠起来才浓:单团一实,几团就连成一块没有层次的黑斑。
     this.density[i] = 0.3 + 0.25 * level;
-    // 灰白(水汽)→ 发黑(机油在烧)。
-    this.shade[i] = 0.62 - 0.55 * level * level + (hash(n, 6) - 0.5) * 0.06;
+    // 车头里是散热器,破了喷的是水汽,一直是白的;发动机在车尾,机油漏到排气管上才烧出黑烟。
+    this.shade[i] = (end === 0 ? 0.98 - 0.12 * level : 0.62 - 0.55 * level * level) + (hash(n, 6) - 0.5) * 0.06;
     this.look[o] = 0.2;
     this.look[o + 1] = 0;
     this.alive++;

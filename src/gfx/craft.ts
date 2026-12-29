@@ -1,6 +1,7 @@
 import {
   BackSide,
   BoxGeometry,
+  CatmullRomCurve3,
   type BufferGeometry,
   Color,
   CylinderGeometry,
@@ -17,7 +18,9 @@ import {
   MeshStandardMaterial,
   Shape,
   Texture,
+  TubeGeometry,
   Vector2,
+  Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
@@ -28,7 +31,7 @@ import {
   createBodyGeometry,
   createCabinGeometry,
 } from './carBody';
-import { createArchLiners, createWheels } from './carWheels';
+import { createArchBacks, createArchLiners, createWheels } from './carWheels';
 import { Part } from './carShell';
 import { addInterior } from './carInterior';
 import { addLamps } from './carLamps';
@@ -222,6 +225,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   });
   group.add(createArchLiners(shape));
   const bay = createCrashBay(shellRest);
+  bay.front.add(createArchBacks(shape));
   group.add(bay.group);
 
   addTrim(group, shape, [bodyShell, cabinShell], paint, trim, rain === null);
@@ -459,11 +463,15 @@ function createCrashBay(shell: BufferGeometry): { readonly group: Group; readonl
   const rear = new Group();
   group.add(front, rear);
   let bay = front;
-  const dark = new MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.9 });
-  const inside = new Mesh(shell, new MeshStandardMaterial({ color: 0x0d0d0e, roughness: 0.9, side: BackSide }));
-  // 梁在车壳里面,常年沾着灰,不是新铝。
-  const alloy = new MeshStandardMaterial({ color: 0x55575a, roughness: 1, metalness: 0.5, roughnessMap: copyOf('grain', grainTexture) });
-  const core = new MeshStandardMaterial({ map: copyOf('honeycomb', honeycombTexture), roughness: 0.6, metalness: 0.5 });
+  const dark = new MeshStandardMaterial({ color: 0x141516, roughness: 0.9 });
+  // 车壳的里面是没上面漆的底漆,不是纯黑:黑到底的话,掉了保险杠的车头就是一个洞。
+  const inside = new Mesh(shell, new MeshStandardMaterial({ color: 0x34363a, roughness: 0.95, side: BackSide }));
+  inside.receiveShadow = true;
+  const grain = copyOf('grain', grainTexture);
+  const alloy = new MeshStandardMaterial({ color: 0x9a9da1, roughness: 0.75, metalness: 0.6, roughnessMap: grain });
+  const steelwork = new MeshStandardMaterial({ color: 0x3f4246, roughness: 0.7, metalness: 0.3, roughnessMap: grain });
+  const core = new MeshStandardMaterial({ map: copyOf('honeycomb', honeycombTexture), color: 0xffffff, roughness: 0.5, metalness: 0.5 });
+  const rubber = new MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.65 });
   const box = (material: Material, x: number, y: number, z: number, w: number, h: number, d: number): Mesh => {
     const mesh = new Mesh(new BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z);
@@ -471,16 +479,43 @@ function createCrashBay(shell: BufferGeometry): { readonly group: Group; readonl
     bay.add(mesh);
     return mesh;
   };
+  const tube = (material: Material, radius: number, ...points: readonly (readonly [number, number, number])[]): void => {
+    const path = new CatmullRomCurve3(points.map(([x, y, z]) => new Vector3(x, y, z)));
+    const mesh = new Mesh(new TubeGeometry(path, 18, radius, 8), material);
+    mesh.receiveShadow = true;
+    bay.add(mesh);
+  };
   group.add(inside);
-  box(dark, 0, -0.06, 1.5, 1.5, 0.42, 0.02);
-  box(core, 0, -0.1, 1.56, 0.78, 0.26, 0.05);
-  for (const x of [-0.41, 0.41]) box(dark, x, -0.1, 1.56, 0.05, 0.3, 0.07);
-  for (const x of [-0.46, 0.46]) box(alloy, x, -0.07, 1.6, 0.09, 0.1, 0.18);
+  // 防火墙和两根前纵梁。
+  box(steelwork, 0, -0.06, 1.42, 1.3, 0.44, 0.02);
+  for (const x of [-0.46, 0.46]) box(steelwork, x, -0.07, 1.5, 0.08, 0.12, 0.2);
+  // 散热器被顶得往后歪,上下各有一条水室。
+  const radiator = box(core, 0, -0.09, 1.55, 0.72, 0.26, 0.045);
+  radiator.rotation.set(-0.16, 0.05, 0.03);
+  for (const [y, z] of [[0.05, 1.527], [-0.23, 1.572]] as const) box(alloy, 0, y, z, 0.76, 0.035, 0.06).rotation.set(-0.16, 0.05, 0.03);
+  for (const x of [-0.385, 0.385]) box(dark, x, -0.09, 1.55, 0.04, 0.3, 0.07).rotation.set(-0.16, 0.05, 0.03);
+  // 吸能盒压成手风琴。
+  for (const x of [-0.46, 0.46]) {
+    for (let k = 0; k < 4; k++) box(alloy, x + (k % 2 === 0 ? 0.006 : -0.006), -0.07, 1.6 + k * 0.014, k % 2 === 0 ? 0.1 : 0.084, k % 2 === 0 ? 0.11 : 0.094, 0.013);
+  }
   // 撞过的梁不是直的。
-  for (const side of [-1, 1]) box(alloy, side * 0.29, -0.07, 1.63, 0.62, 0.09, 0.045).rotation.y = side * 0.09;
+  for (const side of [-1, 1]) {
+    const beam = [0.03, -0.03].map((y) => box(alloy, side * 0.3, -0.07 + y, 1.655, 0.64, 0.036, 0.04));
+    for (const bar of beam) bar.rotation.y = side * 0.1;
+    box(steelwork, side * 0.3, -0.07, 1.645, 0.62, 0.03, 0.02).rotation.y = side * 0.1;
+    // 大灯后面的支架,往下伸到前唇的拉杆,轮子前面的小油冷器和风道。
+    box(steelwork, side * 0.62, 0.02, 1.52, 0.05, 0.2, 0.05).rotation.x = 0.3;
+    tube(alloy, 0.009, [side * 0.34, -0.06, 1.62], [side * 0.36, -0.2, 1.6], [side * 0.4, -0.29, 1.56]);
+    box(core, side * 0.61, -0.12, 1.5, 0.2, 0.2, 0.03).rotation.y = side * 0.55;
+    for (const y of [-0.01, -0.23]) box(alloy, side * 0.61, y, 1.5, 0.21, 0.022, 0.04).rotation.y = side * 0.55;
+    tube(rubber, 0.026, [side * 0.36, 0.02, 1.56], [side * 0.47, 0.04, 1.58], [side * 0.56, -0.03, 1.55], [side * 0.6, -0.04, 1.5]);
+  }
+  // 扯断的线束垂在外面。
+  tube(rubber, 0.006, [-0.56, 0.06, 1.6], [-0.5, -0.08, 1.67], [-0.53, -0.2, 1.68], [-0.47, -0.26, 1.67]);
+  tube(rubber, 0.005, [0.5, 0.05, 1.62], [0.42, -0.02, 1.7], [0.45, -0.16, 1.7]);
   // 吸能泡沫,撞碎了一截。
-  const foam = new MeshStandardMaterial({ color: 0x2c2d2f, roughness: 1 });
-  box(foam, -0.2, -0.07, 1.665, 0.7, 0.085, 0.04).rotation.y = -0.08;
+  const foam = new MeshStandardMaterial({ color: 0x55585c, roughness: 1 });
+  box(foam, -0.26, -0.07, 1.685, 0.46, 0.08, 0.03).rotation.set(0.05, -0.1, 0.03);
 
   bay = rear;
   box(dark, 0, -0.02, -1.6, 1.46, 0.4, 0.02);
@@ -492,6 +527,8 @@ function createCrashBay(shell: BufferGeometry): { readonly group: Group; readonl
   muffler.rotation.z = Math.PI / 2;
   muffler.position.set(0, -0.17, -1.68);
   rear.add(muffler);
+  mergeSmallParts(front);
+  mergeSmallParts(rear);
   return { group, front, rear };
 }
 

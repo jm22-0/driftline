@@ -129,12 +129,16 @@ export class Course implements GroundQuery {
    * **它不消耗随机数**(`createPitLane()` 只看长度和宽度),所以加不加维修道
    * 都不会动 `World` 里 `rng.fork()` 的取用顺序 —— 同一个 seed 还是同一条赛道。
    */
+  /** 每行两个数,左、右:是不是钢护栏。没告诉过就全是混凝土墙。 */
+  private readonly rails: Uint8Array;
+
   constructor(layout: TrackLayout, rng: Rng, pit: PitLane | null = null) {
     this.layout = layout;
     this.halfWidth = layout.halfWidth;
     this.outerHalfWidth = layout.halfWidth + TRACK.shoulderWidth;
     this.lateralStep = (this.outerHalfWidth * 2) / LATERAL_DIVISIONS;
     this.rows = layout.samples.length;
+    this.rails = new Uint8Array(this.rows * 2);
     this.pit = pit;
     this.tireWalls = planTireWalls(layout, pit);
     this.kerbs = cornerRowMask(this);
@@ -349,6 +353,8 @@ export class Course implements GroundQuery {
         out.wallRight = pitOuter;
         out.softLeft = false;
         out.softRight = false;
+        out.railLeft = false;
+        out.railRight = false;
         this.fillFromPit(x, z, pitRow, bestT, lateral, out);
         return;
       }
@@ -361,6 +367,14 @@ export class Course implements GroundQuery {
     out.inPit = false;
     out.loose = openToPit && lateral > 0 ? 0 : this.looseAt(bestRow, bestT, lateral);
     this.fillFromRibbon(x, z, bestRow, bestT, lateral, out);
+  }
+
+  /** 哪几段是钢护栏由地貌定,画面那边知道(`steelAt()`);造好赛道之后说一声,车撞上去才会让。 */
+  layRails(steel: (row: number, side: -1 | 1) => boolean): void {
+    for (let row = 0; row < this.rows; row++) {
+      this.rails[row * 2] = Number(steel(row, -1));
+      this.rails[row * 2 + 1] = Number(steel(row, 1));
+    }
   }
 
   /** 中心线那一侧的几项:横向、弧长、切线和两道墙。单列出来是免得 `sample()` 每次造一个闭包。 */
@@ -387,6 +401,8 @@ export class Course implements GroundQuery {
     out.wallRight = openToPit ? pitOuter : this.outerHalfWidth - softR * TIRE_WALL.depth;
     out.softLeft = softL > 0;
     out.softRight = softR > 0;
+    out.railLeft = softL === 0 && this.rails[row * 2] === 1;
+    out.railRight = softR === 0 && this.rails[row * 2 + 1] === 1;
     out.tires = Math.max(softL, softR) * TIRE_WALL.depth;
   }
 
@@ -977,6 +993,8 @@ export class Course implements GroundQuery {
     out.wallRight = Number.POSITIVE_INFINITY;
     out.softLeft = false;
     out.softRight = false;
+    out.railLeft = false;
+    out.railRight = false;
   }
 
   private cellIndexAt(x: number, z: number): number {

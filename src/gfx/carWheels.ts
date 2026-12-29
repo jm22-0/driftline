@@ -625,14 +625,14 @@ function skinAt(shape: BodyShape, z: number, y: number): number {
  * 车壳下半往里收的地方不然会戳出一排黑刺。
  * 不受光:受光的黑塑料在掠射角上反天空,轮胎周围是一圈蓝色亮片。
  */
-function createArchLinerGeometry(shape: BodyShape): BufferGeometry {
-  const r = ARCH_R + 0.004;
+function createArchLinerGeometry(shape: BodyShape, back = false): BufferGeometry {
+  const r = ARCH_R + (back ? 0.01 : 0.004);
   const steps = 24;
   const positions: number[] = [];
   const index: number[] = [];
   // 从水平线再往下延一点,接住门槛。
   const from = -0.5;
-  for (const centre of [CAR.wheelBase / 2, -CAR.wheelBase / 2]) {
+  for (const centre of back ? [CAR.wheelBase / 2] : [CAR.wheelBase / 2, -CAR.wheelBase / 2]) {
     for (const sign of [-1, 1]) {
       const base = positions.length / 3;
       for (let i = 0; i <= steps; i++) {
@@ -646,6 +646,7 @@ function createArchLinerGeometry(shape: BodyShape): BufferGeometry {
         const a = base + i * 2;
         index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
       }
+      if (back) continue;
       const hub = positions.length / 3;
       positions.push(sign * ARCH_INNER, WHEEL_Y, centre);
       for (let i = 0; i < steps; i++) index.push(hub, base + i * 2, base + i * 2 + 2);
@@ -656,6 +657,11 @@ function createArchLinerGeometry(shape: BodyShape): BufferGeometry {
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
+}
+
+/** 前轮拱内衬朝车头的那一面:保险杠掉了才看得见,是一块受光的黑塑料。 */
+export function createArchBacks(shape: BodyShape): Mesh {
+  return new Mesh(createArchLinerGeometry(shape, true), new MeshStandardMaterial({ color: 0x2b2d30, roughness: 0.85, side: DoubleSide }));
 }
 
 export function createArchLiners(shape: BodyShape): Mesh {

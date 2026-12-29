@@ -1,4 +1,4 @@
-import { clamp } from '../core/mathx';
+import { clamp, smoothstep } from '../core/mathx';
 import { CONDITION } from './tuning';
 
 /** 车身四个方向各自的损伤,0..1。左右是**驾驶员的**左右,局部 +X 是左。 */
@@ -144,10 +144,11 @@ export class CarCondition {
    * @param dirForward 撞击**来自**哪边,车身坐标系里的前向分量(负 = 后面)。
    * @param dirLeft 同上,左向分量(负 = 右边)。两个分量不要求归一化。
    * @param scale 被撞物的软硬折扣,混凝土和别的车是 1。
+   * @param end 顶在车身的哪儿,−1(车尾)..1(车头)。斜着撞墙时墙在侧面,先碰上的却是车角。
    *
    * 每个物理步都会调到,这里不分配对象。
    */
-  addImpact(speed: number, dirForward: number, dirLeft: number, scale = 1): void {
+  addImpact(speed: number, dirForward: number, dirLeft: number, scale = 1, end = 0): void {
     const lengthSq = dirForward * dirForward + dirLeft * dirLeft;
     if (!(speed >= CONDITION.damageMinSpeed) || !(lengthSq > 0)) {
       return;
@@ -155,11 +156,17 @@ export class CarCondition {
     const severity =
       scale * clamp(speed / CONDITION.damageRefSpeed, 0, 1) ** CONDITION.damageExponent;
     // 按分量平方分:两份加起来恰好是一整下,斜着撞不会比正着撞多坏。
-    const along = (severity * dirForward * dirForward) / lengthSq;
-    const across = (severity * dirLeft * dirLeft) / lengthSq;
+    const nose = (severity * dirForward * dirForward) / lengthSq;
+    const flank = (severity * dirLeft * dirLeft) / lengthSq;
+    // 顶在车角上:大灯、翼子板、保险杠和侧面分着吃,最多平分;而且整车的劲压在一小块上,坏得更重。
+    const cornered = smoothstep(0.6, 0.85, Math.abs(end));
+    const corner = cornered * clamp((flank - nose) / 2, 0, flank * CONDITION.damageCornerShare);
+    const worse = 1 + (CONDITION.damageCornerGain * cornered * 2 * Math.min(nose + corner, flank - corner)) / (severity || 1);
+    const along = (nose + corner) * worse;
+    const across = (flank - corner) * worse;
     const length = Math.sqrt(lengthSq);
     // 墙和车头成角度时先碰到的是那个角:法向偏左多少,落点就偏左多少。
-    this.hurt(dirForward > 0 ? 'front' : 'rear', along, clamp((dirLeft / length) * 1.5, -1, 1));
+    this.hurt((corner > 0 ? end : dirForward) > 0 ? 'front' : 'rear', along, clamp((dirLeft / length) * 1.5, -1, 1));
     this.hurt(dirLeft > 0 ? 'left' : 'right', across, clamp((dirForward / length) * 1.5, -1, 1));
   }
 

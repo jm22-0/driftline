@@ -18,6 +18,7 @@ import { ALL_STYLES, cabinShift, type CarStyle, rivalStyle } from '../gfx/carSty
 import type { Denting } from '../gfx/carDamage';
 import { type Craft, createCraft } from '../gfx/craft';
 import { CarDebris } from '../gfx/carDebris';
+import { BentRails } from '../gfx/bentRails';
 import { LooseTires } from '../gfx/looseTires';
 import { CarEffects, brakeGlow } from '../gfx/carEffects';
 import { CarSmoke } from '../gfx/carSmoke';
@@ -226,6 +227,7 @@ export class World {
   private effects: CarEffects | null = null;
   private debris: CarDebris | null = null;
   private tires: LooseTires | null = null;
+  private bentRails: BentRails | null = null;
   /** 钣金变了、光追里还没跟上的车。 */
   private readonly dented = new Set<number>();
   /** 上一步每辆车各区的损伤,涨了就是刚挨了一下。和 `cars` 同序。 */
@@ -467,6 +469,8 @@ export class World {
     this.scene.add(this.debris.group);
     const tires = this.scene.getObjectByName('tire-walls');
     if (tires instanceof InstancedMesh && this.course !== null) this.tires = new LooseTires(tires, this.course, history > 0);
+    const rails = this.scene.getObjectByName('steel-barrier');
+    if (rails !== undefined && this.course !== null) this.bentRails = new BentRails(rails, this.course);
     this.rewind = history > 0 ? this.createRewind(history) : null;
     this.replay = options.replay === true && this.track !== null ? new RaceReplay(this.cars, this.controls) : null;
     if (this.rainfall > 0) {
@@ -603,6 +607,7 @@ export class World {
     for (const smoke of this.smokes) smoke.clear();
     this.debris?.clear();
     this.tires?.clear();
+    this.bentRails?.clear();
     this.lastDamage.length = 0;
     this.effects?.clear();
     this.rewind?.clear();
@@ -1245,6 +1250,7 @@ export class World {
       recorded: (step) => {
         debris?.record(step);
         this.tires?.record(step);
+        this.bentRails?.record(step);
       },
       loaded: (step) => {
         this.standings?.restack();
@@ -1253,6 +1259,7 @@ export class World {
         debris?.load(step);
         debris?.refresh();
         this.tires?.load(step);
+        this.bentRails?.load(step);
       },
       resumed: (step) => {
         debris?.cut(step);
@@ -1303,6 +1310,7 @@ export class World {
 
   /** 场景里的东西由 `main.ts` 遍历着收;倒影的渲染目标不挂在场景上。 */
   dispose(): void {
+    this.bentRails?.clear();
     this.reflections.dispose();
   }
 
@@ -1436,6 +1444,7 @@ export class World {
     }
     this.debris?.update(dt);
     this.tires?.update(this.cars, dt);
+    this.bentRails?.update(this.cars);
   }
 
   private updateSmoke(dt: number): void {
