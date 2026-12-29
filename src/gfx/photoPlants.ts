@@ -334,7 +334,17 @@ export function photoGrassMaterial(photo: PhotoGrass, fade: number): MeshStandar
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <alphamap_fragment>', GRASS_CUT)
       // 卡片法线朝上,背面翻过去就成了朝下,一半草会发黑。
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;\nnonPerturbedNormal = normal;');
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;\nnonPerturbedNormal = normal;')
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        // 法线都朝上,太阳一低就成了一整面擦边反光,逆光的草地白得像雪。真草朝哪边的叶子都有,没有这一层。
+        reflectedLight.directSpecular *= ${PLANTS.grassGloss.toFixed(3)};
+        reflectedLight.indirectSpecular *= ${PLANTS.grassGloss.toFixed(3)};
+        // 逆光的草是透亮的黄绿色。
+        float through = max( dot( - normalize( vViewPosition ) * mat3( viewMatrix ), sunHaze.xyz ), 0.0 );
+        reflectedLight.directDiffuse *= 1.0 + sunHaze.w * through * through * vec3( ${PLANTS.grassThrough.map((v) => v.toFixed(3)).join(', ')} );`,
+      );
   };
   return material;
 }

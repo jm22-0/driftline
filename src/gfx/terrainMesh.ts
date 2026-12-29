@@ -286,6 +286,12 @@ if (gravel > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, uGravelColor * gravel
 roughnessFactor = mix(roughnessFactor, 0.95, gravel);`,
       )
       .replace(
+        '#include <lights_fragment_end>',
+        // 泥土和草皮的坑洼自己挡自己,低太阳下没有整面的反光;不去掉的话逆光的地白得像雪。雨天(没有暖雾)照旧发亮。
+        `#include <lights_fragment_end>
+reflectedLight.directSpecular *= 1.0 - ${TRACK.terrainMatte.toFixed(3)} * sunHaze.w;`,
+      )
+      .replace(
         '#include <normal_fragment_maps>',
         `#ifdef FOREST_FLOOR
 vec3 mapN = mix( texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0, forestNormal, forestCover );
