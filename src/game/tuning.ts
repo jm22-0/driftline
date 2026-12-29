@@ -357,6 +357,20 @@ export const WIPERS = {
   swept: 1.42,
 } as const;
 
+/** 远山,实现见 `gfx/farHills.ts`。 */
+export const FAR_HILLS = {
+  /** 空气里红、绿、蓝各走多远(公里)剩三成七。蓝光散得最快,远山才发蓝。 */
+  clearness: [34, 27, 19],
+  /** 低处的雾多高(米)往上变薄。 */
+  mistTop: 90,
+  /** 雾浓一倍,看得见的距离缩到几分之几(指数):下雨天只剩近处的山影。 */
+  rainPower: 1.6,
+  /** 山上接到的天光是雾色的几成。 */
+  skyShare: 0.75,
+  /** 比前面的山低过这么多(弧度)的就不画。 */
+  slack: 0.03,
+} as const;
+
 /** 车身倒影,实现见 `gfx/carReflections.ts`。 */
 export const REFLECTIONS = {
   /** 立方体每面的像素。滤波会再糊一层,再大也看不出来。 */
@@ -3665,6 +3679,8 @@ export const PLANTS = {
   turfReach: 130,
   /** 护墙内侧割过的草,赛道每米每侧几丛。 */
   mownPerMetre: 22,
+  /** 割过的草比高草暗多少倍。 */
+  mownShade: 0.45,
   /** 墙根那一条再叠几层。 */
   vergeLayers: 6,
   /** 颜色往各地原来定好的叶色靠多少;剩下的留给照片自己。 */

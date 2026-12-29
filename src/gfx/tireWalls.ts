@@ -62,6 +62,8 @@ export interface TireStack {
   readonly nz: number;
   readonly inset: number;
   readonly row: number;
+  /** 沿赛道多少米,刷漆按这个分段。 */
+  readonly along: number;
 }
 
 /**
@@ -108,12 +110,43 @@ export function planStacks(course: Course): TireStack[] {
         for (const inset of columns) {
           const d = side * (course.outerHalfWidth - inset);
           // `Course` 的横向正方向是 (-tz, tx)。
-          stacks.push({ x: cx - (tz / norm) * d, z: cz + (tx / norm) * d, nx: (-tz / norm) * side, nz: (tx / norm) * side, inset, row });
+          stacks.push({ x: cx - (tz / norm) * d, z: cz + (tx / norm) * d, nx: (-tz / norm) * side, nz: (tx / norm) * side, inset, row, along: a.arc + length * t });
         }
       }
     }
   }
   return stacks;
+}
+
+/** 刷了漆的一段多长、隔多远一段(米)。真赛场的轮胎墙隔一段刷白,车手远远就看得出墙在哪。 */
+const PAINT_RUN = 2.5;
+const PAINT_EVERY = 6.3;
+
+/** 胎面的花纹沟:沿圆周三道深的,斜着一格一格浅的。远了淡掉,不闪。 */
+function rubber(): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTire;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTire = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTire;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  float tread = smoothstep(${(TIRE_OUTER * 0.93).toFixed(3)}, ${(TIRE_OUTER * 0.955).toFixed(3)}, length(vTire.xz)) * step(abs(vTire.y), .07);
+  float fine = fwidth(vTire.y);
+  float round_ = abs(fract(vTire.y / .036 + .5) - .5) * .036;
+  float turn = atan(vTire.z, vTire.x) * 11.459 + abs(vTire.y) * 18.;
+  float across = abs(fract(turn) - .5);
+  float grooves = max(smoothstep(.006 + fine, .003, round_), smoothstep(.16, .08, across) * .7);
+  diffuseColor.rgb *= 1. - .72 * tread * grooves * clamp(1.4 - fine * 90., 0., 1.);
+  // 胎侧一圈磨亮的唇边。
+  float lip = length(vTire.xz);
+  diffuseColor.rgb *= 1. + .5 * smoothstep(.012, .004, abs(lip - ${((TIRE_OUTER + TIRE_INNER) / 2).toFixed(3)})) * (1. - tread);
+}`);
+  };
+  material.customProgramCacheKey = () => 'driftline-tires';
+  return material;
 }
 
 /**
@@ -125,8 +158,7 @@ export function createTireWalls(course: Course): InstancedMesh | null {
   if (stacks.length === 0) {
     return null;
   }
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
-  const mesh = new InstancedMesh(tireGeometry(), material, stacks.length * STACK);
+  const mesh = new InstancedMesh(tireGeometry(), rubber(), stacks.length * STACK);
   mesh.name = 'tire-walls';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -142,7 +174,11 @@ export function createTireWalls(course: Course): InstancedMesh | null {
       restPose(stack, at, ground, position, rotation);
       mesh.setMatrixAt(at, matrix.compose(position, rotation, scale));
       // 旧胎有新有旧,有的落灰。
-      mesh.setColorAt(at, tone.setScalar(0.75 + 0.9 * scatter(at, 5) ** 2));
+      const worn = 0.75 + 0.9 * scatter(at, 5) ** 2;
+      const painted = stack.along % PAINT_EVERY < PAINT_RUN;
+      // 漆刷在橡胶上:底色乘上去的,所以倍数很大。蹭掉的、落灰的深浅不一。
+      const paint = 11 + 15 * scatter(at, 6);
+      mesh.setColorAt(at, painted ? tone.setRGB(paint, paint * 0.98, paint * 0.86) : tone.setScalar(worn));
     }
   });
   mesh.instanceMatrix.needsUpdate = true;
