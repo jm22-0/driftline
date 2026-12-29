@@ -21,6 +21,7 @@ import {
   CONDITION,
   LIMITED_TOP_SPEED,
   LOOSE_GROUND,
+  RAIL,
   ROLLOVER,
   TIRE,
   TIRE_WALL,
@@ -269,6 +270,11 @@ export class Vehicle {
   wallTangentSpeed = 0;
   /** 这一帧碰到的是轮胎墙(true)还是混凝土墙。只给音效用。 */
   wallSoft = false;
+  /** 这一步把钢护栏撞弯、车陷进去多深(米),没有是 0。画面上的护栏照着它弯。 */
+  railGive = 0;
+  /** 最近一次撞墙顶在车身的哪儿(米,向前、向左)。伤算在这儿,不是算在墙的方向上。 */
+  wallAtForward = 0;
+  wallAtLeft = 0;
   /** 陷进轮胎墙多深(米),没碰着是 0。画面上的轮胎照着它让开。 */
   tireDepth = 0;
   /** 陷在轮胎里这一下已经报过多重的撞击(m/s):一次撞进去只算一次损伤、响一声。 */
@@ -560,6 +566,7 @@ export class Vehicle {
     this.wallNormalSpeed = 0;
     this.wallTangentSpeed = 0;
     this.wallSoft = false;
+    this.railGive = 0;
     this.tireDepth = 0;
     this.tireHeard = 0;
     this.bumpSpeed = 0;
@@ -1180,7 +1187,8 @@ export class Vehicle {
     let bumpFromForward = scratch.dot(chassisForward);
     let bumpFromLeft = scratch.dot(chassisLeft);
     let kick = this.hull.hit;
-    const landed = this.hullHit > kick;
+    // 没在翻的时候门槛刮一下地不算砸:蹭着墙侧倾十几度就够得着,那一下撞墙已经报过了。
+    const landed = this.tumbling && this.hullHit > kick;
     if (landed) {
       kick = this.hullHit;
       bumpFromForward = this.hullForward;
@@ -1210,6 +1218,7 @@ export class Vehicle {
       this.wallFromForward,
       this.wallFromLeft,
       this.wallSoft ? CONDITION.damageSoftScale : 1,
+      this.wallAtForward / (CAR.bodyLength / 2),
     );
     // 翻滚时整车的分量砸在一个角上,同样的速度比四四方方撞一下坏得多。
     this.condition.addImpact(this.bumpSpeed * (landed ? ROLLOVER.hurt : 1), bumpFromForward, bumpFromLeft);
@@ -1462,6 +1471,7 @@ export class Vehicle {
    */
   private resolveWall(): void {
     this.tireDepth = 0;
+    this.railGive = 0;
     this.tireHeard *= TIRE_HEARD_KEEP;
     const lateral = this.hit.lateral;
     if (!Number.isFinite(lateral)) {
@@ -1502,9 +1512,15 @@ export class Vehicle {
     // 轮胎墙先让车陷进去一截,头尾的楔形薄,让得也少。
     const give = this.wallSoft ? TIRE_WALL.travel * this.hit.tires : 0;
     this.tireDepth = Math.min(give, overshootRaw);
-    const overshoot = Math.min(1.5, overshootRaw - this.tireDepth);
+    // 钢护栏撞弯了:撞上的这一步车就停在弯进去的地方,之后被慢慢推回来。冲量照旧,一步算完 ——
+    // 30 m/s 一步走半米,按弹簧算的话陷多深全看这一步恰好落在哪儿。
+    const steel = wall > 0 ? this.hit.railRight : this.hit.railLeft;
+    const into = -this.velocity.dot(scratch);
+    if (steel && into > RAIL.from) this.railGive = Math.min(RAIL.most, RAIL.perSpeed * (into - RAIL.from));
+    const sunk = this.railGive > 0 ? this.railGive : steel ? clamp(overshootRaw - RAIL.spring * FIXED_DT, 0, RAIL.most) : 0;
+    const overshoot = Math.min(1.5, overshootRaw - this.tireDepth - sunk);
 
-    if (overshoot > 0) {
+    if (overshoot > 0 || this.railGive > 0) {
       this.position.addScaledVector(scratch, overshoot);
       // 只挪位置:连姿态一起写,引擎重新归一化会差最后一位,倒带就复现不了这一步。
       this.physics.moveTo(this.body, this.position.x, this.position.y, this.position.z);
@@ -1593,6 +1609,8 @@ export class Vehicle {
 
     const crush = Math.min(WALL_HIT.crushMax, WALL_HIT.crushBase + WALL_HIT.crushPerSpeed * central);
     contactOffset(ahead, aside, crush, wallContact);
+    this.wallAtForward = wallContact.forward;
+    this.wallAtLeft = wallContact.left;
     // 受力点沿墙的那一半力臂随撞击变狠而缩短,见 `WALL_HIT.spreadSpeed`。
     const spread = 1 / (1 + Math.max(0, central) / WALL_HIT.spreadSpeed);
     const slide = (wallContact.left * ahead - wallContact.forward * aside) * (spread - 1);

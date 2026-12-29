@@ -44,6 +44,9 @@ export interface GroundHit {
    */
   softLeft: boolean;
   softRight: boolean;
+  /** 这一侧的墙是不是波形钢护栏:撞得狠会弯,车陷进去一截(见 `RAIL`)。 */
+  railLeft: boolean;
+  railRight: boolean;
   /** 那道轮胎墙多厚(米)。一行只有一侧有;两侧都不是轮胎墙时没有意义。 */
   tires: number;
 }
@@ -66,6 +69,8 @@ export function createGroundHit(): GroundHit {
     wallRight: Number.POSITIVE_INFINITY,
     softLeft: false,
     softRight: false,
+    railLeft: false,
+    railRight: false,
     tires: 0,
   };
 }

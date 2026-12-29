@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Mesh, MeshSt
 import type { Rng } from '../core/rng';
 import type { Course } from '../game/course';
 import { type PitLane, pitRowIndex, pitWallAtRow, rowWithin } from '../game/pitLane';
-import { PIT_BUILDING } from '../game/tuning';
+import { PIT_BUILDING, RAIL } from '../game/tuning';
 import type { Palette } from './palette';
 import { PIT_SILL, pitAccent } from './pitStyle';
 import { createSurfaceTextures } from './textures';
@@ -118,7 +118,7 @@ export function steelAt(course: Course, pit: PitLane | null, themeName: string, 
 }
 
 /** 墙脚线上的一点:位置、往外的方向、弧长。 */
-interface Foot {
+export interface Foot {
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -294,14 +294,15 @@ function weatherSteel(material: MeshStandardMaterial, dust: Color): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uDust'] = { value: dust };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vBarrier;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvBarrier = uv;');
+      .replace('#include <common>', '#include <common>\nattribute float bruise;\nvarying float vBruise;\nvarying vec2 vBarrier;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvBarrier = uv;\nvBruise = bruise;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform vec3 uDust;\nvarying vec2 vBarrier;\n${WEAR_GLSL}\n${SCUFF_GLSL}`)
+      .replace('#include <common>', `#include <common>\nuniform vec3 uDust;\nvarying float vBruise;\nvarying vec2 vBarrier;\n${WEAR_GLSL}\n${SCUFF_GLSL}`)
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
 float rust = 0.0;
+float bare = 0.0;
 {
   float along = vBarrier.x;
   float high = vBarrier.y;
@@ -327,6 +328,16 @@ float rust = 0.0;
   float rubbed = scuffs(along, high, 2.0);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), 0.7 * rubbed);
   rust = max(rust, max(silt, rubbed));
+  if (vBruise > 0.0) {
+    // 刚被车刮过:脏的那层没了,露出亮的钢,夹着胎和漆蹭上去的黑道子。
+    float grain = wearNoise(vec2(along * 2.3, high * 70.0)) * 0.6 + wearNoise(vec2(along * 5.0 + 9.0, high * 190.0)) * 0.4;
+    float patchy = vBruise * smoothstep(0.25, 0.6, wearNoise(vec2(along * 1.7 + 3.0, high * 5.0)) + 0.35 * vBruise);
+    bare = patchy * smoothstep(0.35, 0.6, grain);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.61, 0.62) * diffuse / 0.42, 0.7 * bare);
+    float smear = patchy * smoothstep(0.62, 0.78, wearNoise(vec2(along * 0.9 + 21.0, high * 26.0)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), 0.75 * smear);
+    rust = mix(rust, smear, patchy);
+  }
 }`,
       )
       // 远处一道道棱比像素还细,逐帧闪;按像素大小把法线抹平。
@@ -339,19 +350,26 @@ float rust = 0.0;
   normal = normalize(normal - sky * dot(normal, sky) * blur * 0.9);
 }`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.95, clamp(rust, 0.0, 1.0));')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, 0.34, bare), 0.95, clamp(rust, 0.0, 1.0));')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - clamp(rust, 0.0, 1.0);');
   };
   material.customProgramCacheKey = () => 'driftline-steel-barrier';
 }
 
-/** 一块钢护栏:梁按行共用顶点,立柱单独的小盒子。 */
-function steelChunk(feet: readonly Foot[], side: -1 | 1): BufferGeometry {
+/** 撞弯的护栏在弧长 `arc` 处往外让了多少(米)。 */
+export type Bend = (arc: number) => number;
+
+/** 高 `up` 米处跟着让几成。 */
+const follow = (up: number): number => RAIL.foot + RAIL.lean * Math.max(0, up);
+
+/** 一块钢护栏:梁按行共用顶点,立柱单独的小盒子。撞弯过的多给一个 `bend`,`feet` 要先切细。 */
+export function steelChunk(feet: readonly Foot[], side: -1 | 1, bend?: Bend): BufferGeometry {
+  const bruises: number[] = [];
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
   const index: number[] = [];
-  const bend = BEAM.map((_, k): readonly [number, number] => {
+  const facing = BEAM.map((_, k): readonly [number, number] => {
     // 棱是圆的:相邻两段的法线取平均。
     const turn = (i: number): readonly [number, number] => {
       const p = BEAM[i];
@@ -367,12 +385,22 @@ function steelChunk(feet: readonly Foot[], side: -1 | 1): BufferGeometry {
   });
   const ring = BEAM.length * BEAM_AT.length;
   feet.forEach((f, i) => {
+    const pushed = bend === undefined ? 0 : bend(f.arc);
+    const slope = bend === undefined ? 0 : (bend(f.arc + 0.05) - bend(f.arc - 0.05)) * 10;
     for (const middle of BEAM_AT) {
+      const moved = pushed * follow(middle);
+      // 往后倒的时候绕着根转,上面的梁跟着低一点。
+      const sunk = moved * moved * 0.35 * middle;
       BEAM.forEach(([out, up], k) => {
-        const [nOut, nUp] = bend[k] as readonly [number, number];
-        positions.push(f.x + f.outX * out, f.y + middle + up, f.z + f.outZ * out);
-        normals.push(f.outX * nOut, nUp, f.outZ * nOut);
+        const [nOut, nUp] = facing[k] as readonly [number, number];
+        // 压过的梁棱被压平了一些。
+        const flat = out * (1 - 0.5 * Math.min(1, pushed / RAIL.most));
+        positions.push(f.x + f.outX * (flat + moved), f.y + middle + up - sunk, f.z + f.outZ * (flat + moved));
+        const turn = -slope * follow(middle) * nOut;
+        const l = Math.hypot(nOut, nUp, turn);
+        normals.push((f.outX * nOut + f.outZ * side * turn) / l, nUp / l, (f.outZ * nOut - f.outX * side * turn) / l);
         uvs.push(f.arc, middle + up);
+        if (bend !== undefined) bruises.push(Math.min(1, pushed / 0.12));
       });
     }
     if (i === 0) return;
@@ -407,8 +435,10 @@ function steelChunk(feet: readonly Foot[], side: -1 | 1): BufferGeometry {
       // 立柱不要搭接线和螺栓:横坐标钉在一根梁的正中。
       const u = Math.floor(arc / 4) * 4 + 2;
       const corners = [[POST_FROM, -POST_HALF], [POST_TO, -POST_HALF], [POST_TO, POST_HALF], [POST_FROM, POST_HALF]] as const;
-      const at = (k: number): readonly [number, number] => {
-        const [out, along] = corners[k % 4] as readonly [number, number];
+      const pushed = bend === undefined ? 0 : bend(arc);
+      const at = (k: number, up: number): readonly [number, number] => {
+        const [across, along] = corners[k % 4] as readonly [number, number];
+        const out = across + pushed * follow(up);
         return [x + ox * out + tx * along, z + oz * out + tz * along];
       };
       const face = (p: readonly (readonly [number, number, number])[], n: readonly [number, number, number]): void => {
@@ -417,29 +447,40 @@ function steelChunk(feet: readonly Foot[], side: -1 | 1): BufferGeometry {
           positions.push(px, py, pz);
           normals.push(...n);
           uvs.push(u, Math.max(0.1, py - y));
+          if (bend !== undefined) bruises.push(0);
         }
         const [p0, p1, p2] = p as [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
         const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]] as const;
         const e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]] as const;
-        const facing = (e1[1] * e2[2] - e1[2] * e2[1]) * n[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * n[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * n[2];
-        if (facing >= 0) index.push(at0, at0 + 1, at0 + 2, at0, at0 + 2, at0 + 3);
+        const front = (e1[1] * e2[2] - e1[2] * e2[1]) * n[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * n[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * n[2];
+        if (front >= 0) index.push(at0, at0 + 1, at0 + 2, at0, at0 + 2, at0 + 3);
         else index.push(at0, at0 + 2, at0 + 1, at0, at0 + 3, at0 + 2);
       };
       for (let k = 0; k < 4; k++) {
-        const [x0, z0] = at(k);
-        const [x1, z1] = at(k + 1);
+        const [x0, z0] = at(k, 0);
+        const [x1, z1] = at(k + 1, 0);
+        const [x2, z2] = at(k + 1, POST_TOP);
+        const [x3, z3] = at(k, POST_TOP);
         const n: readonly [number, number, number] = k === 0 ? [-tx, 0, -tz] : k === 1 ? [ox, 0, oz] : k === 2 ? [tx, 0, tz] : [-ox, 0, -oz];
-        face([[x0, y - POST_SUNK, z0], [x1, y - POST_SUNK, z1], [x1, y + POST_TOP, z1], [x0, y + POST_TOP, z0]], n);
+        face([[x0, y - POST_SUNK, z0], [x1, y - POST_SUNK, z1], [x2, y + POST_TOP, z2], [x3, y + POST_TOP, z3]], n);
       }
-      face([0, 1, 2, 3].map((k): readonly [number, number, number] => [at(k)[0], y + POST_TOP, at(k)[1]]), [0, 1, 0]);
+      face([0, 1, 2, 3].map((k): readonly [number, number, number] => [at(k, POST_TOP)[0], y + POST_TOP, at(k, POST_TOP)[1]]), [0, 1, 0]);
     }
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   g.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
   g.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+  // 没撞过的不带这一项,着色器里读到的就是 0。
+  if (bend !== undefined) g.setAttribute('bruise', new BufferAttribute(new Float32Array(bruises), 1));
   g.setIndex(index);
   return g;
+}
+
+/** 一块钢护栏沿着哪些点走,撞弯时照着重做(`bentRails.ts`)。挂在 `mesh.userData.run` 上。 */
+export interface RailRun {
+  readonly feet: readonly Foot[];
+  readonly side: -1 | 1;
 }
 
 /** 混凝土原色的倍数:漆成 `albedo` 要乘多少。 */
@@ -459,7 +500,7 @@ export function createBarriers(course: Course, rng: Rng, palette: Palette, pit: 
   group.name = 'barriers';
   const soup = new Soup();
   const rays = new Soup();
-  const steel: BufferGeometry[] = [];
+  const steel: { readonly geometry: BufferGeometry; readonly run: RailRun }[] = [];
 
   const plain: readonly [number, number, number] = [1, 1, 1];
   const cap: readonly [number, number, number] = [palette.wallCap.r, palette.wallCap.g, palette.wallCap.b];
@@ -492,7 +533,7 @@ export function createBarriers(course: Course, rng: Rng, palette: Palette, pit: 
     const kind = (row: number): 'open' | 'steel' | 'wall' => (open(row) ? 'open' : steelAt(course, pit, palette.themeName, row, side) ? 'steel' : 'wall');
     let feet: Foot[] = [];
     const flush = (): void => {
-      if (feet.length > 1) steel.push(steelChunk(feet, side));
+      if (feet.length > 1) steel.push({ geometry: steelChunk(feet, side), run: { feet, side } });
       feet = [];
     };
     for (let row = 0; row < rows; row++) {
@@ -565,9 +606,10 @@ export function createBarriers(course: Course, rng: Rng, palette: Palette, pit: 
     weatherSteel(zinc, dust);
     const rails = new Group();
     rails.name = 'steel-barrier';
-    for (const geometry of steel) {
+    for (const { geometry, run } of steel) {
       const mesh = new Mesh(geometry, zinc);
       mesh.name = 'steel-rail';
+      mesh.userData['run'] = run;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       rails.add(mesh);

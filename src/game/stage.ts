@@ -6,6 +6,7 @@ import { Atmosphere } from '../gfx/atmosphere';
 import { createGround } from '../gfx/ground';
 import { type Palette, createPalette } from '../gfx/palette';
 import { createTerrainMesh } from '../gfx/terrainMesh';
+import { steelAt } from '../gfx/barriers';
 import { trackMeshSteps } from '../gfx/trackMesh';
 import { Course } from './course';
 import type { GroundQuery } from './groundQuery';
@@ -149,6 +150,7 @@ function* partSteps(rng: Rng, kind: CourseKind, dark: boolean, wet: number): Ste
    */
   const pitLane = createPitLane(track, track.halfWidth + TRACK.shoulderWidth);
   const course = new Course(track, rng.fork(), pitLane);
+  course.layRails((row, side) => steelAt(course, pitLane, palette.themeName, row, side));
   yield;
   scene.add(createTerrainMesh(course, rng.fork(), palette));
   yield;
