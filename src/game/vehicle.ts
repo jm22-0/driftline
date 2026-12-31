@@ -39,10 +39,12 @@ import {
   NEUTRAL_WEATHER,
   type Weather,
   weatherGripScale,
+  wetGripScale,
   weatherWearScale,
 } from './weather';
 import { CarCondition } from './condition';
 import { TyreHeat } from './tyreHeat';
+import { type CarSpec, compoundGrip, STOCK_SPEC } from './carSpec';
 import { Gearbox } from './gearbox';
 
 // 每帧路径上的临时量,全部提到模块作用域复用。60Hz 下新建 Vector3 的 GC 抖动看得见。
@@ -349,6 +351,7 @@ export class Vehicle {
   private readonly chassisSpec: ChassisSpec;
   /** 路面状态对抓地/磨损的缩放。一局之内不变(见 `weather.ts`)。 */
   private weatherGrip: number;
+  private wetGrip = 1;
   /** 赛道温度和湿度,给胎温的冷却用。和 `weatherGrip` 一样一局之内取一次。 */
   private trackTempC: number;
   private damp: number;
@@ -381,15 +384,17 @@ export class Vehicle {
    * 和之后,不传天气的那些调用点(全部单测、`?course=flat`)逐位一样**。
    * CLAUDE.md 里已验收的手感是在中性条件下验的,那条基线不受影响。
    */
-  constructor(field: GroundQuery, physics: Physics, weather: Weather = NEUTRAL_WEATHER) {
+  constructor(field: GroundQuery, physics: Physics, weather: Weather = NEUTRAL_WEATHER, readonly spec: CarSpec = STOCK_SPEC) {
     this.field = field;
     this.physics = physics;
     this.weatherGrip = weatherGripScale(weather);
+    this.wetGrip = wetGripScale(weather);
     this.weatherWear = weatherWearScale(weather);
     this.trackTempC = weather.trackTempC;
     this.damp = this.tyreDamp = weather.damp;
+    this.tyreGrip = compoundGrip(spec, 'dry', weather.damp);
     this.chassisSpec = {
-      mass: CAR.mass,
+      mass: this.spec.mass,
       width: CAR.bodyWidth,
       height: CAR.bodyHeight,
       length: CAR.bodyLength,
@@ -401,12 +406,13 @@ export class Vehicle {
 
     const halfBase = CAR.wheelBase / 2;
     const halfTrack = CAR.trackWidth / 2;
+    const rest = spec.suspensionRest;
     // 前轮转向,后轮驱动;驱动和制动怎么分见 `applyForces()`。
     this.wheels = [
-      makeWheel(halfTrack, halfBase, true),
-      makeWheel(-halfTrack, halfBase, true),
-      makeWheel(halfTrack, -halfBase, false),
-      makeWheel(-halfTrack, -halfBase, false),
+      makeWheel(halfTrack, halfBase, true, rest),
+      makeWheel(-halfTrack, halfBase, true, rest),
+      makeWheel(halfTrack, -halfBase, false, rest),
+      makeWheel(-halfTrack, -halfBase, false, rest),
     ];
 
     this.reset();
@@ -419,6 +425,7 @@ export class Vehicle {
    */
   setWeather(weather: Weather, tyreDamp = weather.damp): void {
     this.weatherGrip = weatherGripScale(weather);
+    this.wetGrip = wetGripScale(weather);
     this.weatherWear = weatherWearScale(weather);
     this.trackTempC = weather.trackTempC;
     this.damp = weather.damp;
@@ -447,7 +454,7 @@ export class Vehicle {
 
   fitTyre(kind: TyreKind): void {
     this.tyre = kind;
-    this.tyreGrip = tyreGripScale(kind, this.tyreDamp);
+    this.tyreGrip = tyreGripScale(kind, this.tyreDamp) * compoundGrip(this.spec, kind, this.tyreDamp);
     this.tyreWear = tyreWearScale(kind, this.tyreDamp);
     this.tyres.suit(kind === 'wet' ? TYRE_HEAT.wetWindowShiftC : 0);
   }
@@ -528,10 +535,10 @@ export class Vehicle {
 
     // 静止时悬挂已经被车重压掉一截,直接放在完全伸展的高度上,车会先掉下来弹一下。
     const staticCompression = Math.min(
-      CAR.suspensionTravel,
-      (CAR.mass * VEHICLE.gravity) / 4 / CAR.suspensionStiffness,
+      this.spec.suspensionTravel,
+      (this.spec.mass * VEHICLE.gravity) / 4 / this.spec.suspensionStiffness,
     );
-    const rideHeight = CAR.suspensionRest - staticCompression;
+    const rideHeight = this.spec.suspensionRest - staticCompression;
 
     this._yaw = yaw;
     this.yawRate = 0;
@@ -587,7 +594,7 @@ export class Vehicle {
       wheel.spin = 0;
       wheel.length = rideHeight;
       wheel.grounded = true;
-      wheel.load = (CAR.mass * VEHICLE.gravity) / 4;
+      wheel.load = (this.spec.mass * VEHICLE.gravity) / 4;
       wheel.slipRatio = 0;
       wheel.slipAngle = 0;
     }
@@ -640,7 +647,7 @@ export class Vehicle {
     this.updateTractionControl(input, dt);
 
     const s = this.state;
-    const maxLength = CAR.suspensionRest;
+    const maxLength = this.spec.suspensionRest;
     const upComponent = chassisUp.y;
 
     // 阶段 1: 几何采样、悬挂压缩与法向力计算
@@ -704,7 +711,7 @@ export class Vehicle {
       }
 
       wheel.grounded = true;
-      const compression = clamp(maxLength - distance, 0, CAR.suspensionTravel);
+      const compression = clamp(maxLength - distance, 0, this.spec.suspensionTravel);
 
       arm.set(attach.x - s.x, attach.y - s.y, attach.z - s.z);
       pointVelocity.set(s.wx, s.wy, s.wz).cross(arm);
@@ -712,15 +719,15 @@ export class Vehicle {
       pointVelocity.y += s.vy;
       pointVelocity.z += s.vz;
 
-      const minLength = maxLength - CAR.suspensionTravel;
+      const minLength = maxLength - this.spec.suspensionTravel;
       const penetration = Math.max(0, minLength - distance);
       const bumpStopForce = penetration * 150_000;
 
       const compressionRate = -pointVelocity.dot(chassisUp);
       const load = Math.max(
         0,
-        CAR.suspensionStiffness * compression +
-          CAR.suspensionDamping * compressionRate +
+        this.spec.suspensionStiffness * compression +
+          this.spec.suspensionDamping * compressionRate +
           bumpStopForce,
       );
       wheel.length = Math.max(0, distance);
@@ -818,15 +825,15 @@ export class Vehicle {
     const limiterScale = this.inPit ? pitLimiterScale(this.groundSpeed) : 1;
     // 只收驱动力矩、不夹轮速:高速中挨撞后车应该滑降下来,而不是像踩了刹车。
     const damageLimit = clamp(
-      1 - (this.groundSpeed - this.condition.topSpeed) / CONDITION.damageTopSpeedBand,
+      1 - (this.groundSpeed - this.condition.topSpeed * (this.spec.topSpeed / LIMITED_TOP_SPEED)) / CONDITION.damageTopSpeedBand,
       0,
       1,
     );
     const throttleTorque =
       limiterScale *
       damageLimit *
-      (gearScale * CAR.driveTorque * this.condition.powerScale * fuelScale -
-        input.reverse * CAR.driveTorque * CAR.reverseTorqueScale * this.condition.powerScale * fuelScale);
+      (gearScale * this.spec.driveTorque * this.condition.powerScale * fuelScale -
+        input.reverse * this.spec.driveTorque * CAR.reverseTorqueScale * this.condition.powerScale * fuelScale);
 
     // 驱动/差速计算: 后轴左右轮耦合求解
     const ctx2 = contexts[2]!;
@@ -839,7 +846,7 @@ export class Vehicle {
       input.reverse > 0
         ? 0
         : this.gearbox.engineBrake(input.throttle) *
-          CAR.driveTorque *
+          this.spec.driveTorque *
           clamp((ctx2.vLong + ctx3.vLong) / 2 / TRACTION.speedMin, -1, 1);
     const rearDriveTotal = throttleTorque * CAR.rearDriveBias - drag;
     const w2_old = this.wheels[2]!.spin;
@@ -898,7 +905,7 @@ export class Vehicle {
     let w3_final = w_avg - w_diff / 2;
 
     const brakeRear =
-      (input.airBrake * CAR.brakeTorque * this.condition.brakeScale * (1 - CAR.frontBrakeBias)) / 2;
+      (input.airBrake * this.spec.brakeTorque * this.condition.brakeScale * (1 - CAR.frontBrakeBias)) / 2;
     if (brakeRear > 0) {
       const deltaBrake = (brakeRear / I) * dt;
       w2_final =
@@ -909,7 +916,7 @@ export class Vehicle {
       w3_final = this.antiLock(w3_final, ctx3, brakeRear);
     }
 
-    const maxSpin = LIMITED_TOP_SPEED / CAR.wheelRadius;
+    const maxSpin = this.spec.topSpeed / CAR.wheelRadius;
     const airborneSpinLimit = (this.groundSpeed + 3) / R;
     if (!ctx2.grounded) {
       w2_final = Math.min(w2_final, airborneSpinLimit);
@@ -928,7 +935,7 @@ export class Vehicle {
       const wheel = this.wheels[i]!;
       const ctx = contexts[i]!;
       const brakeFront =
-        input.airBrake * CAR.brakeTorque * this.condition.brakeScale * (CAR.frontBrakeBias / 2);
+        input.airBrake * this.spec.brakeTorque * this.condition.brakeScale * (CAR.frontBrakeBias / 2);
       const driveFront = throttleTorque * ((1 - CAR.rearDriveBias) / 2);
 
       let w = wheel.spin;
@@ -984,6 +991,7 @@ export class Vehicle {
      * 一分不少 —— 力正比于载荷时 fx_i·(avg/load_i) 求和恒等于原来的合力。
      */
     const rearLoadAvg = (ctx2.load + ctx3.load) / 2;
+    const gripShare = this.tyreGrip * this.roadGrip * this.wetGrip;
 
     // 阶段 3: 施加轮胎力并收集遥测与整车合力
     let totalLateralForce = 0;
@@ -1011,7 +1019,9 @@ export class Vehicle {
       tireState.slipRatio = wheel.slipRatio;
       tireState.slipAngle = wheel.slipAngle;
       tireState.load = ctx.load;
-      tireState.friction = ctx.friction;
+      // 湿滑、积水、胎种要进到力里。以前只有轮速和打方向按它们算:路越滑轮子滑得越多,
+      // 刹车和过弯反而更猛(第一百九十节)。胎温和磨损没进来:那会改掉干地已经定下的手感,要先问人类。
+      tireState.friction = ctx.friction * gripShare;
       tireForce(tireState, tireOut);
 
       // 滚动阻力:轮胎变形的迟滞损失,和滑移率无关,只跟载荷与滚动方向有关。
@@ -1124,7 +1134,7 @@ export class Vehicle {
     this.grounded = groundedCount > 0;
     this.looseShare = (contexts[0].loose + contexts[1].loose + contexts[2].loose + contexts[3].loose) / 4;
     this.gripSaturation = saturation;
-    this.lateralGripAccel = Math.abs(totalLateralForce) / CAR.mass;
+    this.lateralGripAccel = Math.abs(totalLateralForce) / this.spec.mass;
 
     this.plough();
     this.touchGround();
@@ -1165,7 +1175,7 @@ export class Vehicle {
    * 是 4e-5,手感上不可能察觉,却把写入次数降到几十次。
    */
   private syncMass(): void {
-    const total = CAR.mass + this.fuel.massKg;
+    const total = this.spec.mass + this.fuel.massKg;
     if (Math.abs(total - this.appliedMass) < VEHICLE.massUpdateStepKg) {
       return;
     }
@@ -1416,13 +1426,13 @@ export class Vehicle {
     const speed = Math.sqrt(speedSq);
 
     // 阻力与速度反向,大小正比于 v²。dragScale 是尾流折扣,默认 1。
-    const drag = CAR.dragArea * speedSq * this.dragScale * this.condition.aeroDragScale;
+    const drag = this.spec.dragArea * speedSq * this.dragScale * this.condition.aeroDragScale;
     scratch.set(-s.vx / speed, -s.vy / speed, -s.vz / speed).multiplyScalar(drag);
 
     // 下压力沿车身向下:速度越高抓地越强,高速弯反而比低速弯稳。
     const knee = CAR.downforceKnee * CAR.downforceKnee;
     const effective = speedSq <= knee ? speedSq : knee + (speedSq - knee) * CAR.downforceTail;
-    const down = CAR.downforce * effective * this.condition.downforceScale;
+    const down = this.spec.downforce * effective * this.condition.downforceScale;
     scratch.addScaledVector(chassisUp, -down);
 
     this.physics.addForceAtPoint(
@@ -1765,14 +1775,14 @@ export function contactOffset(ahead: number, aside: number, crush: number, out: 
   out.left = reach * aside + t * ahead;
 }
 
-function makeWheel(localX: number, localZ: number, steered: boolean): Wheel {
+function makeWheel(localX: number, localZ: number, steered: boolean, length: number): Wheel {
   return {
     rollAngle: 0,
     localX,
     localZ,
     steered,
     spin: 0,
-    length: CAR.suspensionRest,
+    length,
     grounded: false,
     load: 0,
     slipRatio: 0,

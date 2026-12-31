@@ -146,6 +146,17 @@ function pick(source: BufferGeometry, sorted: Int8Array, want: number): BufferGe
   return picked.build(new BufferGeometry());
 }
 
+/** 把尾翼那几块和其余的分开;哪一半没有就是 null。原来那份用完就扔。 */
+export function splitWing(source: BufferGeometry): { wing: BufferGeometry | null; body: BufferGeometry | null } {
+  const sorted = sortTriangles(new Mesh(source));
+  const wing = NAMES.indexOf('wing');
+  if (sorted === null || !sorted.includes(wing)) return { wing: null, body: source };
+  const tail = sorted.map((name) => (name === wing ? 1 : 0));
+  const halves = { wing: pick(source, tail, 1), body: tail.includes(0) ? pick(source, tail, 0) : null };
+  source.dispose();
+  return halves;
+}
+
 const sorting = new WeakMap<object, (Int8Array | null)[]>();
 
 /** 把 `group` 里会掉的零件各拆成单独的网格。`model` 相同的车网格必须完全相同。`bumper` 是车壳上切下来的那一块。 */

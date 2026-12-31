@@ -582,6 +582,90 @@
   margin: 1.2em 0 0.7em;
 }
 
+/* 换件之后变好变坏的那几项。 */
+.garage-stats dd[data-trend='up'] {
+  color: #7fe0a4;
+}
+
+.garage-stats dd[data-trend='down'] {
+  color: #ffb27a;
+}
+
+.garage-tabs {
+  flex: none;
+  margin: 0.5em 0 0;
+}
+
+.garage-page {
+  flex: none;
+}
+
+.garage-page > .garage-part:first-child {
+  margin-top: 0.7em;
+}
+
+.garage-part {
+  display: flex;
+  align-items: center;
+  height: 2.6em;
+  border-bottom: 1px solid rgb(255 255 255 / 12%);
+}
+
+.garage-part-name {
+  flex: 1;
+  color: rgb(255 255 255 / 74%);
+}
+
+.garage-part-value {
+  width: 7.4em;
+  font-weight: 600;
+  text-align: center;
+}
+
+.garage-part-step {
+  width: 2.1em;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgb(255 255 255 / 80%);
+  font: inherit;
+  font-size: 1.15em;
+  cursor: pointer;
+}
+
+.garage-part-step:hover {
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+}
+
+.garage-paints.garage-finishes {
+  grid-template-columns: repeat(10, 1fr);
+}
+
+/* 原厂色各车不同,画一道斜杠。 */
+.garage-chip.is-factory {
+  background: linear-gradient(135deg, transparent 46%, rgb(255 255 255 / 70%) 46% 54%, transparent 54%);
+}
+
+.garage-stock {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 1em;
+  padding: 0.3em 0;
+  border: 0;
+  background: transparent;
+  color: rgb(255 255 255 / 74%);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.garage-stock:disabled {
+  visibility: hidden;
+}
+
 .garage-field {
   display: flex;
   justify-content: space-between;

@@ -1,3 +1,4 @@
+import { STOCK_BUILD } from '../../src/game/carBuild';
 import { describe, expect, it } from 'vitest';
 import { carNumber, DRIVERS } from '../../src/game/drivers';
 import { CAR_MODELS, carKey, DEFAULT_CAR, DESIGNS, MAX_NUMBER, PAINTS, parseCar } from '../../src/game/garage';
@@ -15,7 +16,7 @@ describe('选车', () => {
   it('存坏了的、网址里乱写的,哪一项不对就用默认的那一项', () => {
     expect(parseCar(null)).toEqual(DEFAULT_CAR);
     expect(parseCar({ car: 'TANK', paint: '99', number: '0', design: 'x' })).toEqual(DEFAULT_CAR);
-    expect(parseCar({ car: 'GT', paint: '3', number: '7', design: 'Sash' })).toEqual({ car: 'GT', paint: 3, number: 7, design: 'Sash' });
+    expect(parseCar({ car: 'GT', paint: '3', number: '7', design: 'Sash' })).toEqual({ car: 'GT', paint: 3, number: 7, design: 'Sash', build: STOCK_BUILD });
     expect(parseCar({ car: 'GT', number: 7.5 })).toEqual({ ...DEFAULT_CAR, car: 'GT' });
   });
 

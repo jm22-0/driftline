@@ -45,14 +45,16 @@ export interface Palette {
 
   /** 载具。 */
   craftHull: Color;
+  /** 素色漆,不掺金属片。 */
+  craftSolid?: boolean;
 
   /** 主题名,截图和调试时用来认场景。 */
   themeName: string;
 }
 
 /** 玩家在车库里挑的漆。 */
-export function repaint(base: Palette, [h, s, l]: readonly [number, number, number]): Palette {
-  return { ...base, craftHull: new Color().setHSL(h, s, l) };
+export function repaint(base: Palette, [h, s, l]: readonly [number, number, number], solid = false): Palette {
+  return { ...base, craftHull: new Color().setHSL(h, s, l), craftSolid: solid };
 }
 
 /** 玩家车漆的色相:高原蓝。 */
@@ -167,7 +169,7 @@ export function rivalCraftColors(base: Palette, index = 0, count = 1): Palette {
   const spread = (index + 1) / (count + 1);
   const rivalHue = (hsl.h + spread) % 1;
   const [s, l] = RIVAL_TONES[index % RIVAL_TONES.length] ?? [0.55, 0.16];
-  return { ...base, craftHull: new Color().setHSL(rivalHue, s, l) };
+  return { ...base, craftHull: new Color().setHSL(rivalHue, s, l), craftSolid: index % 3 === 1 };
 }
 
 /** 直接指定线性空间的值。写实反照率是查表来的,不该再过一遍 sRGB 转换。 */

@@ -145,8 +145,12 @@ export function forecastDamp(seed: number): number {
 export function weatherGripScale(weather: Weather): number {
   const off = (weather.trackTempC - WEATHER.optimalTrackC) / WEATHER.trackSpreadC;
   const temperature = 1 - WEATHER.tempGripLoss * off * off;
-  const wet = 1 - WEATHER.dampGripLoss * clamp(weather.damp, 0, 1);
-  return Math.max(WEATHER.gripFloor, temperature) * wet;
+  return Math.max(WEATHER.gripFloor, temperature) * wetGripScale(weather);
+}
+
+/** 只算湿滑的那一份,干地恰好是 1。 */
+export function wetGripScale(weather: Weather): number {
+  return 1 - WEATHER.dampGripLoss * clamp(weather.damp, 0, 1);
 }
 
 /**

@@ -1,16 +1,48 @@
 import { Color } from 'three';
 import { prefersReducedMotion } from '../core/reducedMotion';
+import { buildKey, offered, PART_IDS, PART_OPTIONS, type PartId, specOf, STOCK_BUILD } from '../game/carBuild';
+import { type CarSpec, type Performance, performanceOf, STOCK_SPEC } from '../game/carSpec';
 import { CAR_MODELS, type CarChoice, type CarModel, DESIGNS, MAX_NUMBER, PAINTS, saveCar } from '../game/garage';
 import { element } from '../game/hudDom';
-import { ALL_STYLES } from '../gfx/carStyles';
+import { FINISH_SWATCHES } from '../gfx/carStyles';
 import { Showroom } from './showroom';
 
-/** 比赛里实测的数,各车一样(见 `game/garage.ts`)。 */
-const SHARED: readonly (readonly [string, string])[] = [
-  ['Top speed', '248 km/h'],
-  ['0–100 km/h', '3.6 s'],
-  ['Weight', '1,200 kg'],
+interface Figure {
+  readonly label: string;
+  readonly of: (spec: CarSpec, now: Performance) => number;
+  readonly show: (value: number) => string;
+  /** 变大是好事还是坏事。 */
+  readonly better: 1 | -1;
+}
+
+/** 车型只换样子,这几项只跟着换件变。 */
+const FIGURES: readonly Figure[] = [
+  { label: 'Top speed', of: (_, now) => now.topSpeed, show: (v) => `${Math.round(v)} km/h`, better: 1 },
+  { label: '0–100 km/h', of: (_, now) => now.sprint, show: (v) => `${v.toFixed(1)} s`, better: -1 },
+  { label: '0–200 km/h', of: (_, now) => now.pull, show: (v) => `${v.toFixed(1)} s`, better: -1 },
+  { label: '100–0 km/h', of: (_, now) => now.braking, show: (v) => `${v.toFixed(1)} m`, better: -1 },
+  { label: 'Cornering', of: (_, now) => now.cornering, show: (v) => `${v.toFixed(2)} g`, better: 1 },
+  { label: 'Weight', of: (spec) => spec.mass, show: (v) => `${Math.round(v).toLocaleString('en-US')} kg`, better: -1 },
 ];
+
+const TABS = ['Style', 'Body', 'Performance'] as const;
+type Tab = (typeof TABS)[number];
+
+const PART_LABELS: readonly (readonly [Tab, PartId, string])[] = [
+  ['Body', 'wing', 'Rear wing'],
+  ['Body', 'front', 'Front'],
+  ['Body', 'rims', 'Wheels'],
+  ['Performance', 'engine', 'Engine'],
+  ['Performance', 'exhaust', 'Exhaust'],
+  ['Performance', 'tyres', 'Tyres'],
+  ['Performance', 'brakes', 'Brakes'],
+  ['Performance', 'suspension', 'Suspension'],
+  ['Performance', 'weight', 'Weight'],
+  ['Performance', 'rivals', 'Rivals'],
+];
+
+/** 这些件在车尾,换的时候把车尾转过来。 */
+const AT_REAR: readonly PartId[] = ['wing', 'exhaust'];
 
 /** 启动界面的第一步:挑车型、车漆、拉花、车号。 */
 export class Garage {
@@ -18,9 +50,15 @@ export class Garage {
   private readonly name = element('h2', '');
   private readonly body = element('p', 'garage-body');
   private readonly note = element('p', 'garage-note');
-  private readonly height = element('dd', '');
   private readonly paintName = element('span', 'garage-value');
   private readonly digits = element('span', 'garage-number');
+  private readonly figures: HTMLElement[] = [];
+  private readonly parts = new Map<PartId, HTMLElement>();
+  private readonly finishes: HTMLButtonElement[] = [];
+  private readonly finishName = element('span', 'garage-value');
+  private readonly tabs: HTMLButtonElement[] = [];
+  private readonly pages = new Map<Tab, HTMLElement>();
+  private readonly stock = element('button', 'garage-stock', 'Back to factory parts');
   private readonly cars: HTMLButtonElement[] = [];
   private readonly paints: HTMLButtonElement[] = [];
   private readonly designs: HTMLButtonElement[] = [];
@@ -48,9 +86,26 @@ export class Garage {
       cell.append(element('dt', '', label), value);
       stats.append(cell);
     };
-    stat('Height', this.height);
-    for (const [label, value] of SHARED) stat(label, element('dd', '', value));
-    panel.append(stats, element('p', 'garage-note', 'All cars are balanced to the same performance.'));
+    for (const { label } of FIGURES) {
+      const value = element('dd', '');
+      this.figures.push(value);
+      stat(label, value);
+    }
+    panel.append(stats);
+
+    const tabRow = element('div', 'start-time garage-tabs');
+    tabRow.setAttribute('role', 'group');
+    tabRow.setAttribute('aria-label', 'Garage section');
+    for (const tab of TABS) {
+      const button = element('button', '', tab);
+      button.type = 'button';
+      button.addEventListener('click', () => this.turnTo(tab));
+      this.tabs.push(button);
+      tabRow.append(button);
+      this.pages.set(tab, element('div', 'garage-page'));
+    }
+    panel.append(tabRow, ...this.pages.values());
+    const style = this.page('Style');
 
     const paintRow = element('div', 'garage-paints');
     PAINTS.forEach((paint, i) => {
@@ -65,7 +120,7 @@ export class Garage {
       this.paints.push(chip);
       paintRow.append(chip);
     });
-    panel.append(this.field('Paint', this.paintName), paintRow);
+    style.append(this.field('Paint', this.paintName), paintRow);
 
     const designRow = element('div', 'start-time garage-designs');
     designRow.setAttribute('role', 'group');
@@ -77,7 +132,7 @@ export class Garage {
       this.designs.push(button);
       designRow.append(button);
     }
-    panel.append(this.field('Livery'), designRow);
+    style.append(this.field('Livery'), designRow);
 
     const numberRow = element('div', 'garage-numbers');
     const step = (delta: number, label: string, glyph: string): HTMLButtonElement => {
@@ -89,7 +144,26 @@ export class Garage {
     };
     this.digits.setAttribute('aria-live', 'polite');
     numberRow.append(step(-1, 'Lower number', '−'), this.digits, step(1, 'Higher number', '+'));
-    panel.append(this.field('Race number'), numberRow);
+    style.append(this.field('Race number'), numberRow);
+
+    for (const [tab, id, label] of PART_LABELS) this.page(tab).append(this.partRow(id, label));
+    const finishRow = element('div', 'garage-paints garage-finishes');
+    PART_OPTIONS.finish.forEach((name, i) => {
+      const chip = element('button', 'garage-chip');
+      chip.type = 'button';
+      chip.setAttribute('aria-label', name);
+      chip.title = name;
+      const color = FINISH_SWATCHES[i];
+      if (color === null || color === undefined) chip.classList.add('is-factory');
+      else chip.style.background = `#${new Color(...color).multiplyScalar(1.5).getHexString()}`;
+      chip.addEventListener('click', () => this.fit('finish', i));
+      this.finishes.push(chip);
+      finishRow.append(chip);
+    });
+    this.page('Body').append(this.field('Wheel colour', this.finishName), finishRow);
+    this.stock.type = 'button';
+    this.stock.addEventListener('click', () => this.pick({ build: STOCK_BUILD }));
+    panel.append(this.stock);
 
     this.next.type = 'button';
     this.next.addEventListener('click', () => this.onDone());
@@ -113,6 +187,7 @@ export class Garage {
     this.root.addEventListener('pointermove', this.onMove);
     this.root.addEventListener('pointerup', this.onUp);
     this.root.addEventListener('pointercancel', this.onUp);
+    this.turnTo('Style');
     this.fill();
   }
 
@@ -186,8 +261,47 @@ export class Garage {
     return row;
   }
 
+  private page(tab: Tab): HTMLElement {
+    return this.pages.get(tab) as HTMLElement;
+  }
+
+  private turnTo(tab: Tab): void {
+    this.tabs.forEach((button, i) => button.setAttribute('aria-pressed', String(TABS[i] === tab)));
+    for (const [name, page] of this.pages) page.hidden = name !== tab;
+  }
+
+  /** 一件一行:左右箭头换档。 */
+  private partRow(id: PartId, label: string): HTMLElement {
+    const row = element('div', 'garage-part');
+    const value = element('span', 'garage-part-value');
+    value.setAttribute('aria-live', 'polite');
+    this.parts.set(id, value);
+    const step = (delta: number, name: string, glyph: string): HTMLButtonElement => {
+      const button = element('button', 'garage-part-step', glyph);
+      button.type = 'button';
+      button.setAttribute('aria-label', name);
+      button.addEventListener('click', () => {
+        const levels = offered(this.picked.car, id);
+        const at = Math.max(0, levels.indexOf(this.picked.build[id]));
+        this.fit(id, levels[(at + delta + levels.length) % levels.length] as number);
+      });
+      return button;
+    };
+    row.append(element('span', 'garage-part-name', label), step(-1, `Previous ${label.toLowerCase()}`, '‹'), value, step(1, `Next ${label.toLowerCase()}`, '›'));
+    return row;
+  }
+
+  private fit(id: PartId, level: number): void {
+    this.pick({ build: { ...this.picked.build, [id]: level } });
+    this.room?.face(AT_REAR.includes(id));
+  }
+
   private pick(change: Partial<CarChoice>): void {
-    this.picked = { ...this.picked, ...change };
+    const next = { ...this.picked, ...change };
+    // 换了车型,装不上的那件退回原厂。
+    const build = { ...next.build };
+    for (const id of PART_IDS) if (!offered(next.car, id).includes(build[id])) build[id] = 0;
+    this.picked = { ...next, build };
     saveCar(this.picked);
     this.fill();
     // 造一台车要几十毫秒,连着调号码时等手停下来再换。
@@ -196,17 +310,30 @@ export class Garage {
   }
 
   private fill(): void {
-    const { car, paint, number, design } = this.picked;
+    const { car, paint, number, design, build } = this.picked;
     const model = CAR_MODELS.find((m) => m.id === car) as CarModel;
     this.name.textContent = model.name;
     this.body.textContent = model.body;
     this.note.textContent = model.note;
-    this.height.textContent = `${Math.round(ALL_STYLES[car].reference.height * 1000).toLocaleString('en-US')} mm`;
+    const spec = specOf(build);
+    const now = performanceOf(spec);
+    const factory = performanceOf(STOCK_SPEC);
+    FIGURES.forEach(({ of, show, better }, i) => {
+      const cell = this.figures[i] as HTMLElement;
+      const [a, b] = [of(spec, now), of(STOCK_SPEC, factory)];
+      cell.textContent = show(a);
+      // 显示出来的数一样就不算变。
+      cell.dataset['trend'] = show(a) === show(b) ? '' : (a - b) * better > 0 ? 'up' : 'down';
+    });
+    for (const [id, value] of this.parts) value.textContent = PART_OPTIONS[id][build[id]] ?? '';
+    this.finishName.textContent = PART_OPTIONS.finish[build.finish] ?? '';
+    this.stock.disabled = buildKey(build) === '';
     this.paintName.textContent = PAINTS[paint]?.name ?? '';
     this.digits.textContent = String(number);
     const mark = (buttons: readonly HTMLButtonElement[], on: number): void => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === on)));
     mark(this.cars, CAR_MODELS.indexOf(model));
     mark(this.paints, paint);
+    mark(this.finishes, build.finish);
     mark(this.designs, DESIGNS.indexOf(design));
     this.cars[CAR_MODELS.indexOf(model)]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }

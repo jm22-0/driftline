@@ -40,7 +40,7 @@ export const TRACK_REVISION = 3;
  * 车辆物理改过几版。幽灵只存输入、靠重算还原,物理一变,旧输入跑出来就是另一条线,
  * 多半一头撞墙。**改了会影响行驶结果的物理或数值,就把它加一。**
  */
-export const GHOST_PHYSICS_REVISION = 9;
+export const GHOST_PHYSICS_REVISION = 10;
 
 /**
  * `InputRecorder.toRecording()` 的输出(`Int8Array`)编码成 base64 字符串。
@@ -150,14 +150,17 @@ export function saveCockpitView(on: boolean): void {
   }
 }
 
+/** 原厂车沿用老的键,以前的成绩还在。 */
+const recordKey = (seed: number, pace: string): string => `${STORAGE_PREFIX}${seed}${pace === '' ? '' : `:${pace}`}`;
+
 /** 读取指定 seed 赛道的最佳成绩。不存在或解析失败时返回 null。 */
-export function loadRecord(seed: number): LapRecord | null {
+export function loadRecord(seed: number, pace = ''): LapRecord | null {
   const storage = getStorage();
   if (storage === null) {
     return null;
   }
   try {
-    const raw = storage.getItem(`${STORAGE_PREFIX}${seed}`);
+    const raw = storage.getItem(recordKey(seed, pace));
     if (raw === null) {
       return null;
     }
@@ -193,7 +196,7 @@ export function loadRecord(seed: number): LapRecord | null {
 }
 
 /** 保存指定 seed 赛道的最佳成绩。 */
-export function saveRecord(seed: number, record: LapRecord): boolean {
+export function saveRecord(seed: number, record: LapRecord, pace = ''): boolean {
   const storage = getStorage();
   if (storage === null) {
     return false;
@@ -211,7 +214,7 @@ export function saveRecord(seed: number, record: LapRecord): boolean {
       ghostTrace: record.ghostTrace,
       ghostPhysics: record.ghostInput === undefined ? undefined : GHOST_PHYSICS_REVISION,
     };
-    storage.setItem(`${STORAGE_PREFIX}${seed}`, JSON.stringify(payload));
+    storage.setItem(recordKey(seed, pace), JSON.stringify(payload));
     return true;
   } catch {
     return false;

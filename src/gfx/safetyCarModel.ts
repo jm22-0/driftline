@@ -34,7 +34,7 @@ function boardTexture(): DataTexture {
 /** 银灰的三厢车,车顶一排琥珀色警灯。造型和对手的车同一套代码。 */
 export function createSafetyCar(base: Palette, rain: CraftRain | null): SafetyCarModel {
   const style = ALL_STYLES.SALOON;
-  const craft = createCraft(new Rng(1), repaint(base, [0.58, 0.04, 0.62]), style, rain, null);
+  const craft = createCraft(new Rng(1), repaint(base, [0.58, 0.04, 0.62], true), style, rain, null);
   const [z] = style.roof.reduce((top, point) => (point[1] > top[1] ? point : top));
 
   craft.group.updateMatrixWorld(true);

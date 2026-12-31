@@ -60,7 +60,7 @@ export class Race {
   private seed: number | null = null;
   private readonly checkpointArc: number;
 
-  constructor(layout: TrackLayout) {
+  constructor(layout: TrackLayout, /** 哪一套性能件,成绩分开记。见 `carBuild.ts` 的 `pace()`。 */ readonly pace = '') {
     this.recovery = new TrackRecovery(layout);
     this.checkpointArc = layout.totalLength / this.checkpointCount;
     this.currentSectorTimes = new Array<number>(this.checkpointCount).fill(0);
@@ -75,7 +75,7 @@ export class Race {
 
   /** 只收比手上更快的:存不了盘(被禁、满了)时,这一局跑出来的最佳圈不能被重开抹掉。 */
   private adoptRecord(seed: number): void {
-    const record = loadRecord(seed);
+    const record = loadRecord(seed, this.pace);
     if (record === null || (this.bestLapTime > 0 && record.bestLapTime >= this.bestLapTime)) return;
     this.bestLapTime = record.bestLapTime;
     for (let i = 0; i < this.checkpointCount; i++) {
@@ -166,7 +166,7 @@ export class Race {
           saveRecord(this.seed, {
             bestLapTime: this.bestLapTime,
             bestSectorTimes: [...this.bestSectorTimes],
-          });
+          }, this.pace);
         }
       } else {
         this.isNewBestLap = false;

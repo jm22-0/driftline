@@ -1,4 +1,5 @@
 import type { StateTape } from '../core/stateTape';
+import { type CarSpec, STOCK_SPEC } from './carSpec';
 import { Mesh, Quaternion, Vector3 } from 'three';
 import { type InputFrame, RecordedInput, createInputFrame } from '../core/input';
 import type { Rng } from '../core/rng';
@@ -60,10 +61,10 @@ export class Ghost {
   private step = 0;
   private rolled = 0;
 
-  constructor(field: GroundQuery, layout: TrackLayout, rng: Rng, palette: Palette) {
+  constructor(field: GroundQuery, layout: TrackLayout, rng: Rng, palette: Palette, spec: CarSpec = STOCK_SPEC) {
     this.layout = layout;
     this.physics = new Physics();
-    this.vehicle = new Vehicle(field, this.physics);
+    this.vehicle = new Vehicle(field, this.physics, undefined, spec);
     this.race = new Race(layout);
 
     this.craft = createCraft(rng.fork(), palette);

@@ -1,4 +1,5 @@
-import type { CarId } from '../game/garage';
+import { buildKey } from '../game/carBuild';
+import type { CarChoice, CarId } from '../game/garage';
 import { CAR } from '../game/tuning';
 import { type Line, Part } from './carShell';
 
@@ -77,12 +78,19 @@ export interface CarStyle {
   readonly vents: readonly { readonly part: Part; readonly shape: Line; readonly round?: number; readonly recess: number }[];
   /** 机盖上的出风口 [|x|, z],左右镜像。 */
   readonly hood?: readonly { readonly shape: Line; readonly round?: number; readonly recess: number }[];
-  /** 装 Blender 建的空力套件(`gfx/carAero.ts`)。模型拿不到时退回 `splitter` 那一套。 */
-  readonly aero?: boolean;
+  /** 改装过的车从哪一款改来的。原厂车没有。 */
+  readonly base?: CarStyle;
+  /**
+   * 装 Blender 建的空力套件(`gfx/carAero.ts`)。模型拿不到时退回 `splitter` 那一套。
+   * `body` 是除尾翼以外的全部,`wing` 只要尾翼。
+   */
+  readonly aero?: 'all' | 'body' | 'wing';
   readonly wing: 'none' | 'gt' | 'deck' | 'roof';
-  /** 前唇、侧裙这类赛道套件。 */
-  readonly splitter: boolean;
-  readonly exhaust: { readonly x: readonly number[]; readonly height: number; readonly radius: number };
+  /** 前唇、侧裙这类赛道套件。`race` 再加翼片、拉杆和加深的侧裙。 */
+  readonly splitter: boolean | 'race';
+  /** 哪几块换成裸碳:1 机盖,2 再加车顶。 */
+  readonly carbon?: 0 | 1 | 2;
+  readonly exhaust: { readonly x: readonly number[]; readonly height: number; readonly radius: number; readonly burnt?: boolean };
   readonly wheel: {
     /** 辐条排布,造型在 `carWheels.ts`。 */
     readonly kind: 'twin' | 'ten' | 'five' | 'y' | 'fork' | 'mesh' | 'austin';
@@ -91,6 +99,8 @@ export interface CarStyle {
     /** 辐条正面和外唇:车亮面轮毂比侧面亮,单色轮毂和 `color` 一样。 */
     readonly face: readonly [number, number, number];
     readonly caliper: readonly [number, number, number];
+    /** 碳陶刹车盘:颜色深得多。 */
+    readonly ceramic?: boolean;
     /** 中央锁止螺母,否则 5 颗螺栓。 */
     readonly centerLock?: boolean;
   };
@@ -160,7 +170,7 @@ const MID: CarStyle = {
     { shape: [[0, 1.62], [0.27, 1.605], [0.33, 1.62], [0.3, 1.67], [0, 1.688]], round: 0.008, recess: 0.05 },
     { shape: [[0.2, 1.31], [0.44, 1.34], [0.41, 1.44], [0.25, 1.42]], round: 0.01, recess: 0.055 },
   ],
-  aero: true,
+  aero: 'all',
   wing: 'none',
   splitter: true,
   exhaust: { x: [0], height: 0.37, radius: 0.055 },
@@ -417,7 +427,7 @@ const RIVAL_STYLES: readonly CarStyle[] = [WEDGE, GT, MID_TRACK, CLASSIC, SALOON
 /** 玩家挑了对手的车型,对手就换成空出来的那台。 */
 export function rivalStyle(index: number, player: CarStyle = MID): CarStyle {
   const style = RIVAL_STYLES[index % RIVAL_STYLES.length] ?? MID;
-  return style === player ? MID : style;
+  return style === baseOf(player) ? MID : style;
 }
 
 export interface CabinShift {
@@ -439,3 +449,61 @@ export function cabinShift(style: CarStyle): CabinShift {
 }
 
 export const ALL_STYLES: Readonly<Record<string, CarStyle>> & Readonly<Record<CarId, CarStyle>> = { MID, MID_TRACK, GT, CLASSIC, WEDGE, HATCH, SALOON };
+
+/** 选的是哪一款车,不管改没改过。按车型查表的地方用它。 */
+export const baseOf = (style: CarStyle): CarStyle => style.base ?? style;
+
+const WINGS = [null, 'none', 'deck', 'gt'] as const;
+const RIMS = [null, 'twin', 'ten', 'five', 'y', 'fork', 'mesh', 'austin'] as const;
+const WHITE = [0.62, 0.62, 0.6] as const;
+const GOLD = [0.42, 0.26, 0.07] as const;
+/** 轮圈漆色和辐条正面的颜色。车亮面只有银色和枪灰有,别的都是整只一个色。 */
+const FINISHES: readonly (readonly [CarStyle['wheel']['color'], CarStyle['wheel']['face']] | null)[] = [
+  null,
+  [SILVER, MACHINED],
+  [GUNMETAL, GUNMETAL],
+  [BLACK, [0.045, 0.045, 0.05]],
+  [BRONZE, BRONZE],
+  [GOLD, GOLD],
+  [WHITE, WHITE],
+  [RED, RED],
+];
+/** 车库里轮毂色块的颜色(线性),和上面同序。 */
+export const FINISH_SWATCHES = FINISHES.map((f) => f?.[0] ?? null);
+
+const built = new Map<string, CarStyle>();
+
+/** 玩家这台车画成什么样。没改过外观就是原来那一份,各处按它存的母版照样能用。 */
+export function styleOf({ car, build }: Pick<CarChoice, 'car' | 'build'>): CarStyle {
+  const base = ALL_STYLES[car];
+  const looks = buildKey(build, ['wing', 'front', 'rims', 'finish', 'exhaust', 'brakes', 'weight']);
+  if (looks === '') return base;
+  const key = `${car}/${looks}`;
+  let style = built.get(key);
+  if (style === undefined) {
+    const wing = WINGS[build.wing] ?? null;
+    const kind = RIMS[build.rims] ?? null;
+    const finish = FINISHES[build.finish] ?? null;
+    // 套件里没换掉的那一半留着。
+    const [body, tail] = [build.front === 0, wing === null];
+    const { aero, ...plain } = base;
+    const next: CarStyle = {
+      ...plain,
+      base,
+      ...(aero === undefined || !(body || tail) ? {} : { aero: body && tail ? 'all' : body ? 'body' : 'wing' }),
+      wing: wing ?? base.wing,
+      splitter: build.front === 0 ? base.splitter : build.front === 2 ? 'race' : true,
+      carbon: build.weight as 0 | 1 | 2,
+      exhaust: { ...base.exhaust, radius: base.exhaust.radius * (1 + build.exhaust * 0.13), burnt: build.exhaust === 2 },
+      wheel: {
+        ...base.wheel,
+        ...(kind === null ? {} : { kind, centerLock: false }),
+        ...(finish === null ? {} : { color: finish[0], face: finish[1] }),
+        ...(build.brakes === 0 ? {} : build.brakes === 1 ? { caliper: RED } : { caliper: YELLOW, ceramic: true }),
+      },
+    };
+    built.set(key, next);
+    style = next;
+  }
+  return style;
+}
