@@ -5,6 +5,7 @@ const KEYS: Partial<Record<GamepadButtonName, string>> = {
   rewind: 'KeyR',
   camera: 'KeyC',
   line: 'KeyL',
+  horn: 'KeyH',
   pause: 'Escape',
   confirm: 'Enter',
 };

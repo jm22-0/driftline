@@ -29,6 +29,7 @@ export type GamepadButtonName =
   | 'camera'
   | 'pause'
   | 'line'
+  | 'horn'
   | 'confirm'
   | 'back'
   | 'up'
@@ -52,6 +53,7 @@ const BUTTON = {
   rewind: 2,
   camera: 3,
   line: 8,
+  horn: 10,
   pause: 9,
   up: 12,
   down: 13,
@@ -69,6 +71,7 @@ const EDGE_BUTTONS: readonly (readonly [number, GamepadButtonName])[] = [
   [BUTTON.rewind, 'rewind'],
   [BUTTON.camera, 'camera'],
   [BUTTON.line, 'line'],
+  [BUTTON.horn, 'horn'],
   [BUTTON.pause, 'pause'],
   [BUTTON.up, 'up'],
   [BUTTON.down, 'down'],

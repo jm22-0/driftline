@@ -1411,6 +1411,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         if (!event.repeat && menu?.isOpen !== true) holdRewind(true);
         return;
       }
+      if (event.code === 'KeyH') {
+        if (!event.repeat && menu?.isOpen !== true) audio?.honk(world.car.build.horn);
+        return;
+      }
       if (event.code === 'KeyT' && !event.repeat && menu?.isOpen !== true) {
         world.toggleTyreChoice();
         return;
@@ -1437,6 +1441,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     });
 
     window.addEventListener('keyup', (event) => {
+      if (event.code === 'KeyH') audio?.hush();
       if (event.code === 'KeyR') world.releaseRewind();
     });
     // 切到别的窗口就收不到松手了。

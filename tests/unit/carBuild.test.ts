@@ -14,6 +14,8 @@ import { BodyShape } from '../../src/gfx/carBody';
 import { ALL_STYLES, baseOf, styleOf } from '../../src/gfx/carStyles';
 import { createCraft } from '../../src/gfx/craft';
 import { createPalette } from '../../src/gfx/palette';
+import { CAMPAIGN, EXTRAS } from '../../src/game/tuning';
+import { carGlow, setCarGlow } from '../../src/gfx/lightShaping';
 import { Mesh } from 'three';
 
 const FULL: CarBuild = parseBuild('wing.3-front.2-engine.3-exhaust.2-tyres.2-brakes.2-suspension.2-weight.2');
@@ -54,6 +56,29 @@ function measure(spec: CarSpec): { sprint: number; pull: number; braking: number
 beforeAll(initPhysics);
 
 describe('改装件', () => {
+  it('趣味件只改样子:圈速记在原厂那一份里,车也还是原厂车', () => {
+    const fun = parseBuild('glow.3-lamps.2-tint.3-smoke.4-horn.6');
+    expect(buildKey(fun)).toBe('glow.3-lamps.2-tint.3-smoke.4-horn.6');
+    expect(pace(fun)).toBe(pace(STOCK_BUILD));
+    expect(specOf(fun)).toEqual(specOf(STOCK_BUILD));
+  });
+
+  it('颜色表和选项一一对应;车底灯最后一档轮着变色', () => {
+    expect(EXTRAS.lamps).toHaveLength(PART_OPTIONS.lamps.length);
+    expect(EXTRAS.tint).toHaveLength(PART_OPTIONS.tint.length);
+    expect(EXTRAS.smoke).toHaveLength(PART_OPTIONS.smoke.length);
+    expect(EXTRAS.glow).toHaveLength(PART_OPTIONS.glow.length - 1);
+    for (const id of ['glow', 'lamps', 'tint', 'smoke', 'horn'] as const) expect(CAMPAIGN.parts[id], id).toHaveLength(PART_OPTIONS[id].length);
+    const seen = [0, 3, 6].map((seconds) => {
+      setCarGlow(PART_OPTIONS.glow.length - 1, seconds);
+      expect(Math.max(...carGlow)).toBeGreaterThan(0.5);
+      return [...carGlow].map((v) => v.toFixed(2)).join();
+    });
+    expect(new Set(seen).size).toBe(3);
+    setCarGlow(0, 5);
+    expect([...carGlow]).toEqual([0, 0, 0]);
+  });
+
   it('坏数据当原厂,网址和存档两种写法读出来一样', () => {
     expect(parseBuild(null)).toEqual(STOCK_BUILD);
     expect(parseBuild('wing.9-engine.x-foo.1')).toEqual(STOCK_BUILD);

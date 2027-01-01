@@ -1,7 +1,7 @@
 import { Group, type PerspectiveCamera, Vector3, Vector4 } from 'three';
 import { clamp, smoothstep } from '../core/mathx';
 import type { InputFrame } from '../core/input';
-import { CAR, CAR_EFFECTS, DIRT_EFFECTS, GEARBOX, REFERENCE_TOP_SPEED } from '../game/tuning';
+import { CAR, CAR_EFFECTS, DIRT_EFFECTS, EXTRAS, GEARBOX, REFERENCE_TOP_SPEED } from '../game/tuning';
 import type { Vehicle } from '../game/vehicle';
 import { hash } from '../core/hash';
 import { GROUND_Y } from './carShell';
@@ -53,6 +53,8 @@ export class CarEffects {
   readonly haze: readonly Vector4[] = Array.from({ length: HAZE_SPOTS }, () => new Vector4());
 
   private readonly memory: readonly Memory[];
+  /** 玩家轮胎烟的颜色,`EXTRAS.smoke` 的第几档。 */
+  ownSmoke = 0;
   private n = 0;
 
   constructor(
@@ -161,7 +163,10 @@ export class CarEffects {
           puff.to = 2.3 + 2.2 * burn * vary;
           puff.life = 1.1 + 1.3 * burn * vary;
           puff.alpha = 0.2 + 0.36 * burn;
-          puff.r = puff.g = puff.b = 0.62 * vary;
+          const [r, g, b] = EXTRAS.smoke[index === 0 ? this.ownSmoke : 0] ?? EXTRAS.smoke[0];
+          puff.r = r * vary;
+          puff.g = g * vary;
+          puff.b = b * vary;
           puff.rise = 0.5;
         } else if (kind === 1) {
           puff.from = 0.4;

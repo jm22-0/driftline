@@ -22,6 +22,12 @@ export const PART_OPTIONS = {
   weight: ['Stock', 'Light', 'Stripped'],
   /** 对手用原厂车,还是装和玩家同样的性能件。 */
   rivals: ['Same upgrades', 'Stock cars'],
+  /** 只图好看好玩的,不影响圈速。 */
+  glow: ['None', 'Ice', 'Blue', 'Violet', 'Pink', 'Red', 'Orange', 'Green', 'Colour cycle'],
+  lamps: ['White', 'Ice', 'Yellow', 'Violet', 'Green', 'Red'],
+  tint: ['Factory', 'Clear', 'Dark', 'Limo', 'Bronze', 'Blue'],
+  smoke: ['Plain', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Violet', 'Pink', 'Black'],
+  horn: ['Standard', 'Sport', 'Twin air', 'Truck', 'Train', 'Scale', 'Fanfare', 'Charge'],
 } as const;
 
 export type PartId = keyof typeof PART_OPTIONS;

@@ -28,8 +28,8 @@ import { FIXED_DT } from '../core/loop';
 import type { BufferGeometry, Group, Object3D } from 'three';
 import { repaint, rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
-import { setCarGround } from '../gfx/lightShaping';
-import { markInside, setBeam } from '../gfx/nightLight';
+import { setCarGlow, setCarGround } from '../gfx/lightShaping';
+import { markInside, setBeam, setBeamColour } from '../gfx/nightLight';
 import { createNavigator, seatDriver } from '../gfx/carInterior';
 import { BodyShape } from '../gfx/carBody';
 import { createRallyCabin } from '../gfx/rallyCabin';
@@ -98,7 +98,7 @@ import { LapTrace } from './lapTrace';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { MUD, CAR, TIMED, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, SETUP, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { MUD, CAR, TIMED, CRAFT, EXTRAS, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, SETUP, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { LapTimes } from './lapTimes';
 import { nextSession, type RaceEvent, firstSession, rollingArc, rollingPose, type SessionKind, timedLaps } from './raceEvent';
@@ -510,6 +510,8 @@ export class World {
       this.course?.gravel === true,
     );
     this.scene.add(this.effects.group);
+    this.effects.ownSmoke = this.car.build.smoke;
+    setBeamColour(this.car.build.lamps);
     const history = options.rewind === true ? Math.round(REWIND.seconds / FIXED_DT) + REWIND.particleEvery + 1 : 0;
     this.debris = new CarDebris(this.field, history);
     this.scene.add(this.debris.group);
@@ -1766,6 +1768,7 @@ export class World {
 
   /** 八辆车各自挡住车底的天光。 */
   private presentGrounding(): void {
+    setCarGlow(this.car.build.glow, this.sceneTime, this.night ? EXTRAS.glowNight : 1);
     for (let i = 0; i < this.crafts.length; i++) {
       const craft = this.crafts[i] as Craft;
       const car = i === 0 ? this.vehicle : this.rivals[i - 1];

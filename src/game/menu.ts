@@ -42,6 +42,7 @@ const keyRows = (): KeyRows => [
   [[keyName(keyOf('airBrake'))], 'Brake'],
   [['R'], 'Rewind'],
   [['C'], 'Camera'],
+  [['H'], 'Horn'],
   [['L'], 'Driving line'],
   [['Esc'], 'Resume'],
 ];
@@ -53,6 +54,7 @@ const PAD_KEYS: KeyRows = [
   [['A'], 'Brake'],
   [['X'], 'Rewind'],
   [['Y'], 'Camera'],
+  [['L3'], 'Horn'],
   [['View'], 'Driving line'],
   [['Menu'], 'Resume'],
 ];

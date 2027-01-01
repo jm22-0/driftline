@@ -756,7 +756,7 @@ test('生涯:没解锁的点不了,买件扣钱,赛事明细写着怎么算过',
   await expect(page.locator('.career-row').nth(1)).toHaveAttribute('aria-pressed', 'true');
 
   await page.locator('.start-car').click();
-  await page.getByRole('button', { name: 'Performance' }).click();
+  await page.getByRole('button', { name: 'Tuning' }).click();
   await page.getByRole('button', { name: 'Next brakes' }).click();
   await expect(page.locator('.garage-purse')).toHaveText('4,200 cr');
   await page.locator('.garage-buy').click();

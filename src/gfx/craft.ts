@@ -49,7 +49,7 @@ import { Windscreen } from './windscreen';
 import { addGlassCracks, addScuffs, crackedLensTexture, insideCracks } from './carScuffs';
 import { addCarbonRoof, addSeams, addTrim, mirrorGlass } from './carTrim';
 import type { MirrorOutline } from './cockpit';
-import { CRAFT, DAMAGE_LOOK, PAINT } from '../game/tuning';
+import { CRAFT, DAMAGE_LOOK, EXTRAS, PAINT } from '../game/tuning';
 import { type Palette, createPalette } from './palette';
 
 /**
@@ -154,20 +154,26 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
    * 看到座椅和方向盘的剪影,是「这是一辆能坐人的车」最直接的信号。
    * 反射靠清漆层,透射只给一部分(真车侧窗也有隐私膜)。
    */
+  const [tintR, tintG, tintB, density] = EXTRAS.tint[style.tint ?? 0] ?? EXTRAS.tint[0];
   const glass = new MeshPhysicalMaterial({
-    color: CAR_COLORS.glass,
+    color: new Color(tintR, tintG, tintB),
     roughness: 0.03,
     metalness: 0,
     clearcoat: 1,
     clearcoatRoughness: 0.02,
     transparent: true,
-    opacity: 0.76,
+    opacity: density,
   });
   // 车尾撞坏时右半边尾灯单独熄掉。
   const tailLampRight = tailLamp.clone();
   const grille = new MeshStandardMaterial({ map: copyOf('honeycomb', honeycombTexture), roughness: 0.55, metalness: 0.2 });
   // 日行灯:白天也亮,前脸最容易被认出的特征。
-  const drl = new MeshBasicMaterial({ color: CAR_COLORS.daytimeLight });
+  const [r, g, b] = EXTRAS.lamps[style.lamps ?? 0] ?? EXTRAS.lamps[0];
+  // 换了颜色的灯不能按原来那么亮画:一过曝,什么颜色都是白的。
+  const tinted = (style.lamps ?? 0) > 0;
+  const top = Math.max(r, g, b) / 1.25;
+  const lampColour = tinted ? new Color((r / top) * (r / top), (g / top) * (g / top), (b / top) * (b / top)) : CAR_COLORS.daytimeLight;
+  const drl = new MeshBasicMaterial({ color: lampColour });
   const housing = new MeshPhysicalMaterial({
     color: CAR_COLORS.housing,
     roughness: 0.2,
@@ -282,8 +288,8 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   let rightBroken = false;
   let night = false;
   const lightLamps = (): void => {
-    const drive = frontBroken ? 0.02 : night ? CRAFT.nightLampGain : 1;
-    drl.color.copy(CAR_COLORS.daytimeLight).multiplyScalar(drive);
+    const drive = frontBroken ? 0.02 : night && !tinted ? CRAFT.nightLampGain : 1;
+    drl.color.copy(lampColour).multiplyScalar(drive);
     reflector.color.copy(CAR_COLORS.reflector).multiplyScalar(frontBroken ? 0.2 : 1);
   };
 
