@@ -795,6 +795,19 @@ test('第一次打开:按任意键直接进车里,只跑一圈,菜单不出来',
   expect(problems).toEqual([]);
 });
 
+test('介绍镜头:地球带路、字出来,按任意键就回到菜单', async ({ page }) => {
+  test.setTimeout(120_000);
+  const problems = watchForProblems(page);
+  await playedBefore(page);
+  await page.goto(`${BASE_URL}?tour=intro`, { waitUntil: 'load' });
+  await expect(page.locator('.tour-text.is-on .tour-name')).toHaveText('Mojave Speedway', { timeout: 60_000 });
+  await page.keyboard.press('Space');
+  await expect(page.locator('.tour')).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.locator('.start.is-tour')).toHaveCount(0);
+  await expect(page.locator('.start-list')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page }) => {
   // 选赛场、造赛道、编译着色器、进比赛全在一条里,软件渲染上要一分多钟。
   test.setTimeout(240_000);

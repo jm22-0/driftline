@@ -136,6 +136,7 @@ export class StartScreen {
     onNew: () => this.startSeason(),
   });
   private gone = false;
+  private touring = false;
   private index = 0;
   private pointed = -1;
   private dragX = 0;
@@ -223,6 +224,38 @@ export class StartScreen {
     this.send({ type: 'focus', index: this.index });
     // 让地球先转到那儿再推下去。
     window.setTimeout(() => this.go(), this.flat ? 0 : 1500);
+  }
+
+  /** 介绍镜头开始:只留地球,面板都收起来。 */
+  enterTour(): void {
+    this.root.classList.add('is-tour');
+    this.setMode('dive');
+    this.touring = true;
+    this.resize();
+  }
+
+  /** 飞到一个赛场;拉力赛段不在地球上,退回去看整个地球。 */
+  travel(seed: number | null, night: boolean): void {
+    this.index = Math.max(0, CURATED_TRACKS.findIndex((track) => track.seed === seed));
+    this.night = night;
+    this.send({ type: 'night', on: night });
+    this.send(seed === null ? { type: 'browse' } : { type: 'focus', index: this.index });
+  }
+
+  /** 地球化开露出底下的比赛,或者化回来。 */
+  uncover(on: boolean): void {
+    this.root.classList.toggle('is-through', on);
+  }
+
+  exitTour(): void {
+    this.touring = false;
+    this.root.classList.remove('is-tour', 'is-through');
+    if (this.night) this.send({ type: 'night', on: false });
+    this.night = false;
+    this.setMode('browse');
+    this.send({ type: 'browse' });
+    this.resize();
+    this.focusPage();
   }
 
   /** 淡出并拆掉。底下的画面这时必须已经画好。 */
@@ -316,7 +349,7 @@ export class StartScreen {
       direct();
       // 之前发给后台线程的状态跟着它一起没了。
       this.send({ type: 'rest', on: this.mode === 'garage' });
-      if (this.mode === 'focus') this.send({ type: 'focus', index: this.index });
+      if (this.mode === 'focus' || this.touring) this.send({ type: 'focus', index: this.index });
       this.send({ type: 'night', on: this.night });
     };
     worker.addEventListener('message', ({ data }: MessageEvent<GlobeReport>) => {
@@ -776,7 +809,7 @@ export class StartScreen {
     const tall = width < height * 1.05;
     this.root.classList.toggle('is-tall', tall);
     this.garage.resize();
-    this.send({ type: 'layout', x: tall ? 0 : SHIFT_WIDE, y: tall ? SHIFT_TALL : 0 });
+    this.send({ type: 'layout', x: tall || this.touring ? 0 : SHIFT_WIDE, y: tall && !this.touring ? SHIFT_TALL : 0 });
     this.send({ type: 'resize', width, height, ratio: Math.min(window.devicePixelRatio, 2) });
   };
 

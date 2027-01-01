@@ -4524,6 +4524,17 @@ export const FIRST_DRIVE = {
   going: 17,
 } as const;
 
+/** 介绍镜头(`start/tour.ts`)。秒。 */
+export const TOUR = {
+  /** 地球上至少飞多久:太快看不清飞到了哪儿。 */
+  travel: 4.4,
+  /** 一幕多长,首尾各化多久(和 `start.css` 的 `is-tour` 对上)。 */
+  shot: 6,
+  fade: 0.7,
+  /** 先替玩家跑的那几秒,连着算多久(毫秒)就让一让。 */
+  slice: 30,
+} as const;
+
 /** 手柄。摇杆死区要避开回中时的机械残余,否则车会自己微微打方向。 */
 export const GAMEPAD = {
   /** 摇杆死区(原始轴值的绝对值)。 */
