@@ -1153,6 +1153,8 @@ export const NIGHT = {
   beamPower: 32000,
   beamColor: [0.9, 0.97, 1.1],
   beamReach: 230,
+  /** 同一处已经照到这么亮时,再来一台车的灯只算一半。 */
+  beamCrowd: 2,
   /** 粗糙路面朝着灯的那一面,折算成来光抬高多少。 */
   beamLift: 0.3,
   /** 灯头本身的亮度(HDR,过泛光阈值)。 */

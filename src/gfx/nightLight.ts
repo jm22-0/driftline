@@ -91,6 +91,7 @@ if ( nightOn > 0.0 ) {
     RE_Direct( nightLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   }
   #ifndef NIGHT_INSIDE
+  float crowd = 0.0;
   for ( int i = 0; i < ${BEAMS}; i ++ ) {
     vec4 lamp = nightBeams[ i * 2 ];
     vec3 aim = nightBeams[ i * 2 + 1 ].xyz;
@@ -99,6 +100,10 @@ if ( nightOn > 0.0 ) {
     float power = beamPower( lamp, aim, away, ahead );
     // 大灯放宽放远以后,指数衰减的尾巴铺满车前整个画面:暗到看不出来的就不走整套光照。
     if ( power <= 0.002 ) continue;
+    // 前面一群车的灯叠在同一片路上,照实加起来远处白成一团:后来的按已经有多亮打折。
+    float share = 1.0 / ( 1.0 + crowd * ${(1 / NIGHT.beamCrowd).toFixed(4)} );
+    crowd += power;
+    power *= share;
     nightLight.color = ( i == 0 ? ownBeam : beamColour ) * power;
     #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
       if ( receiveShadow ) nightLight.color *= beamShade( i, ${SHADED_AT}, ahead );
