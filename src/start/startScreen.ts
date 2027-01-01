@@ -4,6 +4,7 @@ import { formatLap } from '../game/hud';
 import { element } from '../game/hudDom';
 import { svg } from '../game/hudGlyphs';
 import { loadRecord } from '../game/records';
+import { pace } from '../game/carBuild';
 import { CAR_MODELS, type CarChoice } from '../game/garage';
 import { Garage } from './garage';
 import { Globe, type GlobeCommand, type GlobeOptions, type GlobeReport, type Pose } from './globe';
@@ -385,7 +386,7 @@ export class StartScreen {
       cell.append(element('dt', '', name), element('dd', '', value));
       stats.append(cell);
     };
-    const best = loadRecord(track.seed)?.bestLapTime ?? null;
+    const best = loadRecord(track.seed, pace(this.garage.choice.build))?.bestLapTime ?? null;
     stat('Length', info === null ? '–' : `${(info.length / 1000).toFixed(2)} km`);
     stat('Race', info === null ? '–' : `${RACE_FORMAT.lapCount} laps, ${((info.length * RACE_FORMAT.lapCount) / 1000).toFixed(1)} km`);
     stat('Corners', info === null ? '–' : `${info.corners}, ${info.clockwise ? 'clockwise' : 'anticlockwise'}`);

@@ -372,6 +372,22 @@ export const FAR_HILLS = {
 } as const;
 
 /** 车身倒影,实现见 `gfx/carReflections.ts`。 */
+/**
+ * 车漆的两种底。真车的金属漆是透明漆里掺铝片,底层几乎全是金属反射,侧着看会暗下去(flop);
+ * 素色漆(正红、白、黄、黑)里没有铝片,底层是普通的漫反射。两种外面都盖一层清漆。
+ *
+ * 原来不分颜色一律六成金属:高光是一大片发白的雾,侧面又是一块平涂的饱和色,像缎面塑料。
+ */
+export const PAINT = {
+  /** `gain` 补金属底少掉的那份漫反射。`edge` 是侧光处还剩多亮。 */
+  metallic: { metalness: 0.95, roughness: 0.42, gain: 1.4, flake: 0.09 },
+  solid: { metalness: 0, roughness: 0.5, gain: 1, flake: 0 },
+  edge: 0.5,
+  clearcoatRoughness: 0.025,
+  /** 清漆正对着看反多少。物理值是 0.04,倒影贴图滤过一遍又偏暗,补回来一点。 */
+  clearcoatF0: 0.055,
+} as const;
+
 export const REFLECTIONS = {
   /** 立方体每面的像素。滤波会再糊一层,再大也看不出来。 */
   size: 256,
@@ -2449,6 +2465,48 @@ export const REFERENCE_TOP_SPEED = 60.3;
 
 /** 轮速钳死的那个极速(m/s),≈ 250 km/h。音频拿它判断「限速器在介入」。 */
 export const LIMITED_TOP_SPEED = REFERENCE_TOP_SPEED * 1.15;
+
+/**
+ * 改装件各档的数,第一格恒为原厂(什么都不改)。`game/carBuild.ts` 拿它们拼出整车参数。
+ *
+ * 幅度照真实的街车改赛道车:一阶刷程序加进气约 +8%,换涡轮约 +25%;半热熔比街胎多
+ * 5% 左右的抓地,光头胎 10%;掏空内饰加碳纤维件能减一百来公斤。
+ */
+export const UPGRADES = {
+  /** `limit` 是电子限速往上放多少(m/s)。 */
+  engine: [
+    { torque: 1, limit: 0 },
+    { torque: 1.08, limit: 3.5 },
+    { torque: 1.16, limit: 7 },
+    { torque: 1.25, limit: 11 },
+  ],
+  exhaust: [
+    { torque: 1, saves: 0 },
+    { torque: 1.02, saves: 6 },
+    { torque: 1.04, saves: 14 },
+  ],
+  tyres: [1, 1.05, 1.1],
+  brakes: [1, 1.12, 1.25],
+  /** 弹簧变硬,静止时车身低 15 / 30 毫米;阻尼按同样的阻尼比 0.55 配。 */
+  suspension: [
+    {},
+    { suspensionRest: 0.4246, suspensionTravel: 0.15, suspensionStiffness: 66_000, suspensionDamping: 4_900 },
+    { suspensionRest: 0.3996, suspensionTravel: 0.13, suspensionStiffness: 85_000, suspensionDamping: 5_560 },
+  ],
+  /** 减掉的重量(千克)。 */
+  weight: [0, 60, 120],
+  wing: [
+    { down: 0, drag: 0 },
+    { down: -0.1, drag: -0.04 },
+    { down: 0.05, drag: 0.02 },
+    { down: 0.15, drag: 0.05 },
+  ],
+  front: [
+    { down: 0, drag: 0 },
+    { down: 0.03, drag: 0 },
+    { down: 0.1, drag: 0.02 },
+  ],
+} as const;
 
 /**
  * 对手 AI(M7)。**和 `Autopilot` 是两个东西**:那个是 M2 留下的验收工具,

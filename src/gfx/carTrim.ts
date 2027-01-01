@@ -16,7 +16,8 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type BodyShape, GROUND_Y, VISUAL_WHEEL_R } from './carBody';
 import type { Line } from './carShell';
-import { ALL_STYLES, type CarStyle, FRONT, HALF_BASE, REAR } from './carStyles';
+import { PAINT } from '../game/tuning';
+import { ALL_STYLES, baseOf, type CarStyle, FRONT, HALF_BASE, REAR } from './carStyles';
 
 /*
  * 车身上的小件:缝线、门把手、后视镜、雨刮、通风盖板、侧裙。
@@ -43,7 +44,7 @@ const KINDS = new Map<CarStyle | undefined, Kind>([
   [ALL_STYLES['SALOON'], { mirror: 'box', pull: true }],
 ]);
 
-const kindOf = (style: CarStyle): Kind => KINDS.get(style) ?? { mirror: 'shell', pull: false };
+const kindOf = (style: CarStyle): Kind => KINDS.get(baseOf(style)) ?? { mirror: 'shell', pull: false };
 
 const beltAt = (shape: BodyShape, z: number): number => shape.shoulder(z) - GROUND_Y;
 
@@ -174,6 +175,26 @@ function seamPixels(shape: BodyShape): Uint8Array<ArrayBuffer> {
       }
     }
   }
+  // 第四个通道是机盖的范围(0 = 在里面),碳纤维机盖照着它铺。
+  const hood = (seamLines(shape).find(([channel]) => channel === 2)?.[1] ?? []).slice();
+  const [first, last] = [hood[0], hood[hood.length - 1]];
+  if (first !== undefined && last !== undefined) {
+    const outline = [...hood, [last[0], -0.1] as const, [first[0], -0.1] as const];
+    for (let j = 0; j < TEX_H; j++) {
+      const v = (j + 0.5) * dv;
+      const cuts: number[] = [];
+      for (let k = 0; k < outline.length; k++) {
+        const [az, av] = outline[k] as Point;
+        const [bz, bv] = outline[(k + 1) % outline.length] as Point;
+        if (av <= v !== bv <= v) cuts.push(az + ((bz - az) * (v - av)) / (bv - av));
+      }
+      cuts.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < cuts.length; k += 2) {
+        const i1 = Math.min(TEX_W - 1, Math.round(((cuts[k + 1] as number) + Z_SPAN / 2) / du));
+        for (let i = Math.max(0, Math.round(((cuts[k] as number) + Z_SPAN / 2) / du)); i <= i1; i++) data[(j * TEX_W + i) * 4 + 3] = 0;
+      }
+    }
+  }
   return data;
 }
 
@@ -221,9 +242,38 @@ float seamDistance(vec2 uvSide, vec2 uvTop, vec3 n, float left) {
 }
 `;
 
+/** 换成裸碳的面板怎么上色:粗束斜纹布,一束大约 9 毫米,近看有明暗、远看是深灰。 */
+const carbonGlsl = (style: CarStyle): string => /* glsl */ `
+vec3 carbonCloth(vec3 p) {
+  vec2 q = p.xz / 0.009;
+  vec2 cell = floor(q);
+  float warp = step(mod(cell.x - cell.y, 4.0), 1.5);
+  float along = fract(warp > 0.5 ? q.x : q.y) - 0.5;
+  float tow = mix(0.013, 0.036, warp) * (1.0 - 2.2 * along * along);
+  float fade = smoothstep(0.35, 1.1, max(fwidth(q.x), fwidth(q.y)));
+  return vec3(mix(tow, 0.02, fade));
+}
+float carbonRoof(vec3 p) {
+  return smoothstep(0.0, 0.004, p.y - ${(style.reference.height - 0.13 + GROUND_Y).toFixed(3)});
+}
+`;
+
+/** 黑车顶(用的是另一份材质)换成裸碳。要接在 `addScuffs` 后面。 */
+export function addCarbonRoof(material: MeshStandardMaterial, style: CarStyle): void {
+  const base = material.onBeforeCompile.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    base(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `${carbonGlsl(style)}\nvoid main() {`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, carbonCloth(vRest), carbonRoof(vRest));');
+  };
+  material.customProgramCacheKey = () => `car-scuffs-roof-${style.reference.height}`;
+}
+
 /** 在车漆上画缝线。要接在 `addScuffs` 后面:用它传下来的车身坐标 `vRest`。 */
 export function addSeams(paint: MeshStandardMaterial, shape: BodyShape): void {
   const map = seamTexture(shape, paint);
+  const carbon = shape.style.carbon ?? 0;
   const base = paint.onBeforeCompile.bind(paint);
   paint.onBeforeCompile = (shader, renderer) => {
     base(shader, renderer);
@@ -232,7 +282,7 @@ export function addSeams(paint: MeshStandardMaterial, shape: BodyShape): void {
       .replace('#include <common>', '#include <common>\nvarying vec3 vRestNormal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRestNormal = normal;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `${SEAM_GLSL}\nvoid main() {`)
+      .replace('void main() {', `#define CARBON ${carbon}\n${SEAM_GLSL}\n${carbonGlsl(shape.style)}\nvoid main() {`)
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -251,7 +301,21 @@ export function addSeams(paint: MeshStandardMaterial, shape: BodyShape): void {
         float above = seamDistance(uvSide + vec2(0.0, 0.004 / ${V_SPAN.toFixed(2)}), uvTop + vec2(0.001, 0.0), rn, seamLeft);
         float lip = clamp((seamD - above) / 0.004, -1.0, 1.0)
           * (1.0 - smoothstep(0.006, 0.011, seamD)) * (1.0 - smoothstep(0.003, 0.009, px));
+        float carbon = 0.0;
+        #if CARBON > 0
+          carbon = (1.0 - texture2D(seamMap, uvTop).a) * smoothstep(0.3, 0.45, rn.y);
+        #endif
+        #if CARBON > 1
+          carbon = max(carbon, carbonRoof(vRest));
+        #endif
+        #if CARBON > 0
+          diffuseColor.rgb = mix(diffuseColor.rgb, carbonCloth(vRest), carbon);
+        #endif
         diffuseColor.rgb *= (1.0 + 0.45 * lip) * (1.0 - 0.9 * groove);`,
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - carbon;',
       )
       // 缝两侧的板边是倒过角的:按距离场压一道浅沟,高光在两条边上一明一暗。
       .replace(
@@ -272,10 +336,13 @@ export function addSeams(paint: MeshStandardMaterial, shape: BodyShape): void {
       )
       .replace(
         '#include <lights_physical_fragment>',
-        '#include <lights_physical_fragment>\nmaterial.specularColor *= 1.0 - 0.9 * groove;\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - groove;\n#endif',
+        `#include <lights_physical_fragment>\nmaterial.specularColor *= 1.0 - 0.9 * groove;\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - groove;\nmaterial.clearcoatF0 = vec3(${PAINT.clearcoatF0});\n#endif
+        // 金属片大多平躺着:正对着亮,侧过去只剩漆的底色。
+        float flop = mix(1.0, mix(${PAINT.edge.toFixed(2)}, 1.0, saturate(dot(normal, normalize(vViewPosition)))), metalnessFactor);
+        material.specularColorBlended *= flop;`,
       );
   };
-  paint.customProgramCacheKey = () => 'car-scuffs-seams';
+  paint.customProgramCacheKey = () => `car-scuffs-seams${carbon === 0 ? '' : `-${carbon}-${shape.style.reference.height}`}`;
 }
 
 // ── 立体小件 ────────────────────────────────────────────────────────────
@@ -479,7 +546,7 @@ function handles(shape: BodyShape, probes: Probes, bits: Bits): void {
       bits.trim.push(sidePatch(shape, probes, z, h - 0.004, 0.085, 0.03, 0.002));
       const at = (dz: number, lift: number): Vector3 => onSide(shape, probes, z + dz, h + 0.006, lift);
       const bar = tube([at(-0.082, 0.002), at(-0.062, 0.022), at(0, 0.027), at(0.062, 0.022), at(0.082, 0.002)], 0.01);
-      (shape.style === ALL_STYLES['SALOON'] ? bits.trim : bits.paint).push(bar);
+      (baseOf(shape.style) === ALL_STYLES['SALOON'] ? bits.trim : bits.paint).push(bar);
     } else {
       // 齐平式:外框是缝线,上半是和门一样的漆面,下缘一道手指伸进去的阴影。
       bits.trim.push(sidePatch(shape, probes, z + 0.012, h - 0.009, 0.056, 0.009, 0.0025));

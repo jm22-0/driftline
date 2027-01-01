@@ -6,7 +6,6 @@ import {
   Color,
   CylinderGeometry,
   DataTexture,
-  ExtrudeGeometry,
   LinearMipmapLinearFilter,
   RepeatWrapping,
   SRGBColorSpace,
@@ -16,7 +15,6 @@ import {
   MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
-  Shape,
   Texture,
   TubeGeometry,
   Vector2,
@@ -26,7 +24,6 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import {
   BodyShape,
   CAR_COLORS,
-  GROUND_Y,
   VISUAL_WHEEL_R,
   createBodyGeometry,
   createCabinGeometry,
@@ -37,6 +34,7 @@ import { addInterior } from './carInterior';
 import { addLamps } from './carLamps';
 import { addRear } from './carRear';
 import { addAero } from './carAero';
+import { addAeroKit } from './carKit';
 import { addLivery, type Livery } from './carLivery';
 import { type CarStyle, PLAYER_STYLE } from './carStyles';
 import { Rng } from '../core/rng';
@@ -48,9 +46,9 @@ import { CarDamageRig, type DamageTarget, type Denting } from './carDamage';
 import { wet } from './rainSurface';
 import { Windscreen } from './windscreen';
 import { addGlassCracks, addScuffs, crackedLensTexture, insideCracks } from './carScuffs';
-import { addSeams, addTrim, mirrorGlass } from './carTrim';
+import { addCarbonRoof, addSeams, addTrim, mirrorGlass } from './carTrim';
 import type { MirrorOutline } from './cockpit';
-import { CAR, CRAFT, DAMAGE_LOOK } from '../game/tuning';
+import { CRAFT, DAMAGE_LOOK, PAINT } from '../game/tuning';
 import { type Palette, createPalette } from './palette';
 
 /**
@@ -123,23 +121,18 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   const group = new Group();
   group.name = 'craft';
 
-  /*
-   * 车漆是「金属漆 + 清漆」的夹层:基底中等粗糙、带一点金属感,上面一层
-   * 薄而光滑的清漆负责高光。clearcoatRoughness 不给 0 —— 0 是镜子,在整片
-   * 天空 IBL 下车身会变成一面反光镜(glb 车模时代人类说过「过于闪亮」)。
-   */
+  // 底漆分金属漆和素色漆,外面盖一层光滑的清漆,见 `PAINT`。
   const flakes = copyOf('flake', flakeNormalTexture);
+  const base = palette.craftSolid === true ? PAINT.solid : PAINT.metallic;
   const paint = new MeshPhysicalMaterial({
-    color: palette.craftHull,
-    // 金属漆的底层:金属片让高光带颜色、侧光处发暗(flop),这是「车漆」和
-    // 「塑料」在照片上最大的区别;法线贴图是一层细碎的金属颗粒。
-    roughness: 0.34,
-    metalness: 0.6,
+    color: palette.craftHull.clone().multiplyScalar(base.gain),
+    roughness: base.roughness,
+    metalness: base.metalness,
     normalMap: flakes,
-    normalScale: new Vector2(0.05, 0.05),
+    normalScale: new Vector2(base.flake, base.flake),
     // 清漆层不受颗粒影响(clearcoatNormalMap 留空 = 光滑),反射清晰锐利。
     clearcoat: 1,
-    clearcoatRoughness: 0.05,
+    clearcoatRoughness: PAINT.clearcoatRoughness,
   });
   // 黑色塑料件:细颗粒的粗糙度起伏(皮纹),不是一块均匀的哑光黑。
   const trim = new MeshStandardMaterial({
@@ -199,6 +192,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   addScuffs(trim);
   // 黑车顶用的也是它。
   addScuffs(housing);
+  if (style.carbon === 2) addCarbonRoof(housing, style);
   const glassDamage = addGlassCracks(glass);
 
   addSeams(paint, shape);
@@ -246,7 +240,9 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   // 雨珠在它外面。
   crackPane.renderOrder = 3;
   group.add(crackPane);
-  if (style.aero !== true || !addAero(group, { paint, trim })) addAeroKit(group, shape, trim);
+  const kit = style.aero !== undefined && addAero(group, { paint, trim }, style.aero);
+  // 套件拿不到时退回简单的;只剩尾翼那一半的,前面本来就要另装。
+  if (!kit || style.aero === 'wing') addAeroKit(group, shape, trim);
   addRear(group, shape, { trim, paint, tailLamp }, palette.craftHull, livery?.number);
 
   mergeSmallParts(group);
@@ -541,38 +537,6 @@ function shells(shape: BodyShape): BufferGeometry[] {
   return masters.map((g) => g.clone());
 }
 
-/** 沿车头弧面走的一片水平板:前唇。 */
-function lipGeometry(edge: (x: number) => number, half: number, depth: number, thickness: number): BufferGeometry {
-  const outline: Vector2[] = [];
-  const n = 24;
-  for (let i = 0; i <= n; i++) {
-    const x = -half + (2 * half * i) / n;
-    outline.push(new Vector2(x, edge(x)));
-  }
-  for (let i = n; i >= 0; i--) {
-    const x = -half + (2 * half * i) / n;
-    outline.push(new Vector2(x, edge(x) - depth));
-  }
-  const g = new ExtrudeGeometry(new Shape(outline), { depth: thickness, bevelEnabled: false, curveSegments: 1 });
-  // 轮廓画在 (x, z) 平面上,挤出方向转成向下。
-  g.rotateX(Math.PI / 2);
-  return g;
-}
-
-/** 赛道套件的前唇和侧裙。 */
-function addAeroKit(parent: Group, shape: BodyShape, trim: Material): void {
-  if (!shape.style.splitter) return;
-  const y = GROUND_Y + 0.135;
-  const lip = new Mesh(lipGeometry((x) => shape.frontAt(x, y + 0.08) + 0.035, 0.8, 0.22, 0.016), trim);
-  lip.position.y = y;
-  parent.add(lip);
-  for (const sign of [-1, 1]) {
-    const skirt = new Mesh(new BoxGeometry(0.1, 0.02, CAR.wheelBase - 0.86), trim);
-    skirt.position.set(sign * (shape.style.waist - 0.05), y + 0.012, 0);
-    parent.add(skirt);
-  }
-}
-
 const wetModels = new WeakMap<CarStyle, object>();
 
 /** 雨天的车没有停着的雨刮,网格和干地的不一样,切好的零件不能共用(车库里是干的,进场可能下雨)。 */
@@ -713,6 +677,8 @@ function flakeNormalTexture(): DataTexture {
   tex.repeat.set(2.5, 2.5);
   tex.generateMipmaps = true;
   tex.minFilter = LinearMipmapLinearFilter;
+  // 默认的 1 倍各向异性在车侧斜着看时会把颗粒拉成斜纹。
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }

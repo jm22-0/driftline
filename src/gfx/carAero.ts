@@ -9,6 +9,8 @@ import {
   Vector2,
   Vector3,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { splitWing } from './carParts';
 import { carbonWeave, detailUv } from './cockpit';
 
 /*
@@ -22,7 +24,8 @@ import { carbonWeave, detailUv } from './cockpit';
 /** 一平方米铺多少格碳纤维纹。 */
 const WEAVE_PER_METRE = 28;
 
-const loaded = new Map<string, BufferGeometry>();
+/** 材质名 → 尾翼那几块、其余各件。 */
+const loaded = new Map<string, { readonly wing: BufferGeometry | null; readonly body: BufferGeometry | null }>();
 
 /** 量化过的顶点 → 车体坐标下的浮点顶点:损伤装置直接改顶点,不认节点变换和整数格式。 */
 function plain(mesh: Mesh, root: Object3D): BufferGeometry {
@@ -58,15 +61,19 @@ export async function loadAero(baseUrl: string): Promise<void> {
     loader.setMeshoptDecoder(MeshoptDecoder);
     const { scene } = await loader.loadAsync(`${baseUrl}models/aero.glb`);
     scene.traverse((child) => {
-      if (child instanceof Mesh) loaded.set((child.material as Material).name, plain(child, scene));
+      if (child instanceof Mesh) loaded.set((child.material as Material).name, splitWing(plain(child, scene)));
     });
   } catch (error) {
     console.warn('空力套件加载失败,用简单的前唇和侧裙:', error);
   }
 }
 
-/** 装上套件;模型没拿到返回 false。 */
-export function addAero(parent: Group, shared: { readonly paint: Material; readonly trim: Material }): boolean {
+/** 装上套件;模型没拿到返回 false。换过尾翼或前包围的车只装剩下的那一半。 */
+export function addAero(
+  parent: Group,
+  shared: { readonly paint: Material; readonly trim: Material },
+  want: 'all' | 'body' | 'wing' = 'all',
+): boolean {
   if (loaded.size === 0) return false;
   const weave = carbonWeave();
   for (const t of [weave.map, weave.normal]) t.repeat.setScalar(WEAVE_PER_METRE);
@@ -90,8 +97,12 @@ export function addAero(parent: Group, shared: { readonly paint: Material; reado
     gloss.color.setScalar(0.012);
     return gloss;
   };
-  for (const [name, geometry] of loaded) {
-    const mesh = new Mesh(geometry.clone(), make(name));
+  for (const [name, halves] of loaded) {
+    const pieces = [want === 'body' ? null : halves.wing, want === 'wing' ? null : halves.body].filter((g) => g !== null);
+    if (pieces.length === 0) continue;
+    const geometry = pieces.length === 1 ? (pieces[0] as BufferGeometry).clone() : mergeGeometries(pieces);
+    if (geometry === null) continue;
+    const mesh = new Mesh(geometry, make(name));
     mesh.name = `aero-${name}`;
     mesh.castShadow = name === 'carbon';
     mesh.receiveShadow = true;

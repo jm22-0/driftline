@@ -44,6 +44,7 @@ import { loadNumber, loadSwitch, saveNumber, saveSwitch } from './core/preferenc
 import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
 import type { Steps } from './core/steps';
+import { pace } from './game/carBuild';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getCuratedTrack } from './game/curatedTracks';
 import { AUDIO, CAR, DAMAGE_LOOK, DETAIL, HUD_TUNING, NIGHT, PERF, PODIUM, POST, RAIN, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SKY, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
@@ -73,7 +74,7 @@ import { ReplayView } from './game/replayView';
 import { initPhysics, isPhysicsReady } from './game/physics';
 import { type Stage, stageSteps } from './game/stage';
 import { warmUp } from './gfx/warmUp';
-import { ALL_STYLES, rivalStyle } from './gfx/carStyles';
+import { ALL_STYLES, rivalStyle, styleOf } from './gfx/carStyles';
 import { preheatCars } from './gfx/craft';
 import { startStagePreview } from './gfx/stagePreview';
 import { dissolve, flyIn, placement } from './start/flyIn';
@@ -151,7 +152,7 @@ const rainParam = params.get('rain');
 // 半路变天:平时每场抽一次;`?shift=start@20`、`stop@20`、`none` 硬改。截图模式不抽。
 const shiftParam = params.get('shift');
 /** 开哪台车:网址里写的 > 车库里存的。测试模式固定用默认那台。 */
-const carParam: CarChoice | null = params.has('car') || params.has('paint') || params.has('number') || params.has('design')
+const carParam: CarChoice | null = params.has('car') || params.has('paint') || params.has('number') || params.has('design') || params.has('build')
   ? parseCar(Object.fromEntries(params))
   : testMode ? DEFAULT_CAR : null;
 const rewindWanted = !testMode || params.get('rewind') === '1';
@@ -446,7 +447,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     await breathe();
     if (!alive()) return discard();
     // 车库里没来得及做好的车型先一步一步做完,不然全压在 `new World()` 那一下里。
-    const own = ALL_STYLES[car.car];
+    const own = styleOf(car);
     const grid = [own, ...FIRST_LINEUP.map((_, i) => rivalStyle(i, own))];
     if ((await inTurns(preheatCars(grid), alive)) === null) return discard();
     const world = new World(rng, courseKind, { ...worldOptions(renderer), car, lineup: drawLineup(new Rng(Date.now())), skipCountdown: false }, stage);
@@ -604,7 +605,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    * 存储层的开关本身就是那道闸。
    */
   if (world.ghost !== null) {
-    const record = loadRecord(seed);
+    const record = loadRecord(seed, pace(world.car.build));
     const trace = record?.ghostTrace === undefined ? null : decodeTrace(record.ghostTrace);
     // 以前存的纪录只有输入。
     const bytes = trace !== null || record?.ghostInput === undefined ? null : decodeGhostInput(record.ghostInput);

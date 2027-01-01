@@ -12,7 +12,7 @@ import {
   Vector3,
 } from 'three';
 import { EDGE_BASE, GROUND_Y, Part } from './carShell';
-import { ALL_STYLES, type CarStyle } from './carStyles';
+import { ALL_STYLES, baseOf, type CarStyle } from './carStyles';
 
 /*
  * 灯具的立体件。
@@ -705,7 +705,7 @@ function recessOf(style: CarStyle, part: Part): number {
 }
 
 function build(style: CarStyle, body: BufferGeometry): LampGeometry {
-  const name = Object.keys(ALL_STYLES).find((k) => ALL_STYLES[k] === style) ?? 'MID';
+  const name = Object.keys(ALL_STYLES).find((k) => ALL_STYLES[k] === baseOf(style)) ?? 'MID';
   const half = (): Record<BagName, Bag> => ({ chrome: new Bag(), gloss: new Bag(), trim: new Bag(), drl: new Bag(), tail: new Bag() });
   const ends = [
     { dir: 1, part: Part.Lamp, draw: FRONT_LAMPS[name] },

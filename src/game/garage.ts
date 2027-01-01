@@ -1,6 +1,8 @@
+import { buildKey, type CarBuild, parseBuild, STOCK_BUILD } from './carBuild';
+
 /**
- * 车库里能选的东西。**选车只换样子,不换性能**:所有车共用一套物理,驾驶手感是验收过的;
- * 真实的 GT 赛事也用性能平衡(BoP)把各家的车拉到同一档。
+ * 车库里能选的东西。**选车型只换样子,不换性能**:所有车共用一套物理,驾驶手感是验收过的;
+ * 真实的 GT 赛事也用性能平衡(BoP)把各家的车拉到同一档。性能靠换件(`carBuild.ts`)。
  */
 
 /** `gfx/carStyles.ts` 里的车型名。 */
@@ -29,19 +31,21 @@ export interface Paint {
   readonly name: string;
   /** 色相、饱和度、亮度,和 `gfx/palette.ts` 的车漆同一套口径。 */
   readonly hsl: readonly [number, number, number];
+  /** 素色漆,不是金属漆。 */
+  readonly solid?: boolean;
 }
 
 /** 第一格是原来的那台蓝车。 */
 export const PAINTS: readonly Paint[] = [
   { name: 'Atlantic Blue', hsl: [0.628, 0.95, 0.23] },
-  { name: 'Signal Red', hsl: [0.995, 0.92, 0.3] },
+  { name: 'Signal Red', hsl: [0.998, 0.97, 0.21], solid: true },
   { name: 'Racing Green', hsl: [0.41, 0.8, 0.14] },
-  { name: 'Sunburst Yellow', hsl: [0.125, 0.95, 0.42] },
+  { name: 'Sunburst Yellow', hsl: [0.122, 0.97, 0.37], solid: true },
   { name: 'Burnt Orange', hsl: [0.055, 0.95, 0.38] },
-  { name: 'Glacier White', hsl: [0.58, 0.08, 0.76] },
+  { name: 'Glacier White', hsl: [0.58, 0.08, 0.76], solid: true },
   { name: 'Liquid Silver', hsl: [0.6, 0.05, 0.48] },
   { name: 'Graphite', hsl: [0.6, 0.08, 0.17] },
-  { name: 'Night Black', hsl: [0.62, 0.15, 0.06] },
+  { name: 'Night Black', hsl: [0.62, 0.15, 0.06], solid: true },
   { name: 'Deep Violet', hsl: [0.76, 0.7, 0.2] },
 ];
 
@@ -54,9 +58,10 @@ export interface CarChoice {
   readonly paint: number;
   readonly number: number;
   readonly design: Design;
+  readonly build: CarBuild;
 }
 
-export const DEFAULT_CAR: CarChoice = { car: 'MID', paint: 0, number: 27, design: 'Plain' };
+export const DEFAULT_CAR: CarChoice = { car: 'MID', paint: 0, number: 27, design: 'Plain', build: STOCK_BUILD };
 export const MAX_NUMBER = 99;
 
 /** 存的、网址里写的都可能是坏的:哪一项不对就用默认的那一项。 */
@@ -68,6 +73,7 @@ export function parseCar(raw: { readonly [K in keyof CarChoice]?: unknown } | nu
     paint: Number.isInteger(paint) && paint >= 0 && paint < PAINTS.length ? paint : DEFAULT_CAR.paint,
     number: Number.isInteger(number) && number >= 1 && number <= MAX_NUMBER ? number : DEFAULT_CAR.number,
     design: DESIGNS.find((d) => d === raw?.design) ?? DEFAULT_CAR.design,
+    build: parseBuild(raw?.build),
   };
 }
 
@@ -89,6 +95,6 @@ export function saveCar(choice: CarChoice): void {
   }
 }
 
-export function carKey({ car, paint, number, design }: CarChoice): string {
-  return `${car}/${paint}/${number}/${design}`;
+export function carKey({ car, paint, number, design, build }: CarChoice): string {
+  return `${car}/${paint}/${number}/${design}/${buildKey(build)}`;
 }

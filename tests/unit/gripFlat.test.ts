@@ -200,3 +200,26 @@ describe('平地基准:油门甩尾', () => {
     }
   });
 });
+
+/** 100 km/h 踩死到停要多少米;`grip` 是路面抓地倍数(雨、磨损、冷胎都折成它)。 */
+function stoppingDistance(grip: number): number {
+  const vehicle = new Vehicle(flatGround, new Physics());
+  vehicle.setRoadGrip(grip);
+  const input = createInputFrame();
+  input.throttle = 1;
+  while (vehicle.groundSpeed < 32) vehicle.update(input, FIXED_DT);
+  input.throttle = 0;
+  input.airBrake = 1;
+  while (vehicle.groundSpeed * 3.6 > 100) vehicle.update(input, FIXED_DT);
+  const from = vehicle.position.z;
+  for (let i = 0; i < 1200 && vehicle.groundSpeed > 0.3; i++) vehicle.update(input, FIXED_DT);
+  return vehicle.position.z - from;
+}
+
+describe('路越滑抓地越少', () => {
+  it('刹车更长:以前抓地倍数没进到轮胎力里,路越滑反而刹得越短', () => {
+    const [dry, damp, wet] = [stoppingDistance(1), stoppingDistance(0.8), stoppingDistance(0.6)];
+    expect(damp).toBeGreaterThan(dry);
+    expect(wet).toBeGreaterThan(dry * 1.15);
+  });
+});

@@ -17,10 +17,11 @@ import {
 } from 'three';
 import { damp, lerp } from '../core/mathx';
 import { Rng } from '../core/rng';
+import { specOf } from '../game/carBuild';
+import { rideLength, STOCK_SPEC } from '../game/carSpec';
 import { type CarChoice, carKey, type Paint, PAINTS } from '../game/garage';
 import { CAR } from '../game/tuning';
-import { GROUND_Y } from '../gfx/carBody';
-import { ALL_STYLES } from '../gfx/carStyles';
+import { styleOf } from '../gfx/carStyles';
 import { type Craft, createCraft } from '../gfx/craft';
 import { createPalette, repaint } from '../gfx/palette';
 
@@ -44,6 +45,8 @@ export class Showroom {
   private shown = '';
   private angle = FIRST_ANGLE;
   private spin = TURN;
+  /** 要转到的朝向;NaN = 自己慢慢转。 */
+  private aim = Number.NaN;
   private height = 0.24;
   private dragging = false;
   private handle = 0;
@@ -108,11 +111,14 @@ export class Showroom {
     this.shown = key;
     this.craft?.group.removeFromParent();
     this.craft?.dispose();
-    const palette = repaint(createPalette(new Rng(1)), (PAINTS[choice.paint] as Paint).hsl);
-    const craft = createCraft(new Rng(1), palette, ALL_STYLES[choice.car], null, choice);
+    const { hsl, solid } = PAINTS[choice.paint] as Paint;
+    const palette = repaint(createPalette(new Rng(1)), hsl, solid);
+    const craft = createCraft(new Rng(1), palette, styleOf(choice), null, choice);
     craft.setThrust(0.25);
-    for (let i = 0; i < 4; i++) craft.setWheel(i, CAR.suspensionRest, i < 2 ? 0.32 : 0, 0);
-    craft.group.position.y = -GROUND_Y;
+    // 原厂按完全伸展摆;换了绞牙避震就低下来那么多。
+    const ride = CAR.suspensionRest + rideLength(specOf(choice.build)) - rideLength(STOCK_SPEC);
+    for (let i = 0; i < 4; i++) craft.setWheel(i, ride, i < 2 ? 0.32 : 0, 0);
+    craft.group.position.y = ride;
     this.stand.add(craft.group);
     this.craft = craft;
     this.stale = true;
@@ -143,7 +149,15 @@ export class Showroom {
     this.handle = 0;
   }
 
+  /** 换了哪头的零件,就把哪头转过来。 */
+  face(rear: boolean): void {
+    const want = rear ? FIRST_ANGLE + Math.PI * 0.86 : FIRST_ANGLE;
+    // 挑最近的那一圈。
+    this.aim = want + Math.round((this.angle - want) / (Math.PI * 2)) * Math.PI * 2;
+  }
+
   grab(on: boolean): void {
+    this.aim = Number.NaN;
     this.dragging = on;
   }
 
@@ -189,7 +203,12 @@ export class Showroom {
     const dt = Math.min(0.05, gap / 1000);
     this.pace(gap);
     this.last = now;
-    if (!this.dragging) {
+    if (!Number.isNaN(this.aim)) {
+      this.angle = damp(this.angle, this.aim, 4, dt);
+      this.spin = 0;
+      this.stale = true;
+      if (Math.abs(this.angle - this.aim) < 0.004) this.aim = Number.NaN;
+    } else if (!this.dragging) {
       this.spin = damp(this.spin, this.still ? 0 : TURN, 2.5, dt);
       this.angle += this.spin * dt;
     }

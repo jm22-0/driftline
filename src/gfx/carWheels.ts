@@ -608,7 +608,7 @@ function createRimGeometry(style: WheelStyle): BufferGeometry {
 }
 
 /** 车壳在截面 z、高度 y 处最靠外的半宽。 */
-function skinAt(shape: BodyShape, z: number, y: number): number {
+export function skinAt(shape: BodyShape, z: number, y: number): number {
   const section = bodyHalfSection(shape, z);
   let x = 0;
   for (let i = 1; i < section.length; i++) {
@@ -739,6 +739,11 @@ export function createWheels(parent: Group, style: WheelStyle): Wheels {
    */
   const rim = new MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.72 });
   const disc = new MeshStandardMaterial({ color: new Color(0.42, 0.41, 0.4), map: discTex, roughness: 0.42, metalness: 0.75 });
+  // 碳陶盘是暗灰的,也没有铸铁那么亮。
+  if (style.ceramic === true) {
+    disc.color.multiplyScalar(0.3);
+    disc.metalness = 0.3;
+  }
   // 只有摩擦环会红,中间的盘帽不会。
   const ringTex = mipped(ringPixels(), RING_TEX, RING_TEX);
   disc.emissiveMap = ringTex;

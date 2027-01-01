@@ -14,7 +14,7 @@ import {
 import { type InputFrame, InputRecorder, createInputFrame } from '../core/input';
 import { rollAt } from './wheelView';
 import { Rng } from '../core/rng';
-import { ALL_STYLES, cabinShift, type CarStyle, rivalStyle } from '../gfx/carStyles';
+import { cabinShift, type CarStyle, rivalStyle, styleOf } from '../gfx/carStyles';
 import type { Denting } from '../gfx/carDamage';
 import { type Craft, createCraft } from '../gfx/craft';
 import { CarDebris } from '../gfx/carDebris';
@@ -62,6 +62,7 @@ import { Standings } from './standings';
 import { ChaseCamera } from './chaseCamera';
 import type { Course } from './course';
 import { carNumber, FIRST_LINEUP } from './drivers';
+import { pace, specOf } from './carBuild';
 import { type CarChoice, DEFAULT_CAR, type Design, DESIGNS, type Paint, PAINTS } from './garage';
 import { Ghost } from './ghost';
 import type { PitStatus } from './hud';
@@ -339,8 +340,9 @@ export class World {
     this.dentSlice = options.dentSlice ?? Infinity;
     this.scene = stage.scene;
     this.car = options.car ?? DEFAULT_CAR;
-    this.style = ALL_STYLES[this.car.car];
-    const palette = repaint(stage.palette, (PAINTS[this.car.paint] as Paint).hsl);
+    this.style = styleOf(this.car);
+    const { hsl, solid } = PAINTS[this.car.paint] as Paint;
+    const palette = repaint(stage.palette, hsl, solid);
     const trackMesh = stage.trackMesh;
     this.trackMesh = trackMesh;
     this.atmosphere = stage.atmosphere;
@@ -356,9 +358,10 @@ export class World {
     }
     this.pitLane = stage.pitLane;
 
-    this.race = this.track === null ? null : new Race(this.track);
+    this.race = this.track === null ? null : new Race(this.track, pace(this.car.build));
     this.physics = new Physics();
-    this.vehicle = new Vehicle(this.field, this.physics);
+    const spec = specOf(this.car.build);
+    this.vehicle = new Vehicle(this.field, this.physics, undefined, spec);
     // 和玩家共享 this.physics:所有车安全地
     // 共用同一个 Rapier 世界(见 vehicle.ts 的 applyForces()/readState() 拆分、
     // 以及 ghost.ts 类注释里「为什么 Ghost 必须用独立世界」的对照说明)。
@@ -367,7 +370,7 @@ export class World {
     // 阵容每场重抽,拿它当这一场的运气:重开同一场,谁状态好、在哪个弯犯错都一样。
     const luck = this.lineup.reduce((sum, d) => sum * 31 + d, 0) % 9973;
     for (let i = 0; i < rivalCount; i++) {
-      this.rivals.push(new Vehicle(this.field, this.physics));
+      this.rivals.push(new Vehicle(this.field, this.physics, undefined, this.car.build.rivals === 0 ? spec : undefined));
       // 每辆对手的难度递减一档:全场同速会变成一列火车,谁也超不了谁。
       this.rivalPilots.push(
         new RacingPilot(
@@ -422,7 +425,7 @@ export class World {
       this.scene.add(smoke.points);
     }
 
-    this.ghost = this.track === null ? null : new Ghost(this.field, this.track, rng.fork(), palette);
+    this.ghost = this.track === null ? null : new Ghost(this.field, this.track, rng.fork(), palette, spec);
     if (this.ghost !== null) {
       this.scene.add(this.ghost.craft.group);
     }
@@ -1030,7 +1033,7 @@ export class World {
             bestLapTime: this.race.bestLapTime,
             bestSectorTimes: [...this.race.bestSectorTimes],
             ghostTrace: encodeBytes(lap),
-          });
+          }, this.race.pace);
           this.ghost?.loadTrace(lap);
         }
       }

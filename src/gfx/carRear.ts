@@ -822,8 +822,12 @@ function plateTexture(text: string): DataTexture {
   return t;
 }
 
-function steelTexture(): DataTexture {
-  const data = new Uint8Array(PIPE_TINTS.flatMap(([r, g, b]) => [r, g, b, 255]));
+/** 钛合金烧出来的颜色:管口泛蓝,往里过渡到紫和金。 */
+const BURNT_TINTS: readonly (readonly [number, number, number])[] = [[196, 150, 92], [92, 104, 190], [128, 92, 168]];
+
+function steelTexture(burnt: boolean): DataTexture {
+  const tints = burnt ? [...BURNT_TINTS, ...PIPE_TINTS.slice(BURNT_TINTS.length)] : PIPE_TINTS;
+  const data = new Uint8Array(tints.flatMap(([r, g, b]) => [r, g, b, 255]));
   const t = new DataTexture(data, 1, PIPE_TINTS.length);
   t.colorSpace = SRGBColorSpace;
   t.magFilter = LinearFilter;
@@ -833,7 +837,7 @@ function steelTexture(): DataTexture {
 }
 
 /** 2×2 斜纹碳布,uv 按米。 */
-function carbonTexture(): DataTexture {
+export function carbonTexture(): DataTexture {
   const n = 32;
   const data = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++) {
@@ -879,7 +883,7 @@ export function addRear(
     let m = made.get(skin);
     if (m === undefined) {
       if (skin === 'steel') {
-        m = new MeshStandardMaterial({ map: steelTexture(), roughness: 0.28, metalness: 0.85, side: DoubleSide });
+        m = new MeshStandardMaterial({ map: steelTexture(shape.style.exhaust.burnt === true), roughness: 0.28, metalness: 0.85, side: DoubleSide });
       } else if (skin === 'carbon') {
         m = new MeshPhysicalMaterial({ map: carbonTexture(), roughness: 0.55, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.25, envMapIntensity: 0.55 });
       } else {
