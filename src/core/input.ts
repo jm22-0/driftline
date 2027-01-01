@@ -1,4 +1,5 @@
 import { clamp } from './mathx';
+import { actionOf } from './keyBindings';
 
 /**
  * 一帧的操作意图。刻意做成「归一化的模拟量」而不是「哪个键按下了」——
@@ -71,20 +72,6 @@ export class MergedInput implements InputSource {
   }
 }
 
-const KEY_BINDINGS: Readonly<Record<string, keyof InputFrame | 'steerLeft' | 'steerRight'>> = {
-  KeyW: 'throttle',
-  ArrowUp: 'throttle',
-  KeyS: 'reverse',
-  ArrowDown: 'reverse',
-  KeyA: 'steerLeft',
-  ArrowLeft: 'steerLeft',
-  KeyD: 'steerRight',
-  ArrowRight: 'steerRight',
-  Space: 'airBrake',
-  ShiftLeft: 'airBrake',
-  ShiftRight: 'airBrake',
-};
-
 /**
  * 键盘输入。用 `event.code` 而不是 `event.key`:前者是物理按键位置,
  * 换成 AZERTY 键盘时 WASD 仍然落在同一片区域。
@@ -109,7 +96,7 @@ export class KeyboardInput implements InputSource {
     let airBrake = 0;
 
     for (const code of this.pressed) {
-      switch (KEY_BINDINGS[code]) {
+      switch (actionOf(code)) {
         case 'throttle':
           throttle = 1;
           break;
@@ -146,7 +133,7 @@ export class KeyboardInput implements InputSource {
   private readonly onKeyDown = (event: Event): void => {
     const { code, metaKey, target } = event as KeyboardEvent;
     // 带 Cmd 的是浏览器快捷键;macOS 上按着 Cmd 松开别的键收不到 keyup,记下来就粘住了。
-    if (metaKey || !(code in KEY_BINDINGS)) return;
+    if (metaKey || actionOf(code) === undefined) return;
     this.pressed.add(code);
     // 焦点在界面控件上:空格按按钮、左右键拖音量是浏览器的默认动作,不能拦掉。
     // 藏起来的菜单里残留的焦点不算,否则开车按空格会点到「Restart race」。

@@ -83,6 +83,8 @@ import { dissolve, flyIn, placement } from './start/flyIn';
 import { trackInfo } from './start/trackInfo';
 import { PLACES } from './start/places';
 import { lineupOf, PLAYER, roundOf, type Season } from './game/season';
+import { DEFAULT_SETUP, loadSetup, type Setup, setupKey } from './game/setup';
+import { loadKeys } from './core/keyBindings';
 import { seasonResults } from './game/seasonRace';
 import { addDriving, addRace, addTitle, loadCareer, saveCareer } from './game/career';
 import { CLOUD, CloudSave } from './game/cloudSave';
@@ -107,6 +109,7 @@ const testMode = params.get('test') === '1';
  * 有任何测试变红**。这个项目最贵的几个 bug 都是这个形状:测试因为错误的原因而绿。
  */
 setStorageEnabled(!testMode);
+if (!testMode) loadKeys();
 /*
  * 地址里指明了去哪(种子、场地、测试)就直接进,不带参数的才走启动界面。
  * 调试、截图、存下来的链接都还照旧。
@@ -181,7 +184,7 @@ const spawnAtPit = pitParam === '1' ? 'box' : pitParam === 'entry' ? 'entry' : n
 
 const qualityParam = params.get('quality');
 const forcedQuality =
-  qualityParam === null ? null : Math.min(PERF.levels.length - 1, Math.max(0, Number(qualityParam) | 0));
+  qualityParam !== null ? Math.min(PERF.levels.length - 1, Math.max(0, Number(qualityParam) | 0)) : null;
 
 /*
  * ?exposure=0.42&bloom=0.12 覆盖 tuning 里的两个逆光相关数值。
@@ -250,9 +253,9 @@ function wantsRays(renderer: WebGLRenderer): boolean {
 }
 
 /** 两条进场路径造 `World` 时相同的那几项。 */
-function worldOptions(renderer: WebGLRenderer): { rays: boolean; rewind: boolean; replay: boolean; safety: boolean; dentSlice: number } {
+function worldOptions(renderer: WebGLRenderer): { rays: boolean; rewind: boolean; replay: boolean; safety: boolean; dentSlice: number; setup: Setup } {
   // 截图隔很多步才画一张,等不了钣金慢慢算。
-  return { rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar, dentSlice: testMode ? Infinity : DAMAGE_LOOK.slice };
+  return { rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar, dentSlice: testMode ? Infinity : DAMAGE_LOOK.slice, setup: testMode ? DEFAULT_SETUP : loadSetup() };
 }
 
 /** 叠帧要连着画才有意义,截图是隔很多步画一张,默认不开;`?taa=1` 可以硬开。 */
@@ -499,7 +502,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     return prepared;
   };
   const begin = (choice: Choice): Promise<Prepared | null> => {
-    const key = `${choice.seed}${choice.night ? 'n' : ''}${choice.season === null ? '' : `s${choice.season.draw}-${roundOf(choice.season)}`}/${carKey(choice.car)}`;
+    const key = `${choice.seed}${choice.night ? 'n' : ''}${choice.season === null ? '' : `s${choice.season.draw}-${roundOf(choice.season)}`}/${carKey(choice.car)}/${setupKey(loadSetup())}`;
     window.clearTimeout(timer);
     if (current?.key === key) return current.result;
     // 一次只造一份:上一份发现自己没人要了会自己收掉,再轮到这份。
@@ -1006,7 +1009,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    * 判据喂的是两次渲染之间的墙钟间隔;为什么用「显示器周期的倍数」而不是
    * 绝对毫秒,见 `PerfGovernor` 的类注释。
    */
-  const governor = testMode || forcedQuality !== null ? null : new PerfGovernor(PERF.levels, loadNumber('quality', 0));
+  // 网址里指定的优先,其次是设置里选的;都没有就自动调。
+  const picked = testMode ? -1 : loadNumber('picture', -1);
+  const fixedQuality = forcedQuality ?? (PERF.levels[picked] === undefined ? null : picked);
+  const governor = testMode || fixedQuality !== null ? null : new PerfGovernor(PERF.levels, loadNumber('quality', 0));
   let lastFrameMs: number | null = null;
   let raysOn = testMode || loadSwitch('rays', true);
   let raysAfford = true;
@@ -1027,8 +1033,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     applyRays();
     applySharpness(level);
   };
-  if (forcedQuality !== null) {
-    applyLevel(PERF.levels[forcedQuality] as PerfLevel);
+  if (fixedQuality !== null) {
+    applyLevel(PERF.levels[fixedQuality] as PerfLevel);
   } else if (governor !== null && governor.levelIndex > 0) {
     applyLevel(governor.level);
   }

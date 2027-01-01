@@ -317,6 +317,9 @@ export class Vehicle {
    * 由 `World.spawnAtStart()` 显式调 `condition.reset()`。
    */
   readonly condition = new CarCondition();
+  /** 驾驶辅助。只有玩家的车会关。 */
+  abs = true;
+  traction = true;
   /** 前后轮胎温度,抓地缩放见 `tyreHeat.ts`。进站换胎、发车由 `World` 调。 */
   readonly tyres = new TyreHeat();
   /**
@@ -1380,7 +1383,7 @@ export class Vehicle {
     } else {
       this.steerHeld = Math.max(0, this.steerHeld - dt * TRACTION.releaseRate);
     }
-    const held = clamp((this.steerHeld - TRACTION.holdDelay) / TRACTION.holdFade, 0, 1);
+    const held = this.traction ? clamp((this.steerHeld - TRACTION.holdDelay) / TRACTION.holdFade, 0, 1) : 1;
     const moving = normalize01(this.groundSpeed, TRACTION.speedMin, TRACTION.speedFull);
     this.slipCap = lerp(TRACTION.slipCap, TIRE.overdriveSlipMax, held * moving);
   }
@@ -1402,7 +1405,7 @@ export class Vehicle {
 
   /** ABS:刹车时不让轮子慢过这个力矩该有的滑移。 */
   private antiLock(spin: number, ctx: WheelContext, torque: number): number {
-    if (!ctx.grounded || ctx.vLong < ABS.minSpeed) {
+    if (!this.abs || !ctx.grounded || ctx.vLong < ABS.minSpeed) {
       return spin;
     }
     // 刹车力矩没到抓地极限时,轮子只慢到够出这么多力为止:不然轻点一脚也是全力刹车。

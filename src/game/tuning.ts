@@ -4080,3 +4080,15 @@ export const GAMEPAD = {
   rough: 0.45,
   slide: 0.3,
 } as const;
+
+/** 难度和辅助(`setup.ts`)。「normal」「full」就是一直以来的那一套。 */
+export const SETUP = {
+  /** 加在 `RACING_AI.defaultAggression` 上多少、前后车的差距乘几。 */
+  rivals: {
+    easy: { aggression: -0.3, spread: 1 },
+    normal: { aggression: 0, spread: 1 },
+    hard: { aggression: 0.1, spread: 0.45 },
+  },
+  /** 撞坏的程度乘几。 */
+  damage: { off: 0, reduced: 0.4, full: 1 },
+} as const;
