@@ -21,9 +21,10 @@ import {
 import type { Course } from '../game/course';
 import { createGroundHit } from '../game/groundQuery';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
-import { PLANTS, TRACK } from '../game/tuning';
+import { PLANTS, STAGE_LOOK, TRACK } from '../game/tuning';
 import { vanish } from './detail';
 import { grassTint, photoGrass, photoGrassMaterial } from './photoPlants';
+import type { Banks } from './stageBank';
 import { GRAVEL_WIDTH } from './terrainMesh';
 
 /*
@@ -120,6 +121,8 @@ export interface GrassSpot {
   seed: number;
   /** 长在路肩条带上的草要用条带的高度,不是地形的。 */
   y?: number;
+  /** 没割过的。 */
+  wild?: boolean;
 }
 
 /**
@@ -255,6 +258,49 @@ export function planMown(course: Course, theme: string, pit: PitLane | null): Gr
   return spots;
 }
 
+/**
+ * 赛段路边和坎上的野草:路肩上一丛丛往路里探,坎顶最密。石坎上只从缝里长出几棵。
+ */
+export function planBankGrass(course: Course, theme: string, banks: Banks): GrassSpot[] {
+  const style = styleFor(theme);
+  const spots: GrassSpot[] = [];
+  const hit = createGroundHit();
+  const { samples, spacing } = course.layout;
+  const perRow = Math.round(STAGE_LOOK.bankGrass * spacing * style.density);
+  const verge = course.outerHalfWidth - course.halfWidth;
+  samples.forEach((s, row) => {
+    for (const side of [-1, 1] as const) {
+      const rock = banks.rocky(row, side);
+      for (let k = 0; k < perRow; k++) {
+        const seed = row * 1024 + (side + 1) * 256 + k;
+        const along = (plantHash(seed, 1, 441) - 0.5) * spacing;
+        const arc = row * spacing + along;
+        // 一簇一簇的:两三米一团,中间露土。
+        const clump = plantHash(Math.floor(arc / 2.6), side * 7 + Math.floor(plantHash(seed, 2, 441) * 3), 442);
+        const onBank = plantHash(seed, 3, 441) < 0.62;
+        const t = plantHash(seed, 2, 441);
+        const out = onBank ? 0.35 + 4.4 * t : -verge * 0.72 * t ** 1.6;
+        if (plantHash(seed, 4, 441) > 0.2 + 0.9 * clump - (onBank ? 0.75 * rock * (out < 3 ? 1 : 0.3) : 0.25 * t)) continue;
+        const d = side * (course.outerHalfWidth + out);
+        const x = s.x - s.tangentZ * d + s.tangentX * along;
+        const z = s.z + s.tangentX * d + s.tangentZ * along;
+        let y: number;
+        if (onBank) {
+          if (course.surfaceEdgeDistance(x, z) < 0.1) continue;
+          y = course.groundHeightAt(x, z) + banks.height(row + along / spacing, side, out) - 0.04;
+        } else {
+          course.sample(x, z, hit);
+          if (!hit.onTrack || Math.abs(hit.lateral) < course.halfWidth + 0.35) continue;
+          y = hit.height;
+        }
+        const tall = onBank ? 0.55 + 0.75 * plantHash(seed, 5, 441) : 0.3 + 0.45 * plantHash(seed, 5, 441);
+        spots.push({ x, z, y, seed: seed * 8 + 5, scale: style.height * tall * (0.75 + 0.5 * clump), wild: true });
+      }
+    }
+  });
+  return spots;
+}
+
 /** 图集里的八丛。 */
 const TILES = [0, 1, 2, 3, 4, 5, 6, 7];
 
@@ -277,6 +323,7 @@ export function createTurf(
   theme: string,
   zones: readonly { x: number; z: number; r: number }[],
   shade: (x: number, z: number) => number = () => 0,
+  extra: readonly GrassSpot[] = [],
 ): Group {
   const group = new Group();
   group.name = 'turf';
@@ -325,7 +372,7 @@ export function createTurf(
       else list.push(spot);
     }
   }
-  for (const spot of planMown(course, theme, course.pit)) {
+  for (const spot of course.gravel ? extra : planMown(course, theme, course.pit)) {
     const key = `${Math.floor(spot.x / TURF_CHUNK)},${Math.floor(spot.z / TURF_CHUNK)}`;
     const list = chunks.get(key);
     if (list === undefined) chunks.set(key, [spot]);
@@ -343,7 +390,7 @@ export function createTurf(
     const shape = tuftGeometry();
     const tile = new Float32Array(count);
     const mesh = new InstancedMesh(shape, material, count);
-    list.forEach(({ x, z, y, seed, scale }, i) => {
+    list.forEach(({ x, z, y, seed, scale, wild }, i) => {
       const which = tuftOf(style, seed);
       tile[i] = which;
       const h = scale * (which < 3 ? 1.1 : which < 5 ? 1.25 : 1);
@@ -352,7 +399,7 @@ export function createTurf(
       matrix.compose(pos.set(x, (y ?? course.groundHeightAt(x, z)) - 0.03, z), q.setFromAxisAngle(up, plantHash(seed, 5, 67) * Math.PI * 2), scl.set(w, h, w));
       mesh.setMatrixAt(i, matrix);
       // 割过的只剩草根那一截,没有发亮的叶尖;不压暗的话在墙的影子里一坨一坨发白。
-      const bright = (0.8 + 0.4 * plantHash(seed, 6, 67)) * (y === undefined ? 1 : PLANTS.mownShade);
+      const bright = (0.8 + 0.4 * plantHash(seed, 6, 67)) * (y === undefined || wild === true ? 1 : PLANTS.mownShade);
       const [r, g, b] = tints[which] as [number, number, number];
       mesh.setColorAt(i, tint.setRGB(bright * r, bright * g, bright * b));
     });

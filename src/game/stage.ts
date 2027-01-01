@@ -151,6 +151,11 @@ function* partSteps(rng: Rng, kind: CourseKind, dark: boolean, wet: number): Ste
    * 还是同一条赛道(HANDOFF 第五十七节踩过一次的那条线)。
    */
   const rally = kind === 'rally';
+  // 峡谷的红土:荒漠的底色整个往红里偏。不取随机数。
+  if (rally && palette.themeName === '荒漠') {
+    const [r, g, b] = palette.terrainSurface.base;
+    palette.terrainSurface = { ...palette.terrainSurface, base: [r * 1.02, g * 0.74, b * 0.68] };
+  }
   const pitLane = rally ? null : createPitLane(track, track.halfWidth + TRACK.shoulderWidth);
   const course = new Course(track, rng.fork(), pitLane);
   if (!rally) course.layRails((row, side) => steelAt(course, pitLane, palette.themeName, row, side));

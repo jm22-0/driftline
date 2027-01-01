@@ -1813,16 +1813,45 @@ export const DIRT_EFFECTS = {
   stonesPerSlide: 11,
   stonesMax: 90,
   /** 扬尘和石子的颜色(线性,太阳底下看到的亮度):荒漠偏红黄,火山偏灰黑,林道是干土。 */
-  tint: { desert: [0.98, 0.76, 0.53], volcanic: [0.52, 0.48, 0.45], forest: [0.5, 0.42, 0.32] },
+  tint: { desert: [0.98, 0.68, 0.46], volcanic: [0.52, 0.48, 0.45], forest: [0.5, 0.42, 0.32] },
   /** 扬尘比出界扬土久、散得开:车过去几秒后还挂在路上。 */
-  dustLife: 3.4,
-  dustSize: 4.6,
-  dustAlpha: 0.3,
+  /** 比赛道边上扬的土多几倍;刚离开轮子时多大一团(米),往两边散多快(m/s)。 */
+  dustShare: 1.6,
+  dustFrom: 0.85,
+  dustSpread: 3.2,
+  dustLife: 4.6,
+  dustSize: 6.2,
+  dustAlpha: 0.46,
   dustDrag: 0.24,
   /** 车辙:正常滚过去压出来的深浅,滑起来再加多少。 */
   rut: 0.24,
   rutSlide: 0.55,
   rutHalf: 0.125,
+} as const;
+
+/** 拉力赛段的画面(`gfx/stageGround.ts`、`stageBank.ts`、`stageRocks.ts`)。 */
+export const STAGE_LOOK = {
+  /** 各层照片铺多宽一张(米),照拍摄时的实际尺寸。 */
+  packedTile: 2.5,
+  looseTile: 2,
+  soilTile: 1.6,
+  rockTile: 2.9,
+  /** 视差最深多少米、走几步;离镜头多远开始收、收完。 */
+  relief: 0.05,
+  reliefSteps: 10,
+  reliefFrom: 9,
+  reliefTo: 24,
+  packedBump: 1.1,
+  looseBump: 1.25,
+  /** 路边和坎上每米多少丛草(再乘各地的疏密)。 */
+  bankGrass: 15,
+  /** 崖壁每隔多少米立一块。 */
+  cliffEvery: 12,
+  /** 大石头、小石子离镜头多远就不画了(米)。 */
+  boulderReach: 320,
+  pebbleReach: 90,
+  /** 林道大半在树荫里,镜头按路面曝光,不按天空。 */
+  forestExposure: 1.55,
 } as const;
 
 /**

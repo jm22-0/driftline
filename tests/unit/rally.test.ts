@@ -14,6 +14,9 @@ import { RALLY_ROAD } from '../../src/game/tuning';
 import { Vehicle } from '../../src/game/vehicle';
 import { World } from '../../src/game/world';
 import { planGalleries } from '../../src/gfx/rallyStage';
+import { Banks } from '../../src/gfx/stageBank';
+import { planCliffs, planRocks } from '../../src/gfx/stageRocks';
+import { Course } from '../../src/game/course';
 
 const layoutOf = (seed: number): ReturnType<typeof generateTrack> => {
   const rng = new Rng(seed);
@@ -97,6 +100,47 @@ it('观众不站在路上,也不只在起点', () => {
   const world = new World(new Rng(8), 'rally', { skipCountdown: true });
   const course = (world as unknown as { course: Parameters<typeof planGalleries>[0] }).course;
   expect(planGalleries(course).length).toBeGreaterThan(8);
+});
+
+describe('赛段两边的坎和石头', () => {
+  const course = new Course(layoutOf(14), new Rng(14), null);
+
+  it('坎从路边起来,到外面落回地面,起终点接得上', () => {
+    const banks = new Banks(course, '荒漠');
+    const n = course.layout.samples.length;
+    for (let row = 0; row < n; row += 7) {
+      for (const side of [-1, 1]) {
+        expect(banks.height(row, side, 1.2)).toBeGreaterThan(0.25);
+        expect(banks.height(row, side, 1.2)).toBeLessThan(3.2);
+        expect(banks.height(row, side, 6.5)).toBe(0);
+      }
+    }
+    expect(banks.height(n - 0.01, 1, 1)).toBeCloseTo(banks.height(0, 1, 1), 1);
+    const g = banks.geometry(1, 0, 40);
+    // 正面朝上:反了的话整条坎会被剔除掉。
+    const normal = g.getAttribute('normal');
+    let up = 0;
+    for (let i = 0; i < normal.count; i++) up += normal.getY(i);
+    expect(up / normal.count).toBeGreaterThan(0.3);
+  });
+
+  it.each(['荒漠', '高原岩地', '火山'])('%s:大石头和崖壁都不碰路面', (theme) => {
+    const banks = new Banks(course, theme);
+    const cliffs = planCliffs(course, theme, banks, []);
+    expect(cliffs.length).toBeGreaterThan(20);
+    for (const c of cliffs) expect(course.surfaceEdgeDistance(c.x, c.z)).toBeGreaterThan(c.size * 0.5);
+    const rocks = planRocks(course, theme, banks);
+    expect(rocks.length).toBeGreaterThan(1000);
+    // 路边的碎石只有拳头大,压得过去。
+    for (const r of rocks) if (course.surfaceEdgeDistance(r.x, r.z) < 0) expect(r.size).toBeLessThan(0.2);
+  });
+
+  it('素材齐', () => {
+    expect(existsSync('public/models/rocks.glb')).toBe(true);
+    for (const name of ['sandy_gravel_02', 'rocky_trail', 'brown_mud_dry', 'rock_face_03']) {
+      for (const kind of ['color', 'normal', 'height']) expect(existsSync(`public/textures/stage/${name}-${kind}.webp`)).toBe(true);
+    }
+  });
 });
 
 describe('砂石路上的悬挂和轮胎', () => {

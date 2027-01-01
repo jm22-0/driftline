@@ -137,7 +137,7 @@ export class CarEffects {
       if (!near || !wheel.grounded) continue;
 
       const burn = paved * smoothstep(smokeFrom, smokeFull, slide);
-      const dirt = speed > CAR_EFFECTS.dustSpeed || slide > 4 ? wheel.dusty : 0;
+      const dirt = speed > CAR_EFFECTS.dustSpeed || slide > 4 ? wheel.dusty * (this.gravel ? DIRT_EFFECTS.dustShare : 1) : 0;
       const wet = this.damp > CAR_EFFECTS.sprayDamp ? this.damp * this.spray * paved * smoothstep(14, 45, speed) : 0;
       const rate =
         CAR_EFFECTS.smokeRate * burn + CAR_EFFECTS.dustRate * dirt * Math.min(1.6, Math.max(speed, slide) / 30) + CAR_EFFECTS.sprayRate * wet;
@@ -173,11 +173,16 @@ export class CarEffects {
             puff.to = DIRT_EFFECTS.dustSize * vary * thick;
             puff.life = DIRT_EFFECTS.dustLife * vary;
             puff.alpha = DIRT_EFFECTS.dustAlpha * thick;
+            puff.from = DIRT_EFFECTS.dustFrom;
+            // 车尾的乱流把尘土往两边和上面卷。
+            puff.vx += (this.random(21) - 0.5) * DIRT_EFFECTS.dustSpread;
+            puff.vz += (this.random(22) - 0.5) * DIRT_EFFECTS.dustSpread;
+            puff.vy += 1.3 * this.random(23);
           }
           puff.r = this.dust[0] * vary;
           puff.g = this.dust[1] * vary;
           puff.b = this.dust[2] * vary;
-          puff.rise = this.gravel ? 0.1 : -0.5;
+          puff.rise = this.gravel ? 0.28 : -0.5;
         } else {
           puff.from = 0.3;
           puff.to = 2.4 * vary;
