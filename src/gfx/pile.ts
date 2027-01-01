@@ -110,6 +110,17 @@ export class Pile {
     put(d, uv[0], uv[3]);
   }
 
+  /** 一个三角形,逆时针朝外;贴图坐标直接给。 */
+  tri(a: Tint, b: Tint, c: Tint, tint: Tint, uv: readonly [number, number, number, number, number, number]): void {
+    const [ux, uy, uz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const [vx, vy, vz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    const n = Math.hypot(nx, ny, nz) || 1;
+    [a, b, c].forEach((p, i) => this.vertex(p[0], p[1], p[2], nx / n, ny / n, nz / n, uv[i * 2] as number, uv[i * 2 + 1] as number, tint));
+  }
+
   /** 一个盒子,给两个对角。z 小的那一面是正面(朝赛道)。 */
   box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, tint: Tint, faces: number = ALL_FACES): void {
     const w = x1 - x0;

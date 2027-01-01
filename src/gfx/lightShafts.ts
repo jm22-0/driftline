@@ -170,7 +170,7 @@ const FRAGMENT = /* glsl */ `
           vec4 lamp = nightBeams[i * 2];
           vec3 away = at - lamp.xyz;
           float ahead;
-          float power = beamPower(lamp, nightBeams[i * 2 + 1].xyz, away, ahead);
+          float power = beamPower(lamp, nightBeams[i * 2 + 1], away, ahead);
           if (power < 0.0005) continue;
           int tile = int(beamTiles[i]);
           if (tile >= 0) power *= abs(lit(tile, at));

@@ -3,6 +3,7 @@ import { clamp, lerp, smoothstep } from '../core/mathx';
 import type { TerrainNoise } from './terrainNoise';
 import type { TrackLayout } from './trackLayout';
 import { HILLSIDE } from './tuning';
+import { inVillage } from './villages';
 
 /** 地形网格一格多大(米)。画面那张网也用它,所以车轮踩的就是看见的那个面。 */
 export const GROUND_CELL = 9;
@@ -24,7 +25,8 @@ export function hillside(layout: TrackLayout, row: number, steep: number): numbe
   const arc = (((row % n) + n) % n) * spacing;
   const ends = smoothstep(HILLSIDE.fromStart, HILLSIDE.fromStart + 90, Math.min(arc, layout.totalLength - arc));
   const s = 0.75 * swing(arc / HILLSIDE.every, 471) + 0.45 * swing(arc / (HILLSIDE.every * 0.37), 472);
-  return steep * ends * clamp(s * 1.9, -1, 1);
+  // 村子建在平地上。
+  return steep * ends * clamp(s * 1.9, -1, 1) * (1 - inVillage(layout, row));
 }
 
 /**

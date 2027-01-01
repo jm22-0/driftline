@@ -36,9 +36,12 @@ const vec = (c: readonly number[]): string => `vec3( ${c.map((v) => v.toFixed(3)
 export const BEAM_GLSL = /* glsl */ `
 uniform vec4 nightBeams[ ${BEAMS * 2} ];
 const vec3 beamColour = ${vec(NIGHT.beamColor)};
-float beamPower( vec4 lamp, vec3 aim, vec3 away, out float ahead ) {
+float beamPower( vec4 lamp, vec4 set, vec3 away, out float ahead ) {
+  vec3 aim = set.xyz;
+  // set.w:拉力车的灯架亮几成。
+  float most = mix( ${NIGHT.beamReach.toFixed(1)}, ${NIGHT.podReach.toFixed(1)}, set.w );
   ahead = dot( away, aim );
-  if ( lamp.w <= 0.0 || ahead < 0.05 || ahead > ${NIGHT.beamReach.toFixed(1)} ) return 0.0;
+  if ( lamp.w <= 0.0 || ahead < 0.05 || ahead > most ) return 0.0;
   vec3 aside = normalize( cross( vec3( 0.0, 1.0, 0.0 ), aim ) );
   vec3 above = cross( aim, aside );
   float a = dot( away, aside );
@@ -51,8 +54,17 @@ float beamPower( vec4 lamp, vec3 aim, vec3 away, out float ahead ) {
   float r = ( a + near ) / ahead;
   float wide = exp( - l * l * 2.6 ) + exp( - r * r * 2.6 );
   float hot = exp( - l * l * 70.0 ) + exp( - r * r * 70.0 );
-  float shape = cut * ( wide * exp( - e * e * 26.0 ) * 0.5 + hot * exp( - ( e + 0.014 ) * ( e + 0.014 ) * 520.0 ) * 1.6 ) + 0.012 * wide;
-  return lamp.w * shape / ( dot( away, away ) + 900.0 ) * ( 1.0 - smoothstep( ${(NIGHT.beamReach * 0.6).toFixed(1)}, ${NIGHT.beamReach.toFixed(1)}, ahead ) );
+  float shape = cut * ( wide * exp( - e * e * 26.0 ) * 0.5 + hot * ( 1.0 - 0.8 * set.w ) * exp( - ( e + 0.014 ) * ( e + 0.014 ) * 520.0 ) * 1.6 ) + 0.012 * wide;
+  if ( set.w > 0.0 ) {
+    // 灯架没有截止线:中间一束打得远,外面一圈宽的照亮树干和坎。
+    float s = a / ahead;
+    // 主光束架得平:跟前的路面只沾到边,不然近处一团白、远处反而看不见。
+    float high = e * e * ( e < 0.0 ? 2600.0 : 420.0 );
+    // 远近差得比大灯小:灯架是照远的,跟前不能一团白。
+    float d2 = dot( away, away );
+    shape += set.w * ( d2 + 900.0 ) / ( d2 + 9000.0 ) * ${NIGHT.podPower.toFixed(2)} * ( exp( - s * s * 75.0 - high ) + exp( - s * s * 5.0 - e * e * ( e < 0.0 ? 90.0 : 12.0 ) ) * 0.24 );
+  }
+  return lamp.w * shape / ( dot( away, away ) + 900.0 ) * ( 1.0 - smoothstep( most * 0.6, most, ahead ) );
 }
 `;
 
@@ -94,7 +106,7 @@ if ( nightOn > 0.0 ) {
   float crowd = 0.0;
   for ( int i = 0; i < ${BEAMS}; i ++ ) {
     vec4 lamp = nightBeams[ i * 2 ];
-    vec3 aim = nightBeams[ i * 2 + 1 ].xyz;
+    vec4 aim = nightBeams[ i * 2 + 1 ];
     vec3 away = nightPos - lamp.xyz;
     float ahead;
     float power = beamPower( lamp, aim, away, ahead );
@@ -304,7 +316,7 @@ export function markInside(root: Object3D): void {
 const forward = new Vector3();
 
 /** 第 `i` 辆车的大灯。`strength` 0 是灭的(撞碎了)。 */
-export function setBeam(i: number, position: Vector3, orientation: Quaternion, strength: number): void {
+export function setBeam(i: number, position: Vector3, orientation: Quaternion, strength: number, pod = 0): void {
   if (i >= BEAMS) return;
   const o = i * 8;
   forward.set(0, 0, 1).applyQuaternion(orientation);
@@ -315,4 +327,5 @@ export function setBeam(i: number, position: Vector3, orientation: Quaternion, s
   // 近光灯往下打一点点。
   forward.y -= 0.012;
   forward.normalize().toArray(nightBeams, o + 4);
+  nightBeams[o + 7] = pod;
 }

@@ -139,8 +139,8 @@ export class CarEffects {
       if (!near || !wheel.grounded) continue;
 
       const burn = paved * smoothstep(smokeFrom, smokeFull, slide);
-      const dirt = speed > CAR_EFFECTS.dustSpeed || slide > 4 ? wheel.dusty * (this.gravel ? DIRT_EFFECTS.dustShare : 1) : 0;
-      const wet = this.damp > CAR_EFFECTS.sprayDamp ? this.damp * this.spray * paved * smoothstep(14, 45, speed) : 0;
+      const dirt = speed > CAR_EFFECTS.dustSpeed || slide > 4 ? wheel.dusty * (this.gravel ? (this.damp > CAR_EFFECTS.sprayDamp ? 0 : DIRT_EFFECTS.dustShare) : 1) : 0;
+      const wet = this.damp > CAR_EFFECTS.sprayDamp ? this.damp * (this.gravel ? DIRT_EFFECTS.mudSpray : this.spray * paved) * smoothstep(14, 45, speed) : 0;
       const rate =
         CAR_EFFECTS.smokeRate * burn + CAR_EFFECTS.dustRate * dirt * Math.min(1.6, Math.max(speed, slide) / 30) + CAR_EFFECTS.sprayRate * wet;
       memory.budget[w] = Math.min(3, (memory.budget[w] as number) + rate * dt);
@@ -196,6 +196,13 @@ export class CarEffects {
           puff.r = 0.55;
           puff.g = 0.58;
           puff.b = 0.62;
+          if (this.gravel) {
+            // 泥水:颜色跟着土走,比尘土深得多。
+            puff.r = this.dust[0] * 0.5;
+            puff.g = this.dust[1] * 0.5;
+            puff.b = this.dust[2] * 0.52;
+            puff.alpha *= 1.3;
+          }
           puff.rise = -1.2;
         }
         this.smoke.emit(puff, this.random(7) * 6.283);

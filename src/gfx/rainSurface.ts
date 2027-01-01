@@ -30,6 +30,9 @@ float rainNoise( vec2 p ) {
 #endif
 // 光追的水膜也要跟着起涟漪,所以不下雨也得有这个量。
 vec3 rainRipple = vec3( 0.0 );
+// 砂石路:哪儿容易积水(车辙、坑)由路面自己填,算出来的水膜多厚再交回去。
+float rainPool = 0.0;
+float rainFilm = 0.0;
 #ifdef RAIN_ROAD
 // 每个格子里隔一阵落一滴,荡开一圈就没了。返回水面的坡度。
 vec2 rainRings( vec2 p, float seed ) {
@@ -57,7 +60,12 @@ ShaderChunk.clearcoat_normal_fragment_maps += /* glsl */ `
     // 竖着的面只有上半截淋得到,朝下的面是干的。
     float soak = rainState.z * smoothstep( -0.3, 0.5, up );
     diffuseColor.rgb *= 1.0 - ${RAIN.soakDarken.toFixed(2)} * soak;
+    #ifdef RAIN_SOIL
+    // 草地和林地吸水,远看不反光。
+    roughnessFactor = max( roughnessFactor, 0.85 );
+    #else
     roughnessFactor = mix( roughnessFactor, min( roughnessFactor, ${RAIN.soakRoughness.toFixed(2)} ), soak );
+    #endif
   #endif
   #ifdef RAIN_ROAD
     float far = length( vViewPosition );
@@ -74,7 +82,11 @@ ShaderChunk.clearcoat_normal_fragment_maps += /* glsl */ `
     #endif
     {
       float pool = rainNoise( rainAt.xz * 0.35 ) * 0.65 + rainNoise( rainAt.xz * 1.7 ) * 0.35;
+      #ifdef RAIN_RUTS
+      pool = pool * 0.5 + 0.5 * rainPool;
+      #endif
       float film = smoothstep( 0.62 - 0.36 * rainState.z, 0.88 - 0.4 * rainState.z, pool ) * min( 1.0, rainState.z * 3.0 );
+      rainFilm = film;
       normal = normalize( mix( normal, nonPerturbedNormal, film * 0.9 ) + rainRipple * ( 0.35 + 0.65 * film ) );
       roughnessFactor = mix( roughnessFactor, 0.06, film );
       diffuseColor.rgb *= 1.0 - 0.45 * film;
@@ -125,7 +137,7 @@ export function setRain(strength: number, seconds: number, wetness = strength): 
 }
 
 /** 给材质打上标记。**要赶在它第一次画之前。** */
-export function wet(material: Material, how: 'RAIN_SOAK' | 'RAIN_ROAD' | 'RAIN_BEADS'): void {
+export function wet(material: Material, how: 'RAIN_SOAK' | 'RAIN_ROAD' | 'RAIN_RUTS' | 'RAIN_SOIL' | 'RAIN_BEADS'): void {
   material.defines = { ...material.defines, [how]: '' };
 }
 
@@ -138,7 +150,10 @@ export function soak(root: Object3D): void {
     for (const material of [child.material as Material | Material[]].flat()) {
       if (!(material instanceof MeshStandardMaterial) || seen.has(material)) continue;
       seen.add(material);
-      wet(material, road ? 'RAIN_ROAD' : 'RAIN_SOAK');
+      const gravel = child.userData['gravelRoad'] === true;
+      wet(material, road || gravel ? 'RAIN_ROAD' : 'RAIN_SOAK');
+      if (gravel) wet(material, 'RAIN_RUTS');
+      if (child.userData['soil'] === true) wet(material, 'RAIN_SOIL');
     }
   });
 }

@@ -31,6 +31,7 @@ import type { BufferGeometry, Group, Object3D } from 'three';
 import { repaint, rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
 import { setCarGlow, setCarGround } from '../gfx/lightShaping';
+import { createLightPod } from '../gfx/lightPod';
 import { markInside, setBeam, setBeamColour } from '../gfx/nightLight';
 import { createNavigator, seatDriver } from '../gfx/carInterior';
 import { BodyShape } from '../gfx/carBody';
@@ -97,10 +98,11 @@ import { DrivingLine } from '../gfx/drivingLine';
 import { CockpitCamera } from './cockpitCamera';
 import { SCENE_MOTION } from '../gfx/sceneMotion';
 import { LapTrace } from './lapTrace';
+import { type Sky, skyKey, skyOf } from './rallyStages';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { MUD, CAR, TIMED, CRAFT, EXTRAS, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, SETUP, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { MUD, PART_BREAK, RALLY_WET, CAR, TIMED, CRAFT, EXTRAS, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, SETUP, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { LapTimes } from './lapTimes';
 import { nextSession, type RaceEvent, firstSession, rollingArc, rollingPose, type SessionKind, timedLaps } from './raceEvent';
@@ -250,6 +252,7 @@ export class World {
   private effects: CarEffects | null = null;
   private debris: CarDebris | null = null;
   private tires: LooseTires | null = null;
+  private lightPod: Group | null = null;
   /** 赛段路外撞得上的东西和倒下的树。 */
   private woods: ObstacleMap | null = null;
   private fallenTrees: FallenTrees | null = null;
@@ -268,6 +271,7 @@ export class World {
   private readonly setup: Setup;
   /** 成绩按哪一套车分开记。 */
   readonly paceKey: string;
+  readonly sky: Sky;
   private readonly kind: CourseKind;
   /** 玩家在车库里选的车。 */
   readonly car: CarChoice;
@@ -388,7 +392,9 @@ export class World {
     }
     this.pitLane = stage.pitLane;
 
-    this.paceKey = paceKey(this.car.car, this.car.build, options.task != null);
+    const pace = paceKey(this.car.car, this.car.build, options.task != null);
+    this.sky = skyOf(stage.night, stage.rain > 0);
+    this.paceKey = kind === 'rally' ? skyKey(pace, this.sky) : pace;
     this.race = this.track === null ? null : new Race(this.track, this.paceKey);
     this.physics = new Physics();
     const rally = kind === 'rally';
@@ -446,6 +452,10 @@ export class World {
     }
     this.craft = createCraft(rng.fork(), palette, this.style, soaked, this.car, this.mud);
     this.liveries.push(palette.craftHull);
+    if (rally && this.night) {
+      this.lightPod = createLightPod(this.style);
+      this.craft.group.add(this.lightPod);
+    }
     this.scene.add(this.craft.group);
     for (let i = 0; i < this.rivals.length; i++) {
       const colors = rivalCraftColors(palette, i, this.rivals.length);
@@ -487,8 +497,8 @@ export class World {
      * 作废。所以取数排在这里,车辆和路面材质回过头来补。
      */
     this.baseWeather = createWeather(rng.fork(), this.atmosphere.sunElevation);
-    // 赛段固定是晴天:湿砂石是另一种路面,还没做。
-    if (rally) this.baseWeather = { ...this.baseWeather, damp: 0 };
+    // 赛段要么全干要么在下雨,不抽「只是潮湿」。
+    if (rally) this.baseWeather = { ...this.baseWeather, damp: this.rainfall > 0 ? RALLY_WET.damp : 0 };
     this.weather = { ...this.baseWeather };
     this.cars.push(this.vehicle, ...this.rivals);
     this.dressForWeather();
@@ -1801,9 +1811,11 @@ export class World {
   /** 八辆车的大灯照到路上。 */
   private presentBeams(): void {
     if (!this.night) return;
+    // 车头撞烂了,灯架也掉了。
+    if (this.lightPod !== null) this.lightPod.visible = this.vehicle.condition.zones.front < PART_BREAK.bumper.at;
     for (let i = 0; i < this.crafts.length; i++) {
       const craft = this.crafts[i] as Craft;
-      setBeam(i, craft.group.position, craft.group.quaternion, craft.headlight);
+      setBeam(i, craft.group.position, craft.group.quaternion, craft.headlight, this.lightPod?.visible === true ? 1 : 0);
     }
   }
 
@@ -1833,7 +1845,7 @@ export class World {
     for (const smoke of this.smokes) smoke.present(drift, FIXED_DT);
     this.effects?.present(drift, FIXED_DT, this.vehicle.velocity);
     // 跟着里程走,不累加:倒带、重开、回放看到的泥都对得上。
-    if (this.mud !== null && this.track !== null) this.mud.level.value = lerp(MUD.atStart, 1, Math.min(1, this.stageDone() / MUD.fullAt));
+    if (this.mud !== null && this.track !== null) this.mud.level.value = lerp(MUD.atStart, 1, Math.min(1, this.stageDone() / (this.rainfall > 0 ? MUD.fullAtWet : MUD.fullAt)));
     this.craft.setBrakeGlow(brakeGlow(this.vehicle));
     // 尾焰要油门和速度都满才到全亮:光有油门(起步)或光有速度(松手滑行)
     // 都只是半亮,踩着油门冲刺才烧起来。

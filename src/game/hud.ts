@@ -16,7 +16,7 @@ import type { Coach } from './firstDrive';
 import { element } from './hudDom';
 import { HudFlag, HudSectors } from './hudControl';
 import { HudCorner } from './hudCorner';
-import { getRallyStage } from './rallyStages';
+import { type Sky, stageTargetOf } from './rallyStages';
 import { HudPace } from './hudPace';
 import { writePaceNotes } from './paceNotes';
 import { GlyphText, svg } from './hudGlyphs';
@@ -177,8 +177,10 @@ export class Hud {
     private readonly season: SeasonRace | null = null,
     /** 比赛周末里去下一节。 */
     private readonly onNext: (() => void) | null = null,
+    /** 拉力赛段是哪种跑法,目标时间跟着它。 */
+    sky: Sky = 'day',
   ) {
-    this.stageTarget = (track?.shape?.gravel ?? 0) > 0 ? (getRallyStage(seed)?.target ?? null) : null;
+    this.stageTarget = (track?.shape?.gravel ?? 0) > 0 ? stageTargetOf(seed, sky) : null;
     this.root = element('div', this.rootClass());
     this.root.id = 'readout';
     this.board = new HudBoard(colors);

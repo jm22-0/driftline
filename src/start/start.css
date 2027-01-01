@@ -1323,6 +1323,10 @@ p.save-short {
   line-height: 1.45;
 }
 
+.start-rally-sky {
+  margin-bottom: 1em;
+}
+
 .start-rally-stage {
   display: grid;
   grid-template-columns: 7.5em 1fr;

@@ -149,7 +149,7 @@ export class CareerPanel {
     } else fact('To pass', goalText(event));
     fact('Top prize', money(event.prize));
     fact('Bonus', `${bonusText(event.bonus)}, ${money(event.prize * CAMPAIGN.bonusShare)}${c.done[event.id]?.bonus === true ? ' (earned)' : ''}`);
-    if (leg > 0) fact('Next', `${event.kind === 'rally' ? 'Stage' : 'Round'} ${leg + 1} of ${event.legs.length}, ${legName(event.legs[leg] as CareerEvent['legs'][number])}`);
+    if (leg > 0) fact('Next', `${event.kind === 'rally' ? 'Stage' : 'Round'} ${leg + 1} of ${event.legs.length}, ${legName(event.legs[leg] as CareerEvent['legs'][number])}${event.legs[leg]?.night === true ? ', night' : event.legs[leg]?.rain === true ? ', rain' : ''}`);
 
     const lacking = lacksCar(c, event);
     const refused = rallyRefusal(c);
@@ -176,7 +176,7 @@ export function where(event: CareerEvent): string {
   const [first] = event.legs;
   if (first === undefined) return '';
   const laps = `${event.laps} ${event.laps === 1 ? 'lap' : 'laps'}`;
-  if (event.kind === 'rally') return event.legs.length === 1 ? `${legName(first)}, gravel stage` : `${event.legs.length} gravel stages`;
+  if (event.kind === 'rally') return event.legs.length === 1 ? `${legName(first)}, gravel stage` : `${event.legs.length} gravel stages${event.legs.some((leg) => leg.night === true) ? ', night' : ''}${event.legs.some((leg) => leg.rain === true) ? ', rain' : ''}`;
   if (event.kind === 'series') return `${event.legs.length} rounds of ${laps}`;
   return `${legName(first)}, ${laps}${first.night === true ? ', night' : ''}`;
 }

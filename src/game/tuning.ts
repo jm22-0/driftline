@@ -1153,6 +1153,11 @@ export const NIGHT = {
   beamPower: 32000,
   beamColor: [0.9, 0.97, 1.1],
   beamReach: 230,
+  /** 拉力车引擎盖上的灯架:照多远(米)、多亮(和大灯同一把尺,但衰减慢得多)、灯面多亮。 */
+  podReach: 420,
+  podPower: 3.3,
+  podGlow: 30,
+  podColor: [0.93, 0.98, 1.05],
   /** 同一处已经照到这么亮时,再来一台车的灯只算一半。 */
   beamCrowd: 2,
   /** 粗糙路面朝着灯的那一面,折算成来光抬高多少。 */
@@ -1859,6 +1864,36 @@ export const TREE_SNAP = {
 /** 赛段起点的龙门(米):离起点多远、腿在路肩外多远、横梁中心多高、桁架多粗、布多高、绑绳间隔。 */
 export const STAGE_GANTRY = { arc: 6, out: 1.2, height: 5.2, truss: 0.39, cloth: 1.35, tie: 0.9 } as const;
 
+/**
+ * 雨里的赛段。砂石湿了掉多少抓地没有公开的实测数据,只有车手的说法(表面一层泥,刹车点提前、比湿沥青好开),
+ * 所以取得比湿沥青轻:`damp` 是整段路的湿度,抓地按 `WEATHER.dampGripLoss` 折。
+ */
+export const RALLY_WET = { rain: 0.75, damp: 0.55 } as const;
+
+/** 赛段穿过的村子(米)。 */
+export const VILLAGE = {
+  /** 各在赛段全长的几成处,前后多少成里挑最直最平的一截。 */
+  near: [0.33, 0.7],
+  search: 0.13,
+  length: 150,
+  /** 离另一段路至少多远;村口的地用多长一段放平。 */
+  apart: 60,
+  ease: 40,
+  /** 石墙、房子离路肩外缘:墙、最近的房子、再往后退最多多少、后一排。 */
+  wall: 2.9,
+  front: 4.6,
+  setback: 5,
+  back: 24,
+  /** 路灯、电线杆离路肩多远,隔多远一根;灯多高。 */
+  lampOut: 2.5,
+  lampEvery: 32,
+  lampHeight: 5.4,
+  /** 村里一盏路灯的亮度(1 = 赛道灯柱)。 */
+  lampPower: 0.42,
+  poleOut: 12.5,
+  poleEvery: 38,
+} as const;
+
 /** 赛段观众:草捆那一排、警戒带、最前面的人各离路肩多远,每处占前后多少米。 */
 export const STAGE_CROWD = { bales: 4.6, tape: 5.9, people: 6.5, half: 13 } as const;
 
@@ -1893,6 +1928,8 @@ export const GRAVEL_SOUND = {
 
 /** 砂石路上轮子掀起来的东西,见 `carEffects.ts` 的 `dirt()`。 */
 export const DIRT_EFFECTS = {
+  /** 湿地上轮子带起的泥水有多密(1 = 刚湿的沥青)。 */
+  mudSpray: 2.4,
   stones: 1400,
   /** 一个轮子每秒掀几颗:匀速跑的底数,加上每 1 m/s 空转或横滑多几颗。 */
   stonesRolling: 7,
@@ -1951,7 +1988,7 @@ export const STAGE_LOOK = {
 export const JUMP = { half: 18, low: 0.75, high: 1.15, every: 380, fromStart: 260, clear: 60, bend: 1 / 130, grade: 0.09 } as const;
 
 /** 车身上的泥(0..1)。出发时就有一点:前面几条赛段带过来的。跑过赛段的 `fullAt` 之后不再变多。 */
-export const MUD = { atStart: 0.12, fullAt: 0.8 } as const;
+export const MUD = { atStart: 0.12, fullAt: 0.8, fullAtWet: 0.2 } as const;
 
 /** 砂石路面(2027-01 人类:「越野车就是类似拉力赛这种」)。 */
 export const RALLY = {

@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry } from 'three';
 import { plantHash } from '../core/hash';
 import { clamp, lerp, smoothstep } from '../core/mathx';
 import type { Course } from '../game/course';
+import { inVillage } from '../game/villages';
 import type { VergeSurface } from '../game/wildGround';
 
 /*
@@ -79,7 +80,7 @@ export class Banks implements VergeSurface {
         if (g.side !== side) return most;
         const apart = Math.abs(((((row - g.row) % n) + n * 1.5) % n) - n / 2) * spacing;
         return Math.max(most, 1 - smoothstep(15, 24, apart));
-      }, 0);
+      }, inVillage(course.layout, row));
     // 靠山的一侧才有坎;越陡劈得越深。
     const wall = (row: number, side: number): number => smoothstep(0.07, 0.15, course.slopeAt(row, side < 0 ? -1 : 1) + 0.05 * (wave(row / 9, side, 428) - 0.5));
     const rock = (row: number, side: number): number =>
