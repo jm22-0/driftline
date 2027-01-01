@@ -178,7 +178,8 @@ export interface GlassDamage {
  * 玻璃:先满是碎纹,再整块掉光。画在材质里,因为六扇窗是同一个网格。
  */
 export function addGlassCracks(material: MeshPhysicalMaterial): GlassDamage {
-  const damage: GlassDamage = { cracks: new Vector4(), at: new Vector2(), roof: new Vector2() };
+  // 默认的第四个分量是 1:左侧窗会一出厂就碎光。
+  const damage: GlassDamage = { cracks: new Vector4(0, 0, 0, 0), at: new Vector2(), roof: new Vector2() };
   drawCracks(material, damage, false);
   return damage;
 }

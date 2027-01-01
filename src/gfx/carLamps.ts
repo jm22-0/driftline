@@ -41,6 +41,8 @@ interface Shapes {
   /** 反射碗:黑框、镀铬碗、中间灯泡帽,玻璃面上有竖纹。 */
   bowl(x: number, h: number, r: number): void;
   chromeRing(x: number, h: number, r: number, width: number): void;
+  /** 一整只亮的反光碗,灯口到灯芯。 */
+  reflector(x: number, h: number, r: number): void;
   chrome(path: readonly XH[], half: number, t: number): void;
   /** 黑色的分隔筋。 */
   frame(path: readonly XH[], half: number, t: number): void;
@@ -51,21 +53,25 @@ interface Shapes {
   tail(path: readonly XH[], half: number, t?: number): void;
   /** 保险杠上的日行灯条:深色底座上一根导光条。 */
   bar(path: readonly XH[]): void;
+  /** 中线上的圆标:一圈亮边,中间三道竖杠。 */
+  emblem(h: number): void;
   /** 贴在车身外表面的小件(反光片、保险杠转向灯)。 */
   badge(color: number, path: readonly XH[], half: number): void;
 }
 
 const FRONT_LAMPS: Readonly<Record<string, (s: Shapes) => void>> = {
   MID(s) {
-    s.projector(0.675, 0.662, 0.046);
-    s.chromeRing(0.675, 0.664, 0.082, 0.004);
-    s.drlRing(0.675, 0.664, 0.07, 0.0042);
+    s.emblem(0.535);
+    s.projector(0.675, 0.655, 0.038);
+    s.chromeRing(0.675, 0.655, 0.073, 0.004);
+    s.drlRing(0.675, 0.655, 0.064, 0.003);
     // 圆灯一圈亮环,是这台车夜里最好认的地方。
-    s.projector(0.475, 0.612, 0.026);
-    s.drlRing(0.475, 0.612, 0.044, 0.0036);
-    s.gloss(AMBER, [[0.725, 0.694], [0.755, 0.7]], 0.005, 0.45);
+    s.projector(0.475, 0.595, 0.024);
+    s.drlRing(0.475, 0.595, 0.042, 0.0026);
+    s.gloss(AMBER, [[0.722, 0.692], [0.738, 0.678]], 0.005, 0.45);
   },
   MID_TRACK(s) {
+    s.emblem(0.55);
     s.projector(0.685, 0.69, 0.052);
     for (const [dx, dh] of [[-0.078, 0.03], [0.072, 0.045], [-0.062, -0.048], [0.066, -0.035]] as const) {
       s.drlDot(0.685 + dx, 0.69 + dh, 0.014);
@@ -74,6 +80,7 @@ const FRONT_LAMPS: Readonly<Record<string, (s: Shapes) => void>> = {
     s.bar([[0.49, 0.447], [0.79, 0.483]]);
   },
   GT(s) {
+    s.emblem(0.6);
     s.projector(0.57, 0.652, 0.026);
     s.projector(0.66, 0.668, 0.028);
     s.projector(0.75, 0.695, 0.028);
@@ -82,14 +89,16 @@ const FRONT_LAMPS: Readonly<Record<string, (s: Shapes) => void>> = {
     s.gloss(AMBER, [[0.79, 0.73], [0.803, 0.745]], 0.006, 0.45);
   },
   CLASSIC(s) {
-    s.chromeRing(0.665, 0.7, 0.101, 0.008);
-    s.projector(0.665, 0.7, 0.042);
-    for (const [dx, dh] of [[-0.048, 0.043], [0.048, 0.043], [-0.048, -0.043], [0.048, -0.043]] as const) {
-      s.drl([[0.665 + dx - 0.012, 0.7 + dh], [0.665 + dx + 0.012, 0.7 + dh]], 0.011);
+    s.emblem(0.605);
+    s.reflector(0.65, 0.65, 0.104);
+    s.projector(0.65, 0.65, 0.046);
+    for (const [dx, dh] of [[-0.056, 0.04], [0.052, 0.04], [-0.052, -0.04], [0.056, -0.04]] as const) {
+      s.drl([[0.65 + dx - 0.012, 0.65 + dh], [0.65 + dx + 0.012, 0.65 + dh]], 0.008);
     }
-    s.bar([[0.53, 0.41], [0.77, 0.448]]);
+    s.bar([[0.52, 0.365], [0.75, 0.385]]);
   },
   WEDGE(s) {
+    s.emblem(0.5);
     // Y 形:两条下沿臂在外侧汇合,一条主干挑向翼子板。
     s.drl([[0.55, 0.523], [0.66, 0.525], [0.735, 0.562]], 0.007);
     s.drl([[0.69, 0.498], [0.735, 0.562]], 0.007);
@@ -100,6 +109,7 @@ const FRONT_LAMPS: Readonly<Record<string, (s: Shapes) => void>> = {
     s.gloss(AMBER, [[0.805, 0.61], [0.825, 0.632]], 0.006, 0.4);
   },
   HATCH(s) {
+    s.emblem(0.685);
     for (const [x, h] of [[0.59, 0.705], [0.71, 0.727]] as const) {
       s.projector(x, h, 0.029);
       s.drl([[x - 0.047, h + 0.022], [x - 0.04, h - 0.022], [x - 0.022, h - 0.033], [x + 0.025, h - 0.027], [x + 0.043, h - 0.012], [x + 0.048, h + 0.028]], 0.0032);
@@ -562,6 +572,9 @@ function shapes(floor: Surface, skin: Surface, dir: 1 | -1, depth: number, bags:
         strip(bags.chrome, floor, [[px, h - reach], [px, h + reach]], 0.0014, 0.82, 0.92, 0);
       }
     },
+    reflector(x, h, r) {
+      revolve(bags.chrome, x, h, r, [[1, 0.9], [0.95, 0.9], [0.9, 0.62], [0.78, 0.3], [0.6, 0.12], [0.4, 0.06]]);
+    },
     chromeRing(x, h, r, width) {
       strip(bags.chrome, floor, circle(x, h, r), width, 0, 0.6, 0);
     },
@@ -572,7 +585,8 @@ function shapes(floor: Surface, skin: Surface, dir: 1 | -1, depth: number, bags:
       strip(bags.trim, floor, path, half, 0, t, 0);
     },
     drl(path, half) {
-      strip(bags.drl, floor, path, half, 0.15, 0.82, 0);
+      // 导光条真车上只有一厘米上下;再粗就是一块白色的补丁。
+      strip(bags.drl, floor, path, half * 0.58, 0.3, 0.72, 0);
     },
     drlRing(x, h, r, half) {
       strip(bags.drl, floor, circle(x, h, r), half, 0.1, 0.75, 0);
@@ -586,12 +600,20 @@ function shapes(floor: Surface, skin: Surface, dir: 1 | -1, depth: number, bags:
     },
     tail(path, half, t = 0.7) {
       // 灯带不受光照,从腔底垒上来的侧面和正面一个颜色,斜着看就是一整块红。所以悬在半空。
-      strip(bags.tail, floor, path, half, Math.max(0, t - 0.14), t, 0);
-      strip(bags.trim, floor, path, half * 1.6, 0, Math.min(0.12, t * 0.5), 0);
+      strip(bags.tail, floor, path, half * 0.62, Math.max(0, t - 0.14), t, 0);
+      strip(bags.chrome, floor, path, half * 1.5, 0, Math.min(0.12, t * 0.5), 0);
     },
     bar(path) {
       strip(bags.trim, skin, path, 0.016, 0, 0.07, 0.002);
       strip(bags.drl, skin, path, 0.0065, 0, 0.09, 0.009);
+    },
+    emblem(h) {
+      const r = 0.033;
+      const ring = Array.from({ length: 13 }, (_, i): XH => [Math.max(0, Math.sin((i / 12) * Math.PI) * r), h + Math.cos((i / 12) * Math.PI) * r]);
+      strip(bags.trim, skin, [[0, h], [r * 0.86, h]], r * 0.62, 0, 0.02, 0.0015);
+      strip(bags.chrome, skin, ring, 0.0035, 0, 0.05, 0.0015);
+      strip(bags.chrome, skin, [[0, h - r * 0.62], [0, h + r * 0.62]], 0.0028, 0, 0.04, 0.0025);
+      strip(bags.chrome, skin, [[r * 0.4, h - r * 0.34], [r * 0.4, h + r * 0.34]], 0.0028, 0, 0.04, 0.0025);
     },
     badge(color, path, half) {
       strip(bags.gloss, skin, path, half, 0, 0.06, 0.002, (color + 0.5) / 4);

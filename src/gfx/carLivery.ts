@@ -9,7 +9,8 @@ export interface Livery {
   readonly design: Design;
 }
 
-const SIZE = 256;
+const SIZE = 512;
+const K = SIZE / 256;
 /** 号码牌的边长和中心离地高度(米)。真实 GT 车门上的号牌大约 40 厘米见方。 */
 const PLATE = 0.4;
 const PLATE_HEIGHT = 0.575;
@@ -19,10 +20,10 @@ export function platePixels(number: number): Uint8Array {
   const data = new Uint8Array(SIZE * SIZE * 4);
   const canvas = new SignCanvas(data, SIZE, 0, 0, SIZE, SIZE);
   const text = String(number);
-  const size = text.length > 2 ? 104 : text.length > 1 ? 140 : 170;
+  const size = (text.length > 2 ? 104 : text.length > 1 ? 140 : 170) * K;
   canvas.fill([255, 0, 0], (x, y) => {
-    const [dx, dy] = [Math.max(0, Math.abs(x - SIZE / 2) - 100), Math.max(0, Math.abs(y - SIZE / 2) - 100)];
-    return 20.5 - Math.hypot(dx, dy);
+    const [dx, dy] = [Math.max(0, Math.abs(x - SIZE / 2) - 100 * K), Math.max(0, Math.abs(y - SIZE / 2) - 100 * K)];
+    return 20.5 * K - Math.hypot(dx, dy);
   });
   canvas.text(text, (SIZE - textWidth(text, size, 0)) / 2, (SIZE - size) / 2, size, 0.2, [255, 255, 0], 0);
   return data;
@@ -83,12 +84,14 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
           vec2 at = vec2((liveryAt.x - vRest.z) * sign(vRest.x), high - liveryAt.y) / ${PLATE.toFixed(2)} + 0.5;
           vec4 plate = texture2D(plateMap, at);
           vec2 within = step(abs(at - 0.5), vec2(0.5));
-          float on = plate.r * within.x * within.y * side;
+          // 后视镜这些能掉的件有自己的原点,不拦的话号码牌会印到镜壳上。
+          float on = plate.r * within.x * within.y * side * step(0.6, abs(vRest.x));
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.7, 0.7, 0.68), vec3(0.012), plate.g), on);
           decal = max(decal, on);
         }`,
       )
-      // 贴纸不是金属漆。
+      // 贴纸不是金属漆,也没有漆里的颗粒。
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, decal));')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - decal;');
   };
   paint.customProgramCacheKey = () => `${key()}-livery`;

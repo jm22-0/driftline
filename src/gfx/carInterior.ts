@@ -6,6 +6,7 @@ import {
   type Group,
   Mesh,
   MeshStandardMaterial,
+  PlaneGeometry,
   SphereGeometry,
   TorusGeometry,
   TubeGeometry,
@@ -33,17 +34,25 @@ interface Cabin {
   readonly metal: BufferGeometry[];
   readonly suit: BufferGeometry[];
   readonly helmet: BufferGeometry[];
+  /** 头盔上的色带,颜色跟卡钳走。 */
+  readonly crest: BufferGeometry[];
   readonly visor: BufferGeometry[];
 }
 
 /** 每一类的线性颜色。一台车的内饰合成一个网格,颜色写在顶点上,只多一次绘制。 */
-const TONES: Readonly<Record<Exclude<keyof Cabin, 'accent'>, Rgb>> = {
+const TONES: Readonly<Record<Exclude<keyof Cabin, 'accent' | 'crest'>, Rgb>> = {
   cloth: [0.03, 0.03, 0.034],
   leather: [0.06, 0.056, 0.053],
   metal: [0.34, 0.35, 0.37],
   suit: [0.035, 0.045, 0.085],
   helmet: [0.72, 0.72, 0.7],
   visor: [0.008, 0.009, 0.012],
+};
+
+/** 卡钳是灰的车,头盔用红的。 */
+const crestColour = (style: CarStyle): Rgb => {
+  const c = style.wheel.caliper;
+  return Math.max(...c) - Math.min(...c) > 0.1 ? c : [0.5, 0.02, 0.02];
 };
 
 /** 桶椅靠背和坐垫的横截面:两侧护翼凸出来。[横向, 朝乘员方向]。 */
@@ -139,6 +148,44 @@ function steeringWheel(out: Cabin, x: number, y: number, z: number): void {
 }
 
 /** 车手:头盔、躯干和握着方向盘的两条手臂。空着座位跑的车一眼就是假的。 */
+/**
+ * 全盔外形。`az` 从正前方往 +X 转,`el` 从水平往上;`lift` 是离壳面多高。
+ * 下巴往前探、底口是平的、后脑有一道扰流边 —— 圆球加一条黑带看着就是玩具。
+ */
+function helmetAt(az: number, el: number, lift: number): Vector3 {
+  const d = new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+  const front = Math.max(0, d.z);
+  const back = Math.max(0, -d.z);
+  const low = Math.max(0, -d.y);
+  const p = new Vector3(d.x * 0.121, d.y * 0.132, d.z * (d.z > 0 ? 0.136 : 0.146));
+  // 下巴:往前推,同时两腮收窄。
+  p.z += 0.05 * front ** 1.5 * Math.min(1, low * 1.9);
+  p.x *= 1 - 0.16 * low * (0.4 + front);
+  // 后脑扰流边:一道窄的凸起。
+  p.z -= 0.016 * back * Math.exp(-(((d.y - 0.18) / 0.1) ** 2));
+  // 后颈往里收。
+  p.z += 0.03 * back * low;
+  p.y = Math.max(p.y, -0.104 - 0.016 * front);
+  return p.add(d.multiplyScalar(lift));
+}
+
+/** 由参数面铺一张网格。`flip` 把正反面翻过来。 */
+function shellPatch(nu: number, nv: number, at: (u: number, v: number) => Vector3, flip = false): BufferGeometry {
+  const g = new PlaneGeometry(1, 1, nu, nv);
+  const p = g.getAttribute('position');
+  for (let j = 0; j <= nv; j++) {
+    for (let i = 0; i <= nu; i++) {
+      const q = at(i / nu, j / nv);
+      p.setXYZ(j * (nu + 1) + i, q.x, q.y, q.z);
+    }
+  }
+  const index = g.getIndex();
+  // PlaneGeometry 的 v 是往下排的,这里往上,所以默认就要翻一次。
+  if (index !== null && !flip) for (let t = 0; t < index.count; t += 3) index.setXYZ(t, index.getX(t), index.getX(t + 2), index.getX(t + 1));
+  g.computeVertexNormals();
+  return g;
+}
+
 function driver(out: Cabin, x: number, floor: number, k: number, wheelY: number): void {
   // 躯干顺着椅背的倾角坐:[离坐垫高度, 半宽, 半厚]。
   const lean = (h: number): number => -0.36 - h * k * 0.3;
@@ -162,20 +209,37 @@ function driver(out: Cabin, x: number, floor: number, k: number, wheelY: number)
     out.visor.push(glove);
   }
   const headY = y(0.735);
-  const headZ = lean(0.7) + 0.02;
-  const shell = new SphereGeometry(0.12, 20, 14);
-  shell.scale(0.94, 1.02, 1.12);
-  shell.translate(x, headY, headZ);
-  out.helmet.push(shell);
-  // 面罩:头盔前面一圈略大一点的球带。
-  const visor = new SphereGeometry(0.1225, 18, 6, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.36, Math.PI * 0.2);
-  visor.scale(0.94, 1.02, 1.12);
-  visor.translate(x, headY, headZ);
-  out.visor.push(visor);
+  const headZ = lean(0.7) + 0.075;
+  const put = (g: BufferGeometry): BufferGeometry => g.translate(x, headY, headZ);
+  out.helmet.push(put(shellPatch(40, 26, (u, v) => helmetAt(u * Math.PI * 2, -Math.PI / 2 + v * Math.PI, 0), true)));
+  // 视窗:先一圈黑胶条,再压上鼓出来的深色镜片。方位角从正前方算起。
+  const port = (half: number, low: number, high: number, lift: number): BufferGeometry =>
+    shellPatch(28, 8, (u, v) => {
+      const az = (u * 2 - 1) * half;
+      // 两端收窄成圆角。
+      const k = Math.sqrt(Math.max(0, 1 - Math.abs(u * 2 - 1) ** 5));
+      const mid = (low + high) / 2;
+      return helmetAt(az, mid + (v - 0.5) * (high - low) * k, lift);
+    });
+  out.suit.push(put(port(1.46, -0.2, 0.46, 0.0012)));
+  out.visor.push(put(port(1.4, -0.16, 0.42, 0.0035)));
+  // 下巴的进气口。
+  for (const s of [-1, 1]) out.visor.push(put(shellPatch(6, 3, (u, v) => helmetAt(s * (0.14 + u * 0.3), -0.62 + v * (0.1 + 0.04 * u), 0.0012), s < 0)));
+  // 涂装:头顶一道宽的、两侧各一道细的,再加耳朵后面往尾部收窄的色带。
+  const over = (center: number, width: number): BufferGeometry =>
+    shellPatch(4, 30, (u, v) => {
+      const a = 0.52 + v * 2.5;
+      const across = center + (u - 0.5) * width * (0.7 + 0.6 * v);
+      return helmetAt(Math.atan2(Math.sin(across), Math.cos(a) * Math.cos(across)), Math.asin(Math.sin(a) * Math.cos(across)), 0.0008);
+    }, true);
+  out.crest.push(put(over(0, 0.34)), put(over(0.32, 0.07)), put(over(-0.32, 0.07)));
+  for (const s of [-1, 1]) {
+    out.crest.push(put(shellPatch(18, 4, (u, v) => helmetAt(s * (1.52 + u * 1.5), -0.34 + 0.2 * u + (v - 0.5) * 0.34 * (1 - 0.75 * u), 0.0008), s < 0)));
+  }
 }
 
 function build(shape: BodyShape): Cabin {
-  const out: Cabin = { cloth: [], leather: [], accent: [], metal: [], suit: [], helmet: [], visor: [] };
+  const out: Cabin = { cloth: [], leather: [], accent: [], metal: [], suit: [], helmet: [], crest: [], visor: [] };
   const { style } = shape;
   const offset = style.seat;
   // 零件先按不带偏移的位置摆,最后整体挪;高度要按挪过去之后的位置查。
@@ -381,11 +445,11 @@ export function addInterior(parent: Group, shape: BodyShape): Mesh {
     const parts: BufferGeometry[] = [];
     let seated = 0;
     for (const key of Object.keys(cabin) as (keyof Cabin)[]) {
-      const tone = key === 'accent' ? shape.style.upholstery : TONES[key];
+      const tone = key === 'accent' ? shape.style.upholstery : key === 'crest' ? crestColour(shape.style) : TONES[key];
       for (const g of cabin[key]) {
         parts.push(paint(g, tone));
-        // 车手的三样排在最后,领奖时把这一截收掉,车里就没人了。
-        if (key !== 'suit' && key !== 'helmet' && key !== 'visor') seated += (g.index ?? g.getAttribute('position')).count;
+        // 车手的四样排在最后,领奖时把这一截收掉,车里就没人了。
+        if (key !== 'suit' && key !== 'helmet' && key !== 'crest' && key !== 'visor') seated += (g.index ?? g.getAttribute('position')).count;
       }
     }
     const merged = mergeGeometries(parts);
