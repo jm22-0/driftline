@@ -456,6 +456,8 @@ export class World {
       this.scene.add(smoke.points);
     }
 
+    // 没造的对手车也照样取数:少取几次,后面抽到的就是另一种天气,和天空对不上。
+    if (options.alone === true) for (let i = this.rivals.length; i < RACE_FORMAT.rivalCount; i++) rng.fork();
     this.ghost = this.track === null ? null : new Ghost(this.field, this.track, rng.fork(), palette, spec);
     if (this.ghost !== null) {
       this.scene.add(this.ghost.craft.group);

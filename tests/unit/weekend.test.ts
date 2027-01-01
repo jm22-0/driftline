@@ -8,6 +8,7 @@ import { RacingPilot } from '../../src/game/racingPilot';
 import { gridPose } from '../../src/game/startGrid';
 import type { TrackLayout } from '../../src/game/trackLayout';
 import { RACE_FORMAT, TIMED } from '../../src/game/tuning';
+import { forecastDamp } from '../../src/game/weather';
 import { World } from '../../src/game/world';
 
 const DT = 1 / 60;
@@ -68,6 +69,14 @@ it('计时的几节:玩家在线前起步,八台车沿赛道散开', () => {
 
 describe('在赛道上', () => {
   beforeAll(() => initPhysics());
+
+  it('计时赛少了七辆车,天气还是这条赛道的天气', () => {
+    for (const seed of [SEED, 107]) {
+      const world = new World(new Rng(seed), 'race', { skipCountdown: true, alone: true });
+      expect(world.rivals.length).toBe(0);
+      expect(world.weather.damp, String(seed)).toBe(forecastDamp(seed));
+    }
+  });
 
   it('排位跑两圈就收,成绩定发车格,正赛照这个顺序排', () => {
     const world = new World(new Rng(SEED), 'race', { skipCountdown: true });
