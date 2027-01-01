@@ -1371,8 +1371,16 @@ p.save-short {
   display: block;
 }
 
-.start.is-in.is-career[data-mode='browse'] .career-list {
-  animation: start-rise 0.6s 0.15s backwards;
+.career-list {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.28s, visibility 0s 0.3s;
+}
+
+.start.is-in[data-mode='browse'] .career-list {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.6s 0.1s;
 }
 
 .career-tiers {
@@ -1521,6 +1529,27 @@ p.save-short {
 }
 
 /* 生涯的车库:挑中没买的,先付钱。 */
+.garage.is-shop .garage-foot {
+  display: block;
+  padding-top: 0.7em;
+}
+
+.garage.is-shop .garage-next {
+  display: block;
+  width: 100%;
+}
+
+/* 这一页多一行钱、一个按钮。 */
+.garage.is-shop .garage-part {
+  height: 2.3em;
+}
+
+.garage.is-shop .garage-note,
+.garage.is-shop .garage-stock,
+.garage.is-shop .garage-step {
+  display: none;
+}
+
 .garage-buy {
   display: block;
   width: 100%;
@@ -1541,14 +1570,8 @@ p.save-short {
 }
 
 .garage-buy[hidden],
-.garage-cost[hidden],
 .garage.is-shop .garage-part.is-rivals {
   display: none;
-}
-
-.garage-cost {
-  margin: 0 0 0.6em;
-  line-height: 1.35;
 }
 
 /* ── 开场:只有名字。 ── */

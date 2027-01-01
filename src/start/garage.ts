@@ -6,7 +6,7 @@ import { CAR_MODELS, type CarChoice, type CarModel, DESIGNS, MAX_NUMBER, PAINTS,
 import { element } from '../game/hudDom';
 import { FINISH_SWATCHES } from '../gfx/carStyles';
 import {
-  buyCar, type Campaign, carOf, carRefusal, careerSpec, classOf, dress, fitPart, money, ownsPart, partPrice, partTier, partRefusal, type Refusal, tierName, tierOf,
+  buyCar, type Campaign, carOf, carRefusal, careerSpec, classOf, dress, fitPart, money, ownsPart, partPrice, partTier, partRefusal, type Refusal, tierName,
 } from '../game/campaign';
 import { CAMPAIGN } from '../game/tuning';
 import { Showroom } from './showroom';
@@ -69,7 +69,6 @@ export class Garage {
   private readonly next = element('button', 'start-race garage-next', 'Choose a circuit');
   /** 生涯里才有:挑中的还没买,按它付钱。 */
   private readonly buy = element('button', 'garage-buy');
-  private readonly cost = element('p', 'garage-cost');
   private readonly purse = element('p', 'garage-purse');
   /** 生涯的账。null 是平时的车库,什么都能直接装。 */
   private shop: Campaign | null = null;
@@ -182,9 +181,9 @@ export class Garage {
     this.next.addEventListener('click', () => this.onDone());
     const foot = element('div', 'garage-foot');
     this.buy.type = 'button';
+    this.buy.setAttribute('aria-live', 'polite');
     this.buy.addEventListener('click', () => this.pay());
-    this.cost.setAttribute('aria-live', 'polite');
-    foot.append(this.cost, this.buy, this.next);
+    foot.append(this.buy, this.next);
     panel.append(foot);
 
     const strip = element('div', 'garage-cars');
@@ -384,7 +383,7 @@ export class Garage {
   /** 付钱那个按钮:写清楚买什么、多少钱;买不了写为什么。 */
   private bill(): void {
     const { shop } = this;
-    this.buy.hidden = this.cost.hidden = true;
+    this.buy.hidden = true;
     this.purse.textContent = shop === null ? '' : money(shop.money);
     if (shop === null) return;
     const { car, build } = this.picked;
@@ -397,9 +396,9 @@ export class Garage {
     const what = own ? (parts.length === 1 ? (PART_OPTIONS[parts[0] as PartId][build[parts[0] as PartId]] ?? '') : `${parts.length} parts`) : (CAR_MODELS.find((m) => m.id === car)?.name ?? '');
     this.buy.hidden = false;
     this.buy.disabled = refused !== null;
-    this.buy.textContent = `${own ? 'Buy and fit' : 'Buy'} ${what}, ${money(price)}`;
-    this.cost.hidden = refused === null;
-    this.cost.textContent = refused === 'tier' ? `Sold from ${tierName(tier as 0 | 1 | 2)}. Win the ${tierName(tierOf(shop))} final first` : refused === 'money' ? `You need ${money(price - shop.money)} more` : '';
+    const offer = `${what}, ${money(price)}`;
+    this.buy.textContent =
+      refused === 'tier' ? `${offer}. Sold from ${tierName(tier as 0 | 1 | 2)}` : refused === 'money' ? `${offer}. You need ${money(price - shop.money)} more` : `${own ? 'Buy and fit' : 'Buy'} ${offer}`;
   }
 
   private fill(): void {

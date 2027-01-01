@@ -401,7 +401,7 @@ export class StartScreen {
     const group = element('div', 'start-time start-pages');
     group.setAttribute('role', 'group');
     group.setAttribute('aria-label', 'Race format');
-    for (const [i, name] of (['Career', 'Single race', 'Season', 'Rally'] as const).entries()) {
+    for (const [i, name] of (['Career', 'Single', 'Season', 'Rally'] as const).entries()) {
       const button = element('button', '', name);
       button.type = 'button';
       button.addEventListener('click', () => this.turnTo(PAGES[i] ?? 'career'));
@@ -608,7 +608,7 @@ export class StartScreen {
     const info = this.infos[i] ?? null;
     const card = element('div', 'start-card');
 
-    const back = element('button', 'start-back', this.inSeason ? 'Championship' : this.task !== null ? 'Career' : 'All circuits');
+    const back = element('button', 'start-back', this.inSeason ? 'Championship' : this.task !== null ? this.task.event.name : 'All circuits');
     back.type = 'button';
     back.addEventListener('click', () => this.back());
 
@@ -630,9 +630,10 @@ export class StartScreen {
     if (!trial) stat('Race', info === null ? '–' : `${laps} ${laps === 1 ? 'lap' : 'laps'}, ${((info.length * laps) / 1000).toFixed(1)} km`);
     stat('Corners', info === null ? '–' : `${info.corners}, ${info.clockwise ? 'clockwise' : 'anticlockwise'}`);
     stat('Tightest corner', info === null || info.tightest === null ? '–' : `Turn ${info.tightest.number}, ${Math.round(info.tightest.radius)} m`);
-    stat('Longest straight', info === null ? '–' : `${Math.round(info.straight / 10) * 10} m`);
+    if (task === null) stat('Longest straight', info === null ? '–' : `${Math.round(info.straight / 10) * 10} m`);
     stat('Elevation change', info === null ? '–' : `${Math.round(info.climb)} m`);
-    stat('Terrain', track.terrain);
+    if (task === null) stat('Terrain', track.terrain);
+    else stat('Start', this.night ? 'Night' : 'Day');
     stat('Target lap', formatLap(track.targetLapTime));
     if (best !== null) stat('Your best', formatLap(best));
 
@@ -649,7 +650,7 @@ export class StartScreen {
     };
     actions.append(this.race);
     if (task !== null) {
-      stat('To pass', goalText(task.event));
+      stat('To pass', goalText(task.event).replace('Finish in the top', 'Top'));
       stat('Top prize', money(task.event.prize));
       stat('Bonus', bonusText(task.event.bonus));
       if (task.event.legs.length > 1) stat('Round', `${task.leg + 1} of ${task.event.legs.length}`);
@@ -657,7 +658,7 @@ export class StartScreen {
     else if (this.inSeason) stat('Start', this.night ? 'Night' : 'Day');
     else actions.append(step(-1, 'Previous circuit', '‹'), step(1, 'Next circuit', '›'));
 
-    card.append(back, where, element('h2', '', this.schooling ? EVENT_NAME.school : track.name), ...(info === null ? [] : [outline(info)]), stats, ...(this.schooling || task !== null ? [] : [this.formats()]), ...(this.inSeason || this.schooling ? [] : [this.timeOfDay()]), ...(trial || this.schooling ? [] : [this.safetyCar()]), actions);
+    card.append(back, where, element('h2', '', this.schooling ? EVENT_NAME.school : track.name), ...(info === null ? [] : [outline(info)]), stats, ...(this.schooling || task !== null ? [] : [this.formats()]), ...(this.inSeason || this.schooling || task !== null ? [] : [this.timeOfDay()]), ...(trial || this.schooling ? [] : [this.safetyCar()]), actions);
     // 每一样依次滑进来。
     [...card.children].forEach((child, k) => (child as HTMLElement).style.setProperty('--i', String(k)));
     const hadFocus = this.detail.contains(document.activeElement);
