@@ -725,7 +725,7 @@ test('启动界面:地球画得出来,选赛场看得到明细,退得回去', as
   await page.locator('.garage-next').click();
   await expect(page.locator('.start-car')).toContainText('Korva RS · 28');
   await expect(page.locator('.garage-canvas')).toHaveCount(0);
-  await expect(page.locator('.start-row')).toHaveCount(5);
+  await expect(page.locator('.start-row')).toHaveCount(7);
   // 名字要等地球转到正面、亮起来之后才出现:它出现了,就说明后台线程真的在画。
   await expect(page.locator('.start-pin:visible').first()).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('.start.is-flat')).toHaveCount(0);

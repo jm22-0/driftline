@@ -30,6 +30,18 @@
     0.8
    ]
   ],
+  "w1595": [
+   [
+    "Hello and welcome to Canada! Welcome to Three Peaks Park, in the Rocky Mountains!",
+    0.8
+   ]
+  ],
+  "w1504": [
+   [
+    "Hello and welcome to Iceland! This is the Hekla Raceway!",
+    0.8
+   ]
+  ],
   "w": [
    [
     "Hello and welcome to a brand new circuit! It's race day!",
@@ -1426,6 +1438,46 @@
      "partner",
      "They assure you?",
      0.8
+    ]
+   ]
+  },
+  "t1595": {
+   "when": "t1595",
+   "lines": [
+    [
+     "lead",
+     "More corners here than anywhere else on the calendar. Nineteen of them.",
+     0.4
+    ],
+    [
+     "partner",
+     "And hardly a straight to catch your breath! I'm dizzy already.",
+     0.7
+    ],
+    [
+     "lead",
+     "Get one wrong, and the next three go wrong with it.",
+     0.4
+    ]
+   ]
+  },
+  "t1504": {
+   "when": "t1504",
+   "lines": [
+    [
+     "lead",
+     "They spend most of this lap flat out. It's slipstream country.",
+     0.5
+    ],
+    [
+     "partner",
+     "On black lava, in the rain, next to a volcano. What a lovely idea!",
+     0.8
+    ],
+    [
+     "lead",
+     "Keep an eye on the braking points. They arrive very quickly indeed.",
+     0.4
     ]
    ]
   },

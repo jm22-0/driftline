@@ -81,7 +81,8 @@ interface Flora {
   leaves: readonly TreeName[];
 }
 
-function floraFor(theme: string, stage = false): Flora {
+function floraFor(theme: string, stage = false, barren = false): Flora {
+  if (barren) return { belt: 0.3, grove: 0.62, conifer: 0, leaf: [0.055, 0.082, 0.032], scale: 0.5, needles: ['spruce'], leaves: ['ash'] };
   // 拉力赛段不浇水也不修剪:峡谷里只有零星的矮树,林道是两堵针叶林。
   if (stage && theme === '荒漠') return { belt: 0.14, grove: 0.66, conifer: 0, leaf: [0.085, 0.09, 0.04], scale: 0.62, needles: ['spruce'], leaves: ['olive'] };
   if (stage && theme !== '火山') return { belt: 0.96, grove: 0.3, conifer: 0.86, leaf: [0.05, 0.088, 0.036], scale: 1.55, needles: ['spruce', 'fir', 'spruce'], leaves: ['ash'] };
@@ -194,7 +195,7 @@ export function planTrees(
   buildings: SurroundingsPlan,
   zones: readonly { x: number; z: number; r: number }[] = [],
 ): TreeSpot[] {
-  const flora = floraFor(theme, course.gravel);
+  const flora = floraFor(theme, course.gravel, course.barren);
   const track = new TrackDistance(course);
   let minX = Infinity;
   let maxX = -Infinity;
@@ -514,7 +515,7 @@ export function createTrees(
 ): Group {
   const group = new Group();
   group.name = 'trees';
-  const flora = floraFor(palette.themeName, course.gravel);
+  const flora = floraFor(palette.themeName, course.gravel, course.barren);
   const spots = planTrees(course, palette.themeName, buildings, zones);
   const site: WoodlandSite = { course, theme: palette.themeName, trees: spots, zones };
   group.userData['woodland'] = site;

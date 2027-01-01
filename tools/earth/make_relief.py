@@ -1,6 +1,6 @@
-"""五个赛场远处的山:真实高程和卫星照片的颜色,按极坐标采样。
+"""七个赛场远处的山:真实高程和卫星照片的颜色,按极坐标采样。
 
-    python tools/earth/make_relief.py public/earth
+    python tools/earth/make_relief.py public/earth [种子…]
 
 以赛场为圆心,朝外一圈一圈取 `RINGS` 圈(近密远疏),每圈 `STEPS` 个方向(从正北起顺时针)。
 高程块由脚本下载,**带 EU-DEM 的一律不用**(它要求署名),换成粗一级的。颜色取自 `close-<种子>.jpg`。
@@ -18,7 +18,7 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image
 
-OUT = sys.argv[1]
+OUT, only = sys.argv[1], set(sys.argv[2:])
 TILES = "https://elevation-tiles-prod.s3.amazonaws.com/v2/terrarium"
 FREE = {"srtm", "gmted", "etopo1", "ned", "ned13"}
 # 这几个数和 `src/gfx/farHills.ts` 里的对应。
@@ -69,6 +69,8 @@ east, north = away[:, None] * np.sin(turn), away[:, None] * np.cos(turn)
 source = open("src/start/places.ts").read()
 km = float(re.search(r"CLOSE_KM = (\d+)", source).group(1))
 for seed, la, lo in re.findall(r"seed: (\d+), at: \[([-\d.]+), ([-\d.]+)\]", source):
+    if only and seed not in only:
+        continue
     la, lo = float(la), float(lo)
     lat = la + north / 111320
     lon = lo + east / (111320 * math.cos(math.radians(la)))

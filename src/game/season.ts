@@ -113,7 +113,8 @@ export function parseSeason(raw: unknown): Season | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const { draw, results, calendar } = raw as Record<string, unknown>;
   if (typeof draw !== 'number' || !Number.isInteger(draw) || draw < 0 || !Array.isArray(results) || results.length > CALENDAR.length) return null;
-  if (calendar !== calendarKey()) return null;
+  // 赛历后来加长过:已经跑完的那几站没变就接着跑。
+  if (typeof calendar !== 'string' || calendar === '' || !`${calendarKey()} `.startsWith(`${calendar} `)) return null;
   const season = newSeason(draw);
   const field = new Set([PLAYER, ...fieldOf(season)]);
   const rounds: RoundResult[] = [];

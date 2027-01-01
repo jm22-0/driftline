@@ -4,9 +4,9 @@ import { generateTrack } from '../../src/game/trackLayout';
 import { CURATED_TRACKS, getCuratedTrack } from '../../src/game/curatedTracks';
 
 describe('精选赛道列表', () => {
-  it('有 3~5 条,seed 互不重复', () => {
+  it('有 3~7 条,seed 互不重复', () => {
     expect(CURATED_TRACKS.length).toBeGreaterThanOrEqual(3);
-    expect(CURATED_TRACKS.length).toBeLessThanOrEqual(5);
+    expect(CURATED_TRACKS.length).toBeLessThanOrEqual(7);
     const seeds = CURATED_TRACKS.map((t) => t.seed);
     expect(new Set(seeds).size).toBe(seeds.length);
   });

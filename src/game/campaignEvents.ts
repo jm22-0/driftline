@@ -40,7 +40,7 @@ const clean: Bonus = { kind: 'clean' };
 const win: Bonus = { kind: 'win' };
 const lap = (within: number): Bonus => ({ kind: 'lap', within });
 
-const [HOHENWALD, CAIRN, ATLAS, MOJAVE, ASO] = CURATED_TRACKS.map(({ seed }) => seed) as [number, number, number, number, number];
+const [HOHENWALD, CAIRN, ATLAS, MOJAVE, ASO, PEAKS, HEKLA] = CURATED_TRACKS.map(({ seed }) => seed) as [number, number, number, number, number, number, number];
 const [TANNENWEG, CANYON, RIDGE] = [5, 55, 20];
 
 type Draft = Omit<CareerEvent, 'tier' | 'legs'> & { readonly legs: readonly (number | Leg)[] };
@@ -63,6 +63,7 @@ export const CAREER_EVENTS: readonly CareerEvent[] = [
   ]),
   ...tier(1, [
     { id: 'n1', name: 'National opener', kind: 'race', legs: [ATLAS], laps: 3, place: 5, pace: -0.24, prize: 6000, bonus: clean },
+    { id: 'n12', name: 'Three Peaks classic', kind: 'race', legs: [PEAKS], laps: 3, place: 5, pace: -0.235, prize: 7000, bonus: clean },
     { id: 'n2', name: 'Race weekend at Aso', kind: 'weekend', legs: [ASO], laps: 5, place: 5, pace: -0.23, prize: 7000, bonus: lap(1.14) },
     { id: 'n3', name: 'Forest night', kind: 'race', legs: [dark(HOHENWALD)], laps: 3, place: 4, pace: -0.22, prize: 7000, bonus: clean },
     { id: 'n4', name: 'Canyon rally', kind: 'rally', legs: [CANYON], laps: 1, place: 1, within: 1.2, pace: 0, prize: 8000, bonus: clean },
@@ -70,6 +71,7 @@ export const CAREER_EVENTS: readonly CareerEvent[] = [
     { id: 'n6', name: 'Desert endurance', kind: 'race', legs: [MOJAVE], laps: 10, place: 4, pace: -0.2, prize: 11000, bonus: lap(1.12) },
     { id: 'n7', name: 'Race weekend at Hohenwald', kind: 'weekend', legs: [HOHENWALD], laps: 4, place: 3, pace: -0.18, prize: 9500, bonus: clean },
     { id: 'n8', name: 'Two-day rally', kind: 'rally', legs: [TANNENWEG, RIDGE], laps: 1, place: 1, within: 1.16, pace: 0, prize: 14000, bonus: clean },
+    { id: 'n13', name: 'Iceland grand prix', kind: 'race', legs: [HEKLA], laps: 5, place: 4, pace: -0.175, prize: 10000, bonus: lap(1.14) },
     { id: 'n9', name: 'Atlas by night', kind: 'race', legs: [dark(ATLAS)], laps: 4, place: 3, pace: -0.17, prize: 9500, bonus: clean },
     { id: 'n10', name: 'Crater marathon', kind: 'race', legs: [ASO], laps: 10, place: 3, pace: -0.16, prize: 13000, bonus: win },
     { id: 'n11', name: 'National final', kind: 'weekend', legs: [CAIRN], laps: 5, place: 3, pace: -0.14, prize: 26000, bonus: win, final: true },
@@ -77,13 +79,15 @@ export const CAREER_EVENTS: readonly CareerEvent[] = [
   ...tier(2, [
     { id: 'i1', name: 'International opener', kind: 'race', legs: [HOHENWALD], laps: 5, place: 5, pace: -0.1, prize: 16000, bonus: clean },
     { id: 'i2', name: 'Race weekend at Mojave', kind: 'weekend', legs: [dark(MOJAVE)], laps: 10, place: 4, pace: -0.09, prize: 21000, bonus: lap(1.02) },
+    { id: 'i10', name: 'Race weekend at Three Peaks', kind: 'weekend', legs: [PEAKS], laps: 5, place: 4, pace: -0.085, prize: 24000, bonus: clean },
     { id: 'i3', name: 'Ridge rally', kind: 'rally', legs: [RIDGE, CANYON], laps: 1, place: 1, within: 1.08, pace: 0, prize: 24000, bonus: clean },
     { id: 'i4', name: 'Highland thousand', kind: 'race', legs: [CAIRN], laps: 10, place: 4, pace: -0.08, prize: 28000, bonus: clean },
     { id: 'i5', name: 'Night tour', kind: 'series', legs: [dark(ASO), dark(ATLAS), dark(HOHENWALD)], laps: 3, place: 3, pace: -0.07, prize: 42000, bonus: win },
     { id: 'i6', name: 'Race weekend at Atlas', kind: 'weekend', legs: [ATLAS], laps: 5, place: 3, pace: -0.06, prize: 26000, bonus: clean },
     { id: 'i7', name: 'World rally', kind: 'rally', legs: [TANNENWEG, CANYON, RIDGE], laps: 1, place: 1, within: 1.04, pace: 0, prize: 45000, bonus: clean },
+    { id: 'i11', name: 'Iceland by night', kind: 'race', legs: [dark(HEKLA)], laps: 8, place: 3, pace: -0.055, prize: 32000, bonus: clean },
     { id: 'i8', name: 'Forest endurance', kind: 'race', legs: [HOHENWALD], laps: 10, place: 3, pace: -0.05, prize: 34000, bonus: win },
-    { id: 'i9', name: 'World championship', kind: 'series', legs: [HOHENWALD, CAIRN, ATLAS, dark(MOJAVE), ASO], laps: 5, place: 1, pace: -0.04, prize: 120000, bonus: clean, final: true },
+    { id: 'i9', name: 'World championship', kind: 'series', legs: [HOHENWALD, CAIRN, ATLAS, dark(MOJAVE), PEAKS, HEKLA, ASO], laps: 5, place: 1, pace: -0.04, prize: 120000, bonus: clean, final: true },
   ]),
 ];
 

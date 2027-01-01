@@ -1,6 +1,6 @@
-"""五个赛场周围的高清地表,镜头落下去时换上。
+"""七个赛场周围的高清地表,镜头落下去时换上。
 
-    python tools/earth/make_regions.py <数据目录> public/earth
+    python tools/earth/make_regions.py <数据目录> public/earth [种子…]
 
 颜色来自 Natural Earth 的 1:10m 彩图(一个像素两公里,糊),山谷的明暗来自实测高程(三百到
 六百米)。数据目录里要有(都从 https://naturalearth.s3.amazonaws.com/ 下载、解压):
@@ -27,6 +27,7 @@ from common import shapes, tint
 
 Image.MAX_IMAGE_PIXELS = None
 SRC, OUT = sys.argv[1:3]
+only = set(sys.argv[3:])
 TILES = "https://elevation-tiles-prod.s3.amazonaws.com/v2/terrarium"
 FREE = {"srtm", "gmted", "etopo1"}
 PER_DEGREE = 280
@@ -88,6 +89,8 @@ def light(height, metres_x, metres_y):
 
 table = open("src/start/places.ts").read()
 for seed, west, east, south, north in re.findall(r"seed: (\d+),.*?patch: \[([-\d.]+), ([-\d.]+), ([-\d.]+), ([-\d.]+)\]", table):
+    if only and seed not in only:
+        continue
     west, east, south, north = map(float, (west, east, south, north))
     squeeze = math.cos(math.radians((south + north) / 2))
     size = (round((east - west) * PER_DEGREE * squeeze), round((north - south) * PER_DEGREE))
