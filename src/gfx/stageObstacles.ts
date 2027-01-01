@@ -1,18 +1,21 @@
 import type { Course } from '../game/course';
 import type { Obstacle } from '../game/wildGround';
-import { STAGE_GANTRY } from '../game/tuning';
+import { STAGE_GANTRY, TREE_SNAP } from '../game/tuning';
 import type { TreeSpot } from './landscape';
 import { ROCK_BLOCKS, type RockSpot } from './stageRocks';
 import { BALE, type Bale } from './strawBales';
 import type { LogPile } from './stageTimber';
 
 /*
- * 赛段路外撞得上的东西。画面怎么摆,这里就照着摆几个圆柱:树干细、石头按露出来的那圈、崖壁一排、
+ * 赛段路外撞得上的东西。画面怎么摆,这里就照着摆几个圆柱:树干细(细到一定程度撞得断)、石头按露出来的那圈、崖壁一排、
  * 木头垛两头各一个。小石子和灌木压得过去,不算。
  */
 
 /** 离路这么远以外的不用管(米):车到那儿已经被拉回来了。 */
 const REACH = 70;
+
+/** 树干多粗(米),按树高估:十米的云杉十五厘米左右,十八米的三十厘米。 */
+export const trunkOf = (t: { readonly scale: number }): number => TREE_SNAP.slender * (TREE_SNAP.tall * t.scale) ** 1.15;
 
 export function planObstacles(
   course: Course,
@@ -23,10 +26,14 @@ export function planObstacles(
   bales: readonly Bale[],
 ): Obstacle[] {
   const out: Obstacle[] = [];
-  const put = (x: number, z: number, r: number, tall: number, soft = false): void => {
-    if (course.surfaceEdgeDistance(x, z) < REACH) out.push({ x, z, r, top: course.groundHeightAt(x, z) + tall, soft });
+  const put = (x: number, z: number, r: number, tall: number, soft = false, snap?: number): void => {
+    if (course.surfaceEdgeDistance(x, z) < REACH) out.push({ x, z, r, top: course.groundHeightAt(x, z) + tall, soft, ...(snap === undefined ? {} : { snap }) });
   };
-  for (const t of trees) if (!t.far) put(t.x, t.z, 0.1 + 0.09 * t.scale, 9 * t.scale);
+  for (const t of trees) {
+    if (t.far) continue;
+    const trunk = trunkOf(t);
+    put(t.x, t.z, trunk / 2 + 0.03, TREE_SNAP.tall * t.scale, false, trunk < TREE_SNAP.firm ? TREE_SNAP.energy * trunk ** 3 : undefined);
+  }
   for (const c of rocks) {
     if (c.kind < CLIFF) {
       // 埋掉两成:露在地面上的那圈比包围球小。

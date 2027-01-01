@@ -5,7 +5,7 @@ import {
 import { NEAR_TREES, PLANTS, SKY } from '../game/tuning';
 import { hash01 } from './crowd';
 import { capped } from './frugal';
-import { SCENE_MOTION } from './sceneMotion';
+import { PRESS_GLSL, SCENE_MOTION } from './sceneMotion';
 
 /*
  * 实拍的树和草(Poly Haven 的 CC0 扫描模型,`tools/plants/` 拍成图集,来源见 `public/models/trees/SOURCES.md`)。
@@ -334,8 +334,10 @@ export function photoGrassMaterial(photo: PhotoGrass, fade: number): MeshStandar
   if (fade > 0) material.defines = { ...material.defines, GRASS_FADE: fade.toFixed(1) };
   material.onBeforeCompile = (shader): void => {
     shader.uniforms['plantTime'] = SCENE_MOTION.time;
+    shader.uniforms['plantPress'] = SCENE_MOTION.press;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float grassTile;\nuniform float plantTime;')
+      .replace('#include <common>', '#include <common>\nattribute float grassTile;\nuniform float plantTime;\nuniform vec4 plantPress;')
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${PRESS_GLSL}`)
       .replace(
         '#include <uv_vertex>',
         `#include <uv_vertex>

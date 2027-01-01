@@ -35,6 +35,7 @@ import {
   WALL_HIT,
   IMPACT_TILT,
   TRACTION,
+  TREE_SNAP,
   VEHICLE,
 } from './tuning';
 import { FuelTank } from './fuel';
@@ -1653,6 +1654,7 @@ export class Vehicle {
    */
   private resolveScenery(solid: ObstacleMap): void {
     const S = SCENERY;
+    this.snapped = 0;
     const flat = Math.hypot(chassisForward.x, chassisForward.z);
     this.wallImpact = 0;
     this.wallNormalSpeed = 0;
@@ -1673,7 +1675,7 @@ export class Vehicle {
     const halfW = CAR.bodyWidth / 2;
     for (const index of solid.near(p.x, p.z)) {
       const o = solid.items[index] as Obstacle;
-      if (p.y - 0.3 > o.top) continue;
+      if (p.y - 0.3 > o.top || solid.isDown(index)) continue;
       const dx = o.x - p.x;
       const dz = o.z - p.z;
       const ahead = dx * fx + dz * fz;
@@ -1693,6 +1695,7 @@ export class Vehicle {
         gap = 1;
       }
       if (depth <= deepest) continue;
+      if (o.snap !== undefined && this.snapTree(solid, index, o.snap, (gf * fx + gl * fz) / gap, (gf * fz - gl * fx) / gap, cl)) continue;
       deepest = depth;
       nx = -(gf * fx + gl * fz) / gap;
       nz = -(gf * fz - gl * fx) / gap;
@@ -1724,7 +1727,14 @@ export class Vehicle {
       }
       this.field.sample(p.x, p.z, this.hit);
     }
-    if (deepest <= 0) return;
+    if (deepest <= 0) {
+      if (this.snapped > 0) {
+        this.wallSoft = false;
+        this.wallNormalSpeed = this.snapped;
+        this.wallImpact = this.snapped;
+      }
+      return;
+    }
 
     const overshoot = Math.min(S.push, deepest);
     p.x += nx * overshoot;
@@ -1748,6 +1758,36 @@ export class Vehicle {
     this.onTrack = this.hit.onTrack;
     this.wallImpact = Math.min(1, closing / speed) * closing;
     this.wallNormalSpeed = closing;
+  }
+
+  /** 这一步撞断树丢了多少速度(m/s),没撞断是 0。 */
+  snapped = 0;
+
+  /** 动能够折断这棵树就折断它,车只丢掉折断用掉的那一份。`(ox, oz)` 从车指向树,`aside` 是碰在车头左边多少米。 */
+  private snapTree(solid: ObstacleMap, index: number, need: number, ox: number, oz: number, aside: number): boolean {
+    const into = this.velocity.x * ox + this.velocity.z * oz;
+    if (into <= 0) return false;
+    const mass = this.appliedMass;
+    const energy = 0.5 * mass * into * into;
+    if (energy <= need) return false;
+    const lost = into - Math.sqrt((energy - need) * 2 / mass);
+    this.velocity.x -= ox * lost;
+    this.velocity.z -= oz * lost;
+    const s = this.state;
+    // 碰在车头左边,左边被拽住,车头往左偏。
+    s.wy += clamp((aside * lost * mass) / (mass * CAR.bodyLength), -TREE_SNAP.swing, TREE_SNAP.swing);
+    this.physics.setVelocity(this.body, this.velocity.x, this.velocity.y, this.velocity.z, s.wx, s.wy, s.wz);
+    // 往前、往它自己那一侧倒:正好倒向镜头的话满屏都是树叶。
+    const away = aside !== 0 ? Math.sign(aside) : index % 2 === 0 ? 1 : -1;
+    const dx = 0.3 * chassisForward.x + 0.95 * away * chassisLeft.x;
+    const dz = 0.3 * chassisForward.z + 0.95 * away * chassisLeft.z;
+    const long = Math.hypot(dx, dz) || 1;
+    solid.fell(index, dx / long, dz / long);
+    this.wallAtForward = wallPoint.forward;
+    this.wallFromForward = ox * chassisForward.x + oz * chassisForward.z;
+    this.wallFromLeft = ox * chassisLeft.x + oz * chassisLeft.z;
+    this.snapped = Math.max(this.snapped, lost);
+    return true;
   }
 
   /**

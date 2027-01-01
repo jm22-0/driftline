@@ -1,4 +1,4 @@
-import { MeshDepthMaterial, Vector3 } from 'three';
+import { MeshDepthMaterial, Vector3, Vector4 } from 'three';
 
 /**
  * 场景里会自己动的东西(观众、旗子、飞艇)共用的两个数,直接当 uniform 用。
@@ -11,7 +11,27 @@ export const SCENE_MOTION = {
   time: { value: 0 },
   /** 玩家在哪:离得近的观众更激动。 */
   focus: { value: new Vector3() },
+  /** 玩家的车心(x、z)和车头方向(x、z):草和灌木给它让路。 */
+  press: { value: new Vector4(0, 1e6, 0, 1) },
 };
+
+/** 车压过去的草木:车底下的按倒,车边上的往外拨开。接在 `project_vertex` 后面。 */
+export const PRESS_GLSL = /* glsl */ `
+#ifdef USE_INSTANCING
+{
+  vec2 off = ( modelMatrix * instanceMatrix * vec4( transformed, 1.0 ) ).xz - plantPress.xy;
+  if ( dot( off, off ) < 12.0 ) {
+    vec2 nose = plantPress.zw;
+    vec2 flank = vec2( nose.y, - nose.x );
+    float across = dot( off, flank );
+    float under = ( 1.0 - smoothstep( 0.75, 1.3, abs( across ) ) ) * ( 1.0 - smoothstep( 1.9, 2.7, abs( dot( off, nose ) ) ) );
+    float high = max( 0.0, transformed.y ) * length( instanceMatrix[ 1 ].xyz );
+    vec2 aside = ( flank * ( across < 0.0 ? - 0.5 : 0.5 ) + nose * 0.7 ) * high * under;
+    mvPosition += viewMatrix * vec4( aside.x, - high * under * 0.9, aside.y, 0.0 );
+    gl_Position = projectionMatrix * mvPosition;
+  }
+}
+#endif`;
 
 /** 观众的动作:蹦、左右晃。放在实例自己的坐标里,`wave` = 0 只轻轻晃,1 会跳。 */
 export const CROWD_MOTION_GLSL = /* glsl */ `
