@@ -77,8 +77,7 @@ import { RaceReplay } from './raceReplay';
 import type { PoseFrame } from './replay';
 import { Rewind } from './rewind';
 import { toss } from './temperament';
-import { type ShowKind, filmGrid, filmPodium, filming } from './raceShow';
-import { type Podium, createPodium } from '../gfx/podium';
+import { type ShowKind, filmFinish, filmGrid, filming } from './raceShow';
 import { RayMirror } from '../gfx/rayMirror';
 import { CarReflections } from '../gfx/carReflections';
 import { Cockpit, type CockpitModel, wheelAngle } from '../gfx/cockpit';
@@ -91,7 +90,7 @@ import { LapTrace } from './lapTrace';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, PODIUM, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -316,7 +315,6 @@ export class World {
   private photoCamera: PerspectiveCamera | null = null;
   /** 看录像时收起来的、和特意亮出来的,各自原来是什么样。 */
   private readonly replayed: [Object3D, boolean][] = [];
-  private podium: Podium | null = null;
   /** 领奖台在哪儿、正面朝哪儿。 */
   private readonly stageAnchor = { position: new Vector3(), yaw: 0 };
   /** 倒带要一起退回去、但不归哪个对象管的几个数。 */
@@ -767,25 +765,23 @@ export class World {
   }
 
   /**
-   * 赛前扫格 / 赛后领奖台。演的时候比赛整个停住:只有时间在走,旗子、观众、彩纸照样动。
+   * 赛前扫格 / 赛后拍前三名的车。演的时候比赛整个停住:只有时间在走,旗子、观众照样动。
    */
-  playShow(kind: ShowKind): void {
+  playShow(kind: ShowKind, onStage?: readonly string[]): void {
     if (this.track === null) return;
     this.endShow();
     this.show = kind;
     this.showTime = 0;
-    if (kind === 'podium') this.setPodium(this.track);
+    if (kind === 'finish') this.parkTopThree(this.track, onStage ?? this.session?.results.map(({ id }) => id) ?? []);
     this.cockpit?.show(false);
     this.chase.snapTo(this.vehicle);
     this.present(1);
   }
 
-  /** 收场。扫格演完落回玩家的机位;领奖台只有重开一局才收。 */
+  /** 收场。扫格演完落回玩家的机位;赛后那一段只有重开一局才收。 */
   endShow(): void {
     if (this.show === null) return;
     this.show = null;
-    this.podium?.dispose();
-    this.podium = null;
     for (const craft of this.crafts) {
       craft.group.visible = true;
       seatDriver(craft.interior, true);
@@ -811,11 +807,10 @@ export class World {
     return this.showTime;
   }
 
-  /** 前三名的车开到台前,其余的收起来。比赛已经结束,直接挪真车:撞瘪的照样瘪着。 */
-  private setPodium(track: TrackLayout): void {
+  /** 前三名的车并排停在起跑线前,其余的收起来。比赛已经结束,直接挪真车:撞瘪的照样瘪着。 */
+  private parkTopThree(track: TrackLayout, order: readonly string[]): void {
     const { samples, spacing } = track;
-    const s = samples[Math.round(PODIUM.ahead / spacing) % samples.length];
-    const results = this.session?.results ?? [];
+    const s = samples[Math.round(FINISH_SHOW.ahead / spacing) % samples.length];
     if (s === undefined) return;
     const { position } = this.stageAnchor;
     this.field.sample(s.x, s.z, groundHit);
@@ -823,23 +818,21 @@ export class World {
     this.stageAnchor.yaw = Math.atan2(-s.tangentX, -s.tangentZ);
     const sin = Math.sin(this.stageAnchor.yaw);
     const cos = Math.cos(this.stageAnchor.yaw);
-    // 没上台的车停回发车格,在镜头背后:光藏起来的话,车底的阴影和灯光还留在原地。
+    // 没进前三的车停回发车格,在镜头背后:光藏起来的话,车底的阴影和灯光还留在原地。
     this.cars.forEach((car, i) => {
       const pose = gridPose(track, i);
       car.reset(pose.x, pose.z, pose.yaw);
       (this.crafts[i] as Craft).group.visible = false;
     });
     if (this.ghost !== null) this.ghost.hidden = true;
-    const colours: Color[] = [];
-    PODIUM.cars.forEach(([ahead, right, turn], place) => {
-      const id = results[place]?.id ?? (place === 0 ? 'player' : `rival${place - 1}`);
+    FINISH_SHOW.cars.forEach(([ahead, right, turn], place) => {
+      const id = order[place] ?? (place === 0 ? 'player' : `rival${place - 1}`);
       const index = id === 'player' ? 0 : Number(id.slice(5)) + 1;
       const car = this.cars[index];
       const craft = this.crafts[index];
       if (car === undefined || craft === undefined) return;
       craft.group.visible = true;
       seatDriver(craft.interior, false);
-      colours.push(this.liveries[index] as Color);
       car.reset(position.x + sin * ahead - cos * right, position.z + cos * ahead + sin * right, this.stageAnchor.yaw + turn);
     });
     this.prevPosition.copy(this.vehicle.position);
@@ -847,17 +840,12 @@ export class World {
     this.saveRivalPrevious();
     for (const smoke of this.smokes) smoke.clear();
     this.effects?.clear();
-    this.podium = createPodium(colours, this.night);
-    this.podium.group.position.copy(position);
-    this.podium.group.rotation.y = this.stageAnchor.yaw;
-    this.scene.add(this.podium.group);
   }
 
   private presentShow(alpha: number): void {
     const t = this.showTime + (alpha - 1) * FIXED_DT;
-    if (this.show === 'podium') {
-      this.podium?.update(t);
-      filmPodium(t, this.stageAnchor, this.showCamera);
+    if (this.show === 'finish') {
+      filmFinish(t, this.stageAnchor, this.showCamera);
       return;
     }
     const pole = this.rivals[0] ?? this.vehicle;
@@ -1720,7 +1708,7 @@ export class World {
     // 阴影相机只罩住车周围一小块,必须跟着车走。
     this.presentBeams();
     this.presentGrounding();
-    const centre = this.show === 'podium' ? this.stageAnchor.position : shownPosition;
+    const centre = this.show === 'finish' ? this.stageAnchor.position : shownPosition;
     this.atmosphere.followShadow(centre.x, centre.y, centre.z);
     this.presentRays();
 
@@ -1745,7 +1733,7 @@ export class World {
   beginReplay(camera: PerspectiveCamera): void {
     this.replayCamera = camera;
     this.cockpit?.show(false);
-    const stage = [this.effects?.group, this.debris?.group, this.podium?.group, this.drivingLine?.mesh, this.safetyModel?.craft.group, this.ghost?.craft.group, ...this.smokes.map((smoke) => smoke.points)];
+    const stage = [this.effects?.group, this.debris?.group, this.drivingLine?.mesh, this.safetyModel?.craft.group, this.ghost?.craft.group, ...this.smokes.map((smoke) => smoke.points)];
     for (const node of stage) if (node !== undefined) this.stow(node, false);
     for (const craft of this.crafts) {
       this.stow(craft.group, true);
@@ -1802,7 +1790,7 @@ export class World {
     for (const [node, visible] of this.replayed) node.visible = visible;
     this.replayed.length = 0;
     this.crafts.forEach((craft, i) => {
-      if (this.show === 'podium') seatDriver(craft.interior, !craft.group.visible);
+      if (this.show === 'finish') seatDriver(craft.interior, !craft.group.visible);
       // 赶在 `present()` 之前:那边会把重新掉下来的零件再往赛道上扔一次。
       const { zones, spots } = (this.cars[i] as Vehicle).condition;
       craft.setDamage(zones, spots);
@@ -1814,7 +1802,7 @@ export class World {
 
   /** 拍照的镜头绕着谁转:领奖的时候玩家的车可能还停在发车格上,没上台。 */
   get photoSubject(): Vector3 {
-    return this.show === 'podium' ? this.stageAnchor.position : this.vehicle.position;
+    return this.show === 'finish' ? this.stageAnchor.position : this.vehicle.position;
   }
 
   /** 拍照:世界停着,换一台相机看。从车外看就不能再用第一人称那套内饰。null = 还给比赛。 */

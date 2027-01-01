@@ -263,11 +263,9 @@ export class AudioDirector {
     this.arrivedAt = this.bus.context.currentTime;
   }
 
-  /** 切到领奖台。`order`:按名次排的 id。 */
-  podium(order: readonly string[]): void {
+  /** 切到前三名的车:只有欢呼,不解说(人类要求)。 */
+  topThree(): void {
     this.crowd.react('cheer', 1, 0.3);
-    const [first] = order;
-    if (this.commentaryOn) this.commentator.podium(first === undefined || first === 'player' ? -1 : Number(first.slice(5)));
   }
 
   /** 飞的那几秒主循环还没转,每画一帧调一次,解说才能接着往下说。 */

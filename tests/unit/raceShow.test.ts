@@ -6,7 +6,7 @@ import { Rng } from '../../src/core/rng';
 import { createGroundHit } from '../../src/game/groundQuery';
 import { initPhysics } from '../../src/game/physics';
 import { filming, gridShot } from '../../src/game/raceShow';
-import { CAR, GRID_SHOW, PODIUM } from '../../src/game/tuning';
+import { CAR, FINISH_SHOW, GRID_SHOW } from '../../src/game/tuning';
 import { World } from '../../src/game/world';
 import { missingGlyphs } from '../../src/gfx/signText';
 
@@ -67,20 +67,21 @@ describe('赛前赛后的演出', () => {
     expect(gridShot(0)).toBe(0);
   });
 
-  it('领奖台:前三名的车在台前,别的收起来;重开一局全部复原', () => {
+  it('赛后:前三名的车并排停着,冠军的离镜头最近,别的收起来;重开一局全部复原', () => {
     const world = new World(new Rng(325), 'race', { skipCountdown: true });
     const session = world.session;
     if (session === null) throw new Error('没有赛制');
     ['rival4', 'player', 'rival0'].forEach((id, i) => session.results.push({ id, position: i + 1, time: 200 + i }));
     const before = world.scene.children.length;
-    world.playShow('podium');
+    world.playShow('finish');
     const shown = world.movingGroups.map((g) => g.visible);
     expect([shown[0], shown[1], shown[5]]).toEqual([true, true, true]);
     expect(shown.filter(Boolean).length).toBe(3);
-    expect(world.scene.getObjectByName('podium')).toBeDefined();
     const winner = (world.rivals[4] as (typeof world.rivals)[number]).position;
-    const [ahead] = PODIUM.cars[0];
-    expect(winner.distanceTo(world.scene.getObjectByName('podium')?.position ?? new Vector3())).toBeCloseTo(Math.hypot(ahead, PODIUM.cars[0][1]), 0);
+    const second = world.vehicle.position;
+    const [a, b] = FINISH_SHOW.cars;
+    expect(winner.distanceTo(second)).toBeCloseTo(Math.hypot(a[0] - b[0], a[1] - b[1]), 0);
+    expect(world.camera.position.distanceTo(winner)).toBeLessThan(world.camera.position.distanceTo(second));
     for (let i = 0; i < 600; i++) {
       world.update(input, FIXED_DT);
       world.present(1);

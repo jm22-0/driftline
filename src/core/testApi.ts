@@ -30,7 +30,7 @@ export interface DriftlineTestApi {
   /** 直接写玩家车的分区损伤(0..1),下一次渲染生效;给车损外观截图用。 */
   setDamage(front: number, rear: number, left: number, right: number): void;
   /** 扫发车格 / 领奖台,从第 `seconds` 秒看起。 */
-  playShow(kind: 'grid' | 'podium', seconds: number): void;
+  playShow(kind: 'grid' | 'finish', seconds: number): void;
   /** 按下、松开倒带键。要 `?rewind=1`,测试模式默认不录。 */
   setRewind(held: boolean): void;
   /** 打开录像回放,之后用真按键操作。要 `?replay=1`。返回有没有录到东西。 */

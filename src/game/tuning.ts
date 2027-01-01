@@ -3819,32 +3819,26 @@ export const GRID_SHOW = {
   fov: 38,
 } as const;
 
-/** 赛后的领奖台(`raceShow.ts`、`gfx/podium.ts`)。 */
-export const PODIUM = {
+/** 赛后:前三名的车并排停着给镜头拍(`raceShow.ts`)。 */
+export const FINISH_SHOW = {
   /** 比赛结束后等几秒再切过去。 */
   after: 2.2,
-  /** 台子摆在起跑线前面多远(米);宽、深、高。 */
+  /** 停在起跑线前面多远(米)。 */
   ahead: 34,
-  width: 7.2,
-  depth: 3,
-  deck: 0.85,
-  /** 三辆车停在哪(相对台前中央:前、右,米)和车头转多少(弧度,0 = 正对镜头)。冠军的在正前方。 */
+  /** 三辆车停在哪(前、右,米)和车头转多少(弧度,0 = 正对镜头)。冠军的在正前方。 */
   cars: [
-    [4.4, -0.3, 1.2],
-    [0.6, 5.8, -0.5],
-    [0.6, -5.8, 0.5],
+    [3.6, -0.3, 0.5],
+    [-0.6, 4.2, 0.5],
+    [-0.6, -4.8, 0.5],
   ],
-  /** 镜头:升起来用几秒,之后左右摆多大(弧度)多快;最后停在多远多高,人往右让多少(米)。 */
+  /** 镜头:升起来用几秒,之后左右摆多大(弧度)多快;最后停在多远多高,车往右让多少(米)。 */
   rise: 5,
   sway: 0.3,
   swaySpeed: 0.13,
-  far: 11,
-  high: 2.8,
-  shift: 1.7,
+  far: 13.5,
+  high: 2.2,
+  shift: 1.9,
   fov: 42,
-  confetti: 700,
-  confettiFrom: 1,
-  confettiFor: 14,
 } as const;
 
 /** 精细观众(`gfx/fans.ts`)。概率都是累计的。 */
@@ -4052,4 +4046,16 @@ export const REPLAY_TUNING = {
   photoRollSpeed: 0.8,
   photoRollLimit: 0.6,
   photoFovSpeed: 40,
+} as const;
+
+/** 赛季。规则在 `season.ts`。 */
+export const SEASON = {
+  /** 第一名到第八名各得几分(F1 现行的前八名)。 */
+  points: [25, 18, 15, 12, 10, 8, 6, 4],
+  /** 哪一站在夜里跑(赛场种子)。 */
+  nightRound: 325,
+  /** 每站的状态起伏相对本事差距有多大。1 = 一样大:强的人常在前面,但不是回回都赢。 */
+  formSpread: 1,
+  /** 最后一站:正赛的领奖台演多少秒,再换成总冠军的。 */
+  titleAfter: 11,
 } as const;
