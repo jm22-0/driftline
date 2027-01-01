@@ -4293,6 +4293,17 @@ export const GAMEPAD = {
   slide: 0.3,
 } as const;
 
+/** 练习、排位和计时赛(`raceEvent.ts`)。 */
+export const TIMED = {
+  /** 玩家从起跑线前多远处开始(米):够把车速提起来,又不用先白跑一整圈。 */
+  rollFrom: 800,
+  qualifyingLaps: 2,
+  /** 对手散开在玩家前面这么长一段里(占一圈)。 */
+  spread: 0.8,
+  /** 各带几圈的油。排位和计时赛都是轻油;练习能跑一阵,要接着跑就进站。 */
+  fuelLaps: { practice: 6, qualifying: 2, trial: 1 },
+} as const;
+
 /** 难度和辅助(`setup.ts`)。「normal」「full」就是一直以来的那一套。 */
 export const SETUP = {
   /** 加在 `RACING_AI.defaultAggression` 上多少、前后车的差距乘几。 */

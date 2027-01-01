@@ -271,18 +271,34 @@ export class Commentator {
   /** 正在说的这句;没人说话是 null。同一句话一直是同一个对象。 */
   caption: Caption | null = null;
 
-  /** 镜头飞向赛道时打招呼。后面的介绍留到发车之后第一次空下来再说。 */
-  welcome(): void {
+  /**
+   * 镜头飞向赛道时打招呼。后面的介绍留到发车之后第一次空下来再说。`pole`:杆位上的是几号对手,
+   * −1 是玩家自己;null 是练习,还没有发车格可说。
+   */
+  welcome(pole: number | null = 0): void {
     if (this.partner === null) return;
     this.hush();
     const place = `w${this.place}`;
     this.script.push({ who: 'lead', name: `${place in banter.hello ? place : 'w'}-0` });
     const hello = this.night ? 'helloNight' : 'helloDay';
     this.script.push({ who: 'partner', name: this.clip(hello, banter[hello].length), alone: true });
+    if (pole === null) return;
     this.opening.push('open', `t${this.place}`);
     // 镜头这时候正沿着发车格走。
-    const pole = this.lineup[0];
-    if (pole !== undefined) this.script.push({ who: 'lead', name: `pole${pole}-0`, alone: true });
+    this.lineOut(pole);
+  }
+
+  /** 周末跑到正赛:招呼早打过了,只说发车格。 */
+  grid(pole: number): void {
+    if (this.partner === null) return;
+    this.hush();
+    this.opening.push('open', `t${this.place}`);
+    this.lineOut(pole);
+  }
+
+  private lineOut(pole: number): void {
+    const driver = this.lineup[pole];
+    if (driver !== undefined) this.script.push({ who: 'lead', name: `pole${driver}-0`, alone: true });
     this.script.push({ who: 'partner', name: this.clip('gridRe', banter.gridRe.length) });
   }
 

@@ -1,4 +1,6 @@
 import { element } from './hudDom';
+import { formatClock } from './hudTime';
+import type { LapTimes } from './lapTimes';
 import type { Standings } from './standings';
 import { driverOf } from './drivers';
 import { HUD_TUNING } from './tuning';
@@ -20,6 +22,8 @@ interface BoardRow {
   readonly flash: HTMLSpanElement;
   readonly gap: HTMLSpanElement | null;
   readonly behind: HTMLSpanElement | null;
+  /** 练习和排位:最快圈。正赛里是空的。 */
+  readonly time: HTMLSpanElement;
   slot: number;
   offset: number;
   flashTick: boolean;
@@ -89,6 +93,8 @@ export class HudBoard {
       this.setVisible(false);
       return;
     }
+    // 刚从排位进正赛:成绩排的序和发车格一样,时间收起来。
+    if (this.list.className !== 'hud-board') this.list.className = 'hud-board';
 
     let changed = false;
     const now = Date.now();
@@ -109,6 +115,24 @@ export class HudBoard {
     this.updatePosition(this.order.indexOf(0) + 1, size);
     if (changed || this.frames % GAP_INTERVAL === 0) {
       this.updateGaps(standings, speedOf);
+    }
+  }
+
+  /** 练习和排位:按最快圈排。头一名写圈时,别人写差多少。 */
+  updateTimed(times: LapTimes): void {
+    if (this.list.className !== 'hud-board is-timed') this.list.className = 'hud-board is-timed';
+    const changed = this.order.length !== times.order.length || this.order.some((index, i) => index !== times.order[i]);
+    if (changed) {
+      this.order.splice(0, this.order.length, ...times.order);
+      this.layout();
+    }
+    this.updatePosition(this.order.indexOf(0) + 1, this.order.length);
+    const fastest = times.best[times.order[0] ?? 0] ?? 0;
+    for (const [slot, index] of this.order.entries()) {
+      const best = times.best[index] ?? 0;
+      const text = best <= 0 ? '' : slot === 0 ? formatClock(best) : `+${(best - fastest).toFixed(3)}`;
+      const { time } = this.row(index);
+      if (time.textContent !== text) time.textContent = text;
     }
   }
 
@@ -228,7 +252,8 @@ export class HudBoard {
       flag.style.background = this.colors[0] ?? 'transparent';
     }
     const flash = element('span', 'hud-flash');
-    root.append(position, name, flag, flash);
+    const time = element('span', 'hud-board-time');
+    root.append(position, name, flag, flash, time);
     let gap: HTMLSpanElement | null = null;
     let behind: HTMLSpanElement | null = null;
     if (isPlayer) {
@@ -236,7 +261,7 @@ export class HudBoard {
       behind = element('span', 'hud-board-behind');
       root.append(gap, behind);
     }
-    const row: BoardRow = { root, position, flash, gap, behind, slot: -1, offset: -1, flashTick: false };
+    const row: BoardRow = { root, position, flash, gap, behind, time, slot: -1, offset: -1, flashTick: false };
     this.list.append(root);
     this.rows[index] = row;
     return row;

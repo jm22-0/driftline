@@ -56,6 +56,10 @@ export class Race {
   isNewBestLap = false;
   /** 这一圈倒过带:照常计时、照常算名次,但不刷新最佳圈。 */
   rewound = false;
+  /** 刚跑完的那一圈算不算成绩(倒过带的不算)。 */
+  lastLapClean = true;
+  /** 还没过起跑线:计时的几节从线前起步,过线才开始掐表。 */
+  outLap = false;
 
   private seed: number | null = null;
   private readonly checkpointArc: number;
@@ -87,13 +91,16 @@ export class Race {
     return this.seed;
   }
 
-  reset(): void {
+  /** `from`:从赛道上这个位置起步、过线才计时;不给就是从发车格出发,马上计时。 */
+  reset(from: number | null = null): void {
     this.laps = 0;
     this.lapTime = 0;
     this.lastLapTime = 0;
-    this.nextCheckpoint = 1;
-    this.lastCheckpoint = 0;
+    this.outLap = from !== null;
+    this.nextCheckpoint = from === null ? 1 : 0;
+    this.lastCheckpoint = from === null ? 0 : Math.floor(from / this.checkpointArc) % this.checkpointCount;
     this.rewound = false;
+    this.lastLapClean = true;
     this.recovery.reset();
     this.currentSectorTimes.fill(0);
     this.delta = null;
@@ -114,7 +121,7 @@ export class Race {
   }
 
   update(vehicle: Vehicle, dt: number): void {
-    this.lapTime += dt;
+    if (!this.outLap) this.lapTime += dt;
     if (this.deltaTimer > 0) {
       this.deltaTimer = Math.max(0, this.deltaTimer - dt);
     }
@@ -138,6 +145,12 @@ export class Race {
     }
 
     this.lastCheckpoint = index;
+    if (this.outLap) {
+      this.outLap = false;
+      this.rewound = false;
+      this.nextCheckpoint = 1;
+      return;
+    }
     this.currentSectorTimes[index] = this.lapTime;
 
     if (index === 0) {
@@ -146,6 +159,7 @@ export class Race {
       this.lastLapTime = this.lapTime;
       const prevBest = this.bestLapTime;
       const isNewBest = !this.rewound && (prevBest === 0 || this.lapTime < prevBest);
+      this.lastLapClean = !this.rewound;
       this.rewound = false;
 
       if (prevBest > 0) {

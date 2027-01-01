@@ -93,6 +93,7 @@ import { createRegion } from './start/region';
 import { type Choice, StartScreen } from './start/startScreen';
 import { type CourseKind, World } from './game/world';
 import { createGroundHit } from './game/groundQuery';
+import { EVENTS, type RaceEvent } from './game/raceEvent';
 import { writePaceNotes } from './game/paceNotes';
 import './style.css';
 
@@ -184,6 +185,9 @@ const forceTouch = params.get('touch') === '1';
 const pitParam = params.get('pit');
 const spawnAtPit = pitParam === '1' ? 'box' : pitParam === 'entry' ? 'entry' : null;
 
+/** `?event=weekend|trial`:直接进比赛周末或计时赛。 */
+const eventParam: RaceEvent = EVENTS.find((one) => one === params.get('event')) ?? 'race';
+
 const qualityParam = params.get('quality');
 const forcedQuality =
   qualityParam !== null ? Math.min(PERF.levels.length - 1, Math.max(0, Number(qualityParam) | 0)) : null;
@@ -246,6 +250,7 @@ interface Prepared {
   readonly world: World;
   /** 这一局是赛季里的哪一站;单场是 null。 */
   readonly season: Season | null;
+  readonly event: RaceEvent;
 }
 
 /** 从启动界面进来时,开跑之前先把镜头飞过来。 */
@@ -345,9 +350,10 @@ async function raiseHills({ scene, track, atmosphere }: Stage, seed: number): Pr
 }
 
 /** 赛道、地形、天空:不需要物理引擎的那一半。 */
-async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean, alive: () => boolean = () => true): Promise<{ stage: Stage; post: Postprocess } | null> {
+async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean, event: RaceEvent, alive: () => boolean = () => true): Promise<{ stage: Stage; post: Postprocess } | null> {
   const natural = courseKind === 'rally' ? 0 : forecastDamp(seed);
-  const shift = rainParam !== null || courseKind === 'rally' ? null : pickShift(natural);
+  // 计时赛从头到尾一个天气,不然成绩没法比。
+  const shift = rainParam !== null || courseKind === 'rally' || event === 'trial' ? null : pickShift(natural);
   const rain = rainParam === null ? rainOf(shift?.peak ?? natural) : clamp(Number(rainParam) || 0, 0, 1);
   const [skyPhoto] = await loadAssets();
   const clouds = rain > 0 && !night ? await loadSkyPhoto(import.meta.env.BASE_URL, 'overcast_soil_puresky') : null;
@@ -399,7 +405,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
   if (testMode) await physicsReady;
   const renderer = createRenderer(container);
   const rng = new Rng(seed);
-  const built = await buildStage(renderer, seed, rng, nightParam);
+  const built = await buildStage(renderer, seed, rng, nightParam, eventParam);
   if (built === null) return;
   const { stage, post } = built;
 
@@ -420,8 +426,8 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
 
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
-  const world = new World(rng, courseKind, { ...worldOptions(renderer), car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode }, stage);
-  await boot(container, { seed, rng, renderer, stage, post, world, season: null }, null);
+  const world = new World(rng, courseKind, { ...worldOptions(renderer), car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, alone: eventParam === 'trial' }, stage);
+  await boot(container, { seed, rng, renderer, stage, post, world, season: null, event: eventParam }, null);
 }
 
 /**
@@ -447,20 +453,20 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     stage.atmosphere.dispose();
     disposeScene(stage.scene);
   };
-  const prepare = async ({ seed, night, car, season }: Choice, key: string): Promise<Prepared | null> => {
+  const prepare = async ({ seed, night, car, season, event }: Choice, key: string): Promise<Prepared | null> => {
     const alive = (): boolean => current?.key === key;
     await physicsReady;
     if (!alive()) return null;
     const kept = made.get(key);
     if (kept !== undefined) return kept;
     for (const [old, prepared] of made) {
-      if (prepared.seed === seed && carKey(prepared.world.car) === carKey(car) && prepared.season === season) continue;
+      if (prepared.seed === seed && carKey(prepared.world.car) === carKey(car) && prepared.season === season && (prepared.event === 'trial') === (event === 'trial')) continue;
       made.delete(old);
       release(prepared);
     }
     renderer ??= createRenderer(container);
     const rng = new Rng(seed);
-    const built = await buildStage(renderer, seed, rng, night, alive);
+    const built = await buildStage(renderer, seed, rng, night, event, alive);
     if (built === null) return null;
     const { stage, post } = built;
     let made3d: World | undefined;
@@ -474,7 +480,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     const own = styleOf(car);
     const grid = [own, ...FIRST_LINEUP.map((_, i) => rivalStyle(i, own))];
     if ((await inTurns(preheatCars(grid), alive)) === null) return discard();
-    const world = new World(rng, courseKind, { ...worldOptions(renderer), car, lineup: season === null ? drawLineup(new Rng(Date.now())) : lineupOf(season, roundOf(season)), skipCountdown: false }, stage);
+    const world = new World(rng, courseKind, { ...worldOptions(renderer), car, lineup: season === null ? drawLineup(new Rng(Date.now())) : lineupOf(season, roundOf(season)), skipCountdown: false, alone: event === 'trial' }, stage);
     made3d = world;
     await breathe();
     if (!alive()) return discard();
@@ -501,12 +507,13 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     if (!alive()) return discard();
     post.render(world.chase.camera);
     if (!alive()) return discard();
-    const prepared: Prepared = { seed, rng, renderer, stage, post, world, season };
+    const prepared: Prepared = { seed, rng, renderer, stage, post, world, season, event };
     made.set(key, prepared);
     return prepared;
   };
   const begin = (choice: Choice): Promise<Prepared | null> => {
-    const key = `${choice.seed}${choice.night ? 'n' : ''}${choice.season === null ? '' : `s${choice.season.draw}-${roundOf(choice.season)}`}/${carKey(choice.car)}/${setupKey(loadSetup())}`;
+    // 只跑正赛和整个周末用的是同一份,进场时才分。
+    const key = `${choice.seed}${choice.night ? 'n' : ''}${choice.event === 'trial' ? 't' : ''}${choice.season === null ? '' : `s${choice.season.draw}-${roundOf(choice.season)}`}/${carKey(choice.car)}/${setupKey(loadSetup())}`;
     window.clearTimeout(timer);
     if (current?.key === key) return current.result;
     // 一次只造一份:上一份发现自己没人要了会自己收掉,再轮到这份。
@@ -539,7 +546,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   if (prepared === null) throw new Error('赛道没有造出来');
   for (const other of made.values()) if (other !== prepared) release(other);
   prepared.stage.activate();
-  await boot(container, prepared, screen);
+  await boot(container, { ...prepared, event: choice.event }, screen);
 }
 
 function leaveFlag(name: string): void {
@@ -615,8 +622,9 @@ function disposeScene(scene: Scene): void {
 }
 
 async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arrival | null): Promise<void> {
-  const { seed, rng, renderer, stage, post, world, season } = prepared;
+  const { seed, rng, renderer, stage, post, world, season, event } = prepared;
   useLineup(world.lineup);
+  if (event !== 'race') world.startEvent(event);
   if (arrival !== null) container.classList.add('is-arriving');
   if (spawnAtPit !== null) {
     world.spawnAtPit(spawnAtPit);
@@ -674,6 +682,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           if (menu?.isOpen !== true) replay?.enter();
         },
         season === null ? null : { record: (results) => seasonResults(season, world.lineup, results), next: () => leave(true) },
+        event === 'weekend' ? () => advanceWeekend() : null,
       );
   if (readout !== null) readout.onTyre = () => world.toggleTyreChoice();
   // 每帧就地改写,不在渲染路径上分配对象。
@@ -707,6 +716,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     standings: world.standings,
     session: world.session,
     control: world.control,
+    format: world.format,
+    times: world.times,
     pit: world.pitStatus,
     tags: hudTags,
     arc: 0,
@@ -807,6 +818,21 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     window.setTimeout(() => window.location.assign(window.location.pathname), 650);
   }
 
+  /** 进下一节。到正赛就和直接开赛一样:扫一遍格子,再跑暖胎圈。 */
+  function advanceWeekend(): void {
+    if (world.upcoming === null) return;
+    fadeCut();
+    world.nextSession(wantsSafetyCar);
+    hudCar.tripMetres = 0;
+    mouseLook?.reset();
+    if (!world.timed) {
+      world.playShow('grid');
+      audio?.grid(world.poleRival);
+    }
+    syncShow();
+    post.forgetFrames();
+  }
+
   const showCard = new ShowCard(container);
   const still = createInputFrame();
   let afterFinish = 0;
@@ -860,7 +886,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
   if (!testMode) window.addEventListener('pagehide', logDriving);
   /** 比赛结束几秒后切到前三名的车。 */
   const awaitFinish = (dt: number): void => {
-    if (testMode || world.session?.phase !== 'finished') {
+    if (testMode || world.timed || world.session?.phase !== 'finished') {
       afterFinish = 0;
       return;
     }
@@ -945,6 +971,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         projectTags();
         hudFrame.pit = world.pitStatus;
         hudFrame.arc = car.arc;
+        hudFrame.format = world.format;
         readout.setTrackState(world.weather, world.raining > 0.05);
         readout.update(hudFrame);
       }
@@ -1210,9 +1237,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       const { race, session, standings } = world;
       const row = standings?.rowOf('player');
       const status: [string, string][] = [];
-      if (row !== undefined && row !== null && standings !== null) status.push(['Position', `${row.position} / ${standings.rows.length}`]);
+      const place = world.timed ? (world.times?.order.indexOf(0) ?? 0) + 1 : (row?.position ?? 0);
+      if (row !== undefined && row !== null && standings !== null && standings.rows.length > 1) status.push(['Position', `${place} / ${standings.rows.length}`]);
       if (race !== null) {
-        if (session !== null) status.push(['Lap', `${Math.min(race.laps + 1, session.totalLaps)} / ${session.totalLaps}`]);
+        if (session !== null) status.push(['Lap', race.outLap ? 'Out lap' : Number.isFinite(session.totalLaps) ? `${Math.min(race.laps + 1, session.totalLaps)} / ${session.totalLaps}` : String(race.laps + 1)]);
         status.push(['Current lap', race.lapTime > 0 ? formatLap(race.lapTime) : '–'], ['Best lap', race.bestLapTime > 0 ? formatLap(race.bestLapTime) : '–']);
       }
       if (governor !== null && governor.averageMs > 0) status.push(['Frame rate', `${Math.round(1000 / governor.averageMs)} fps`]);
@@ -1220,6 +1248,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       audio?.pause();
       container.classList.add('is-paused');
       menu?.setPad(pad?.connected === true, pad?.rumbleOn === true);
+      menu?.setSession(world.format, world.upcoming);
       menu?.show(status);
     };
     const resume = (): void => {
@@ -1252,6 +1281,14 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           loop.timeScale = 1;
           hudCar.tripMetres = 0;
           cut();
+          resume();
+        },
+        onNextSession: () => {
+          audio?.triggerUiClick();
+          audio?.setRewinding(false);
+          easing = null;
+          loop.timeScale = 1;
+          advanceWeekend();
           resume();
         },
         onToggleVibration: () => {
@@ -1433,6 +1470,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       },
       setRewind: (held) => holdRewind(held),
       openReplay: () => replay?.enter() ?? false,
+      nextSession: () => advanceWeekend(),
       reset: () => {
         scripted.reset();
         world.spawnAtStart();
@@ -1495,6 +1533,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
               : world.session.phase === 'running'
                 ? 1
                 : 2,
+        timed: world.timed ? 1 : 0,
+        outLap: world.race?.outLap === true ? 1 : 0,
         finishedCount: world.session?.results.length ?? 0,
         totalLaps: world.session?.totalLaps ?? 0,
         // 名次(M7)。没有对手的 flat 场地是 0,不是 1——0 表示「没有名次这回事」。
@@ -1516,8 +1556,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       // 点过「Race」,浏览器已经准许出声。
       audio?.resume();
       // 从地球上飞下来直接落到扫发车格的第一个镜头里。
-      if (wantsSafetyCar) world.spawnAtStart(true);
-      world.playShow('grid');
+      if (wantsSafetyCar && !world.timed) world.spawnAtStart(true);
+      if (!world.timed) world.playShow('grid');
       syncShow();
       showCard.update(world);
       const goal = world.camera;
@@ -1532,7 +1572,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         region?.dispose();
         arrival.leave();
       } else {
-        audio?.welcome();
+        // 计时赛场上只有自己,没人解说。
+        if (event !== 'trial') audio?.welcome(world.timed ? null : world.poleRival);
         await flyIn({
           renderer,
           scene: world.scene,

@@ -51,7 +51,10 @@ export class RaceSession {
   /** 玩家被罚的秒数,冲线时加进总用时。 */
   penalty = 0;
 
-  private readonly lapCount: number;
+  /** 计时的一节(练习、排位、计时赛):不比谁先到,由 `close()` 收场。 */
+  open = false;
+
+  private lapCount: number;
   /** 冠军冲线的时刻,还没有人完赛时是 null。 */
   private winnerTime: number | null = null;
 
@@ -78,7 +81,9 @@ export class RaceSession {
   }
 
   /** 重开一局。`skipCountdown` 给测试模式用,见类注释。 */
-  begin(options: { skipCountdown?: boolean; formation?: boolean } = {}): void {
+  begin(options: { skipCountdown?: boolean; formation?: boolean; /** 换一节时圈数跟着换。 */ laps?: number; open?: boolean } = {}): void {
+    if (options.laps !== undefined) this.lapCount = Math.max(1, Math.floor(options.laps));
+    this.open = options.open === true;
     this.results.length = 0;
     this.winnerTime = null;
     this.elapsed = 0;
@@ -87,7 +92,7 @@ export class RaceSession {
     if (options.formation === true) {
       this.phase = 'formation';
       this.countdown = 0;
-    } else if (options.skipCountdown === true) {
+    } else if (options.skipCountdown === true || this.open) {
       this.phase = 'running';
       this.countdown = 0;
     } else {
@@ -119,6 +124,7 @@ export class RaceSession {
     }
 
     this.elapsed += dt;
+    if (this.open) return;
 
     // 按当前名次顺序遍历,冲线顺序才和名次一致(同一帧多车完赛时尤其重要)。
     for (const row of standings.order) {
@@ -140,6 +146,13 @@ export class RaceSession {
     if (everyoneDone || graceExpired) {
       this.finish(standings);
     }
+  }
+
+  /** 计时的一节到点了:成绩就是各车的最快圈,没跑出来的是 0。 */
+  close(order: readonly string[], best: readonly number[]): void {
+    this.results.length = 0;
+    order.forEach((id, i) => this.results.push({ id, position: i + 1, time: best[i] ?? 0 }));
+    this.phase = 'finished';
   }
 
   /**

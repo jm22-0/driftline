@@ -359,6 +359,7 @@
 
 /* ── 进出场。每一样错开一点,离场比进场快。 ── */
 .start-brand,
+.start-pages,
 .start-list h2,
 :is(.start-car, .start-career),
 .start-rows li,
@@ -371,6 +372,7 @@
 }
 
 .start.is-in .start-brand,
+.start.is-in[data-mode='browse'] .start-pages,
 .start.is-in[data-mode='browse'] .start-list h2,
 .start.is-in[data-mode='browse'] :is(.start-car, .start-career),
 .start.is-in[data-mode='browse'] .start-rows li {
@@ -449,6 +451,19 @@
 }
 
 /* 矮窗口放不下平面图,地球上已经画着一份了。 */
+/* 多了赛制那一排,七百多高的窗口里地图让一点,不然顶上压到左上角的名字。 */
+@media (max-height: 820px) {
+  .start-map {
+    height: 12vh;
+    margin: 0.8em 0 1em;
+  }
+
+  .start-stats {
+    row-gap: 0.6em;
+    margin-bottom: 1.3em;
+  }
+}
+
 @media (max-height: 620px) {
   .start-map {
     display: none;

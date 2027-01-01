@@ -38,6 +38,8 @@ export interface SoundScene extends Pick<MomentScene, 'wetness' | 'dryLine' | 'd
   readonly cameraPreset: string;
   /** 正在演赛前扫格或领奖台。 */
   readonly showing: string | null;
+  /** 练习、排位、计时赛:各跑各的。 */
+  readonly timed?: boolean;
   /** 雨有多大(0 不下)、画面上的钟(秒)。 */
   readonly raining: number;
   readonly seconds: number;
@@ -204,6 +206,7 @@ export class AudioDirector {
     if (scene !== undefined) {
       this.rivals.update(vehicle, scene.rivals, scene.rivalControls, this.bus.context);
       const player = scene.standings?.rows[0];
+      const timed = scene.timed === true;
       this.mood.update(
         vehicle.position.x,
         vehicle.position.z,
@@ -213,7 +216,8 @@ export class AudioDirector {
         scene.session?.totalLaps ?? 0,
         FIXED_DT,
       );
-      this.moments.update(scene, vehicle, scene.rivals, FIXED_DT);
+      // 练习、排位里没有名次可争,那些话都对不上。
+      if (!timed) this.moments.update(scene, vehicle, scene.rivals, FIXED_DT);
       this.dashboard(vehicle, input, scene, player?.laps ?? 0);
       this.rain.update(scene.raining, scene.seconds, scene.cameraPreset === 'cockpit', this.bus.context);
       const phase = scene.session?.phase ?? '';
@@ -227,7 +231,7 @@ export class AudioDirector {
         if (this.commentaryOn && phase === 'running') this.coDriver.update(vehicle.arc, vehicle.groundSpeed);
         else this.coDriver.hush();
       }
-      if (this.talkative) this.commentator.update(player?.position ?? 0, phase === 'running' || (phase === 'formation' && scene.showing === null), FIXED_DT);
+      if (this.talkative) this.commentator.update(player?.position ?? 0, (phase === 'running' && !timed) || (phase === 'formation' && scene.showing === null), FIXED_DT);
       this.bus.speech(this.commentator.speaking || this.coDriver?.speaking === true);
       this.crowd.update(this.mood.closeness, this.mood.excitement, this.bus.context, this.commentator.speaking ? 1 : 0);
       const calm = Math.exp(-vehicle.groundSpeed / CROWD_SOUND.ambienceSpeed);
@@ -289,9 +293,14 @@ export class AudioDirector {
   }
 
   /** 镜头开始飞向赛道:解说员打招呼。 */
-  welcome(): void {
-    if (this.talkative) this.commentator.welcome();
+  welcome(pole: number | null = 0): void {
+    if (this.talkative) this.commentator.welcome(pole);
     this.arrivedAt = this.bus.context.currentTime;
+  }
+
+  /** 排位之后扫发车格。 */
+  grid(pole: number): void {
+    if (this.talkative) this.commentator.grid(pole);
   }
 
   /** 切到前三名的车:只有欢呼,不解说(人类要求)。 */

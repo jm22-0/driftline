@@ -27,7 +27,7 @@ export class ShowCard {
     this.shown = slot;
     this.root.hidden = slot < 0;
     if (slot < 0) return;
-    const driver = driverOf(slot);
+    const driver = scene.filmed === 0 ? undefined : driverOf(scene.filmed - 1);
     this.place.textContent = String(slot + 1);
     this.name.textContent = driver?.name ?? 'You';
     this.flag.className = `hud-flag flag-${driver?.flag ?? 'none'}`;
