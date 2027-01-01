@@ -6,6 +6,7 @@
  *
  * 选赛道不在这里:「Change circuit」回到启动界面,那边有地球和明细。
  */
+import { keyName, keyOf } from '../core/keyBindings';
 import { clamp } from '../core/mathx';
 import { element } from './hudDom';
 
@@ -30,18 +31,21 @@ export interface MenuCircuit {
 /** 停下来那一刻的比赛状态:[说明, 数值]。 */
 export type MenuStatus = readonly (readonly [label: string, value: string])[];
 
-const KEYS: readonly (readonly [keys: readonly string[], what: string])[] = [
-  [['W'], 'Throttle'],
-  [['S'], 'Brake, reverse'],
-  [['A', 'D'], 'Steer'],
-  [['Space'], 'Brake'],
+type KeyRows = readonly (readonly [keys: readonly string[], what: string])[];
+
+/** 开车那几个键能改,每次打开菜单都按现在的写。 */
+const keyRows = (): KeyRows => [
+  [[keyName(keyOf('throttle'))], 'Throttle'],
+  [[keyName(keyOf('reverse'))], 'Brake, reverse'],
+  [[keyName(keyOf('steerLeft')), keyName(keyOf('steerRight'))], 'Steer'],
+  [[keyName(keyOf('airBrake'))], 'Brake'],
   [['R'], 'Rewind'],
   [['C'], 'Camera'],
   [['L'], 'Driving line'],
   [['Esc'], 'Resume'],
 ];
 
-const PAD_KEYS: typeof KEYS = [
+const PAD_KEYS: KeyRows = [
   [['RT'], 'Throttle'],
   [['LT'], 'Brake, reverse'],
   [['Left stick'], 'Steer'],
@@ -52,11 +56,14 @@ const PAD_KEYS: typeof KEYS = [
   [['Menu'], 'Resume'],
 ];
 
-function keyList(rows: typeof KEYS): HTMLDivElement {
+/** `caps` 收下每个键帽,改了键之后只改字。 */
+function keyList(rows: KeyRows, caps: HTMLElement[] = []): HTMLDivElement {
   const list = element('div', 'menu-keys');
-  for (const [caps, what] of rows) {
+  for (const [keys, what] of rows) {
     const item = element('span', 'menu-key');
-    item.append(...caps.map((cap) => element('kbd', '', cap)), element('span', '', what));
+    const made = keys.map((key) => element('kbd', '', key));
+    caps.push(...made);
+    item.append(...made, element('span', '', what));
     list.append(item);
   }
   return list;
@@ -106,7 +113,8 @@ export class Menu {
   private readonly captions: Choice;
   private readonly rays: Choice;
   private readonly vibration: Choice;
-  private readonly keys = keyList(KEYS);
+  private readonly keyCaps: HTMLElement[] = [];
+  private readonly keys = keyList(keyRows(), this.keyCaps);
   private readonly padKeys = keyList(PAD_KEYS);
   private readonly statusValues = new Map<string, HTMLElement>();
   private readonly statusList = element('dl', 'menu-status');
@@ -222,6 +230,7 @@ export class Menu {
   }
 
   show(status: MenuStatus = []): void {
+    keyRows().flatMap(([keys]) => keys).forEach((key, i) => ((this.keyCaps[i] as HTMLElement).textContent = key));
     this.open = true;
     for (const [label, value] of status) {
       let node = this.statusValues.get(label);

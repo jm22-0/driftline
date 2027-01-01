@@ -23,10 +23,12 @@ import type { RoadWetness, WetRoadField } from '../game/wetRoad';
 import { gridPlacement } from '../game/startGrid';
 import { createBarriers } from './barriers';
 import { createBrakeBoards } from './brakeBoards';
+import { createPitEntry } from './pitEntry';
 import { createTrackLettering } from './trackLettering';
 import { createStartFacilities } from './startFacilities';
 import { landscapeSteps } from './landscape';
 import { createSurroundings, planSurroundings } from './surroundings';
+import { createTrackBridge } from './trackBridge';
 import { createTrackside } from './trackside';
 import { createTireWalls } from './tireWalls';
 import { GRAVEL_GLSL, gravelColor, meadowTint } from './groundDetail';
@@ -129,11 +131,13 @@ export function* trackMeshSteps(course: Course, rng: Rng, palette: Palette, pit:
   yield;
   // 不消耗随机数:放在最后也不影响前面几样拿到的随机序列。
   group.add(createBrakeBoards(course, pit));
+  if (pit !== null) group.add(createPitEntry(course, pit));
   yield;
   group.add(createStartFacilities(course, palette, pit));
   yield;
   group.add(createTrackLettering(course, 'DRIFTLINE'));
   group.add(createTrackside(course, palette, pit));
+  group.add(createTrackBridge(course, pit));
   yield;
   group.add(createSurroundings(course, pit));
   yield;

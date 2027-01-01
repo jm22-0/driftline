@@ -415,7 +415,8 @@ const SALOON: CarStyle = {
     { part: Part.Lamp, ...disc(0.64, 0.68, 0.072), on: [Part.Trim], recess: 0.065, detail: 0.014 },
     { part: Part.Lamp, ...disc(0.465, 0.68, 0.066), on: [Part.Trim], recess: 0.065, detail: 0.014 },
     { part: Part.Grille, shape: [[0, 0.61], [0.36, 0.61], [0.36, 0.75], [0, 0.75]], on: [Part.Trim], recess: 0.03 },
-    { part: Part.Reflector, shape: [[0.024, 0.628], [0.1, 0.628], [0.11, 0.734], [0.02, 0.734]], outline: { inset: 0, line: 0.01 }, round: 0.006, on: [Part.Grille, Part.Trim], detail: 0.012 },
+    // 原车中间那对双格栅是注册商标,游戏要上架,不能照着做:换成一根横贯的镀铬条。
+    { part: Part.Reflector, shape: [[0, 0.676], [0.35, 0.676], [0.35, 0.686], [0, 0.686]], on: [Part.Grille, Part.Trim], detail: 0.012 },
     { part: Part.Grille, shape: [[0, 0.22], [0.5, 0.22], [0.54, 0.36], [0, 0.36]], round: 0.01, recess: 0.08 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.16) },
   ],

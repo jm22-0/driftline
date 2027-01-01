@@ -4089,7 +4089,8 @@ export const SETUP = {
   rivals: {
     easy: { aggression: -0.3, spread: 1 },
     normal: { aggression: 0, spread: 1 },
-    hard: { aggression: 0.1, spread: 0.45 },
+    // 领头的车平时就已经贴着极限:再加 0.1,五条赛道里两条反而慢了一两秒(刹晚了冲出去)。难在后面的车也跟得紧。
+    hard: { aggression: 0.03, spread: 0.3 },
   },
   /** 撞坏的程度乘几。 */
   damage: { off: 0, reduced: 0.4, full: 1 },
