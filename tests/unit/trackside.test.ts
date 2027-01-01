@@ -8,7 +8,7 @@ import { TRACK } from '../../src/game/tuning';
 import { placeBrakeBoards } from '../../src/gfx/brakeBoards';
 import { cornerOutsideSide, cornerRowMask, rowCurvature } from '../../src/gfx/corners';
 import { createPalette } from '../../src/gfx/palette';
-import { STAND_AFTER, STAND_BEFORE } from '../../src/gfx/startFacilities';
+import { STAND_AFTER, STAND_BEFORE, STAND_DEPTH } from '../../src/gfx/startFacilities';
 import { createTrackMesh } from '../../src/gfx/trackMesh';
 import {
   HOARDING_PANELS,
@@ -130,6 +130,17 @@ describe('沿途设施摆在哪', () => {
     // 六条赛道加起来总得有东西:全被「放不下」的判断拦掉的话这个功能等于没有。
     expect(hoardings).toBeGreaterThan(6);
     expect(stands).toBeGreaterThan(2);
+  });
+
+  it('看台和真赛场一个量级:主看台两百米上下,弯道看台长短不一、平均五六十米以上', () => {
+    expect(STAND_AFTER + STAND_BEFORE).toBeGreaterThan(180);
+    expect(STAND_DEPTH).toBeGreaterThan(18);
+    const lengths = SEEDS.flatMap((seed) => {
+      const { course, lane } = build(seed);
+      return planTrackside(course, lane).stands.map((run) => (run.to - run.from) * course.layout.spacing);
+    });
+    expect(lengths.reduce((a, b) => a + b, 0) / lengths.length).toBeGreaterThan(50);
+    expect(Math.max(...lengths)).toBeGreaterThan(80);
   });
 
   it('灯柱不立在主看台和弯道看台前面,岗亭不和刹车牌抢同一个位置', () => {

@@ -4,6 +4,7 @@ import {
   BufferGeometry,
   Color,
   Group,
+  BufferAttribute,
   InstancedBufferAttribute,
   InstancedMesh,
   LOD,
@@ -104,7 +105,7 @@ export function standingFans(course: Course, people: readonly CrowdSpot[]): Fan[
 export function fillSeats(course: Course, seating: Seating, salt: number): { seats: Seat[]; fans: Fan[] } {
   const { samples, spacing } = course.layout;
   const n = samples.length;
-  const { rows, side, base, tiers, front } = seating;
+  const { rows, side, base, tiers, front, out = 0 } = seating;
   const seats: Seat[] = [];
   const fans: Fan[] = [];
   const across = Math.floor(((rows.length - 1) * spacing - 0.4) / CROWD_DETAIL.seatPitch);
@@ -128,7 +129,7 @@ export function fillSeats(course: Course, seating: Seating, salt: number): { sea
     const tz = a.tangentZ * (1 - f) + b.tangentZ * f;
     const yaw = Math.atan2(side * tz, -side * tx);
     for (let tier = 0; tier < tiers; tier++) {
-      const [x, z] = point(side * (base + (tier + 0.5) * STAND_TIER_RUN));
+      const [x, z] = point(side * (base + out + (tier + 0.5) * STAND_TIER_RUN));
       const y = ground + front + tier * STAND_TIER_RISE;
       seats.push({ x, y, z, yaw, block: Math.floor(k / CROWD_DETAIL.aisleEvery) });
       if (hash01(k, tier, salt) >= CROWD_DETAIL.taken) continue;
@@ -283,6 +284,21 @@ function seatGeometry(): BufferGeometry {
   return mergeGeometries([pan, back, post]) ?? new BufferGeometry();
 }
 
+/** 百米外的人:肩、腿、头三个盒子。顶点色是肤色和裤子,衣服交给实例颜色。 */
+function speckGeometry(): BufferGeometry {
+  const body = new BoxGeometry(0.42, 0.56, 0.24).translate(0, 0.74, -0.13);
+  const legs = new BoxGeometry(0.36, 0.42, 0.44).translate(0, 0.28, 0.06);
+  const head = new BoxGeometry(0.17, 0.22, 0.18).translate(0, 1.16, -0.12);
+  const parts = [[body, 1, 1, 1], [legs, 0.06, 0.065, 0.08], [head, 0.36, 0.24, 0.18]] as const;
+  for (const [g, r, green, b] of parts) {
+    const n = g.getAttribute('position').count;
+    const colours = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) colours.set([r, green, b], i * 3);
+    g.setAttribute('color', new BufferAttribute(colours, 3));
+  }
+  return mergeGeometries(parts.map(([g]) => g)) ?? new BufferGeometry();
+}
+
 const m = new Matrix4();
 const q = new Quaternion();
 const up = new Vector3(0, 1, 0);
@@ -311,6 +327,9 @@ export function createFans(groups: readonly { readonly fans: readonly Fan[]; rea
   const shadows = new Map<FanPose, MeshDepthMaterial>();
   const low = { up: personGeometry(true), down: personGeometry(false), sitUp: seatedGeometry(true), sitDown: seatedGeometry(false) };
   const bench = seatGeometry();
+  const block = new BoxGeometry(0.43, 0.42, 0.3).translate(0, 0.6, -0.28);
+  const speck = speckGeometry();
+  const cloth = new MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
   const plastic = new MeshStandardMaterial({ roughness: 0.48, metalness: 0 });
 
   const crew = (fans: readonly Fan[], centre: Vector3, fine: boolean): Group => {
@@ -350,6 +369,20 @@ export function createFans(groups: readonly { readonly fans: readonly Fan[]; rea
     return group;
   };
 
+  const specks = (fans: readonly Fan[], centre: Vector3): InstancedMesh => {
+    const mesh = new InstancedMesh(speck, cloth, fans.length);
+    fans.forEach((fan, i) => {
+      const tall = POSES[fan.pose].seated ? 1 : 1.4;
+      m.compose(p.set(fan.x, fan.y, fan.z).sub(centre), q.setFromAxisAngle(up, fan.yaw), size.set(1, fan.height * tall, 1));
+      mesh.setMatrixAt(i, m);
+      const c = fan.colour ?? pick<readonly [number, number, number]>(CROWD_DETAIL.shirts, fan.shirt);
+      mesh.setColorAt(i, tint.setRGB(c[0], c[1], c[2]));
+    });
+    mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    return mesh;
+  };
+
   for (const { fans, seats } of groups) {
     for (const part of chunk(fans, CROWD_DETAIL.chunk)) {
       const centre = new Vector3();
@@ -359,20 +392,29 @@ export function createFans(groups: readonly { readonly fans: readonly Fan[]; rea
       lod.position.copy(centre);
       lod.addLevel(crew(part, centre, true), 0);
       lod.addLevel(crew(part, centre, false), CROWD_DETAIL.near, 0.08);
+      lod.addLevel(specks(part, centre), CROWD_DETAIL.far, 0.08);
       root.add(lod);
     }
     for (const part of chunk(seats, CROWD_DETAIL.chunk)) {
-      const mesh = new InstancedMesh(bench, plastic, part.length);
-      part.forEach((seat, i) => {
-        m.compose(p.set(seat.x, seat.y, seat.z), q.setFromAxisAngle(up, seat.yaw), size.set(1, 1, 1));
-        mesh.setMatrixAt(i, m);
-        const [r, g, b] = pick<readonly [number, number, number]>(CROWD_DETAIL.seatColours, hash01(seat.block, 6, 301));
-        mesh.setColorAt(i, tint.setRGB(r, g, b));
-      });
-      mesh.name = 'stand-seats';
-      mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
-      root.add(mesh);
+      const centre = new Vector3();
+      for (const seat of part) centre.add(p.set(seat.x, seat.y, seat.z));
+      centre.divideScalar(part.length);
+      const lod = new LOD();
+      lod.position.copy(centre);
+      for (const [shape, from] of [[bench, 0], [block, CROWD_DETAIL.near]] as const) {
+        const mesh = new InstancedMesh(shape, plastic, part.length);
+        part.forEach((seat, i) => {
+          m.compose(p.set(seat.x, seat.y, seat.z).sub(centre), q.setFromAxisAngle(up, seat.yaw), size.set(1, 1, 1));
+          mesh.setMatrixAt(i, m);
+          const [r, g, b] = pick<readonly [number, number, number]>(CROWD_DETAIL.seatColours, hash01(seat.block, 6, 301));
+          mesh.setColorAt(i, tint.setRGB(r, g, b));
+        });
+        mesh.receiveShadow = true;
+        mesh.computeBoundingSphere();
+        lod.addLevel(mesh, from, 0.08);
+      }
+      lod.name = 'stand-seats';
+      root.add(lod);
     }
   }
   return root;

@@ -41,7 +41,7 @@ describe('精细观众', () => {
     expect(fillSeats(course, { rows: [0, 1, 2, 3, 4, 5, 6, 7, 8], side: -1, base, tiers: 4, front: 1.4 }, 7)).toEqual(stand);
   });
 
-  it('分段一个不丢,每段都有远近两套,两套人数一样', () => {
+  it('分段一个不丢,每段都有远、中、近三套,人数一样', () => {
     const people = standingFans(course, planCrowd(course, pit, planSurroundings(course, pit)).people);
     expect(chunk(people, CROWD_DETAIL.chunk).flat()).toEqual(people);
     const root = createFans([{ fans: people, seats: [] }, stand]);
@@ -52,8 +52,9 @@ describe('精细观众', () => {
     };
     let total = 0;
     for (const child of root.children) {
-      if (!(child instanceof LOD)) continue;
-      const [near, far] = child.levels;
+      if (!(child instanceof LOD) || child.name === 'stand-seats') continue;
+      const [near, middle, far] = child.levels;
+      expect(count(near?.object)).toBe(count(middle?.object));
       expect(count(near?.object)).toBe(count(far?.object));
       total += count(near?.object);
     }
