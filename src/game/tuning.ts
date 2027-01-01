@@ -4390,6 +4390,73 @@ export const SEASON = {
   titleAfter: 11,
 } as const;
 
+/**
+ * 生涯的钱和车。规则在 `campaign.ts`,赛事表在 `campaignEvents.ts`。
+ *
+ * 人类 2027-01 定的节奏:两小时打完第一级,车给得少,一场的奖金大约买一件。
+ * 改价格之前先看 `tests/unit/campaign.test.ts` 里那段模拟:不许出现「非得重复刷才买得起」。
+ */
+export const CAMPAIGN = {
+  /** 第几名拿冠军奖金的几成。没跑完只有最后那一份出场费。 */
+  placeShare: [1, 0.85, 0.72, 0.62, 0.54, 0.47, 0.41, 0.35],
+  startShare: 0.15,
+  /** 拉力赛:进了目标时间、进了过关时间、都没进。 */
+  stageShare: [1, 0.75, 0.4],
+  /** 已经过关的再跑一遍。 */
+  repeatShare: 0.5,
+  bonusShare: 0.25,
+  /** 车身损伤不超过这么多算没撞坏(1 = 全毁)。 */
+  cleanDamage: 0.06,
+  /** 同时开放几场没过关的。 */
+  window: 3,
+  /** 过了几场才开放每一级的最后一场。 */
+  finalNeeds: [6, 7, 6],
+  /** 一开始送的车,和对手里的那个劲敌(`DRIVERS` 的号)。 */
+  firstCar: 'HATCH',
+  nemesis: 2,
+  /** 每台车属于哪一级、多少钱。 */
+  cars: {
+    HATCH: { tier: 0, price: 0 },
+    SALOON: { tier: 1, price: 16000 },
+    CLASSIC: { tier: 1, price: 18000 },
+    MID: { tier: 1, price: 21000 },
+    GT: { tier: 2, price: 58000 },
+    MID_TRACK: { tier: 2, price: 66000 },
+    WEDGE: { tier: 2, price: 78000 },
+  },
+  rallyCar: 15000,
+  /** 三级车各自的驱动力倍数,和电子限速往下压多少(m/s)。只在生涯里;最高一级就是原厂车。 */
+  classes: [
+    { torque: 0.62, limit: -12 },
+    { torque: 0.82, limit: -5 },
+    { torque: 1, limit: 0 },
+  ],
+  /** 每一档多少钱。没写的(轮圈颜色)不要钱。 */
+  parts: {
+    wing: [0, 500, 900, 3200],
+    front: [0, 600, 4200],
+    rims: [0, 400, 400, 400, 400, 400, 400, 400],
+    engine: [0, 3800, 7500, 19000],
+    exhaust: [0, 1700, 9000],
+    tyres: [0, 1900, 12000],
+    brakes: [0, 1500, 5500],
+    suspension: [0, 1800, 6500],
+    weight: [0, 2600, 11000],
+  },
+  /** 每一档要到哪一级才卖。 */
+  partTiers: {
+    wing: [0, 0, 0, 1],
+    front: [0, 0, 1],
+    rims: [0, 0, 0, 0, 0, 0, 0, 0],
+    engine: [0, 1, 1, 2],
+    exhaust: [0, 0, 2],
+    tyres: [0, 0, 2],
+    brakes: [0, 0, 1],
+    suspension: [0, 0, 1],
+    weight: [0, 1, 2],
+  },
+} as const;
+
 /** 手柄。摇杆死区要避开回中时的机械残余,否则车会自己微微打方向。 */
 export const GAMEPAD = {
   /** 摇杆死区(原始轴值的绝对值)。 */
