@@ -59,7 +59,7 @@ export function planCliffs(course: Course, theme: string, banks: Banks, keep: re
       const yaw = Math.atan2(s.tangentZ * side, -s.tangentX * side) + (plantHash(seed, 4, 431) - 0.5) * 0.35;
       const sunk = course.groundHeightAt(x, z) - 0.9 * size;
       out.push({ x, y: sunk, z, size, kind, yaw, seed });
-      // 扫描件只有朝外的一面壳:背后再靠一块,两头堵上巨石,从哪边看都是实心的。
+      // 扫描件只有朝外的一面壳:背后再靠一块,两头堵上巨石,从哪边看都是实心的。不用 boulder_04:它有一片橙色的地衣,放这么大像在发光。
       const deep = (kind === 10 ? 5.6 : 4.4) * size;
       const bx = x - Math.sin(yaw) * deep;
       const bz = z - Math.cos(yaw) * deep;
@@ -70,7 +70,7 @@ export function planCliffs(course: Course, theme: string, banks: Banks, keep: re
         const cz = z - Math.cos(yaw) * deep * 0.5 - Math.sin(yaw) * far * end;
         const bulk = (kind === 10 ? 4.3 : 3) * size;
         if (course.surfaceEdgeDistance(cx, cz) < bulk * 0.72 + ROCK_FREE - 0.5) continue;
-        out.push({ x: cx, y: sunk + bulk * 0.45, z: cz, size: bulk, kind: theme === '高原岩地' ? 5 : plantHash(seed, 5 + end, 431) < 0.5 ? 0 : 1, yaw: yaw + 2 * plantHash(seed, 8 + end, 431), seed: seed + 11 + end });
+        out.push({ x: cx, y: sunk + bulk * 0.45, z: cz, size: bulk, kind: theme === '高原岩地' ? 5 : 0, yaw: yaw + 2 * plantHash(seed, 8 + end, 431), seed: seed + 11 + end });
       }
     }
   }

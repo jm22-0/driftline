@@ -464,6 +464,24 @@
   }
 }
 
+/* 七条赛道:笔记本浏览器的窗口里得收紧,不然顶上那排赛制被挤出屏幕。 */
+@media (max-height: 880px) {
+  .start-row {
+    padding-block: 0.26em;
+  }
+
+  .start-list h2 {
+    margin-bottom: 0.45em;
+    font-size: 2em;
+  }
+}
+
+@media (max-height: 710px) {
+  .start-row-place {
+    display: none;
+  }
+}
+
 /* 卡片要给标题让出位置。 */
 @media (max-height: 740px) {
   .start:not(.is-tall) .start-card .start-map {
@@ -1454,6 +1472,13 @@ p.save-short {
 }
 
 /* 内嵌在网页里的窗口:再矮就滚。 */
+/* 中间那一级有十三场。 */
+@media (max-height: 760px) {
+  .career-row {
+    padding-block: 0.18em;
+  }
+}
+
 @media (max-height: 660px) {
   .career-rows {
     max-height: calc(100vh - 29em);
