@@ -1242,6 +1242,7 @@ export class World {
     if (safety === null) return 'none';
     if (safety.punished > 0) return 'penalty';
     if (safety.giveBack > 0) return 'giveBack';
+    if (safety.takeBack) return 'takeBack';
     if (safety.green > 0) return 'green';
     if (safety.phase === 'thisLap') return 'inThisLap';
     if (safety.phase === 'restart') return 'restart';

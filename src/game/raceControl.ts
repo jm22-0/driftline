@@ -21,7 +21,7 @@ export enum Pace {
 }
 
 /** `safety` 往后几种由 `World` 按安全车和暖胎圈的状态点名(`RaceControl.notice`)。 */
-export type Flag = 'none' | 'safety' | 'inThisLap' | 'restart' | 'giveBack' | 'penalty' | 'formation' | 'grid' | 'green' | 'yellow' | 'blue' | 'final' | 'chequered';
+export type Flag = 'none' | 'safety' | 'inThisLap' | 'restart' | 'giveBack' | 'takeBack' | 'penalty' | 'formation' | 'grid' | 'green' | 'yellow' | 'blue' | 'final' | 'chequered';
 
 export interface Watched {
   readonly arc: number;

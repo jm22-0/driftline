@@ -4259,6 +4259,11 @@ export const SAFETY_CAR = {
   watchReach: 200,
   passedBy: 4,
   giveBackSeconds: 8,
+  /** 对手抢了玩家的位置:让多少秒、比玩家慢多少(m/s)、最慢多少;玩家停着或冲出去几秒之后位置才算丢了。 */
+  yieldSeconds: 12,
+  yieldSlower: 7,
+  yieldSlowest: 12,
+  lostAfter: 3,
   penaltySeconds: 5,
   penaltyShown: 4,
   greenSeconds: 3,
