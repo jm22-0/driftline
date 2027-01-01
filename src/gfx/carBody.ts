@@ -561,7 +561,7 @@ function bodyRegions(shape: BodyShape): Region[] {
 }
 
 /** 座舱在 z 处的车顶边(侧窗顶上那道棱)半宽。 */
-function roofEdge(shape: BodyShape, z: number): number {
+export function roofEdge(shape: BodyShape, z: number): number {
   const rise = Math.max(0, shape.roof(z) - Math.min(shape.crown(z), shape.shoulder(z)));
   return shape.cabinWidth(z) - shape.style.tumblehome * rise;
 }

@@ -1,6 +1,6 @@
 import { type BufferGeometry, CatmullRomCurve3, CylinderGeometry, Float32BufferAttribute, Group, Mesh, MeshPhysicalMaterial, TubeGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type BodyShape, cabinFloorY } from './carBody';
+import { type BodyShape, cabinFloorY, roofEdge } from './carBody';
 import { prism } from './carRear';
 
 type Point = readonly [number, number, number];
@@ -16,7 +16,9 @@ const PAPER: Rgb = [0.62, 0.61, 0.56];
 /** 车厢里侧在 z、离地 `y` 处的半宽,再往里让出一根管子的地方。 */
 function inner(shape: BodyShape, z: number, y: number): number {
   const sill = Math.min(shape.crown(z), shape.shoulder(z));
-  return shape.cabinWidth(z) - shape.style.tumblehome * Math.max(0, y - sill) - 0.045;
+  const wall = shape.cabinWidth(z) - shape.style.tumblehome * Math.max(0, y - sill) - 0.045;
+  // 车顶到两边是往下弯的,贴着顶走的管子要再往里,不然会从车顶棱上穿出去。
+  return y > shape.roof(z) - 0.16 ? Math.min(wall, roofEdge(shape, z) - 0.085) : wall;
 }
 
 /** 防滚架:前环贴着 A 柱和风挡上沿,主环在座椅后面,车门一道 X。车顶那道斜撑不做:游戏里眼睛离车顶近,它会横在路面上方。车外和第一人称共用。 */
@@ -28,10 +30,10 @@ export function rallyCage(shape: BodyShape): BufferGeometry[] {
     out.push(new TubeGeometry(path, points.length * 8, r, 10));
   };
   const main = style.seat - 0.62;
-  const head = style.glass.screen - 0.03;
+  const head = style.glass.screen - 0.09;
   const foot = style.glass.screen + 0.56;
   const floor = cabinFloorY(shape, -0.3);
-  const under = (z: number): number => shape.roof(z) - 0.045;
+  const under = (z: number): number => shape.roof(z) - 0.07;
   const side = (z: number, y: number, s: number): Point => [s * inner(shape, z, y), y, z];
   const sill = Math.min(shape.crown(0), shape.shoulder(0));
   for (const s of [-1, 1]) {
@@ -46,7 +48,9 @@ export function rallyCage(shape: BodyShape): BufferGeometry[] {
     tube([side(main, under(main) - 0.03, s), [s * (inner(shape, main - 0.62, sill) - 0.05), sill - 0.06, main - 0.66]]);
   }
   const across = (z: number, y: number): void => tube([side(z, y, -1), [0, y + 0.006, z + 0.01], side(z, y, 1)]);
-  across(head, under(head));
+  // 风挡上沿这根两头低、中间贴着顶:拉平的话横在驾驶员的视线里。
+  const arch = (x: number): Point => [x * inner(shape, head, under(head)), shape.roof(head) - 0.036 - 0.034 * x ** 4, head];
+  tube([-1, -0.75, -0.4, 0, 0.4, 0.75, 1].map(arch));
   across(main, under(main));
   across(main, sill - 0.12);
   tube([side(main, under(main) - 0.02, 1), [-inner(shape, main, floor) * 0.9, floor + 0.1, main]]);
