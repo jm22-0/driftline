@@ -1,4 +1,4 @@
-import { FirstLap, firstSetup } from './game/firstDrive';
+import { FIRST_CAR, FirstLap, firstSetup } from './game/firstDrive';
 import { fillStands } from './gfx/fans';
 import { installGt7ToneMapping } from './gfx/gt7ToneMap';
 import { thickenGrass } from './gfx/landscape';
@@ -83,6 +83,8 @@ import { ALL_STYLES, rivalStyle, styleOf } from './gfx/carStyles';
 import { preheatCars } from './gfx/craft';
 import { startStagePreview } from './gfx/stagePreview';
 import { dissolve, flyIn, placement } from './start/flyIn';
+import { askTour, type FilmSet, playTour, takeTour, takeUnlock, type TourId, TOURS } from './start/tour';
+import { prefersReducedMotion } from './core/reducedMotion';
 import { trackInfo } from './start/trackInfo';
 import { PLACES } from './start/places';
 import { lineupOf, PLAYER, roundOf, type Season } from './game/season';
@@ -240,6 +242,8 @@ const OPEN_SEASON = 'driftline:open-season';
 const OPEN_RALLY = 'driftline:open-rally';
 /** 网址里带着生涯的哪一场(只有拉力赛段要:它是换一个页面进去的)。 */
 const careerParam = params.get('career');
+/** `?tour=intro|rally|national|international`:打开就放那一段介绍镜头。 */
+const tourParam: TourId | null = (Object.keys(TOURS) as TourId[]).find((id) => id === params.get('tour')) ?? null;
 let carKit: Promise<void> | null = null;
 let assets: Promise<[Texture | null, void, void, void, void]> | null = null;
 
@@ -362,31 +366,31 @@ async function raiseHills({ scene, track, atmosphere }: Stage, seed: number): Pr
 }
 
 /** 赛道、地形、天空:不需要物理引擎的那一半。 */
-async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean, event: RaceEvent, alive: () => boolean = () => true): Promise<{ stage: Stage; post: Postprocess } | null> {
-  const natural = courseKind === 'rally' ? 0 : forecastDamp(seed);
+async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean, event: RaceEvent, alive: () => boolean = () => true, kind: CourseKind = courseKind): Promise<{ stage: Stage; post: Postprocess } | null> {
+  const natural = kind === 'rally' ? 0 : forecastDamp(seed);
   // 计时赛从头到尾一个天气,不然成绩没法比。
-  const shift = rainParam !== null || courseKind === 'rally' || isSolo(event) ? null : pickShift(natural);
+  const shift = rainParam !== null || kind === 'rally' || isSolo(event) ? null : pickShift(natural);
   const rain = rainParam === null ? rainOf(shift?.peak ?? natural) : clamp(Number(rainParam) || 0, 0, 1);
   const [skyPhoto] = await loadAssets();
   const clouds = rain > 0 && !night ? await loadSkyPhoto(import.meta.env.BASE_URL, 'overcast_soil_puresky') : null;
   // 半路没人要了就丢下:还没画过,显存里什么都没有,不用收拾。
-  const stage = await inTurns(stageSteps(rng, courseKind, night, rain, shift), alive);
+  const stage = await inTurns(stageSteps(rng, kind, night, rain, shift), alive);
   if (stage === null) return null;
-  stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer), handheld, courseKind === 'rally');
+  stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer), handheld, kind === 'rally');
   if (woodsParam === '1' || (woodsParam !== '0' && wantsRichShadows(renderer))) {
     await breathe();
     thickenGrass(stage.scene);
     await breathe();
     await growWoodland(stage.scene, import.meta.env.BASE_URL);
     await growNearTrees(stage.scene, import.meta.env.BASE_URL);
-    if (courseKind === 'rally' && stage.course !== null) await dressStage(stage.scene, stage.course, stage.palette, import.meta.env.BASE_URL);
+    if (kind === 'rally' && stage.course !== null) await dressStage(stage.scene, stage.course, stage.palette, import.meta.env.BASE_URL);
   }
   if (crowdParam === '1' || (crowdParam !== '0' && wantsRichShadows(renderer))) fillStands(stage.scene, stage.course, stage.pitLane);
   await raiseHills(stage, seed);
   // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
   stage.scene.environment = stage.atmosphere.buildEnvironment(renderer, stage.palette.bounce, clouds ?? skyPhoto);
   stage.scene.environmentIntensity = stage.night ? NIGHT.environmentIntensity : clouds !== null ? RAIN.environmentIntensity : SKY.environmentIntensity;
-  renderer.toneMappingExposure = exposure * (stage.night ? NIGHT.exposure : clouds !== null ? RAIN.exposure : courseKind === 'rally' && stage.palette.themeName === '高原岩地' ? STAGE_LOOK.forestExposure : 1);
+  renderer.toneMappingExposure = exposure * (stage.night ? NIGHT.exposure : clouds !== null ? RAIN.exposure : kind === 'rally' && stage.palette.themeName === '高原岩地' ? STAGE_LOOK.forestExposure : 1);
   if (clouds !== null) stage.atmosphere.useClouds(stage.scene, clouds);
   else if (skyPhoto !== null && !stage.night) stage.atmosphere.useSkyPhoto(stage.scene, skyPhoto);
 
@@ -459,6 +463,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   const made = new Map<string, Prepared>();
   let current: { readonly key: string; readonly result: Promise<Prepared | null> } | null = null;
   let leaving = false;
+  let touring = false;
   let queue: Promise<unknown> = Promise.resolve();
   let timer = 0;
 
@@ -468,7 +473,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     stage.atmosphere.dispose();
     disposeScene(stage.scene);
   };
-  const prepare = async ({ seed, night, car, season, event, task, first }: Choice, key: string): Promise<Prepared | null> => {
+  const prepare = async ({ seed, night, car, season, event, task, first, kind = courseKind }: BuildChoice, key: string): Promise<Prepared | null> => {
     const alive = (): boolean => current?.key === key;
     await physicsReady;
     if (!alive()) return null;
@@ -481,7 +486,9 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     }
     renderer ??= createRenderer(container);
     const rng = new Rng(seed);
-    const built = await buildStage(renderer, seed, rng, night, event, alive);
+    const filming = touring;
+    // 介绍镜头里的天气要和字对得上,不抽变天:和计时赛一样从头到尾一个天气。
+    const built = await buildStage(renderer, seed, rng, night, filming ? 'trial' : event, alive, kind);
     if (built === null) return null;
     const { stage, post } = built;
     let made3d: World | undefined;
@@ -494,9 +501,9 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     // 车库里没来得及做好的车型先一步一步做完,不然全压在 `new World()` 那一下里。
     const own = styleOf(car);
     const grid = [own, ...FIRST_LINEUP.map((_, i) => rivalStyle(i, own))];
-    if ((await inTurns(preheatCars(grid), alive)) === null) return discard();
+    if (kind !== 'rally' && (await inTurns(preheatCars(grid), alive)) === null) return discard();
     const options = worldOptions(renderer);
-    const world = new World(rng, courseKind, { ...options, ...(first ? { setup: firstSetup(options.setup), safety: false } : task === null ? {} : { setup: { ...options.setup, laps: task.event.laps } }), task, car, lineup: task?.lineup ?? (season === null ? drawLineup(new Rng(Date.now())) : lineupOf(season, roundOf(season))), skipCountdown: false, alone: isSolo(event) }, stage);
+    const world = new World(rng, kind, { ...options, ...(filming ? { safety: false, rewind: false, replay: false } : {}), ...(first ? { setup: firstSetup(options.setup), safety: false } : task === null ? {} : { setup: { ...options.setup, laps: task.event.laps } }), task, car, lineup: task?.lineup ?? (season === null ? drawLineup(new Rng(Date.now())) : lineupOf(season, roundOf(season))), skipCountdown: filming, alone: isSolo(event) }, stage);
     made3d = world;
     await breathe();
     if (!alive()) return discard();
@@ -527,9 +534,9 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     made.set(key, prepared);
     return prepared;
   };
-  const begin = (choice: Choice): Promise<Prepared | null> => {
+  const begin = (choice: BuildChoice): Promise<Prepared | null> => {
     // 只跑正赛和整个周末用的是同一份,进场时才分。
-    const key = `${choice.seed}${choice.night ? 'n' : ''}${isSolo(choice.event) ? 't' : ''}${choice.season === null ? '' : `s${choice.season.draw}-${roundOf(choice.season)}`}${choice.task === null ? '' : `c${choice.task.event.id}-${choice.task.leg}`}/${carKey(choice.car)}/${setupKey(loadSetup())}${choice.first ? 'first' : ''}`;
+    const key = `${choice.seed}${choice.night ? 'n' : ''}${isSolo(choice.event) ? 't' : ''}${choice.season === null ? '' : `s${choice.season.draw}-${roundOf(choice.season)}`}${choice.task === null ? '' : `c${choice.task.event.id}-${choice.task.leg}`}/${carKey(choice.car)}/${setupKey(loadSetup())}${choice.first ? 'first' : ''}${touring ? `tour-${choice.kind}` : ''}`;
     window.clearTimeout(timer);
     if (current?.key === key) return current.result;
     // 一次只造一份:上一份发现自己没人要了会自己收掉,再轮到这份。
@@ -539,6 +546,8 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     return result;
   };
 
+  const asked = takeTour();
+  const skipGarage = takeFlag(SKIP_GARAGE);
   let shown = Number.NaN;
   const screen = new StartScreen(container, {
     // 等镜头落稳(切昼夜时等天色转完)再动手:造赛道会占住主线程,按钮在那一下点了没反应。
@@ -549,10 +558,30 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
       shown = choice.seed;
     },
     onBack: () => window.clearTimeout(timer),
-  }, { car: carParam ?? loadCar(), carReady: loadCarKit(), skipGarage: takeFlag(SKIP_GARAGE), openSeason: takeFlag(OPEN_SEASON), openRally: takeFlag(OPEN_RALLY) });
+  }, { car: carParam ?? loadCar(), carReady: loadCarKit(), skipGarage: skipGarage || asked || tourParam !== null, openSeason: takeFlag(OPEN_SEASON), openRally: takeFlag(OPEN_RALLY) });
   document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
 
   void preheat(() => leaving || current !== null);
+
+  const tour = tourParam ?? (asked ? 'intro' : skipGarage ? takeUnlock(loadCampaign()) : null);
+  // 靠处理器画的机器一帧一秒多,看不成;手机内存不够一个接一个地造。
+  const able = (): boolean => !handheld && !prefersReducedMotion() && !drawnBySoftware((renderer ??= createRenderer(container)));
+  if (tour !== null && (tourParam !== null || able())) {
+    touring = true;
+    const car = tour === 'intro' ? FIRST_CAR : loadCar();
+    await playTour(tour, container, screen, async ({ seed, night, kind }) => {
+      const ready = await begin({ seed, night, kind, car, season: null, event: 'race', task: null, first: false });
+      return ready === null ? null : filmSet(container, ready);
+    }).catch((error: unknown) => console.warn('介绍镜头放不了,直接进菜单:', error));
+    touring = false;
+    current = null;
+    await queue;
+    for (const [key, prepared] of made) {
+      if (!key.includes('tour-')) continue;
+      made.delete(key);
+      release(prepared);
+    }
+  }
 
   const choice = await screen.chosen;
   // 让界面先动起来再占主线程。
@@ -563,6 +592,53 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   for (const other of made.values()) if (other !== prepared) release(other);
   prepared.stage.activate();
   await boot(container, { ...prepared, event: choice.event }, screen);
+}
+
+/** 造一个世界要知道的;介绍镜头里还要说是哪一种赛场。 */
+type BuildChoice = Choice & { readonly kind?: CourseKind };
+
+/** 介绍镜头拍的那个世界:画质照玩家上次跑出来的那一档。 */
+function filmSet(container: HTMLElement, { renderer, stage, post, world }: Prepared): FilmSet {
+  const picked = loadNumber('picture', -1);
+  const level: PerfLevel = PERF.levels[forcedQuality ?? (PERF.levels[picked] === undefined ? loadNumber('quality', 0) : picked)] ?? PERF.levels[0];
+  let [width, height] = [0, 0];
+  const fit = (): void => {
+    [width, height] = [container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight];
+    renderer.setPixelRatio(basePixelRatio() * level.scale);
+    renderer.setSize(width, height, false);
+    world.resize(width, height);
+    post.setSize(width, height);
+  };
+  stage.activate();
+  post.setEffectsEnabled(level.post);
+  post.setShafts(level.lite !== true);
+  world.detail.bias = level.lite === true ? DETAIL.liteBias : 1;
+  world.setRayTracing(loadSwitch('rays', true) && level.rays === true);
+  post.markMoving(world.movingGroups);
+  post.drawLate(world.airborne);
+  post.setMotionBlur(0, 0.5, 0.5, 0);
+  post.setObjectMotionBlur(1);
+  fit();
+  let fresh = true;
+  const usual = Math.tan((CAMERA.fovBase * Math.PI) / 360);
+  return {
+    world,
+    draw: (camera) => {
+      if (width !== (container.clientWidth || window.innerWidth) || height !== (container.clientHeight || window.innerHeight)) fit();
+      if (fresh) {
+        post.forgetFrames();
+        post.rememberMotion(camera);
+        fresh = false;
+      }
+      world.detail.begin(camera.position, Math.min(1, Math.tan((camera.fov * Math.PI) / 360) / usual));
+      try {
+        world.renderReflections(renderer, false);
+        post.render(camera);
+      } finally {
+        world.detail.end();
+      }
+    },
+  };
 }
 
 const stageUrl = (seed: number, career: string | null): string => `${window.location.pathname}?course=rally&seed=${seed}${career === null ? '' : `&career=${career}`}`;
@@ -727,7 +803,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
   const firstLap = first ? new FirstLap() : null;
   if (readout !== null && firstLap !== null) {
     readout.coach = null;
-    readout.onContinue = () => leave(false);
+    readout.onContinue = () => {
+      askTour();
+      leave(false);
+    };
   }
   if (readout !== null) readout.onTyre = () => world.toggleTyreChoice();
   // 每帧就地改写,不在渲染路径上分配对象。

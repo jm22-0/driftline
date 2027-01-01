@@ -1725,3 +1725,73 @@ p.save-short {
   white-space: pre-wrap;
   user-select: text;
 }
+
+/* ── 介绍镜头:地球带路,化开就是比赛。 ── */
+.start.is-tour > :not(.start-globe) {
+  visibility: hidden;
+}
+
+.start.is-tour {
+  transition: opacity 0.7s;
+}
+
+.start.is-tour.is-through {
+  opacity: 0;
+}
+
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 41;
+  color: #fff;
+  font-size: clamp(14px, 0.55vw + 0.62vh, 20px);
+  cursor: pointer;
+  transition: opacity 0.5s;
+}
+
+.tour.is-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tour-text {
+  position: absolute;
+  bottom: 8vh;
+  left: 5vw;
+  max-width: 80vw;
+  text-shadow: 0 0 1em rgb(0 0 0 / 0.55);
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+
+.tour-text.is-on {
+  opacity: 1;
+}
+
+.tour-text p {
+  margin: 0;
+}
+
+.tour-name {
+  font-size: clamp(2.2rem, 7.4vh, 5.5rem);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.tour-text .tour-line {
+  margin-top: 0.45em;
+  font-size: clamp(1rem, 2.7vh, 1.9rem);
+  font-weight: 500;
+}
+
+.tour-skip {
+  position: absolute;
+  right: 5vw;
+  bottom: 8vh;
+  padding: 0.4em 0;
+  border: 0;
+  background: none;
+  color: rgb(255 255 255 / 0.7);
+  font: inherit;
+  cursor: pointer;
+}

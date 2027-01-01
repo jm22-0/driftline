@@ -263,6 +263,7 @@ export class Globe {
       case 'focus':
         if (message.index !== this.focused || this.mode !== 'focus') this.reveal = 0;
         this.mode = 'focus';
+        this.diving = 0;
         this.focused = message.index;
         this.heading = -0.5;
         void this.loadPatch(message.index);

@@ -1,4 +1,6 @@
 import { markFirstDrive } from '../game/firstDrive';
+import { prefersReducedMotion } from '../core/reducedMotion';
+import { askTour } from './tour';
 import { forgetOpening } from './title';
 import { loadMix, saveMix } from '../audio/context';
 import { findPadSpeaker, padSpeakerSupported } from '../audio/padSpeaker';
@@ -93,6 +95,7 @@ export class SettingsPanel {
       reset,
       element('h3', '', 'Opening'),
       this.openingAgain(),
+      ...(prefersReducedMotion() ? [] : [this.introAgain()]),
       ...aboutSection((name, hint) => this.line(name, hint)),
     );
   }
@@ -104,6 +107,18 @@ export class SettingsPanel {
     play.addEventListener('click', () => {
       markFirstDrive('again');
       forgetOpening();
+      window.location.reload();
+    });
+    row.append(play);
+    return row;
+  }
+
+  private introAgain(): HTMLElement {
+    const row = this.line('Introduction', 'A short look at the circuits, the weather and the rally stages');
+    const play = element('button', 'save-button', 'Watch');
+    play.type = 'button';
+    play.addEventListener('click', () => {
+      askTour();
       window.location.reload();
     });
     row.append(play);
