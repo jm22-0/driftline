@@ -1,6 +1,7 @@
 import { fillStands } from './gfx/fans';
 import { installGt7ToneMapping } from './gfx/gt7ToneMap';
 import { thickenGrass } from './gfx/landscape';
+import { dressStage } from './gfx/rallyStage';
 import { growWoodland } from './gfx/woodland';
 import { LensPass } from './gfx/lens';
 import { LightShafts } from './gfx/lightShafts';
@@ -50,7 +51,7 @@ import { pace } from './game/carBuild';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getRallyStage } from './game/rallyStages';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, DAMAGE_LOOK, DETAIL, FINISH_SHOW, HUD_TUNING, NIGHT, PERF, POST, RAIN, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SEASON, SKY, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
+import { AUDIO, CAR, DAMAGE_LOOK, DETAIL, FINISH_SHOW, HUD_TUNING, NIGHT, PERF, POST, RAIN, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SEASON, SKY, STAGE_LOOK, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -366,13 +367,14 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
     thickenGrass(stage.scene);
     await breathe();
     await growWoodland(stage.scene, import.meta.env.BASE_URL);
+    if (courseKind === 'rally' && stage.course !== null) await dressStage(stage.scene, stage.course, stage.palette, import.meta.env.BASE_URL);
   }
   if (crowdParam === '1' || (crowdParam !== '0' && wantsRichShadows(renderer))) fillStands(stage.scene, stage.course, stage.pitLane);
   await raiseHills(stage, seed);
   // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
   stage.scene.environment = stage.atmosphere.buildEnvironment(renderer, stage.palette.bounce, clouds ?? skyPhoto);
   stage.scene.environmentIntensity = stage.night ? NIGHT.environmentIntensity : clouds !== null ? RAIN.environmentIntensity : SKY.environmentIntensity;
-  renderer.toneMappingExposure = exposure * (stage.night ? NIGHT.exposure : clouds !== null ? RAIN.exposure : 1);
+  renderer.toneMappingExposure = exposure * (stage.night ? NIGHT.exposure : clouds !== null ? RAIN.exposure : courseKind === 'rally' && stage.palette.themeName === '高原岩地' ? STAGE_LOOK.forestExposure : 1);
   if (clouds !== null) stage.atmosphere.useClouds(stage.scene, clouds);
   else if (skyPhoto !== null && !stage.night) stage.atmosphere.useSkyPhoto(stage.scene, skyPhoto);
 

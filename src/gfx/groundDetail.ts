@@ -19,6 +19,13 @@ export function gravelColor(theme: string): readonly [number, number, number] {
   return [0.19, 0.18, 0.16];
 }
 
+/** 赛段坎上和坎外的裸土(线性)。 */
+export function stageSoil(theme: string): readonly [number, number, number] {
+  if (theme === '荒漠') return [0.31, 0.165, 0.09];
+  if (theme === '火山') return [0.085, 0.07, 0.058];
+  return [0.135, 0.1, 0.066];
+}
+
 export const GRAVEL_GLSL = /* glsl */ `
 float gravelHash(vec2 p) {
   vec3 q = fract(vec3(mod(p, 1024.0).xyx) * 0.1031);

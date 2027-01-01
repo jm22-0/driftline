@@ -16,6 +16,17 @@
 | 草地 | forrest_ground_01 |
 | 荒漠树下的枯草 | withered_grass |
 
+## 拉力赛段的地面(`stage/`)
+
+同样来自 Poly Haven,CC0。1k JPG 转 webp,颜色、法线、高度各一张:`node tools/stage/ground.mjs <下载目录> public/textures/stage`。
+
+| 用途 | Poly Haven 资产 |
+|---|---|
+| 压实的路面 | [sandy_gravel_02](https://polyhaven.com/a/sandy_gravel_02) |
+| 碎石 | [rocky_trail](https://polyhaven.com/a/rocky_trail) |
+| 坎上的土 | [brown_mud_dry](https://polyhaven.com/a/brown_mud_dry) |
+| 岩壁 | [rock_face_03](https://polyhaven.com/a/rock_face_03) |
+
 ## 天空(背景)
 
 | 文件 | 来源 | 许可 | 处理 |

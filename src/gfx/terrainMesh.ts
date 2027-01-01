@@ -5,7 +5,7 @@ import type { Course, GroundSurvey } from '../game/course';
 import type { Palette } from './palette';
 import type { PhotoKey } from './photoTextures';
 import { createSurfaceTextures } from './textures';
-import { GRAVEL_GLSL, gravelColor, meadowTint } from './groundDetail';
+import { GRAVEL_GLSL, gravelColor, meadowTint, stageSoil } from './groundDetail';
 import { TRACK, WOODLAND } from '../game/tuning';
 import type { ForestFloor } from './woodland';
 
@@ -81,7 +81,8 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
   for (let iz = 0, i = 0; iz <= rows; iz++) {
     for (let ix = 0; ix <= cols; ix++, i++) {
       course.survey(minX + ix * CELL, minZ + iz * CELL, survey);
-      heights[i] = survey.height;
+      // 赛段的路比一格地形宽不了多少,格子连线会从路面下面戳出来。反正压在路和坎底下,往下沉一截。
+      heights[i] = survey.height - (course.gravel && survey.edge < 0.6 ? 0.55 : 0);
       onTrack[i] = survey.onTrack ? 1 : 0;
       edge[i] = survey.edge;
       corridor[i] = survey.corridor - course.outerHalfWidth;
@@ -191,7 +192,7 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
   });
-  applyTracksideShader(material, gravelColor(palette.themeName));
+  applyTracksideShader(material, course.gravel ? stageSoil(palette.themeName) : gravelColor(palette.themeName));
   const mesh = new Mesh(geometry, material);
   mesh.name = 'terrain';
   mesh.receiveShadow = true;
