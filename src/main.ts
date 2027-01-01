@@ -2,6 +2,7 @@ import { fillStands } from './gfx/fans';
 import { installGt7ToneMapping } from './gfx/gt7ToneMap';
 import { thickenGrass } from './gfx/landscape';
 import { dressStage } from './gfx/rallyStage';
+import { growNearTrees } from './gfx/nearTrees';
 import { growWoodland } from './gfx/woodland';
 import { LensPass } from './gfx/lens';
 import { LightShafts } from './gfx/lightShafts';
@@ -361,12 +362,13 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
   // 半路没人要了就丢下:还没画过,显存里什么都没有,不用收拾。
   const stage = await inTurns(stageSteps(rng, courseKind, night, rain, shift), alive);
   if (stage === null) return null;
-  stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer), handheld);
+  stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer), handheld, courseKind === 'rally');
   if (woodsParam === '1' || (woodsParam !== '0' && wantsRichShadows(renderer))) {
     await breathe();
     thickenGrass(stage.scene);
     await breathe();
     await growWoodland(stage.scene, import.meta.env.BASE_URL);
+    await growNearTrees(stage.scene, import.meta.env.BASE_URL);
     if (courseKind === 'rally' && stage.course !== null) await dressStage(stage.scene, stage.course, stage.palette, import.meta.env.BASE_URL);
   }
   if (crowdParam === '1' || (crowdParam !== '0' && wantsRichShadows(renderer))) fillStands(stage.scene, stage.course, stage.pitLane);

@@ -12,6 +12,9 @@ export function meadowTint(theme: string): readonly [number, number, number] {
   return [0.62, 0.9, 0.45];
 }
 
+/** 林道两边的草皮比赛道边修剪过的黄一些,乘在 `meadowTint` 上。 */
+export const STAGE_TURF = [1.05, 0.84, 0.66] as const;
+
 /** 碎石反照率(线性)。灰里带一点当地土色,火山是玄武岩碎石。 */
 export function gravelColor(theme: string): readonly [number, number, number] {
   if (theme === '荒漠') return [0.25, 0.215, 0.165];

@@ -29,7 +29,9 @@ import { crowdSources } from './crowdSources';
 import { createFences, planFences } from './fences';
 import { createGrass, createTurf } from './grass';
 import { cardGeometry, photoTrees, treeMaterials, type TreeName } from './photoPlants';
-import { PLANTS } from '../game/tuning';
+import { PLANTS, STAGE_CLEARING } from '../game/tuning';
+import { smoothstep } from '../core/mathx';
+import { createGroundHit } from '../game/groundQuery';
 import { meadowTint } from './groundDetail';
 import { canopyOf, type WoodlandSite } from './woodland';
 import { STAND_AFTER, STAND_BEFORE, STAND_DEPTH, STAND_SETBACK } from './startFacilities';
@@ -152,6 +154,24 @@ export interface TreeSpot {
   far: boolean;
 }
 
+const clearingHit = createGroundHit();
+
+/** 赛段的树离路边多远:两边砍出几米的空当(真实林道要走木材车、要晒干路面),急弯外侧再让开一块。 */
+function stageClearing(course: Course, x: number, z: number, crown: number, roll: number): number {
+  const C = STAGE_CLEARING;
+  course.sample(x, z, clearingHit);
+  const { samples, spacing } = course.layout;
+  const n = samples.length;
+  const k = Math.round(C.look / spacing);
+  const row = clearingHit.segment;
+  const a = samples[(row - k + n) % n];
+  const b = samples[(row + k) % n];
+  // 正数 = 往右手边拐,弯外在左。
+  const turn = a === undefined || b === undefined ? 0 : a.tangentX * b.tangentZ - a.tangentZ * b.tangentX;
+  const outside = Math.max(0, -turn * Math.sign(clearingHit.lateral));
+  return C.base + C.ragged * roll + C.corner * smoothstep(0.15, 0.6, outside) + crown * 0.2;
+}
+
 /** 树冠外沿离护墙至少这么远:让开灯柱、广告牌、围栏。 */
 const CROWN_CLEARANCE = 4;
 /** 两种树放大前的树冠半径(米)。 */
@@ -222,7 +242,7 @@ export function planTrees(
       const scale = flora.scale * (0.7 + 0.6 * plantHash(gx, gz, 5));
       const crown = CROWN_RADIUS * scale;
       // 量的是到路面(含维修道)外缘的距离:维修道比中心线远得多,树冠会伸到上面去。
-      if (d < wall + 40 && course.surfaceEdgeDistance(x, z) < (course.gravel ? crown * 0.45 + 1.3 : crown + CROWN_CLEARANCE)) continue;
+      if (d < wall + 40 && course.surfaceEdgeDistance(x, z) < (course.gravel ? stageClearing(course, x, z, crown, plantHash(gx, gz, 7)) : crown + CROWN_CLEARANCE)) continue;
       let blocked = false;
       for (const b of near) {
         const reach = b.r + crown;
@@ -576,6 +596,7 @@ export function createTrees(
     const mesh = new InstancedMesh(shape, look?.look ?? material, chosen.length);
     if (look !== undefined) mesh.customDepthMaterial = look.shadow;
     mesh.userData['cutout'] = true;
+    mesh.userData['canopy'] = true;
     // 照片往各地原来定好的叶色靠,照片自己的冷暖留一部分。
     const pull = [0, 1, 2].map((c) => (photo === undefined ? 1 : Math.pow((flora.leaf[c] ?? 1) / (photo.mean[c] ?? 1), PLANTS.tint)));
     const [pullR = 1, pullG = 1, pullB = 1] = pull;

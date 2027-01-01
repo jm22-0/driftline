@@ -78,6 +78,9 @@ export function planCliffs(course: Course, theme: string, banks: Banks, keep: re
 }
 
 /** 大大小小的石头:坡脚滚着小的,坎上坎后半埋着大的,一堆一堆地出现。 */
+/** 比这大的石头(半径,米)撞得上,小的压得过去。 */
+export const ROCK_BLOCKS = 0.38;
+
 export function planRocks(course: Course, theme: string, banks: Banks): RockSpot[] {
   const { samples, spacing } = course.layout;
   const kinds = theme === '高原岩地' ? MOSSY : DRY;
@@ -99,8 +102,8 @@ export function planRocks(course: Course, theme: string, banks: Banks): RockSpot
         const x = s.x - s.tangentZ * d + s.tangentX * along;
         const z = s.z + s.tangentX * d + s.tangentZ * along;
         // 大的不能探到路上,也不能落在拐回来的那段路上。
-        if (course.surfaceEdgeDistance(x, z) < (inside ? -1 : size * 0.8)) continue;
-        const y = course.groundHeightAt(x, z) + banks.height(row + along / spacing, side, out) - size * 0.22;
+        if (course.surfaceEdgeDistance(x, z) < (inside ? -1 : size > ROCK_BLOCKS ? size * 0.72 + 0.5 : size * 0.8)) continue;
+        const y = course.groundHeightAt(x, z) - size * 0.22;
         spots.push({ x, y, z, size, kind: kinds[Math.floor(plantHash(seed, 5, 432) * kinds.length)] ?? 0, yaw: plantHash(seed, 6, 432) * Math.PI * 2, seed });
       }
     }

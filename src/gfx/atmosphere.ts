@@ -118,9 +118,9 @@ export class Atmosphere {
   }
 
   /** `rich`:近、中、远分块画,夜里大灯也有影子;否则只有车周围一块。 */
-  useShadows(renderer: WebGLRenderer, rich: boolean, small = false): void {
+  useShadows(renderer: WebGLRenderer, rich: boolean, small = false, alone = false): void {
     installShadowTiles(renderer);
-    this.tiles = new ShadowTiles(this.sunLight, this.night, rich, nightBeams, small);
+    this.tiles = new ShadowTiles(this.sunLight, this.night, rich, nightBeams, small, alone);
     useShadowTiles(this.sunLight, this.tiles);
   }
 

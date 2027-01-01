@@ -14,3 +14,6 @@
 | `undergrowth-*` | https://polyhaven.com/a/fern_02 、 https://polyhaven.com/a/nettle_plant 、 https://polyhaven.com/a/shrub_02 、 https://polyhaven.com/a/shrub_03 、 https://polyhaven.com/a/shrub_04 |
 
 `trees.json`:每张卡片立在哪、对应图集里哪一格。加载失败时退回程序化的树和草。
+
+`<树名>-near-*`、`<树名>-bark`、`near.json`、`wood.glb` 是近处那种立体的树(`tools/plants/branches.py`、`wood.mjs`):同一批原模型拆成枝条,
+每种枝条拍两张,照原位装回去;树干和粗枝是减过面的网格,树皮取自原模型的贴图。没加载上时近处也用一层一层的照片树。

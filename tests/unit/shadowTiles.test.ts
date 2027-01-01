@@ -1,6 +1,7 @@
-import { type Camera, DirectionalLight, type Light, PerspectiveCamera, Scene, Vector3, type Vector4, type WebGLRenderer } from 'three';
+import { BufferGeometry, type Camera, DirectionalLight, InstancedMesh, type Light, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3, type Vector4, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import { SHADOWS, SKY } from '../../src/game/tuning';
+import { castWith } from '../../src/gfx/detail';
 import { ShadowTiles } from '../../src/gfx/shadowTiles';
 
 /** 照 three 的次序走一遍:清空、取范围、算矩阵。 */
@@ -59,5 +60,43 @@ describe('拼图阴影', () => {
     expect(run(true, true, beams).lights.slice(2).map((light) => light.position.x)).toEqual([300]);
     beams[3] = 0;
     expect(run(true, true, beams).lights).toHaveLength(2);
+  });
+
+  it('场上只有自己时:车影每帧画,树影几帧一次、不和最远那块挤在同一帧;传送了马上重画', () => {
+    const sun = new DirectionalLight();
+    const tiles = new ShadowTiles(sun, false, true, new Float32Array(64), false, true);
+    const scene = new Scene();
+    const car = new Mesh();
+    const tree = new InstancedMesh(new BufferGeometry(), new MeshBasicMaterial(), 1);
+    car.castShadow = tree.castShadow = true;
+    castWith(car, null, 2, true);
+    tree.userData['canopy'] = true;
+    scene.add(car, tree);
+    const renderer = { clear: () => undefined, state: { setScissorTest: () => undefined, scissor: () => undefined } } as unknown as WebGLRenderer;
+    const frame = (x: number): string[] => {
+      const drawn: string[] = [];
+      tiles.place(x, 0, 0, new Vector3(0.8, 0.3, 0.2).normalize());
+      tiles.draw(
+        ([light]) => {
+          const [left = 0, bottom = 0, , tall = 0] = (light as DirectionalLight).shadow.getViewport(0).toArray();
+          // 太阳低,中间那块裁短了。
+          if (left === 1) expect(tall).toBeLessThan(0.6);
+          drawn.push(`${left === 1 ? 'middle' : bottom === 1 ? 'far' : 'near'}:${car.castShadow ? 'car' : ''}${tree.castShadow ? 'tree' : ''}`);
+        },
+        renderer,
+        scene,
+        new PerspectiveCamera() as Camera,
+      );
+      return drawn;
+    };
+    expect(frame(0)).toEqual(['near:car', 'middle:tree', 'far:tree']);
+    const next = [1, 2, 3, 4, 5, 6].map((x) => frame(x * 0.5));
+    for (const drawn of next) {
+      expect(drawn[0]).toBe('near:car');
+      expect(drawn.length).toBeLessThanOrEqual(2);
+    }
+    expect(next.filter((d) => d.includes('middle:tree'))).toHaveLength(2);
+    expect(next.flat().filter((d) => d === 'far:tree').length).toBeGreaterThan(0);
+    expect(frame(300)).toEqual(['near:car', 'middle:tree', 'far:tree']);
   });
 });

@@ -222,7 +222,12 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     group.add(mesh);
     return mesh;
   });
-  group.add(createArchLiners(shape));
+  const liners = createArchLiners(shape);
+  // 不投影的话,低太阳从两边轮拱之间穿过去,车影里漏出几道弧形的亮缝。
+  liners.traverse((child) => {
+    child.castShadow = true;
+  });
+  group.add(liners);
   const bay = createCrashBay(shellRest);
   bay.front.add(createArchBacks(shape));
   group.add(bay.group);

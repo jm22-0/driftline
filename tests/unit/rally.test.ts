@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { type InputFrame, createInputFrame } from '../../src/core/input';
 import { Rng } from '../../src/core/rng';
@@ -15,6 +15,8 @@ import { Vehicle } from '../../src/game/vehicle';
 import { World } from '../../src/game/world';
 import { planGalleries } from '../../src/gfx/rallyStage';
 import { Banks } from '../../src/gfx/stageBank';
+import { type TreeKit, twigGeometry } from '../../src/gfx/nearTrees';
+import { planTimber } from '../../src/gfx/stageTimber';
 import { planCliffs, planRocks } from '../../src/gfx/stageRocks';
 import { Course } from '../../src/game/course';
 
@@ -51,9 +53,10 @@ describe('拉力赛段', () => {
     expect(world.race?.bestLapTime ?? 0).toBeGreaterThan(0);
   });
 
-  it('整条路是砂石:滑,但不拖车;坎以外才是松土', () => {
-    const world = new World(new Rng(4), 'rally', { skipCountdown: true });
-    world.update(createInputFrame(), 1 / 60);
+  it('整条路是砂石:滑,但不拖车;路外才是松土', () => {
+    const world = new World(new Rng(5), 'rally', { skipCountdown: true });
+    // 第一帧悬挂还没压实,可能有一个轮子不吃重。
+    for (let i = 0; i < 30; i++) world.update(createInputFrame(), 1 / 60);
     expect(world.vehicle.onTrack).toBe(true);
     expect(world.vehicle.looseShare).toBe(0);
     expect(world.vehicle.wheelViews.every((w) => w.dusty === 1)).toBe(true);
@@ -75,7 +78,7 @@ describe('路书', () => {
   });
 
   it('每条只念一次、都在进弯前;重开之后从头念', () => {
-    const layout = layoutOf(4);
+    const layout = layoutOf(5);
     const notes = writePaceNotes(layout);
     const reader = new PaceReader(notes);
     const run = (): number => {
@@ -97,25 +100,36 @@ describe('路书', () => {
 });
 
 it('观众不站在路上,也不只在起点', () => {
-  const world = new World(new Rng(8), 'rally', { skipCountdown: true });
+  const world = new World(new Rng(20), 'rally', { skipCountdown: true });
   const course = (world as unknown as { course: Parameters<typeof planGalleries>[0] }).course;
   expect(planGalleries(course).length).toBeGreaterThan(8);
 });
 
 describe('赛段两边的坎和石头', () => {
-  const course = new Course(layoutOf(14), new Rng(14), null);
+  const course = new Course(layoutOf(55), new Rng(55), null);
 
-  it('坎从路边起来,到外面落回地面,起终点接得上', () => {
+  it('靠山一侧起坎,另一侧是草沟或平肩,压得过去;外沿回到地面,起终点接得上', () => {
     const banks = new Banks(course, '荒漠');
     const n = course.layout.samples.length;
+    let walled = 0;
+    let open = 0;
+    let both = 0;
     for (let row = 0; row < n; row += 7) {
-      for (const side of [-1, 1]) {
-        expect(banks.height(row, side, 1.2)).toBeGreaterThan(0.25);
-        expect(banks.height(row, side, 1.2)).toBeLessThan(3.2);
-        expect(banks.height(row, side, 6.5)).toBe(0);
+      const tops = ([-1, 1] as const).map((side) => {
+        expect(Math.abs(banks.rise(row, side, 0))).toBeLessThan(0.2);
+        return Math.max(...[0.8, 1.2, 1.8, 2.6, 3.4].map((out) => banks.rise(row, side, out)));
+      });
+      for (const top of tops) {
+        expect(top).toBeLessThan(5);
+        if (top > 0.5) walled++;
+        if (top < 0.15) open++;
       }
+      if (Math.min(...tops) > 0.5) both++;
     }
-    expect(banks.height(n - 0.01, 1, 1)).toBeCloseTo(banks.height(0, 1, 1), 1);
+    expect(walled).toBeGreaterThan(20);
+    expect(open).toBeGreaterThan(walled);
+    expect(both).toBeLessThan(walled * 0.1);
+    expect(banks.rise(n - 0.01, 1, 1)).toBeCloseTo(banks.rise(0, 1, 1), 1);
     const g = banks.geometry(1, 0, 40);
     // 正面朝上:反了的话整条坎会被剔除掉。
     const normal = g.getAttribute('normal');
@@ -215,4 +229,29 @@ describe('砂石路上的悬挂和轮胎', () => {
     }
     expect(crests).toBeGreaterThanOrEqual(3);
   });
+});
+
+it('木头垛只在林区、不碰路面;荒漠没有', () => {
+  const woods = new Course(layoutOf(5), new Rng(5), null);
+  const piles = planTimber(woods, '高原岩地', []);
+  expect(piles.length).toBeGreaterThan(5);
+  for (const p of piles) expect(woods.surfaceEdgeDistance(p.x, p.z)).toBeGreaterThan(2.5);
+  expect(planTimber(woods, '荒漠', [])).toHaveLength(0);
+});
+
+it('近处立体的树:素材齐,枝条都在图集里、在树的范围里', () => {
+  const kits = JSON.parse(readFileSync('public/models/trees/near.json', 'utf8')) as Record<string, TreeKit>;
+  expect(Object.keys(kits).sort()).toEqual(['ash', 'fir', 'jacaranda', 'olive', 'spruce']);
+  expect(existsSync('public/models/trees/wood.glb')).toBe(true);
+  for (const [name, kit] of Object.entries(kits)) {
+    for (const kind of ['near-color', 'near-mask', 'near-normal', 'bark']) expect(existsSync(`public/models/trees/${name}-${kind}.webp`), `${name}-${kind}`).toBe(true);
+    for (const cell of kit.cells) for (const v of cell) expect(v >= 0 && v <= 1).toBe(true);
+    const shape = twigGeometry(kit, 16);
+    expect(shape.index?.count).toBe(kit.twigs.length * 12);
+    shape.computeBoundingBox();
+    const box = shape.boundingBox!;
+    expect(box.min.y).toBeGreaterThan(-1.5);
+    expect(box.max.y).toBeLessThan(30);
+    expect(box.max.x - box.min.x).toBeGreaterThan(1.5);
+  }
 });

@@ -287,7 +287,7 @@ export function planBankGrass(course: Course, theme: string, banks: Banks): Gras
         let y: number;
         if (onBank) {
           if (course.surfaceEdgeDistance(x, z) < 0.1) continue;
-          y = course.groundHeightAt(x, z) + banks.height(row + along / spacing, side, out) - 0.04;
+          y = course.groundHeightAt(x, z) - 0.04;
         } else {
           course.sample(x, z, hit);
           if (!hit.onTrack || Math.abs(hit.lateral) < course.halfWidth + 0.35) continue;

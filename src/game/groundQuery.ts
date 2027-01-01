@@ -1,3 +1,5 @@
+import type { ObstacleMap } from './wildGround';
+
 /**
  * 向下地面查询的统一契约。
  *
@@ -79,6 +81,8 @@ export function createGroundHit(): GroundHit {
 }
 
 export interface GroundQuery {
+  /** 路外撞得上的东西。没有就是两边有墙的赛道。 */
+  readonly obstacles?: ObstacleMap | null;
   /** 把结果写进 `out`,不要返回新对象 —— 它在每帧路径上。 */
   sample(x: number, z: number, out: GroundHit): void;
 }

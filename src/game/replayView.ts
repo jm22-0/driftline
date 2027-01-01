@@ -33,8 +33,10 @@ export function placeTvSpots(track: TrackLayout, field: World['field']): TvSpot[
     const s = samples[Math.round(arc / spacing) % samples.length];
     if (s === undefined) continue;
     field.sample(s.x, s.z, hit);
-    const right = Math.abs(hit.wallRight + hit.wallLeft) < 1 ? i % 2 === 0 : hit.wallRight > -hit.wallLeft;
-    const room = (right ? hit.wallRight : -hit.wallLeft) - tvWallGap;
+    // 赛段两边没有墙:机位左右轮着来,站在路边那条带外面。
+    const open = !Number.isFinite(hit.wallRight);
+    const right = open ? i % 2 === 0 : Math.abs(hit.wallRight + hit.wallLeft) < 1 ? i % 2 === 0 : hit.wallRight > -hit.wallLeft;
+    const room = open ? halfWidth + tvOffset : (right ? hit.wallRight : -hit.wallLeft) - tvWallGap;
     const side = Math.min(halfWidth + tvOffset, room) * (right ? 1 : -1);
     spots.push({ x: s.x - s.tangentZ * side, z: s.z + s.tangentX * side });
   }

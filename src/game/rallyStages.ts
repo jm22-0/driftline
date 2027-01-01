@@ -1,6 +1,6 @@
 /**
- * 拉力赛段。路由代码生成(`tuning.ts` 的 `RALLY_ROAD`),不是任何真实赛段;从种子 1~16 里挑的三条,
- * 三种地貌各一。不进赛季赛历和赛道战绩。
+ * 拉力赛段。路由代码生成(`tuning.ts` 的 `RALLY_ROAD`),不是任何真实赛段;从种子 1~70 里挑的三条,
+ * 三种地貌各一:照真实拉力地区的砂石路量出来的弯道密度、坡度和每公里爬升去挑(HANDOFF 第二百节)。不进赛季赛历和赛道战绩。
  */
 export interface RallyStage {
   readonly seed: number;
@@ -14,9 +14,9 @@ export interface RallyStage {
 const TARGET_MARGIN = 1.06;
 
 export const RALLY_STAGES: readonly RallyStage[] = [
-  { seed: 4, name: 'Tannenweg', terrain: 'Forest gravel', target: 297.2 * TARGET_MARGIN },
-  { seed: 14, name: 'Red Canyon', terrain: 'Desert gravel', target: 268.5 * TARGET_MARGIN },
-  { seed: 8, name: 'Ash Ridge', terrain: 'Volcanic gravel', target: 253.2 * TARGET_MARGIN },
+  { seed: 5, name: 'Tannenweg', terrain: 'Forest gravel', target: 299.7 * TARGET_MARGIN },
+  { seed: 55, name: 'Red Canyon', terrain: 'Desert gravel', target: 311.1 * TARGET_MARGIN },
+  { seed: 20, name: 'Ash Ridge', terrain: 'Volcanic gravel', target: 319.1 * TARGET_MARGIN },
 ];
 
 export const getRallyStage = (seed: number): RallyStage | null => RALLY_STAGES.find((stage) => stage.seed === seed) ?? null;

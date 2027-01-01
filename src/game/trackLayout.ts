@@ -70,6 +70,7 @@ export function generateTrack(rng: Rng, shape: TrackShape = TRACK): TrackLayout 
       shape.spacing,
     );
     applyRelief(points, relief, control, shape);
+    if (shape.gravel > 0) easeRelief(points, spacing, shape.maxGrade * 0.97);
     if (tooClose(points, spacing, shape)) {
       continue;
     }
@@ -295,6 +296,15 @@ function applyRelief(points: Vec3[], relief: Relief, control: readonly Vec3[], s
     const away = Math.hypot(p.x - a.x, p.z - (a.z + (b.z - a.z) * along));
     p.y = y * smoothstep(shape.reliefFlatNear, shape.reliefFlatFar, away);
   }
+}
+
+/** 山路起伏大,一处太陡就把整条路按比例放缓;重抽控制点的话会连弯一起抽平(见 `tameness`)。 */
+function easeRelief(points: Vec3[], spacing: number, most: number): void {
+  let steepest = 0;
+  points.forEach((p, i) => {
+    steepest = Math.max(steepest, Math.abs((points[(i + 1) % points.length] as Vec3).y - p.y) / spacing);
+  });
+  if (steepest > most) for (const p of points) p.y *= most / steepest;
 }
 
 /**

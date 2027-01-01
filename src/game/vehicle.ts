@@ -25,6 +25,7 @@ import {
   RALLY,
   RALLY_ROAD,
   RALLY_ROAD_SURFACE,
+  SCENERY,
   RAIL,
   ROLLOVER,
   TIRE,
@@ -37,6 +38,7 @@ import {
   VEHICLE,
 } from './tuning';
 import { FuelTank } from './fuel';
+import type { Obstacle, ObstacleMap } from './wildGround';
 import { pitLimiterScale } from './pitLane';
 import { type TyreKind, tyreGripScale, tyreWearScale } from './tyres';
 import {
@@ -1546,6 +1548,11 @@ export class Vehicle {
     this.tireDepth = 0;
     this.railGive = 0;
     this.tireHeard *= TIRE_HEARD_KEEP;
+    const solid = this.field.obstacles;
+    if (solid !== undefined && solid !== null) {
+      this.resolveScenery(solid);
+      return;
+    }
     const lateral = this.hit.lateral;
     if (!Number.isFinite(lateral)) {
       this.wallImpact = 0;
@@ -1637,6 +1644,109 @@ export class Vehicle {
   }
 
   /**
+   * 赛段路外:没有墙,碰的是陡坎、树干和石头。取陷得最深的那一处,当成一道正对着车的墙来撞 ——
+   * 冲量、损伤、声音和赛道上撞墙是同一套,只是受力点就在碰到的地方。
+   */
+  private resolveScenery(solid: ObstacleMap): void {
+    const S = SCENERY;
+    const flat = Math.hypot(chassisForward.x, chassisForward.z);
+    this.wallImpact = 0;
+    this.wallNormalSpeed = 0;
+    this.wallTangentSpeed = 0;
+    if (flat < 0.3) return;
+    const fx = chassisForward.x / flat;
+    const fz = chassisForward.z / flat;
+    const p = this.position;
+    let deepest = 0;
+    let nx = 0;
+    let nz = 0;
+    let soft = false;
+    wallPoint.forward = 0;
+    wallPoint.left = 0;
+
+    // 车左手边是 (fz, −fx)。
+    const halfL = CAR.bodyLength / 2;
+    const halfW = CAR.bodyWidth / 2;
+    for (const index of solid.near(p.x, p.z)) {
+      const o = solid.items[index] as Obstacle;
+      if (p.y - 0.3 > o.top) continue;
+      const dx = o.x - p.x;
+      const dz = o.z - p.z;
+      const ahead = dx * fx + dz * fz;
+      const aside = dx * fz - dz * fx;
+      const cf = clamp(ahead, -halfL, halfL);
+      const cl = clamp(aside, -halfW, halfW);
+      let gf = ahead - cf;
+      let gl = aside - cl;
+      let gap = Math.hypot(gf, gl);
+      let depth = o.r - gap;
+      if (gap < 1e-4) {
+        // 圆心已经进了车身:从最近的那条边顶出去。
+        const byEnd = halfL - Math.abs(ahead) < halfW - Math.abs(aside);
+        gf = byEnd ? Math.sign(ahead) || 1 : 0;
+        gl = byEnd ? 0 : Math.sign(aside) || 1;
+        depth = o.r + (byEnd ? halfL - Math.abs(ahead) : halfW - Math.abs(aside));
+        gap = 1;
+      }
+      if (depth <= deepest) continue;
+      deepest = depth;
+      nx = -(gf * fx + gl * fz) / gap;
+      nz = -(gf * fz - gl * fx) / gap;
+      soft = false;
+      wallPoint.forward = cf;
+      wallPoint.left = cl;
+    }
+
+    // 人在路当中时,车身四周都够不着坎。
+    if (!this.onTrack || Math.abs(this.hit.lateral) + halfL > RALLY_ROAD.halfWidth + RALLY_ROAD.shoulderWidth - 0.5) {
+      for (const [half, z] of CAR.wallOutline) {
+        for (let side = -1; side <= 1; side += 2) {
+          const x = half * side;
+          arm.set(x, -S.bumper, z).applyQuaternion(spin);
+          this.field.sample(p.x + arm.x, p.z + arm.z, this.hit);
+          if (this.hit.normalY > S.steep) continue;
+          const buried = this.hit.height - (p.y + arm.y);
+          if (buried <= 0) continue;
+          const lean = Math.hypot(this.hit.normalX, this.hit.normalZ);
+          const depth = (buried * this.hit.normalY) / lean;
+          if (depth <= deepest) continue;
+          deepest = depth;
+          nx = this.hit.normalX / lean;
+          nz = this.hit.normalZ / lean;
+          soft = true;
+          wallPoint.forward = z;
+          wallPoint.left = x;
+        }
+      }
+      this.field.sample(p.x, p.z, this.hit);
+    }
+    if (deepest <= 0) return;
+
+    const overshoot = Math.min(S.push, deepest);
+    p.x += nx * overshoot;
+    p.z += nz * overshoot;
+    this.physics.moveTo(this.body, p.x, p.y, p.z);
+    this.wallSoft = soft;
+    this.wallTangentSpeed = Math.abs(this.velocity.x * nz - this.velocity.z * nx);
+    if (this.velocity.x * nx + this.velocity.z * nz >= 0) return;
+    this.wallFromForward = -(nx * chassisForward.x + nz * chassisForward.z);
+    this.wallFromLeft = -(nx * chassisLeft.x + nz * chassisLeft.z);
+    const speed = this.velocity.length() || 1;
+    let closing = this.hitWall(nx, nz, -1, wallPoint);
+    if (soft) {
+      // 顺着坎蹭会一步一步重复报:同一下只算一次。
+      const again = closing > this.tireHeard + 1;
+      this.tireHeard = Math.max(this.tireHeard, closing);
+      if (!again) closing = 0;
+    }
+    this.field.sample(p.x, p.z, this.hit);
+    this.lateral = this.hit.lateral;
+    this.onTrack = this.hit.onTrack;
+    this.wallImpact = Math.min(1, closing / speed) * closing;
+    this.wallNormalSpeed = closing;
+  }
+
+  /**
    * 水平方向的速度被撞掉 `(dvx, dvz)` 之后,车身的点头、侧倾和离地(见 `IMPACT_TILT`),
    * 连同已经改好的 `velocity` 和 `state.wy` 一起写回刚体。
    */
@@ -1668,7 +1778,7 @@ export class Vehicle {
    *
    * `sunk` 不是负数时,车正陷在轮胎里这么深(米):只给这一步的顶力,不一下子停住。
    */
-  private hitWall(nx: number, nz: number, sunk: number): number {
+  private hitWall(nx: number, nz: number, sunk: number, at: { readonly forward: number; readonly left: number } | null = null): number {
     const s = this.state;
     const mass = this.appliedMass;
     const inertia = (mass / 12) * (CAR.bodyWidth ** 2 + CAR.bodyLength ** 2);
@@ -1681,7 +1791,11 @@ export class Vehicle {
     const central = -(this.velocity.x * nx + this.velocity.z * nz);
 
     const crush = Math.min(WALL_HIT.crushMax, WALL_HIT.crushBase + WALL_HIT.crushPerSpeed * central);
-    contactOffset(ahead, aside, crush, wallContact);
+    if (at === null) contactOffset(ahead, aside, crush, wallContact);
+    else {
+      wallContact.forward = at.forward;
+      wallContact.left = at.left;
+    }
     this.wallAtForward = wallContact.forward;
     this.wallAtLeft = wallContact.left;
     // 受力点沿墙的那一半力臂随撞击变狠而缩短,见 `WALL_HIT.spreadSpeed`。
@@ -1797,6 +1911,7 @@ const TIRE_HEARD_KEEP = Math.exp(-FIXED_DT / 0.3);
 
 /** 撞墙接触点在车身坐标里的位置(米)。每帧路径上,复用。 */
 const wallContact = { forward: 0, left: 0 };
+const wallPoint = { forward: 0, left: 0 };
 
 /**
  * 和墙贴上的那一段车身,取离质心最近的一点作为受力点,写进 `out`。

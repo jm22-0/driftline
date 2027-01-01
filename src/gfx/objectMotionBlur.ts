@@ -152,6 +152,8 @@ export const ObjectMotionBlurShader = {
       }
 
       vec2 delta = velocity.xy * strength;
+      // 车身在悬挂上颠的那几个像素不糊:眼睛会跟着车走,糊了像对焦不准。轮子一帧转过的比这多得多。
+      delta *= smoothstep(0.003, 0.012, length(velocity.xy));
       float len = length(delta);
       if (len < 0.0004) {
         gl_FragColor = texture2D(tDiffuse, vUv);

@@ -22,7 +22,7 @@ const matrices = new Float32Array(MAX * 16);
 const rects = new Float32Array(MAX * 4);
 /** 每块:(沿法线抬多少米, 边缘虚化几格, 深度容差, 0)。 */
 const softness = new Float32Array(MAX * 4);
-/** (太阳用前几块, 一格多宽, 0, 0)。 */
+/** (太阳用前几块, 一格多宽, 最细那块只有车和小东西, 0)。 */
 const state = new Float32Array(4);
 /** 第几辆车的大灯用哪一块,-1 是没有影子。 */
 const beamTiles = new Float32Array(BEAMS).fill(-1);
@@ -63,14 +63,23 @@ ShaderChunk.shadowmap_pars_fragment += /* glsl */ `
   float sunShade( vec3 at, vec3 up ) {
     float shade = 0.0;
     float left = 1.0;
-    for ( int i = 0; i < int( shadowState.x ); i ++ ) {
+    float own = 1.0;
+    int first = 0;
+    if ( shadowState.z > 0.5 ) {
+      // 树影在外面那几块里,车影在最细那块里:两边都查,哪边暗听哪边的。
+      float inside;
+      own = tileShade( 0, at + up * shadowSoftness[ 0 ].x, inside );
+      own = mix( 1.0, own, inside );
+      first = 1;
+    }
+    for ( int i = first; i < int( shadowState.x ); i ++ ) {
       float inside;
       float here = tileShade( i, at + up * shadowSoftness[ i ].x, inside );
       shade += left * inside * here;
       left *= 1.0 - inside;
       if ( left < 0.004 ) break;
     }
-    return shade + left;
+    return min( own, shade + left );
   }
   float beamShade( int car, vec3 at, vec3 up, float far ) {
     int i = int( beamTiles[ car ] );
@@ -120,8 +129,17 @@ export class ShadowTiles {
   private cell = new Vector4();
   /** 最远那块多久没画了。 */
   private farAge: number = SHADOWS.farEvery;
+  private middleAge: number = SHADOWS.farEvery - 1;
+  /** 上次画外面那几块时车在哪;跳开太远就不能再用了。 */
+  private readonly drawnAt = new Vector3(Infinity, 0, 0);
+  /**
+   * 场上只有自己一辆车、太阳不动:树和石头的影子几帧才画一次,每帧只画车。一整片林子往阴影图里画
+   * 一遍,比画面本身还贵;树冠离地十来米,影子边本来就糊出将近一格,用不着最细那块。
+   */
+  private readonly layered: boolean;
 
-  constructor(private readonly sun: DirectionalLight, private readonly night: boolean, rich: boolean, private readonly beams: Float32Array, small = false) {
+  constructor(private readonly sun: DirectionalLight, private readonly night: boolean, rich: boolean, private readonly beams: Float32Array, small = false, alone = false) {
+    this.layered = alone && rich && !night;
     this.cells = rich ? 2 : 1;
     const size = rich ? SHADOWS.tileSize : small ? SKY.shadowMapSize / 2 : SKY.shadowMapSize;
     sun.shadow.mapSize.set(size, size);
@@ -175,9 +193,18 @@ export class ShadowTiles {
     state[0] = this.suns;
     beamTiles.fill(-1);
     const farTile = this.suns > 2 ? 2 : -1;
-    const drawFar = ++this.farAge >= SHADOWS.farEvery;
+    state[2] = this.layered ? 1 : 0;
+    const jumped = this.drawnAt.distanceToSquared(this.centre) > SHADOWS.jump * SHADOWS.jump;
+    this.drawnAt.copy(this.centre);
+    if (this.layered) this.trim();
+    const drawFar = ++this.farAge >= SHADOWS.farEvery || jumped;
     if (drawFar) this.farAge = 0;
-    for (let i = 0; i < this.suns; i++) if (i !== farTile || drawFar) this.aimSun(this.tiles[i] as Tile);
+    const drawMiddle = !this.layered || ++this.middleAge >= SHADOWS.farEvery || jumped;
+    if (drawMiddle) this.middleAge = 0;
+    // 两块错开画,不挤在同一帧里。
+    if (jumped) this.farAge = -1;
+    const waits = (i: number): boolean => (i === farTile && !drawFar) || (i === 1 && i < this.suns && !drawMiddle);
+    for (let i = 0; i < this.suns; i++) if (!waits(i)) this.aimSun(this.tiles[i] as Tile);
     let used = this.suns;
     if (this.frame++ % REGATHER === 0) this.gather(scene);
     if (this.tiles.length > this.suns) used = this.aimBeam();
@@ -197,7 +224,7 @@ export class ShadowTiles {
       const { map, mapSize } = first.light.shadow;
       this.sun.shadow.map = map;
       for (let i = 1; i < used; i++) {
-        if (i === farTile && !drawFar) continue;
+        if (waits(i)) continue;
         const tile = this.tiles[i] as Tile;
         this.cell = tile.rect;
         this.dress(i === farTile ? 2 : 1);
@@ -230,7 +257,10 @@ export class ShadowTiles {
     scene.traverse((child) => {
       if (!(child instanceof Mesh) || !child.castShadow) return;
       const look = lookOf(child);
-      if (look !== undefined) this.casters.push({ mesh: child, own: child.geometry as BufferGeometry, shadow: look.shadow, reach: look.reach });
+      const canopy = this.layered && child.userData['canopy'] === true;
+      if (look === undefined && !canopy) return;
+      const mine = this.layered && look?.own === true;
+      this.casters.push({ mesh: child, own: child.geometry as BufferGeometry, shadow: look?.shadow ?? null, from: canopy ? 1 : 0, reach: mine ? 0 : (look?.reach ?? 2) });
     });
   }
 
@@ -241,7 +271,7 @@ export class ShadowTiles {
         caster.own = caster.mesh.geometry;
         if (caster.shadow !== null) caster.mesh.geometry = caster.shadow;
       }
-      caster.mesh.castShadow = caster.reach >= tile;
+      caster.mesh.castShadow = caster.from <= tile && caster.reach >= tile;
     }
   }
 
@@ -250,6 +280,23 @@ export class ShadowTiles {
       caster.mesh.geometry = caster.own;
       caster.mesh.castShadow = true;
     }
+  }
+
+  /**
+   * 太阳低的时候,正对着太阳的一块方的影子落到地上是长长一条,白画进去几百米外的树。上下只留到盖得住
+   * 车周围那么远、加上树的高度。
+   */
+  private trim(): void {
+    const tile = this.tiles[1] as Tile;
+    const { extent, light, rect } = tile;
+    const rise = Math.min(1, Math.abs(this.from.y));
+    const keep = Math.min(1, rise + (SHADOWS.canopy * Math.sqrt(1 - rise * rise)) / extent);
+    if (Math.abs(keep - rect.w) < 1e-3) return;
+    rect.w = keep;
+    const { camera } = light.shadow;
+    camera.top = extent * keep;
+    camera.bottom = -extent * keep;
+    camera.updateProjectionMatrix();
   }
 
   private aimSun({ light, extent }: Tile): void {
@@ -315,6 +362,8 @@ interface Caster {
   readonly mesh: Mesh;
   own: BufferGeometry;
   readonly shadow: BufferGeometry | null;
+  /** 从哪一块画到哪一块。 */
+  readonly from: ShadowReach;
   readonly reach: ShadowReach;
 }
 

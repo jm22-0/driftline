@@ -2,7 +2,7 @@ import {
   BufferAttribute, BufferGeometry, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, type Material, MeshDepthMaterial, MeshStandardMaterial, NoColorSpace,
   RepeatWrapping, RGBADepthPacking, RGFormat, SRGBColorSpace, UnsignedByteType, type Texture, TextureLoader, type WebGLProgramParametersWithUniforms,
 } from 'three';
-import { PLANTS } from '../game/tuning';
+import { NEAR_TREES, PLANTS, SKY } from '../game/tuning';
 import { hash01 } from './crowd';
 import { capped } from './frugal';
 import { SCENE_MOTION } from './sceneMotion';
@@ -16,6 +16,9 @@ import { SCENE_MOTION } from './sceneMotion';
  *
  * 加载失败、或者在 Node 里跑单测时是 null,调用方退回程序化的树和草。
  */
+
+/** 近处的立体树(`nearTrees.ts`)接管到多远。0 是没有,这里的树一直画到跟前。 */
+export const NEAR_TREE_REACH = { value: 0 };
 
 const NAMES = ['fir', 'spruce', 'jacaranda', 'ash', 'olive'] as const;
 export type TreeName = (typeof NAMES)[number];
@@ -168,15 +171,18 @@ export function cardGeometry(cards: readonly Card[], far: boolean): BufferGeomet
 const PICK = /* glsl */ `
   attribute float cardGroup;
   uniform float plantTime;
+  uniform float nearReach;
   varying float cardShare;
   varying vec3 cardRight;
   varying vec3 cardUp;
   varying vec3 cardOut;
+  varying float shadowFine;
   float facing( float g, vec2 d ) { float a = g * 1.0471976; return abs( dot( vec2( sin( a ), cos( a ) ), d ) ); }
 `;
 const PLACE = /* glsl */ `
   {
     mat3 turn = mat3( instanceMatrix );
+    shadowFine = projectionMatrix[ 0 ][ 0 ] > ${(1.5 / SKY.shadowExtent).toFixed(5)} ? 1.0 : 0.0;
     vec3 middle = ( modelMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz;
     // 影子是从太阳那边「看」过去的。
     vec3 toEye = isOrthographic ? vec3( viewMatrix[ 0 ][ 2 ], viewMatrix[ 1 ][ 2 ], viewMatrix[ 2 ][ 2 ] ) : normalize( cameraPosition - middle - vec3( 0.0, turn[ 1 ].y * 5.0, 0.0 ) );
@@ -189,6 +195,10 @@ const PLACE = /* glsl */ `
       float best = max( facing( mod( cardGroup + 1.0, 3.0 ), flat2 ), facing( mod( cardGroup + 2.0, 3.0 ), flat2 ) );
       cardShare = smoothstep( -0.03, 0.03, mine - best ) * ( 1.0 - smoothstep( 0.8, 0.95, abs( toEye.y ) ) );
     }
+    #ifdef USE_MAP
+      // 影子不跟着退场:近处的影子也由这一种投。
+      if ( nearReach > 0.0 ) cardShare *= smoothstep( nearReach - ${NEAR_TREES.blend.toFixed(1)}, nearReach, distance( cameraPosition.xz, middle.xz ) );
+    #endif
     if ( cardShare <= 0.0 ) transformed = vec3( 0.0 );
     vec3 n = normal;
     vec3 r = cardGroup > 2.5 ? vec3( 1.0, 0.0, 0.0 ) : vec3( n.z, 0.0, -n.x );
@@ -216,6 +226,12 @@ const cut = (extra: string, boost: number): string => /* glsl */ `
 const GRASS_CUT = cut('', 0.35);
 /** 每帧换一批网点,时域抗锯齿叠起来就是平滑的淡入淡出。 */
 const CUT = cut(`
+    #ifndef USE_MAP
+    // 粗的那几块阴影一格几厘米到几十厘米,一片片叶子画不出来。
+    if ( shadowFine > 0.5 ) {
+    #else
+    {
+    #endif
     vec2 leaf = texture2D( leafMap, vAlphaMapUv * leafScale ).rg;
     #ifdef USE_MAP
       // 树干、树枝不切。
@@ -229,6 +245,7 @@ const CUT = cut(`
     float soft = texture2D( alphaMap, vAlphaMapUv, 1.0 ).g * ( 1.0 + level * 0.1 );
     float ragged = min( soft + ( leaf.r - 0.62 ) * 0.9, leaf.r + 0.16 );
     if ( mix( ragged, 1.0, woody ) < 0.5 ) discard;
+    }
     float grain = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * mod( floor( plantTime * 60.0 + 0.5 ), 32.0 ), vec2( 0.06711056, 0.00583715 ) ) ) );
     if ( cardShare < grain ) discard;`, 0.1);
 const FRAGMENT = /* glsl */ `
@@ -239,9 +256,11 @@ const FRAGMENT = /* glsl */ `
   varying vec3 cardRight;
   varying vec3 cardUp;
   varying vec3 cardOut;
+  varying float shadowFine;
 `;
 
 function placed(shader: WebGLProgramParametersWithUniforms, detail: Texture, scale: number): void {
+  shader.uniforms['nearReach'] = NEAR_TREE_REACH;
   shader.uniforms['leafMap'] = { value: detail };
   shader.uniforms['leafScale'] = { value: scale };
   shader.uniforms['plantTime'] = SCENE_MOTION.time;
