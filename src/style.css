@@ -2297,3 +2297,7 @@ body {
     top: 47.5%;
   }
 }
+
+.menu-keys[hidden] {
+  display: none;
+}

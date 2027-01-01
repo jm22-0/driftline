@@ -44,6 +44,8 @@ import { loadNumber, loadSwitch, saveNumber, saveSwitch } from './core/preferenc
 import { clamp, normalize01 } from './core/mathx';
 import { Rng, parseSeed } from './core/rng';
 import type { Steps } from './core/steps';
+import { GamepadInput, shake } from './core/gamepad';
+import { steerMenus } from './core/padMenu';
 import { pace } from './game/carBuild';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getCuratedTrack } from './game/curatedTracks';
@@ -206,6 +208,13 @@ if (handheld && !/iPhone|iPad|Macintosh/.test(navigator.userAgent)) {
   window.addEventListener('pointerup', () => {
     document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => undefined);
   }, { once: true });
+}
+
+/** 手柄。启动界面和比赛共用一个。 */
+const pad = testMode ? null : new GamepadInput();
+if (pad !== null) {
+  pad.rumbleOn = loadSwitch('vibration', true);
+  steerMenus(pad);
 }
 
 /** 从比赛里出来换赛场:车已经挑好了,不用再过一遍车库。 */
@@ -639,7 +648,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    * 路就能用 `advance()` 确定性地步进验证 —— 否则只能在实时模式下等,
    * SwiftShader 上一帧一秒多,四秒钟连发车倒计时都走不完。
    */
-  const source = touch === null ? base : new MergedInput([base, touch.input]);
+  const others = [touch?.input, pad].filter((one) => one !== undefined && one !== null);
+  const source = others.length === 0 ? base : new MergedInput([base, ...others]);
   const frame: InputFrame = createInputFrame();
   const readout = testMode
     ? null
@@ -882,6 +892,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         driven.metres += world.vehicle.groundSpeed * dt;
         driven.seconds += dt;
       }
+      if (pad !== null && world.showing === null) shake(pad, world.vehicle);
       audio?.update(world.vehicle, world.showing === 'finish' ? still : frame, world);
       awaitFinish(dt);
     },
@@ -1193,6 +1204,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       pauseMap?.update(hudFrame.cars);
       audio?.pause();
       container.classList.add('is-paused');
+      menu?.setPad(pad?.connected === true, pad?.rumbleOn === true);
       menu?.show(status);
     };
     const resume = (): void => {
@@ -1226,6 +1238,13 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
           hudCar.tripMetres = 0;
           cut();
           resume();
+        },
+        onToggleVibration: () => {
+          if (pad === null) return;
+          pad.rumbleOn = !pad.rumbleOn;
+          saveSwitch('vibration', pad.rumbleOn);
+          menu?.setPad(pad.connected, pad.rumbleOn);
+          pad.rumble(0.5, 0.5, 200);
         },
         onChangeCircuit: () => leave(season !== null),
         onVolumeChange: (volume) => {
