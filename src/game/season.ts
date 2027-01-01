@@ -73,10 +73,9 @@ export function record(season: Season, round: number, result: RoundResult): Seas
   return { ...season, results };
 }
 
-/** 前 `rounds` 站的总排名。同分先比冠军多少,再比亚军,一路比下去(和真实的锦标赛一样)。 */
-function ranking(season: Season, rounds: number): { driver: number; points: number; wins: number }[] {
-  const results = season.results.slice(0, rounds);
-  const rows = [PLAYER, ...fieldOf(season)].map((driver) => ({
+/** 这几站的总排名。同分先比冠军多少,再比亚军,一路比下去(和真实的锦标赛一样)。 */
+function ranking(results: readonly RoundResult[], field: readonly number[]): { driver: number; points: number; wins: number }[] {
+  const rows = [PLAYER, ...field].map((driver) => ({
     driver,
     points: results.reduce((sum, result) => sum + pointsFor(result, driver), 0),
     places: results.map((result) => (result.order.indexOf(driver) < result.finished ? result.order.indexOf(driver) : Infinity)).sort((a, b) => a - b),
@@ -92,9 +91,11 @@ function ranking(season: Season, rounds: number): { driver: number; points: numb
   return rows.map(({ driver, points, places }) => ({ driver, points, wins: places.filter((p) => p === 0).length }));
 }
 
-export function standings(season: Season): readonly Tally[] {
-  const now = ranking(season, season.results.length);
-  const then = ranking(season, Math.max(1, season.results.length - 1));
+export const standings = (season: Season): readonly Tally[] => tallies(season.results, fieldOf(season));
+
+export function tallies(results: readonly RoundResult[], field: readonly number[]): readonly Tally[] {
+  const now = ranking(results, field);
+  const then = ranking(results.slice(0, Math.max(1, results.length - 1)), field);
   return now.map((row) => ({ ...row, before: then.findIndex(({ driver }) => driver === row.driver) + 1 }));
 }
 

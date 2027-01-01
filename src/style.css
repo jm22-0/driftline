@@ -1610,6 +1610,30 @@ body {
   text-align: right;
 }
 
+.hud-results-purse {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.4em 1.5em;
+  padding: 0.9em 0.8em 0;
+  border-top: 1px solid rgb(255 255 255 / 14%);
+}
+
+.hud-results-verdict {
+  grid-column: 1 / -1;
+  margin: 0 0 0.2em;
+  font-size: 1.25em;
+  font-weight: 700;
+}
+
+.hud-results-sum {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-results-sum.is-total {
+  font-weight: 700;
+}
+
 .hud-results-hint {
   margin-top: 1.1em;
   font-size: 0.9em;

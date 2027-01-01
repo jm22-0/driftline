@@ -687,12 +687,16 @@ test('启动界面:地球画得出来,选赛场看得到明细,退得回去', as
 
   // 这条路径就是 Pages 上线后真实用户看到的那条:它挂了页面就是黑屏。
   await page.goto(BASE_URL, { waitUntil: 'load' });
-  // 开场:按任意键进车库。
+  // 开场:按任意键进菜单。
   await expect(page.locator('.title h1')).toBeVisible();
   await page.keyboard.press('Enter');
   // 这时后面正在造车库里的车,软件渲染会把摘掉标题的那一下堵住好几秒。
   await expect(page.locator('.title')).toHaveCount(0, { timeout: 60_000 });
-  // 先是车库:车画得出来,换车、换号都认,然后才是选赛场。
+  // 先到生涯那一页;单场赛要挑车,再到车库:车画得出来,换车、换号都认,然后才是选赛场。
+  await expect(page.locator('.career-row')).toHaveCount(9);
+  await expect(page.locator('.start-career-card .start-race')).toBeFocused();
+  await page.getByRole('button', { name: 'Single', exact: true }).click();
+  await page.locator('.start-car').click();
   await expect(page.locator('.garage-car')).toHaveCount(7);
   await expect(page.locator('.garage-canvas.is-in')).toBeVisible({ timeout: 60_000 });
   await page.keyboard.press('ArrowRight');
@@ -738,6 +742,35 @@ test('启动界面:地球画得出来,选赛场看得到明细,退得回去', as
   expect(problems).toEqual([]);
 });
 
+test('生涯:没解锁的点不了,买件扣钱,赛事明细写着怎么算过', async ({ page }) => {
+  const problems = watchForProblems(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    sessionStorage.setItem('driftline:opened', '1');
+    localStorage.setItem('driftline:campaign', JSON.stringify({ money: 4200, cars: { HATCH: { build: {}, parts: {} } }, done: {} }));
+  });
+  await page.goto(BASE_URL, { waitUntil: 'load' });
+  await expect(page.locator('.career-row').first()).toBeEnabled();
+  await expect(page.locator('.career-row').last()).toBeDisabled();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.career-row').nth(1)).toHaveAttribute('aria-pressed', 'true');
+
+  await page.locator('.start-car').click();
+  await page.getByRole('button', { name: 'Performance' }).click();
+  await page.getByRole('button', { name: 'Next brakes' }).click();
+  await expect(page.locator('.garage-purse')).toHaveText('4,200 cr');
+  await page.locator('.garage-buy').click();
+  await expect(page.locator('.garage-purse')).toHaveText('2,700 cr');
+  await page.locator('.garage-next').click();
+
+  await expect(page.locator('.career-money')).toHaveText('2,700 cr');
+  await page.locator('.start-career-card .start-race').click();
+  await expect(page.locator('.start-card .start-stats')).toContainText('To pass');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.start-career-card .start-race')).toBeFocused();
+  expect(problems).toEqual([]);
+});
+
 test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page }) => {
   // 选赛场、造赛道、编译着色器、进比赛全在一条里,软件渲染上要一分多钟。
   test.setTimeout(240_000);
@@ -746,7 +779,7 @@ test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await stopLoopAfter(page, 2);
   await page.goto(BASE_URL, { waitUntil: 'load' });
-  // 开场:按任意键进车库。
+  // 开场:按任意键进菜单。
   await expect(page.locator('.title h1')).toBeVisible();
   await page.keyboard.press('Enter');
   // 这时后面正在造车库里的车,软件渲染会把摘掉标题的那一下堵住好几秒。
@@ -763,7 +796,7 @@ test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page 
   page.on('console', (message) => {
     if (message.text().startsWith('进场')) console.log(message.text());
   });
-  await page.locator('.garage-next').click();
+  await page.getByRole('button', { name: 'Single', exact: true }).click();
   await page.locator('.start-row').nth(2).click();
   await page.locator('.start-card .start-race').click();
   await page.waitForFunction(() => document.documentElement.dataset['stopped'] === '1', null, {
