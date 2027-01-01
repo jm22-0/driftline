@@ -1675,6 +1675,10 @@ p.save-short {
   }
 }
 
+.start.is-first :is(.start-detail, .start-pages, .start-list, .start-career-card, .career-list, .start-pins) {
+  display: none;
+}
+
 /* ── 许可全文。 ── */
 .about-licences {
   margin-bottom: 1.4em;

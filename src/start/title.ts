@@ -11,6 +11,15 @@ export function openingDue(): boolean {
   }
 }
 
+/** 下次载入当成刚打开。 */
+export function forgetOpening(): void {
+  try {
+    window.sessionStorage.removeItem(SEEN);
+  } catch {
+    // 读不到存储时本来就没有开场。
+  }
+}
+
 /** 开场:只有名字,按任意键进来(人类看过带车的一版,不要)。顺便让浏览器肯放音乐。 */
 export class Title {
   readonly root = element('div', 'title');

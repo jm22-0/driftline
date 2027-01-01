@@ -4514,6 +4514,14 @@ export const EXTRAS = {
   ],
 } as const;
 
+/** 第一次打开的那一圈(`firstDrive.ts`)。 */
+export const FIRST_DRIVE = {
+  seed: 110,
+  /** 每一句至少留几秒;开到多快(m/s)算跑起来了。 */
+  read: 5,
+  going: 17,
+} as const;
+
 /** 手柄。摇杆死区要避开回中时的机械残余,否则车会自己微微打方向。 */
 export const GAMEPAD = {
   /** 摇杆死区(原始轴值的绝对值)。 */

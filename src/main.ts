@@ -1,3 +1,4 @@
+import { FirstLap, firstSetup } from './game/firstDrive';
 import { fillStands } from './gfx/fans';
 import { installGt7ToneMapping } from './gfx/gt7ToneMap';
 import { thickenGrass } from './gfx/landscape';
@@ -259,6 +260,8 @@ interface Prepared {
   readonly season: Season | null;
   readonly event: RaceEvent;
   readonly task: Task | null;
+  /** 第一次打开的那一圈。 */
+  readonly first?: boolean;
 }
 
 /** 从启动界面进来时,开跑之前先把镜头飞过来。 */
@@ -465,7 +468,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     stage.atmosphere.dispose();
     disposeScene(stage.scene);
   };
-  const prepare = async ({ seed, night, car, season, event, task }: Choice, key: string): Promise<Prepared | null> => {
+  const prepare = async ({ seed, night, car, season, event, task, first }: Choice, key: string): Promise<Prepared | null> => {
     const alive = (): boolean => current?.key === key;
     await physicsReady;
     if (!alive()) return null;
@@ -493,7 +496,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     const grid = [own, ...FIRST_LINEUP.map((_, i) => rivalStyle(i, own))];
     if ((await inTurns(preheatCars(grid), alive)) === null) return discard();
     const options = worldOptions(renderer);
-    const world = new World(rng, courseKind, { ...options, ...(task === null ? {} : { setup: { ...options.setup, laps: task.event.laps } }), task, car, lineup: task?.lineup ?? (season === null ? drawLineup(new Rng(Date.now())) : lineupOf(season, roundOf(season))), skipCountdown: false, alone: isSolo(event) }, stage);
+    const world = new World(rng, courseKind, { ...options, ...(first ? { setup: firstSetup(options.setup), safety: false } : task === null ? {} : { setup: { ...options.setup, laps: task.event.laps } }), task, car, lineup: task?.lineup ?? (season === null ? drawLineup(new Rng(Date.now())) : lineupOf(season, roundOf(season))), skipCountdown: false, alone: isSolo(event) }, stage);
     made3d = world;
     await breathe();
     if (!alive()) return discard();
@@ -520,13 +523,13 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     if (!alive()) return discard();
     post.render(world.chase.camera);
     if (!alive()) return discard();
-    const prepared: Prepared = { seed, rng, renderer, stage, post, world, season, event, task };
+    const prepared: Prepared = { seed, rng, renderer, stage, post, world, season, event, task, first };
     made.set(key, prepared);
     return prepared;
   };
   const begin = (choice: Choice): Promise<Prepared | null> => {
     // 只跑正赛和整个周末用的是同一份,进场时才分。
-    const key = `${choice.seed}${choice.night ? 'n' : ''}${isSolo(choice.event) ? 't' : ''}${choice.season === null ? '' : `s${choice.season.draw}-${roundOf(choice.season)}`}${choice.task === null ? '' : `c${choice.task.event.id}-${choice.task.leg}`}/${carKey(choice.car)}/${setupKey(loadSetup())}`;
+    const key = `${choice.seed}${choice.night ? 'n' : ''}${isSolo(choice.event) ? 't' : ''}${choice.season === null ? '' : `s${choice.season.draw}-${roundOf(choice.season)}`}${choice.task === null ? '' : `c${choice.task.event.id}-${choice.task.leg}`}/${carKey(choice.car)}/${setupKey(loadSetup())}${choice.first ? 'first' : ''}`;
     window.clearTimeout(timer);
     if (current?.key === key) return current.result;
     // 一次只造一份:上一份发现自己没人要了会自己收掉,再轮到这份。
@@ -646,7 +649,7 @@ function disposeScene(scene: Scene): void {
 }
 
 async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arrival | null): Promise<void> {
-  const { seed, rng, renderer, stage, post, world, season, event, task } = prepared;
+  const { seed, rng, renderer, stage, post, world, season, event, task, first = false } = prepared;
   useLineup(world.lineup);
   if (event !== 'race') world.startEvent(event);
   if (arrival !== null) container.classList.add('is-arriving');
@@ -720,6 +723,11 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         leave(false, leg === undefined ? null : stageUrl(leg.seed, task.event.id));
       },
     };
+  }
+  const firstLap = first ? new FirstLap() : null;
+  if (readout !== null && firstLap !== null) {
+    readout.coach = null;
+    readout.onContinue = () => leave(false);
   }
   if (readout !== null) readout.onTyre = () => world.toggleTyreChoice();
   // 每帧就地改写,不在渲染路径上分配对象。
@@ -970,6 +978,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       if (pad !== null && world.showing === null) shake(pad, world.vehicle);
       audio?.update(world.vehicle, world.showing === 'finish' ? still : frame, world);
       awaitFinish(dt);
+      firstLap?.update({ speed: world.vehicle.groundSpeed, braking: Math.max(frame.reverse, frame.airBrake), steering: frame.steer, running: world.session?.phase === 'running' }, dt);
     },
     render: (alpha) => {
       if (governor !== null) {
@@ -1011,6 +1020,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         hudFrame.arc = car.arc;
         hudFrame.format = world.format;
         readout.setTrackState(world.weather, world.raining > 0.05);
+        if (firstLap !== null) readout.coach = firstLap.coach;
         readout.update(hudFrame);
       }
       /*
@@ -1372,7 +1382,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     );
 
     // 教学讲的就是地上那条线,没开也给打开;不动存下来的选择。
-    if (event === 'school' && !lineOn) {
+    if ((event === 'school' || first) && !lineOn) {
       lineOn = true;
       world.showDrivingLine(true);
       menu?.setDrivingLine(true);
@@ -1604,8 +1614,10 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       // 点过「Race」,浏览器已经准许出声。
       audio?.resume();
       // 从地球上飞下来直接落到扫发车格的第一个镜头里。
-      if (wantsSafetyCar && !world.timed) world.spawnAtStart(true);
-      if (!world.timed) world.playShow('grid');
+      // 第一次打开的人要的是马上开,不看扫格子,也不跑暖胎圈。
+      const staged = !world.timed && !first;
+      if (wantsSafetyCar && staged) world.spawnAtStart(true);
+      if (staged) world.playShow('grid');
       syncShow();
       showCard.update(world);
       const goal = world.camera;

@@ -182,6 +182,14 @@ body {
   text-shadow: none;
 }
 
+/* 第一圈的提示:左上角是排名表,往下让。 */
+.hud-lesson.is-coach {
+  top: auto;
+  bottom: 19%;
+  width: 19em;
+  padding: 0.8em 1.1em 0.9em;
+}
+
 .hud-lesson[hidden] {
   display: none;
 }

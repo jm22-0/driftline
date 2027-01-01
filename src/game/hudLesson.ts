@@ -1,4 +1,5 @@
 import { keyName, keyOf } from '../core/keyBindings';
+import type { Coach } from './firstDrive';
 import { element } from './hudDom';
 import { LESSONS, type LessonKind, type Remark, type School } from './school';
 import { PIT, SCHOOL } from './tuning';
@@ -47,6 +48,16 @@ export class HudLesson {
     this.root.hidden = true;
     this.root.setAttribute('role', 'status');
     this.root.append(this.step, this.title, this.body, this.pips);
+  }
+
+  /** 第一圈的提示:没有课时,只有一句话。 */
+  say(coach: Coach | null): void {
+    this.root.hidden = coach === null;
+    this.step.hidden = true;
+    this.root.classList.add('is-coach');
+    if (coach === null || this.title.textContent === coach.title) return;
+    this.title.textContent = coach.title;
+    this.body.textContent = coach.text;
   }
 
   update(school: School | null): void {

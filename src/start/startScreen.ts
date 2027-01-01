@@ -25,6 +25,8 @@ import { SeasonPanel } from './seasonPanel';
 import { openingDue, Title } from './title';
 import { MenuMusic } from '../audio/menuMusic';
 import { type TrackInfo, trackInfo } from './trackInfo';
+import { FIRST_CAR, firstDriveDue, markFirstDrive } from '../game/firstDrive';
+import { FIRST_DRIVE } from '../game/tuning';
 import './start.css';
 
 /** 选好的一场。 */
@@ -37,6 +39,8 @@ export interface Choice {
   readonly event: RaceEvent;
   /** 生涯里的一场;别的时候是 null。 */
   readonly task: Task | null;
+  /** 第一次打开的那一圈。 */
+  readonly first: boolean;
 }
 
 export interface StartCallbacks {
@@ -105,6 +109,7 @@ export class StartScreen {
   private readonly carLine = element('span', 'start-car-name');
   private night = false;
   private schooling = false;
+  private readonly first = openingDue() && firstDriveDue();
   private event: RaceEvent = EVENTS[loadNumber('event', 0)] ?? 'race';
   private season: Season | null = loadSeason();
   /** 列表翻在赛季那一页。 */
@@ -180,6 +185,7 @@ export class StartScreen {
     window.addEventListener('pointercancel', this.onUp);
     if (this.mode === 'garage') this.garage.enter();
     if (!options.skipGarage && openingDue()) this.openTitle();
+    if (this.first) this.callbacks.onSelect(this.choiceAt(FIRST_DRIVE.seed));
     requestAnimationFrame(() => this.root.classList.add('is-in'));
     void this.saves.syncQuietly().then((replaced) => {
       // 已经进场了就别打断,下次打开再换。
@@ -190,6 +196,10 @@ export class StartScreen {
   private openTitle(): void {
     const title = new Title(() => {
       this.title = null;
+      if (this.first) {
+        this.driveOff();
+        return;
+      }
       this.root.classList.remove('is-title');
       this.garage.root.inert = this.mode !== 'garage';
       if (this.mode === 'garage') this.garage.focus();
@@ -200,6 +210,19 @@ export class StartScreen {
     this.garage.root.inert = true;
     this.root.append(title.root);
     title.focus();
+  }
+
+  /** 第一次打开:不进菜单,镜头落到赛道上,直接开。 */
+  private driveOff(): void {
+    markFirstDrive('done');
+    this.index = CURATED_TRACKS.findIndex(({ seed }) => seed === FIRST_DRIVE.seed);
+    this.root.classList.add('is-first');
+    this.root.classList.remove('is-title');
+    this.fillDetail(this.index);
+    this.setMode('focus');
+    this.send({ type: 'focus', index: this.index });
+    // 让地球先转到那儿再推下去。
+    window.setTimeout(() => this.go(), this.flat ? 0 : 1500);
   }
 
   /** 淡出并拆掉。底下的画面这时必须已经画好。 */
@@ -497,7 +520,8 @@ export class StartScreen {
   }
 
   private choiceAt(seed: number): Choice {
-    return { seed, night: this.night, car: this.garage.choice, season: this.inSeason ? this.season : null, event: this.format, task: this.schooling ? null : this.task };
+    if (this.first) return { seed, night: false, car: FIRST_CAR, season: null, event: 'race', task: null, first: true };
+    return { first: false, seed, night: this.night, car: this.garage.choice, season: this.inSeason ? this.season : null, event: this.format, task: this.schooling ? null : this.task };
   }
 
   /** 赛季的一站要记分,没有计时赛。 */
