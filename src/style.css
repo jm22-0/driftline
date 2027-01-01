@@ -2046,15 +2046,15 @@ body {
   display: none;
 }
 
-/* ── 赛前扫发车格、赛后领奖台 ── */
+/* ── 赛前扫发车格、赛后前三名 ── */
 .is-show-grid #readout,
 .is-show-grid .touch,
-.is-show-podium .touch,
-.is-show-podium #readout > :not(.hud-results) {
+.is-show-finish .touch,
+.is-show-finish #readout > :not(.hud-results) {
   display: none !important;
 }
 
-.is-show-podium .hud-results {
+.is-show-finish .hud-results {
   top: 50%;
   left: max(3vw, env(safe-area-inset-left));
   width: min(27em, 42vw);
@@ -2258,6 +2258,20 @@ body {
   font-weight: 600;
   cursor: pointer;
   pointer-events: auto;
+}
+
+.hud-results-replay.is-main {
+  display: block;
+  width: 100%;
+  margin-top: 1.1em;
+  border-color: var(--hud-white);
+  background: var(--hud-white);
+  color: #0b0d12;
+}
+
+.hud-results-replay.is-main:hover,
+.hud-results-replay.is-main:focus-visible {
+  background: #d9dde4;
 }
 
 .hud-results-replay:hover,

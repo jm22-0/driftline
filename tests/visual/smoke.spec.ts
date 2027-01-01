@@ -449,10 +449,10 @@ test('沿赛道跑会推进弧长,且圈计时字段接通了', async ({ page })
   expect(later['lapTime'] ?? 0).toBeGreaterThan(early['lapTime'] ?? 0);
 });
 
-test('领奖台:台子、三个车手、三辆车都在画面里', async ({ page }) => {
+test('赛后:前三名的车并排停在画面里', async ({ page }) => {
   await driveScene(page, BASE_URL, { seed: SEED, frames: 0, camera: 'chase' });
-  await page.evaluate(() => window.__DRIFTLINE_TEST__?.playShow('podium', 6));
-  const stats = await shoot(page, 'smoke-podium.png');
+  await page.evaluate(() => window.__DRIFTLINE_TEST__?.playShow('finish', 6));
+  const stats = await shoot(page, 'smoke-finish.png');
   expect(stats.luminanceVariance).toBeGreaterThan(MIN_LUMINANCE_VARIANCE);
   expect(stats.distinctColors).toBeGreaterThan(MIN_DISTINCT_COLORS);
 });

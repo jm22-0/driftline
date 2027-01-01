@@ -141,16 +141,6 @@ describe('两个人一起解说', () => {
     expect(said.some((s) => s.includes('gridRe'))).toBe(false);
   });
 
-  it('领奖台:先报上台,再报冠军是谁,搭档接一句;比赛已经结束也照说', () => {
-    const { said, box, run } = pair();
-    box.hear({ kind: 'finish', position: 2 });
-    run(12, 2, false);
-    const before = said.length;
-    box.podium(3);
-    run(12, 2, false);
-    expect(said.slice(before).map((s) => s.replace(/-\d+$/, ''))).toEqual(['G podium', 'G winner3', 'K podiumRe']);
-  });
-
   it('开场:先打招呼,介绍杆位,发车打断,空下来介绍车手,再介绍赛道', () => {
     const { said, box, run } = pair();
     box.welcome();
@@ -525,15 +515,7 @@ describe('一来一回不能只剩一半', () => {
     expect(said.at(-1)).not.toContain(answer);
   });
 
-  it('没录音的只带走接它的话:自己立得住的照说,领奖台照样宣布冠军,开场照样报杆位', () => {
-    const last = desk(1);
-    for (let k = 0; k < banter.replies.finish.length; k++) last.absent.add(`re-finish-${k}`);
-    for (let k = 0; k < lines.podium.length; k++) last.absent.add(`podium-${k}`);
-    last.box.hear({ kind: 'finish', position: 6 });
-    last.box.podium(2);
-    last.run(20);
-    expect(last.said.filter((n) => /winner|podiumRe/.test(n)).map((n) => n.replace(/\d*-\d+$/, ''))).toEqual(['G winner', 'K podiumRe']);
-
+  it('没录音的只带走接它的话:自己立得住的照说,开场照样报杆位', () => {
     const { said, absent, box, run } = desk(1);
     box.welcome();
     run(1);

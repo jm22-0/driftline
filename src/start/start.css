@@ -360,7 +360,7 @@
 /* ── 进出场。每一样错开一点,离场比进场快。 ── */
 .start-brand,
 .start-list h2,
-.start-car,
+:is(.start-car, .start-career),
 .start-rows li,
 .start-card > * {
   opacity: 0;
@@ -372,7 +372,7 @@
 
 .start.is-in .start-brand,
 .start.is-in[data-mode='browse'] .start-list h2,
-.start.is-in[data-mode='browse'] .start-car,
+.start.is-in[data-mode='browse'] :is(.start-car, .start-career),
 .start.is-in[data-mode='browse'] .start-rows li {
   opacity: 1;
   translate: 0 0;
@@ -785,7 +785,7 @@
 }
 
 /* 赛场列表底下那一行:现在开哪台。 */
-.start-car {
+:is(.start-car, .start-career) {
   display: flex;
   gap: 0.7em;
   width: calc(100% + 0.9em);
@@ -800,7 +800,7 @@
   cursor: pointer;
 }
 
-.start-car:hover {
+:is(.start-car, .start-career):hover {
   background: rgb(255 255 255 / 8%);
 }
 
@@ -916,8 +916,234 @@
     padding-block: 0.36em;
   }
 
-  .start-car {
+  :is(.start-car, .start-career) {
     margin-top: 0.3em;
     padding-block: 0.6em;
   }
+}
+
+/* ── 赛季:左边是赛历,右边是积分榜。 ── */
+.start-pages {
+  margin-bottom: 1.3em;
+}
+
+.start-row-mark {
+  margin-left: auto;
+  color: rgb(255 255 255 / 74%);
+  white-space: nowrap;
+}
+
+.start.is-season .start-row:disabled {
+  color: inherit;
+  cursor: default;
+  background: transparent;
+  translate: none;
+}
+
+.start-row.is-next {
+  background: rgb(255 255 255 / 12%);
+}
+
+.start-row.is-next .start-row-mark {
+  color: #fff;
+  font-weight: 700;
+}
+
+.start-season {
+  position: absolute;
+  right: 3.2em;
+  bottom: 3.2em;
+  width: 21em;
+  padding: 1.5em 1.6em;
+  background: rgb(6 9 16 / 82%);
+  cursor: default;
+  opacity: 0;
+  visibility: hidden;
+  translate: 1.4em 0;
+  transition: opacity 0.28s, translate 0.28s ease-in, visibility 0s 0.3s;
+}
+
+.start.is-in.is-season[data-mode='browse'] .start-season {
+  opacity: 1;
+  visibility: visible;
+  translate: 0 0;
+  transition: opacity 0.6s 0.2s, translate 0.8s 0.2s cubic-bezier(0.16, 0.9, 0.3, 1);
+}
+
+.start-season h3 {
+  margin: 0 0 0.6em;
+  font-size: 1.5em;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.start-season p {
+  margin: 0;
+  color: rgb(255 255 255 / 80%);
+  line-height: 1.45;
+}
+
+.start-season-row {
+  display: grid;
+  grid-template-columns: 1.3em 2em 1fr auto;
+  align-items: center;
+  column-gap: 0.8em;
+  padding: 0.42em 0.5em;
+  border-top: 1px solid rgb(255 255 255 / 12%);
+}
+
+.start-season-row.is-player {
+  background: #fff;
+  color: #0a0d14;
+  font-weight: 700;
+}
+
+.start-season-row .start-flag {
+  height: 1.2em;
+  width: 1.8em;
+}
+
+.start-flag.is-own {
+  visibility: hidden;
+}
+
+.start-season-points {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.start-season .start-race {
+  display: block;
+  width: 100%;
+  margin-top: 1.1em;
+}
+
+.start-season-new {
+  display: block;
+  margin: 0.9em 0 0;
+  padding: 0.2em 0;
+  border: 0;
+  background: none;
+  color: rgb(255 255 255 / 78%);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+
+.start-season-new[hidden] {
+  display: none;
+}
+
+.start-season-new:hover {
+  color: #fff;
+}
+
+/* 竖屏放不下两列:积分榜顶替地球那一块。 */
+.start.is-tall .start-season {
+  top: 4.6em;
+  right: 1.4em;
+  bottom: auto;
+  left: 1.4em;
+  width: auto;
+  padding: 1em 1.2em;
+}
+
+/* ── 生涯和存档。 ── */
+.save {
+  width: min(38em, 92vw);
+  max-height: 90vh;
+  padding: 1.8em 2em;
+  border: 0;
+  overflow-y: auto;
+  background: #0c1119;
+  color: #fff;
+  font-size: max(15px, 1em);
+}
+
+.save::backdrop {
+  background: rgb(2 4 9 / 70%);
+}
+
+.save h2 {
+  margin: 0 0 0.6em;
+  font-size: 1.9em;
+  line-height: 1.1;
+}
+
+.save h3 {
+  margin: 1.5em 0 0.3em;
+  font-size: 1.2em;
+}
+
+.save p {
+  margin: 0.3em 0 0.8em;
+  color: rgb(255 255 255 / 82%);
+  line-height: 1.45;
+}
+
+.save-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8em, 1fr));
+  gap: 1em 1.2em;
+  margin: 0;
+}
+
+.save-stats dt {
+  color: rgb(255 255 255 / 74%);
+}
+
+.save-stats dd {
+  margin: 0.1em 0 0;
+  font-size: 1.3em;
+  font-weight: 700;
+}
+
+.save-code,
+input.save-short {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.7em 0.8em;
+  border: 1px solid rgb(255 255 255 / 30%);
+  background: #05080d;
+  color: #fff;
+  font: 14px/1.45 ui-monospace, Menlo, Consolas, monospace;
+  resize: vertical;
+}
+
+p.save-short {
+  color: #fff;
+  font: 700 1.25em/1.3 ui-monospace, Menlo, Consolas, monospace;
+  user-select: all;
+}
+
+.save-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6em;
+  margin-top: 0.8em;
+}
+
+.save-button {
+  padding: 0.6em 1.1em;
+  border: 0;
+  background: rgb(255 255 255 / 15%);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.save-button:hover {
+  background: rgb(255 255 255 / 25%);
+}
+
+.save-note {
+  min-height: 1.5em;
+  font-weight: 600;
+}
+
+.start-career {
+  margin-top: 0;
 }

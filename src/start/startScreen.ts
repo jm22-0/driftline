@@ -12,6 +12,9 @@ import type { GlobeWorkerMessage } from './globe.worker';
 import { placeOf } from './places';
 import { RACE_FORMAT } from '../game/tuning';
 import { SECTORS } from '../game/raceControl';
+import { CALENDAR, isOver, loadSeason, newSeason, roundOf, saveSeason, type Season } from '../game/season';
+import { SavePanel } from './savePanel';
+import { SeasonPanel } from './seasonPanel';
 import { type TrackInfo, trackInfo } from './trackInfo';
 import './start.css';
 
@@ -20,6 +23,8 @@ export interface Choice {
   readonly seed: number;
   readonly night: boolean;
   readonly car: CarChoice;
+  /** 赛季里的一站;单场是 null。 */
+  readonly season: Season | null;
 }
 
 export interface StartCallbacks {
@@ -35,6 +40,8 @@ export interface StartOptions {
   readonly carReady: Promise<unknown>;
   /** 跳过车库,直接到选赛场(从比赛里点「换赛场」出来的)。 */
   readonly skipGarage: boolean;
+  /** 直接翻到赛季那一页(跑完一站出来的)。 */
+  readonly openSeason: boolean;
 }
 
 export interface Landing {
@@ -60,6 +67,8 @@ export class StartScreen {
 
   private readonly root = element('div', 'start');
   private readonly rows: HTMLButtonElement[] = [];
+  private readonly marks: HTMLElement[] = [];
+  private readonly tabs: HTMLButtonElement[] = [];
   private readonly labels: HTMLButtonElement[] = [];
   private readonly pinsShown: string[] = [];
   private readonly list = element('section', 'start-list');
@@ -73,8 +82,17 @@ export class StartScreen {
   private flat = prefersReducedMotion();
   private mode: Mode = 'browse';
   private readonly garage: Garage;
+  private readonly heading = element('h2', '');
   private readonly carLine = element('span', 'start-car-name');
   private night = false;
+  private season: Season | null = loadSeason();
+  /** 列表翻在赛季那一页。 */
+  private inSeason = false;
+  private readonly saves = new SavePanel();
+  private readonly table = new SeasonPanel({
+    onRace: () => this.openRound(),
+    onNew: () => this.startSeason(),
+  });
   private gone = false;
   private index = 0;
   private pointed = -1;
@@ -107,7 +125,8 @@ export class StartScreen {
       this.labels.push(label);
       pins.append(label);
     }
-    this.root.append(pins, element('div', 'start-shade'), brand, this.list, this.detail, this.wait, this.garage.root);
+    this.root.append(pins, element('div', 'start-shade'), brand, this.list, this.table.root, this.detail, this.wait, this.garage.root, this.saves.root);
+    this.turnTo(options.openSeason && this.season !== null);
     this.setMode(options.skipGarage ? 'browse' : 'garage');
     parent.append(this.root);
 
@@ -122,6 +141,10 @@ export class StartScreen {
     window.addEventListener('pointercancel', this.onUp);
     if (this.mode === 'garage') this.garage.enter();
     requestAnimationFrame(() => this.root.classList.add('is-in'));
+    void this.saves.syncQuietly().then((replaced) => {
+      // 已经进场了就别打断,下次打开再换。
+      if (replaced && this.mode !== 'dive') window.location.reload();
+    });
   }
 
   /** 淡出并拆掉。底下的画面这时必须已经画好。 */
@@ -271,7 +294,7 @@ export class StartScreen {
   };
 
   private buildList(): void {
-    this.list.append(element('h2', '', 'Choose a circuit'));
+    this.list.append(this.pages(), this.heading);
     const items = element('ol', 'start-rows');
     for (const [i, track] of CURATED_TRACKS.entries()) {
       const row = element('button', 'start-row');
@@ -281,10 +304,16 @@ export class StartScreen {
       row.append(element('span', `start-flag flag-${track.flag}`), text);
       row.addEventListener('focus', () => this.point(i));
       this.wireHover(row, i);
-      row.addEventListener('click', () => this.open(i));
+      row.addEventListener('click', () => {
+        if (!this.inSeason) this.open(i);
+        else if (i === this.round) this.openRound();
+      });
       const item = element('li', '');
       item.style.setProperty('--i', String(i));
       item.append(row);
+      const mark = element('span', 'start-row-mark');
+      row.append(mark);
+      this.marks.push(mark);
       this.rows.push(row);
       items.append(item);
     }
@@ -292,7 +321,69 @@ export class StartScreen {
     car.type = 'button';
     car.append(element('span', '', 'Your car'), this.carLine, element('span', 'start-car-change', 'Change'));
     car.addEventListener('click', () => this.toGarage());
-    this.list.append(items, car);
+    const career = element('button', 'start-career');
+    career.type = 'button';
+    career.append(element('span', '', 'Career and saves'), element('span', 'start-car-change', 'Open'));
+    career.addEventListener('click', () => this.saves.open());
+    this.list.append(items, car, career);
+  }
+
+  /** 现在该跑第几站;没有赛季或者跑完了是 −1。 */
+  private get round(): number {
+    return this.season === null || isOver(this.season) ? -1 : roundOf(this.season);
+  }
+
+  private pages(): HTMLElement {
+    const group = element('div', 'start-time start-pages');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Race format');
+    for (const [i, name] of (['Single race', 'Season'] as const).entries()) {
+      const button = element('button', '', name);
+      button.type = 'button';
+      button.addEventListener('click', () => this.turnTo(i === 1));
+      this.tabs.push(button);
+      group.append(button);
+    }
+    return group;
+  }
+
+  private turnTo(season: boolean): void {
+    this.inSeason = season;
+    // 赛季那一站可能在夜里,回到单场别留着黑夜。
+    if (!season && this.night) {
+      this.night = false;
+      this.send({ type: 'night', on: false });
+    }
+    this.tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String((i === 1) === season)));
+    this.root.classList.toggle('is-season', season);
+    this.heading.textContent = season ? 'Championship' : 'Choose a circuit';
+    for (const [i, row] of this.rows.entries()) {
+      const next = season && i === this.round;
+      row.classList.toggle('is-next', next);
+      // 赛季里只能点该跑的那一站。
+      row.disabled = season && !next;
+      (this.marks[i] as HTMLElement).textContent = season ? this.table.mark(this.season, i) : '';
+    }
+    this.table.show(this.season);
+  }
+
+  private startSeason(): void {
+    this.season = newSeason(Date.now());
+    saveSeason(this.season);
+    this.turnTo(true);
+    this.table.focus();
+  }
+
+  private openRound(): void {
+    const round = CALENDAR[this.round];
+    if (round === undefined) return;
+    this.night = round.night;
+    this.send({ type: 'night', on: this.night });
+    this.open(CURATED_TRACKS.findIndex(({ seed }) => seed === round.seed));
+  }
+
+  private choiceAt(seed: number): Choice {
+    return { seed, night: this.night, car: this.garage.choice, season: this.inSeason ? this.season : null };
   }
 
   private wireHover(node: HTMLElement, i: number): void {
@@ -318,7 +409,8 @@ export class StartScreen {
   private toCircuits(): void {
     this.garage.leave();
     this.setMode('browse');
-    this.rows[this.index]?.focus({ preventScroll: true });
+    if (this.inSeason) this.table.focus();
+    else this.rows[this.index]?.focus({ preventScroll: true });
   }
 
   private toGarage(): void {
@@ -331,6 +423,7 @@ export class StartScreen {
     this.mode = mode;
     this.root.dataset['mode'] = mode;
     this.list.inert = mode !== 'browse';
+    this.table.root.inert = mode !== 'browse';
     this.detail.inert = mode !== 'focus';
     this.garage.root.inert = mode !== 'garage';
     this.send({ type: 'rest', on: mode === 'garage' });
@@ -347,7 +440,7 @@ export class StartScreen {
     this.setMode('focus');
     this.send({ type: 'focus', index: i });
     this.race.focus({ preventScroll: true });
-    this.callbacks.onSelect({ seed: track.seed, night: this.night, car: this.garage.choice });
+    this.callbacks.onSelect(this.choiceAt(track.seed));
   }
 
   private back(): void {
@@ -365,7 +458,7 @@ export class StartScreen {
     this.send({ type: 'dive' });
     // 赛道通常这时已经造好了。真没好才说一声,镜头一直在往前推,画面不会停。
     this.waitTimer = window.setTimeout(() => this.root.classList.add('is-waiting'), 2200);
-    this.choose({ seed: track.seed, night: this.night, car: this.garage.choice });
+    this.choose(this.choiceAt(track.seed));
   }
 
   private fillDetail(i: number): void {
@@ -373,12 +466,12 @@ export class StartScreen {
     const info = this.infos[i] ?? null;
     const card = element('div', 'start-card');
 
-    const back = element('button', 'start-back', 'All circuits');
+    const back = element('button', 'start-back', this.inSeason ? 'Championship' : 'All circuits');
     back.type = 'button';
     back.addEventListener('click', () => this.back());
 
     const where = element('p', 'start-where');
-    where.append(element('span', `start-flag flag-${track.flag}`), `${track.place}, ${track.country}`);
+    where.append(element('span', `start-flag flag-${track.flag}`), this.inSeason ? `Round ${this.round + 1} of ${CALENDAR.length}, ${track.place}` : `${track.place}, ${track.country}`);
 
     const stats = element('dl', 'start-stats');
     const stat = (name: string, value: string): void => {
@@ -408,9 +501,11 @@ export class StartScreen {
       button.addEventListener('click', () => this.step(delta));
       return button;
     };
-    actions.append(this.race, step(-1, 'Previous circuit', '‹'), step(1, 'Next circuit', '›'));
+    actions.append(this.race);
+    if (this.inSeason) stat('Start', this.night ? 'Night' : 'Day');
+    else actions.append(step(-1, 'Previous circuit', '‹'), step(1, 'Next circuit', '›'));
 
-    card.append(back, where, element('h2', '', track.name), ...(info === null ? [] : [outline(info)]), stats, this.timeOfDay(), actions);
+    card.append(back, where, element('h2', '', track.name), ...(info === null ? [] : [outline(info)]), stats, ...(this.inSeason ? [] : [this.timeOfDay()]), actions);
     // 每一样依次滑进来。
     [...card.children].forEach((child, k) => (child as HTMLElement).style.setProperty('--i', String(k)));
     const hadFocus = this.detail.contains(document.activeElement);
@@ -433,7 +528,7 @@ export class StartScreen {
         mark();
         this.send({ type: 'night', on: night });
         const track = CURATED_TRACKS[this.index];
-        if (track !== undefined) this.callbacks.onSelect({ seed: track.seed, night, car: this.garage.choice });
+        if (track !== undefined) this.callbacks.onSelect(this.choiceAt(track.seed));
       });
       return button;
     });
@@ -444,6 +539,7 @@ export class StartScreen {
   }
 
   private step(delta: number): void {
+    if (this.inSeason) return;
     this.open((this.index + delta + CURATED_TRACKS.length) % CURATED_TRACKS.length);
   }
 
@@ -458,6 +554,7 @@ export class StartScreen {
   };
 
   private readonly onKey = (event: KeyboardEvent): void => {
+    if (this.saves.root.open) return;
     if (this.mode === 'garage') {
       if (!event.metaKey && !event.ctrlKey && !event.altKey && this.garage.key(event.code)) event.preventDefault();
       return;
@@ -466,6 +563,7 @@ export class StartScreen {
     const arrow = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.code];
     if (this.mode === 'browse') {
       if (arrow === undefined) return;
+      if (this.inSeason) return;
       const at = this.rows.indexOf(document.activeElement as HTMLButtonElement);
       const next = at < 0 ? (arrow > 0 ? 0 : this.rows.length - 1) : (at + arrow + this.rows.length) % this.rows.length;
       this.rows[next]?.focus({ preventScroll: true });

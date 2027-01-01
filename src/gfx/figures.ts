@@ -1,11 +1,11 @@
-import { BufferAttribute, BufferGeometry, type Color, Mesh, type Object3D, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Mesh, type Object3D, Vector3 } from 'three';
 
 /*
- * 人物模型:领奖的车手和看台前排的观众。自己用距离场脚本生成的(`tools/figures/make_figures.py`),
- * 拿不到就没有:颁奖台只剩车和台子,观众退回 `crowd.ts` 里的简单人形。
+ * 人物模型:看台前排的观众。自己用距离场脚本生成的(`tools/figures/make_figures.py`),
+ * 拿不到就退回 `crowd.ts` 里的简单人形。
  */
 
-export type FigureName = 'first' | 'second' | 'third' | 'fan_stand' | 'fan_cheer' | 'fan_clap' | 'fan_phone' | 'fan_folded' | 'fan_sit' | 'fan_sit_clap' | 'fan_sit_cheer';
+export type FigureName = 'fan_stand' | 'fan_cheer' | 'fan_clap' | 'fan_phone' | 'fan_folded' | 'fan_sit' | 'fan_sit_clap' | 'fan_sit_cheer';
 
 /** 顶点属于哪块料子,和脚本里的编号一致。 */
 export const ZONE = { skin: 0, shirt: 1, trousers: 2, hair: 3, shoe: 4, trim: 5, shell: 6, glass: 7, metal: 8 } as const;
@@ -56,16 +56,4 @@ export async function loadFigures(baseUrl: string): Promise<void> {
 
 export function figure(name: FigureName): BufferGeometry | null {
   return loaded.get(name) ?? null;
-}
-
-/** 按料子上色的一份拷贝。`paint` 的下标是 `ZONE`。 */
-export function paintFigure(name: FigureName, paint: readonly Color[]): BufferGeometry | null {
-  const source = figure(name);
-  if (source === null) return null;
-  const out = source.clone();
-  const zone = out.getAttribute('zone');
-  const colour = new Float32Array(zone.count * 3);
-  for (let i = 0; i < zone.count; i++) paint[zone.getX(i)]?.toArray(colour, i * 3);
-  out.setAttribute('color', new BufferAttribute(colour, 3));
-  return out;
 }

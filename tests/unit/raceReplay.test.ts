@@ -108,10 +108,10 @@ describe('比赛录像', () => {
     expect(world.camera).toBe(world.chase.camera);
   });
 
-  it('从领奖台进去再出来:台上台下的车还是原来那样', () => {
+  it('从赛后那一段进去再出来:停着的车还是原来那样', () => {
     const world = build({ replay: true });
     run(world, 0, 300);
-    world.playShow('podium');
+    world.playShow('finish');
     const seen = picture(world);
     world.beginReplay(new PerspectiveCamera());
     world.replay?.pose(3);
@@ -119,7 +119,7 @@ describe('比赛录像', () => {
     expect(world.movingGroups.slice(0, 1 + world.rivals.length).every((group) => group.visible)).toBe(true);
     world.endReplay();
     expect(picture(world)).toEqual(seen);
-    expect(world.showing).toBe('podium');
+    expect(world.showing).toBe('finish');
   });
 
   it('电视机位都站在墙里侧的缓冲区,不在路面上', () => {

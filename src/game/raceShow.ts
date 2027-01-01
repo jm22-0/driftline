@@ -1,13 +1,13 @@
 import { type PerspectiveCamera, Vector3 } from 'three';
 import { clamp, lerp } from '../core/mathx';
-import { GRID_SHOW, PODIUM } from './tuning';
+import { FINISH_SHOW, GRID_SHOW } from './tuning';
 
 /*
  * 赛前扫发车格、赛后上领奖台的镜头。只算机位,不碰世界。
  *
  * 都在一个局部坐标里写:原点在参照物脚下,`forward` 是车头方向,`right` 是它的右手边。
  */
-export type ShowKind = 'grid' | 'podium';
+export type ShowKind = 'grid' | 'finish';
 
 /** 一个参照物:在哪儿、朝哪儿。 */
 export interface Anchor {
@@ -100,16 +100,16 @@ export function filmGrid(t: number, scene: GridScene, camera: PerspectiveCamera)
   camera.updateMatrixWorld();
 }
 
-/** 领奖台:先从低处慢慢升起来,之后一直左右缓缓摆。`stage` 朝向 = 台子正面。 */
-export function filmPodium(t: number, stage: Anchor, camera: PerspectiveCamera): void {
-  const P = PODIUM;
+/** 赛后:先从低处慢慢升起来,之后绕着前三名的车左右缓缓摆。`stage` 朝向 = 车头那一侧。 */
+export function filmFinish(t: number, stage: Anchor, camera: PerspectiveCamera): void {
+  const P = FINISH_SHOW;
   const rise = ease(clamp(t / P.rise, 0, 1));
   const sway = Math.sin(Math.max(0, t - P.rise) * P.swaySpeed) * P.sway;
   const angle = lerp(-0.5, 0.16, rise) + sway * rise;
   const distance = lerp(P.far - 2.2, P.far, rise);
   place(from, stage, Math.cos(angle) * distance, Math.sin(angle) * distance, lerp(1.1, P.high, rise));
-  // 成绩单占左边,人往右让一点。
-  place(look, stage, 0, lerp(0, P.shift, rise), lerp(2.3, 1.75, rise));
+  // 成绩单占左边,车往右让一点。
+  place(look, stage, 1.6, lerp(0, P.shift, rise), lerp(0.9, 0.7, rise));
   aim(camera, P.fov);
   camera.updateMatrixWorld();
 }

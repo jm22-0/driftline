@@ -1,5 +1,7 @@
 import type { CuratedTrack } from './curatedTracks';
 import { prefersReducedMotion } from '../core/reducedMotion';
+import { roundTitle, type RoundSummary, type SeasonRace } from './seasonRace';
+import { driverName, PLAYER } from './season';
 import { HudBoard, racerName } from './hudBoard';
 import { type ClusterReadings, HudCluster } from './hudCluster';
 import { element } from './hudDom';
@@ -101,6 +103,9 @@ export class Hud {
   private readonly countdownEl: HTMLDivElement;
   private readonly resultsEl: HTMLDivElement;
   private readonly resultsBody: HTMLDivElement;
+  private readonly resultsTitle: HTMLDivElement;
+  /** 刚记下的这一站。颁奖那边也看它。 */
+  summary: RoundSummary | null = null;
 
   private readonly flag: HudFlag | null;
   private readonly sectors = new HudSectors();
@@ -139,6 +144,8 @@ export class Hud {
     colors: readonly string[] = [],
     /** 结算画面上的「Replay」。不给就没有这个按钮。 */
     onReplay: (() => void) | null = null,
+    /** 赛季里的一站:结算时记分,再给一个去下一站的按钮。 */
+    private readonly season: SeasonRace | null = null,
   ) {
     this.root = element('div', this.rootClass());
     this.root.id = 'readout';
@@ -223,8 +230,9 @@ export class Hud {
     this.resultsEl = element('div', 'hud-results');
     this.resultsEl.hidden = true;
     this.resultsBody = element('div', 'hud-results-body');
+    this.resultsTitle = element('div', 'hud-results-title', 'RACE RESULTS');
     this.resultsEl.append(
-      element('div', 'hud-results-title', 'RACE RESULTS'),
+      this.resultsTitle,
       this.resultsBody,
       element('div', 'hud-results-hint', 'Press Esc for the menu'),
     );
@@ -490,7 +498,9 @@ export class Hud {
       // 两块都在画面中央。
       this.lapPanel.hidden = true;
       const winner = session.results[0]?.time ?? 0;
-      for (const result of session.results) {
+      this.summary = this.season?.record(session.results) ?? null;
+      if (this.summary !== null) this.resultsTitle.textContent = roundTitle(this.summary.round);
+      for (const [i, result] of session.results.entries()) {
         const row = element(
           'div',
           result.id === 'player' ? 'hud-results-row is-player' : 'hud-results-row',
@@ -503,15 +513,56 @@ export class Hud {
           element('span', 'hud-results-pos', String(result.position)),
           element('span', 'hud-results-who', racerName(result.id)),
           element('span', 'hud-results-time', time),
-          element('span', 'hud-results-gap', gap),
+          element('span', 'hud-results-gap', this.summary === null ? gap : `+${this.summary.gained[i] ?? 0} pts`),
         );
         this.resultsBody.append(row);
       }
+      if (this.summary !== null) this.offerTable(this.summary);
     } else if (session.phase !== 'finished' && this.resultsShown) {
       this.resultsShown = false;
       this.resultsEl.hidden = true;
       this.resultsBody.replaceChildren();
+      this.summary = null;
     }
+  }
+
+  /** 赛季:先看这一站的名次,按一下换成总积分,再按去下一站。 */
+  private offerTable(summary: RoundSummary): void {
+    const button = element('button', 'hud-results-replay is-main', 'Championship standings');
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      if (button.dataset['next'] === '1') this.season?.next();
+      else this.showTable(summary);
+    });
+    this.resultsBody.append(button);
+    this.tableButton = button;
+  }
+
+  private tableButton: HTMLButtonElement | null = null;
+
+  /** 结算面板换成车手总积分。 */
+  showTable(summary: RoundSummary): void {
+    const button = this.tableButton;
+    if (button === null || button.dataset['next'] === '1') return;
+    const champion = summary.table[0]?.driver;
+    this.resultsTitle.textContent = !summary.over ? 'DRIVER STANDINGS' : champion === PLAYER ? 'YOU ARE THE CHAMPION' : 'FINAL STANDINGS';
+    const top = summary.table[0]?.points ?? 0;
+    button.dataset['next'] = '1';
+    button.textContent = summary.over ? 'Finish the season' : `Go to round ${summary.round + 1}`;
+    this.resultsBody.replaceChildren(
+      ...summary.table.map(({ driver, points, before }, i) => {
+        const row = element('div', driver === PLAYER ? 'hud-results-row is-player' : 'hud-results-row');
+        const moved = before - (i + 1);
+        row.append(
+          element('span', 'hud-results-pos', String(i + 1)),
+          element('span', 'hud-results-who', driverName(driver)),
+          element('span', 'hud-results-time', `${points} pts`),
+          element('span', 'hud-results-gap', moved > 0 ? `▲ ${moved}` : moved < 0 ? `▼ ${-moved}` : i > 0 ? `−${top - points}` : ''),
+        );
+        return row;
+      }),
+      button,
+    );
   }
 
   dispose(): void {

@@ -286,18 +286,6 @@ export class Commentator {
     this.script.push({ who: 'partner', name: this.clip('gridRe', banter.gridRe.length) });
   }
 
-  /** 领奖台。`winner`:冠军是几号对手,−1 = 玩家。 */
-  podium(winner: number): void {
-    this.waiting = null;
-    this.parked = [];
-    this.chatting = false;
-    // 冲线那几句还没说完就排在后面。
-    this.script.push({ who: 'lead', name: this.clip('podium', LINE_COUNTS.podium), alone: true });
-    if (winner < 0 && this.player !== null) this.script.push({ who: 'lead', name: `number${this.player.number}-0`, alone: true });
-    this.script.push({ who: 'lead', name: winner < 0 ? this.clip('winnerYou', LINE_COUNTS.winnerYou) : `winner${this.lineup[winner] ?? winner}-0`, alone: true });
-    if (this.partner !== null) this.script.push({ who: 'partner', name: this.clip('podiumRe', banter.podiumRe.length) });
-  }
-
   /** 同一场重来。 */
   again(): void {
     this.hush();
