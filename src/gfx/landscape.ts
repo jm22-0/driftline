@@ -33,6 +33,8 @@ import { PLANTS } from '../game/tuning';
 import { meadowTint } from './groundDetail';
 import { canopyOf, type WoodlandSite } from './woodland';
 import { STAND_AFTER, STAND_BEFORE, STAND_DEPTH, STAND_SETBACK } from './startFacilities';
+import { bridgeRow } from './trackBridge';
+import { createVenue, planVenue, venueZones } from './venue';
 import { CORNER_STAND_DEPTH, CORNER_STAND_SETBACK, planTrackside } from './trackside';
 
 /**
@@ -636,7 +638,19 @@ export function* landscapeSteps(
   // 给声音用(`findCrowdSources`),省得再规划一遍。
   group.userData['crowdSources'] = crowdSources(course, pit, crowd);
   const paddock = pit === null ? [] : paddockZones(course, pit);
-  const built = [...crowd.zones, ...standZones(course, pit), ...paddock];
+  const busy = [...crowd.zones, ...standZones(course, pit), ...paddock];
+  const bridge = bridgeRow(course, pit);
+  const under = bridge === null ? undefined : course.layout.samples[bridge];
+  // 天桥两头的桥塔。
+  if (under !== undefined) {
+    for (const side of [-1, 1]) {
+      const out = side * (course.outerHalfWidth + 3);
+      busy.push({ x: under.x - under.tangentZ * out, z: under.z + under.tangentX * out, r: 5 });
+    }
+  }
+  const venue = planVenue(course, [...buildings.offices, ...buildings.sheds, ...buildings.paddock], busy);
+  const built = [...busy, ...venueZones(venue)];
+  group.add(createVenue(course, venue));
   yield;
   const trees = createTrees(course, palette, buildings, built);
   group.userData['woodland'] = trees.userData['woodland'];
@@ -648,7 +662,7 @@ export function* landscapeSteps(
   const meadow = meadowTint(palette.themeName);
   group.add(createCrowd(course, crowd, [(ground[0] ?? 0) * meadow[0] * 0.75, (ground[1] ?? 0) * meadow[1] * 0.75, (ground[2] ?? 0) * meadow[2] * 0.75]));
   yield;
-  group.add(createGrass(course, palette.themeName, pit, [...crowd.zones, ...paddock]));
+  group.add(createGrass(course, palette.themeName, pit, [...crowd.zones, ...paddock, ...venueZones(venue)]));
   // 造的时候还不知道是不是真显卡,留给 `thickenGrass()`。
   group.userData['turf'] = (shade?: (x: number, z: number) => number): Group => createTurf(course, palette.themeName, built, shade);
   return group;
