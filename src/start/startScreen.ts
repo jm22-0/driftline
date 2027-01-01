@@ -766,7 +766,12 @@ export class StartScreen {
     const arrow = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.code];
     if (this.mode === 'browse') {
       if (arrow === undefined) return;
-      if (this.inSeason || this.inCareer) return;
+      if (this.inSeason) return;
+      if (this.inCareer) {
+        this.career.step(arrow);
+        event.preventDefault();
+        return;
+      }
       const at = this.rows.indexOf(document.activeElement as HTMLButtonElement);
       const next = at < 0 ? (arrow > 0 ? 0 : this.rows.length - 1) : (at + arrow + this.rows.length) % this.rows.length;
       this.rows[next]?.focus({ preventScroll: true });

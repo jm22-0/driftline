@@ -1442,6 +1442,26 @@ p.save-short {
   opacity: 0.8;
 }
 
+/* 一级最多 11 场,矮一点的窗口一场只放得下一行;在哪跑右边的卡片上有。 */
+@media (max-height: 920px) {
+  .career-row {
+    padding-block: 0.36em;
+  }
+
+  .career-where {
+    display: none;
+  }
+}
+
+/* 内嵌在网页里的窗口:再矮就滚。 */
+@media (max-height: 660px) {
+  .career-rows {
+    max-height: calc(100vh - 29em);
+    min-height: 7em;
+    overflow-y: auto;
+  }
+}
+
 .start-career-card {
   position: absolute;
   right: 3.2em;

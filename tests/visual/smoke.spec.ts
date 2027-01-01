@@ -752,6 +752,8 @@ test('生涯:没解锁的点不了,买件扣钱,赛事明细写着怎么算过',
   await page.goto(BASE_URL, { waitUntil: 'load' });
   await expect(page.locator('.career-row').first()).toBeEnabled();
   await expect(page.locator('.career-row').last()).toBeDisabled();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.career-row').nth(1)).toHaveAttribute('aria-pressed', 'true');
 
   await page.locator('.start-car').click();
   await page.getByRole('button', { name: 'Performance' }).click();

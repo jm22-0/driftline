@@ -64,6 +64,15 @@ export class CareerPanel {
     this.start.focus({ preventScroll: true });
   }
 
+  /** 方向键:在能跑的里面上下挑,确认键一直是右边那个。 */
+  step(by: number): void {
+    const ready = CAREER_EVENTS.filter((e) => e.tier === this.tier && isOpen(this.campaign, e));
+    const next = ready[(ready.indexOf(this.picked) + by + ready.length) % ready.length];
+    if (next === undefined) return;
+    this.picked = next;
+    this.draw();
+  }
+
   /** 接下来该跑的:跑到一半的优先,然后是最前面那场没过关、有车能跑的。 */
   private suggestion(): CareerEvent {
     const list = CAREER_EVENTS.filter((e) => e.tier === this.tier);
@@ -121,6 +130,8 @@ export class CareerPanel {
       }),
     );
     if (focused) this.rows.querySelector<HTMLButtonElement>(`[data-event='${this.picked.id}']`)?.focus({ preventScroll: true });
+    // 矮窗口里这一列会滚,挑中的得看得见。
+    if (this.rows.scrollHeight > this.rows.clientHeight + 1) this.rows.querySelector("[aria-pressed='true']")?.scrollIntoView({ block: 'nearest' });
     this.fill();
   }
 
