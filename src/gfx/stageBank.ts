@@ -89,7 +89,7 @@ export class Banks implements VergeSurface {
     const open = (row: number, side: number): number => smoothstep(0, 0.1, -course.slopeAt(row, side < 0 ? -1 : 1) + 0.12 * (wave(row / 21, side, 429) - 0.55));
     this.rock = pair(rock);
     this.low = pair(low);
-    this.open = pair((row, side) => rest(row, side) * open(row, side));
+    this.open = pair((row, side) => guarded(row, side) + rest(row, side) * open(row, side));
     this.ditch = pair((row, side) => rest(row, side) * (1 - open(row, side)));
     this.tall = pair((row, side) => (0.72 + 0.4 * wave(row / 17, side, 424) + 0.22 * wave(row / 5, side, 425)) * (1 + 0.35 * wall(row, side)));
     this.fine = Math.round(spacing);

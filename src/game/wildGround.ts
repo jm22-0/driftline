@@ -127,6 +127,8 @@ export interface Obstacle {
   readonly r: number;
   /** 顶有多高(世界坐标)。车飞过去就碰不着。 */
   readonly top: number;
+  /** 草捆一类:撞上是软的。 */
+  readonly soft?: boolean;
 }
 
 /** 障碍物按格子分好,每步只看车脚下那一格。 */

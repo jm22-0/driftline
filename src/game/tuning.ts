@@ -65,6 +65,13 @@ export const CAMERA = {
    */
   slopeLookLimit: 3.5,
   lookLambda: 9,
+  /**
+   * 腾空:离地超过 `airAfter` 秒,镜头朝向锁在起跳那一刻、视线放平;`airIn` / `airOut` 是放平和
+   * 落地后接回来的快慢(每秒)。路面细碎的颠簸够不着 `airAfter`。
+   */
+  airAfter: 0.1,
+  airIn: 7,
+  airOut: 2.5,
 
   /** 静止时的 FOV,以及拉到极速时额外增加的度数。 */
   // 广角 + 大幅 FOV 拉伸会把透视夸张成鱼眼,也是「微缩感」的来源之一;收窄。
@@ -676,6 +683,12 @@ export const ROLLOVER = {
   looseFriction: 0.7,
   /** 一个点最多顶多大的力(N):砸下来是钣金瘪掉,不是弹回天上。 */
   loadMax: 60_000,
+  /** 离地速度到 `springBackAt`(m/s)时,外壳还剩几成弹力。 */
+  springBack: 0.15,
+  springBackAt: 0.4,
+  /** 车身竖直分量低于 `legsFull` 悬挂开始撑不住车,到 `legsGone` 完全不撑。 */
+  legsFull: 0.7,
+  legsGone: 0.35,
   /** 砸在地上的损伤按速度的几倍算。 */
   hurt: 3,
   /** 蹭地磨掉的功里有几成是在毁车身,其余磨在地上。 */
@@ -1820,6 +1833,12 @@ export const SCENERY = {
   /** 一步最多把车往外挪多少(米)。 */
   push: 0.5,
 } as const;
+
+/** 赛段起点的龙门(米):离起点多远、腿在路肩外多远、横梁中心多高、桁架多粗、布多高、绑绳间隔。 */
+export const STAGE_GANTRY = { arc: 6, out: 1.2, height: 5.2, truss: 0.39, cloth: 1.35, tie: 0.9 } as const;
+
+/** 赛段观众:草捆那一排、警戒带、最前面的人各离路肩多远,每处占前后多少米。 */
+export const STAGE_CROWD = { bales: 4.6, tape: 5.9, people: 6.5, half: 13 } as const;
 
 /** 赛段两边砍掉树的那条空当(米):最窄、参差、急弯外侧再加多少;前后看多远来判断弯。 */
 export const STAGE_CLEARING = { base: 3.6, ragged: 3.5, corner: 9, look: 16 } as const;

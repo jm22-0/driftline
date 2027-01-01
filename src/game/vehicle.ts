@@ -763,12 +763,14 @@ export class Vehicle {
       const spring = this.spec.suspensionStiffness * (1 + (springRise * compression) / this.spec.suspensionTravel);
       const nearStop = stopZone > 0 ? clamp((compression - this.spec.suspensionTravel + stopZone) / stopZone, 0, 1) : 0;
       const damping = compressionRate < 0 ? this.spec.suspensionDamping * reboundRatio : this.spec.suspensionDamping + stopDamping * nearStop;
-      const load = Math.max(
+      let load = Math.max(
         0,
         spring * compression +
           damping * compressionRate +
           bumpStopForce,
       );
+      // 侧躺着的车轮子是横着蹭地的,悬挂撑不起车;不收的话歪过那条线的一瞬间会把车弹起来。
+      if (upComponent < ROLLOVER.legsFull) load *= clamp((upComponent - ROLLOVER.legsGone) / (ROLLOVER.legsFull - ROLLOVER.legsGone), 0, 1);
       wheel.length = Math.max(0, distance);
       wheel.load = load;
 
@@ -1350,7 +1352,9 @@ export class Vehicle {
       pointVelocity.y += s.vy;
       pointVelocity.z += s.vz;
       const down = -pointVelocity.dot(normal);
-      const load = Math.max(0, Math.min(R.loadMax, R.stiffness * depth + R.damping * down));
+      // 钣金瘪下去就不弹回来:正在离地的时候,顶着车的力只剩一小份。
+      const spent = lerp(1, R.springBack, clamp(-down / R.springBackAt, 0, 1));
+      const load = Math.max(0, Math.min(R.loadMax, R.stiffness * depth * spent + R.damping * down));
       pointVelocity.addScaledVector(normal, down);
       const slide = pointVelocity.length();
       const grip = (lerp(R.friction, R.looseFriction, this.hit.loose) * load * Math.tanh(slide / 0.4)) / Math.max(slide, 1e-3);
@@ -1692,7 +1696,7 @@ export class Vehicle {
       deepest = depth;
       nx = -(gf * fx + gl * fz) / gap;
       nz = -(gf * fz - gl * fx) / gap;
-      soft = false;
+      soft = o.soft === true;
       wallPoint.forward = cf;
       wallPoint.left = cl;
     }

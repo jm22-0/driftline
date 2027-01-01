@@ -1,5 +1,4 @@
 import {
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -22,20 +21,21 @@ import type { Rng } from '../core/rng';
 import type { Steps } from '../core/steps';
 import type { Course } from '../game/course';
 import { rowCurvature } from '../game/corners';
-import { TRACK } from '../game/tuning';
+import { STAGE_CROWD, TRACK } from '../game/tuning';
 import { createCrowd, type CrowdPlan } from './crowd';
 import { createGrass, createTurf, planBankGrass } from './grass';
 import { STAGE_TURF, meadowTint, stageSoil } from './groundDetail';
 import { createTrees, type TreeSpot } from './landscape';
 import type { Palette } from './palette';
+import { createGantry } from './stageGantry';
+import { createBales, planBales } from './strawBales';
 import type { PhotoKey } from './photoTextures';
 import { Banks } from './stageBank';
 import { layStageGround, type StageTones } from './stageGround';
 import { barkTimber, createTimber, planTimber } from './stageTimber';
 import { planObstacles } from './stageObstacles';
 import { layRocks, planCliffs, planRocks, type RockSite, type RockSpot } from './stageRocks';
-import { SignCanvas, textWidth } from './signText';
-import { createSurfaceTextures, tiledTexture } from './textures';
+import { createSurfaceTextures } from './textures';
 import { rubberLine } from './trackMesh';
 import { createVenue, planVenue, venueZones, type VenueItem } from './venue';
 import { WEAR_GLSL } from './wearGlsl';
@@ -275,17 +275,17 @@ function planPeople(course: Course, galleries: readonly Gallery[]): CrowdPlan {
     const s = course.layout.samples[row % n];
     if (s === undefined) continue;
     const yaw = Math.atan2(s.tangentZ * side, -s.tangentX * side);
-    const mid = side * (course.outerHalfWidth + 4);
-    plan.zones.push({ x: s.x - s.tangentZ * mid, z: s.z + s.tangentX * mid, r: 9 });
+    const mid = side * (course.outerHalfWidth + 7);
+    plan.zones.push({ x: s.x - s.tangentZ * mid, z: s.z + s.tangentX * mid, r: 12 });
     const crowd = 16 + Math.floor(26 * plantHash(row, side, 411));
     for (let i = 0; i < crowd; i++) {
       const along = (plantHash(row, i, 412) + plantHash(row, i, 413) - 1) * 11;
-      const out = 1.5 + 4.6 * plantHash(row, i, 414) ** 1.4;
+      const out = STAGE_CROWD.people + 4.6 * plantHash(row, i, 414) ** 1.4;
       const d = side * (course.outerHalfWidth + out);
       const x = s.x - s.tangentZ * d + s.tangentX * along;
       const z = s.z + s.tangentX * d + s.tangentZ * along;
       // 路会拐回来:按直线摆出去的人可能落到路上。
-      if (course.surfaceEdgeDistance(x, z) < 1.2) continue;
+      if (course.surfaceEdgeDistance(x, z) < STAGE_CROWD.people - 1) continue;
       plan.people.push({ x, z, lift: 0, yaw: yaw + (plantHash(row, i, 415) - 0.5) * 1.3, tint: plantHash(row, i, 416), height: 0.92 + 0.16 * plantHash(row, i, 417) });
     }
   }
@@ -300,13 +300,13 @@ function createTapes(course: Course, galleries: readonly Gallery[]): Group {
   const n = samples.length;
   const pos: number[] = [];
   const stakes: Matrix4[] = [];
-  const half = Math.round(13 / spacing);
+  const half = Math.round(STAGE_CROWD.half / spacing);
   for (const { row, side } of galleries) {
     let before: Vector3 | null = null;
     for (let k = -half; k <= half; k++) {
       const s = samples[(row + k + n) % n];
       if (s === undefined) continue;
-      const d = side * (course.outerHalfWidth + 1.15);
+      const d = side * (course.outerHalfWidth + STAGE_CROWD.tape);
       const x = s.x - s.tangentZ * d;
       const z = s.z + s.tangentX * d;
       const y = course.groundHeightAt(x, z);
@@ -336,55 +336,6 @@ function createTapes(course: Course, galleries: readonly Gallery[]): Group {
   return group;
 }
 
-const ARCH = { width: 1024, height: 128 } as const;
-
-/** 拱门横梁上的字。导出给单测。 */
-export function archPixels(): Uint8Array {
-  const { width: w, height: h } = ARCH;
-  const data = new Uint8Array(w * h * 4);
-  const c = new SignCanvas(data, w, 0, 0, w, h);
-  c.fill([170, 30, 26], () => 1);
-  c.fill([22, 24, 30], (_x, y) => 14 - y);
-  c.fill([22, 24, 30], (_x, y) => y - h + 14);
-  const text = 'DRIFTLINE RALLY';
-  c.text(text, (w - textWidth(text, 54)) / 2, 37, 54, 0.2, [226, 226, 220]);
-  for (const x0 of [14, w - 110]) for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++) c.fill((i + j) % 2 === 0 ? [226, 226, 220] : [22, 24, 30], () => 1, { x0: x0 + i * 16, x1: x0 + (i + 1) * 16, y0: 24 + j * 16, y1: 24 + (j + 1) * 16 });
-  return data;
-}
-
-/** 起终点的充气拱门。 */
-function createArch(course: Course): Group {
-  const group = new Group();
-  group.name = 'rally-arch';
-  const s = course.layout.samples[Math.round(6 / course.layout.spacing)];
-  if (s === undefined) return group;
-  const reach = course.outerHalfWidth - 0.1;
-  const yaw = Math.atan2(-s.tangentX, -s.tangentZ);
-  const place = new Matrix4().makeRotationY(yaw).setPosition(s.x, s.y, s.z);
-  const red = new MeshStandardMaterial({ color: new Color(0.36, 0.022, 0.018), roughness: 0.55 });
-  const tall = 5.2;
-  const put = (g: BufferGeometry, m: MeshStandardMaterial): void => {
-    const mesh = new Mesh(g, m);
-    mesh.applyMatrix4(place);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  };
-  for (const side of [-1, 1]) {
-    put(new CylinderGeometry(0.62, 0.72, tall + 0.6, 20).translate(side * (reach + 0.5), tall / 2 - 0.3, 0), red);
-    put(new CylinderGeometry(0.66, 0.66, 0.5, 20).translate(side * (reach + 0.5), tall * 0.55, 0), new MeshStandardMaterial({ color: new Color(0.6, 0.6, 0.58), roughness: 0.6 }));
-  }
-  const beam = new CylinderGeometry(0.66, 0.66, reach * 2 + 2.3, 20).rotateZ(Math.PI / 2).translate(0, tall + 0.2, 0);
-  put(beam, red);
-  const banner = new MeshStandardMaterial({ map: tiledTexture(archPixels(), ARCH.width, ARCH.height), roughness: 0.55 });
-  const plate = new BoxGeometry(reach * 2, 1.25, 0.02);
-  const uv = plate.getAttribute('uv');
-  // 侧面和顶面不画字。
-  for (let i = 0; i < 16; i++) uv.setXY(i, 0.5, 0.02);
-  for (const z of [-0.67, 0.67]) put(plate.clone().translate(0, tall + 0.2, z), banner);
-  return group;
-}
-
 /** 服务区:起点附近的帐篷、房车、停车场。 */
 function planService(course: Course, zones: readonly { x: number; z: number; r: number }[]): VenueItem[] {
   const start = course.layout.samples[0];
@@ -405,15 +356,16 @@ export function* rallyMeshSteps(course: Course, rng: Rng, palette: Palette): Ste
   const rocks = planRocks(course, palette.themeName, banks);
   group.add(createRocks(rocks, palette));
   yield;
-  group.add(createArch(course));
-  group.add(createTapes(course, galleries));
+  group.add(createGantry(course));
+  const bales = planBales(course, galleries);
+  group.add(createTapes(course, galleries), createBales(course, bales));
   yield;
   const landscape = new Group();
   landscape.name = 'landscape';
   const crowd = planPeople(course, galleries);
   landscape.userData['crowdSources'] = galleries.flatMap(({ row, side }) => {
     const s = course.layout.samples[row % course.layout.samples.length];
-    const d = side * (course.outerHalfWidth + 4);
+    const d = side * (course.outerHalfWidth + STAGE_CROWD.people + 2);
     return s === undefined ? [] : [{ x: s.x - s.tangentZ * d, z: s.z + s.tangentX * d, size: 30 }];
   });
   const service = planService(course, crowd.zones);
@@ -432,7 +384,7 @@ export function* rallyMeshSteps(course: Course, rng: Rng, palette: Palette): Ste
   landscape.userData['woodland'] = trees.userData['woodland'];
   landscape.add(trees);
   const planted = trees.userData['woodland'] as { trees: readonly TreeSpot[] } | undefined;
-  course.layObstacles(planObstacles(course, planted?.trees ?? [], [...rocks, ...cliffs], timber, venueZones(service), galleries));
+  course.layObstacles(planObstacles(course, planted?.trees ?? [], [...rocks, ...cliffs], timber, venueZones(service), bales));
   yield;
   const turf = turfTone(palette);
   landscape.add(createCrowd(course, crowd, [turf[0] * 0.75, turf[1] * 0.75, turf[2] * 0.75]));

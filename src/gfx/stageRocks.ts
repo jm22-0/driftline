@@ -69,7 +69,7 @@ export function planCliffs(course: Course, theme: string, banks: Banks, keep: re
         const cx = x - Math.sin(yaw) * deep * 0.5 + Math.cos(yaw) * far * end;
         const cz = z - Math.cos(yaw) * deep * 0.5 - Math.sin(yaw) * far * end;
         const bulk = (kind === 10 ? 4.3 : 3) * size;
-        if (course.surfaceEdgeDistance(cx, cz) < bulk * 0.8) continue;
+        if (course.surfaceEdgeDistance(cx, cz) < bulk * 0.72 + ROCK_FREE - 0.5) continue;
         out.push({ x: cx, y: sunk + bulk * 0.45, z: cz, size: bulk, kind: theme === '高原岩地' ? 5 : plantHash(seed, 5 + end, 431) < 0.5 ? 0 : 1, yaw: yaw + 2 * plantHash(seed, 8 + end, 431), seed: seed + 11 + end });
       }
     }
@@ -79,7 +79,9 @@ export function planCliffs(course: Course, theme: string, banks: Banks, keep: re
 
 /** 大大小小的石头:坡脚滚着小的,坎上坎后半埋着大的,一堆一堆地出现。 */
 /** 比这大的石头(半径,米)撞得上,小的压得过去。 */
-export const ROCK_BLOCKS = 0.38;
+export const ROCK_BLOCKS = 0.5;
+/** 路肩外这么多米以内只有压得过去的小石头:半埋在草里的看不清,车一偏就被钉住。 */
+export const ROCK_FREE = 3;
 
 export function planRocks(course: Course, theme: string, banks: Banks): RockSpot[] {
   const { samples, spacing } = course.layout;
@@ -96,13 +98,14 @@ export function planRocks(course: Course, theme: string, banks: Banks): RockSpot
         const inside = k < 2;
         const roll = plantHash(seed, 2, 432);
         const out = inside ? -0.75 + 0.8 * roll : 0.4 + 7 * roll * roll;
-        const size = inside ? 0.05 + 0.13 * plantHash(seed, 3, 432) ** 2 : 0.14 + 1.05 * plantHash(seed, 3, 432) ** 3 * (0.55 + 0.6 * cluster);
+        const large = inside ? 0.05 + 0.13 * plantHash(seed, 3, 432) ** 2 : 0.14 + 1.05 * plantHash(seed, 3, 432) ** 3 * (0.55 + 0.6 * cluster);
+        const size = out - large * 0.72 < ROCK_FREE ? Math.min(large, 0.34) : large;
         const d = side * (course.outerHalfWidth + out);
         const along = plantHash(seed, 4, 432) * spacing;
         const x = s.x - s.tangentZ * d + s.tangentX * along;
         const z = s.z + s.tangentX * d + s.tangentZ * along;
         // 大的不能探到路上,也不能落在拐回来的那段路上。
-        if (course.surfaceEdgeDistance(x, z) < (inside ? -1 : size > ROCK_BLOCKS ? size * 0.72 + 0.5 : size * 0.8)) continue;
+        if (course.surfaceEdgeDistance(x, z) < (inside ? -1 : size > ROCK_BLOCKS ? size * 0.72 + ROCK_FREE - 0.5 : size * 0.8)) continue;
         const y = course.groundHeightAt(x, z) - size * 0.22;
         spots.push({ x, y, z, size, kind: kinds[Math.floor(plantHash(seed, 5, 432) * kinds.length)] ?? 0, yaw: plantHash(seed, 6, 432) * Math.PI * 2, seed });
       }

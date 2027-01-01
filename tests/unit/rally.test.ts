@@ -105,6 +105,18 @@ it('观众不站在路上,也不只在起点', () => {
   expect(planGalleries(course).length).toBeGreaterThan(8);
 });
 
+describe('路边没有看不见的墙', () => {
+  it.each([5, 55, 20])('赛段 %i:挡车的东西离路肩都有一段,观众前面是软的草捆', (seed) => {
+    const world = new World(new Rng(seed), 'rally', { skipCountdown: true });
+    const { course } = world as unknown as { course: Course };
+    const solid = course.obstacles!.items;
+    // 龙门的两条腿本来就立在路边,看得见。
+    const close = solid.filter((o) => o.top - course.groundHeightAt(o.x, o.z) < 4.5 && course.surfaceEdgeDistance(o.x, o.z) - o.r < 2.2);
+    expect(close).toEqual([]);
+    expect(solid.filter((o) => o.soft).length).toBeGreaterThan(200);
+  });
+});
+
 describe('赛段两边的坎和石头', () => {
   const course = new Course(layoutOf(55), new Rng(55), null);
 
