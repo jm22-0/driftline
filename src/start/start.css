@@ -502,6 +502,11 @@
 
 /* 再矮就连左上角的名字都会和明细撞上。 */
 @media (max-height: 460px) {
+  /* 放不下第三排,手机上去设置页里关。 */
+  .start:not(.is-tall) .start-card [aria-label='Safety car'] {
+    display: none;
+  }
+
   /* 手机横着拿:四列会压到右边的赛道上,名字占两行又把返回键顶出屏幕。 */
   .start:not(.is-tall) .start-detail {
     font-size: 12px;
