@@ -601,9 +601,13 @@ function fillLamps(course: Course, pit: PitLane | null, lamps: Lamp[]): Lamp[] {
   const outer = course.outerHalfWidth;
   for (let row = 0; row < count; row += every) {
     const s = samples[row];
-    if (s === undefined || lampShare(course, row) < 1) continue;
+    if (s === undefined) continue;
+    const share = lampShare(course, row);
+    // 弯里的看台前面不立灯柱,对面也可能轮不到:补一根,亮度还是弯里那一档。
+    const facing = share > 0 && stands.some((stand) => wrap(row - stand.from, count) <= stand.to - stand.from);
+    if (share < 1 && !facing) continue;
     const light = [...lamps, ...added].reduce((sum, lamp) => sum + floodAt(lamp, Math.hypot(lamp.x - s.x, lamp.z - s.z), lamp.y - s.y), 0);
-    if (light >= NIGHT.fillBelow) continue;
+    if (light >= (share < 1 ? 0.35 * share : NIGHT.fillBelow)) continue;
     // 能立杆的地方里挑离路最近的。
     let best: Lamp | null = null;
     let nearest = Infinity;
@@ -622,7 +626,7 @@ function fillLamps(course: Course, pit: PitLane | null, lamps: Lamp[]): Lamp[] {
       const z = s.z + s.tangentX * side * d;
       if (d >= nearest || samples.some((other) => Math.hypot(x - other.x, z - other.z) < d - 0.5)) continue;
       nearest = d;
-      best = { x, y: course.groundHeightAt(x, z) + MAST_HEIGHT, z, power: 2.4, mast: true };
+      best = { x, y: course.groundHeightAt(x, z) + MAST_HEIGHT, z, power: 2.4 * share, mast: true };
     }
     if (best !== null) added.push(best);
   }
