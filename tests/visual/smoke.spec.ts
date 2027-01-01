@@ -690,7 +690,8 @@ test('启动界面:地球画得出来,选赛场看得到明细,退得回去', as
   // 开场:按任意键进车库。
   await expect(page.locator('.title h1')).toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.title')).toHaveCount(0);
+  // 这时后面正在造车库里的车,软件渲染会把摘掉标题的那一下堵住好几秒。
+  await expect(page.locator('.title')).toHaveCount(0, { timeout: 60_000 });
   // 先是车库:车画得出来,换车、换号都认,然后才是选赛场。
   await expect(page.locator('.garage-car')).toHaveCount(7);
   await expect(page.locator('.garage-canvas.is-in')).toBeVisible({ timeout: 60_000 });
@@ -748,7 +749,8 @@ test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page 
   // 开场:按任意键进车库。
   await expect(page.locator('.title h1')).toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.title')).toHaveCount(0);
+  // 这时后面正在造车库里的车,软件渲染会把摘掉标题的那一下堵住好几秒。
+  await expect(page.locator('.title')).toHaveCount(0, { timeout: 60_000 });
   // CI 上超时的时候,光看「等不到」分不出是慢还是卡住了,所以把走到哪一步、花了多久印出来。
   await page.evaluate(() => {
     let before = '';
