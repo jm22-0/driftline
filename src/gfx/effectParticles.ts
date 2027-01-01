@@ -244,6 +244,9 @@ export class PuffField {
 
 const GRAVITY = 9.8;
 
+/** 一颗颗飞起来的碎石和土块要的颜色(线性)。给了它,`SparkField` 画的就是石子:不发光、不拖长线。 */
+export type StoneTint = readonly [number, number, number];
+
 /**
  * 火花:一颗颗烧红的金属屑,拖着曝光时间那么长的亮线,落地会弹。
  *
@@ -262,7 +265,7 @@ export class SparkField {
   private readonly attributes: readonly BufferAttribute[];
   private next = 0;
 
-  constructor(private readonly count: number) {
+  constructor(private readonly count: number, private readonly stone: StoneTint | null = null) {
     this.position = new Float32Array(count * 3);
     this.velocity = new Float32Array(count * 3);
     this.look = new Float32Array(count * 2);
@@ -283,10 +286,13 @@ export class SparkField {
         uniform vec3 eyeVelocity;
         varying vec2 vDir;
         varying vec3 vShape;
+        varying vec3 vLight;
+        ${stone === null ? '' : nightPuff.declare}
         void main() {
+          vLight = ${stone === null ? 'vec3(1.0)' : 'puffLight(position)'};
           vec3 at = position + velocity * lead;
           vec4 head = modelViewMatrix * vec4(at, 1.0);
-          vec4 tail = modelViewMatrix * vec4(at - (velocity - eyeVelocity) * 0.026, 1.0);
+          vec4 tail = modelViewMatrix * vec4(at - (velocity - eyeVelocity) * ${stone === null ? '0.026' : '0.0022'}, 1.0);
           // 尾巴伸到镜头背后时投影会翻面。
           tail.z = min(tail.z, -0.1);
           vec4 a = projectionMatrix * head;
@@ -307,12 +313,18 @@ export class SparkField {
       fragmentShader: /* glsl */ `
         varying vec2 vDir;
         varying vec3 vShape;
+        varying vec3 vLight;
         void main() {
           vec2 p = vec2(gl_PointCoord.x - 0.5, 0.5 - gl_PointCoord.y);
           float along = dot(p, vDir);
           float across = dot(p, vec2(-vDir.y, vDir.x));
           float past = max(0.0, abs(along) - vShape.x * 0.5);
           float d = length(vec2(past, across)) / vShape.y;
+          ${stone === null ? '' : `float body = 1.0 - smoothstep(0.55, 0.95, d);
+          // 上半边见天,下半边是自己的影子。
+          vec3 earth = vec3(${stone.map((c) => c.toFixed(4)).join(', ')}) * (0.75 + 0.5 * clamp(p.y / vShape.y, -1.0, 1.0));
+          gl_FragColor = vec4(earth * vLight, body * min(1.0, vShape.z * 4.0));
+          return;`}
           float hot = exp(-d * d * 2.2) * mix(0.25, 1.0, clamp(along / max(vShape.x, 0.001) + 0.5, 0.0, 1.0));
           // 刚蹦出来是黄白的,快灭的时候发红。
           vec3 color = mix(vec3(3.2, 0.5, 0.06), vec3(9.0, 5.2, 1.9), vShape.z);
@@ -320,24 +332,25 @@ export class SparkField {
         }`,
       transparent: true,
       depthWrite: false,
-      blending: AdditiveBlending,
+      blending: stone === null ? AdditiveBlending : NormalBlending,
     });
+    if (stone !== null) Object.assign(material.uniforms, nightPuff.uniforms);
     this.points = new Points(geometry, material);
-    this.points.name = 'effect-sparks';
+    this.points.name = stone === null ? 'effect-sparks' : 'effect-stones';
     this.points.frustumCulled = false;
     this.points.visible = false;
     this.points.renderOrder = 4;
     trackHeight(this.points);
   }
 
-  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, ground: number): void {
+  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, ground: number, size = 0.007): void {
     const i = this.next;
     this.next = (this.next + 1) % this.count;
     put(this.position, i * 3, x, y, z);
     put(this.velocity, i * 3, vx, vy, vz);
     put(this.state, i * 3, 0, life, ground);
     this.look[i * 2] = 1;
-    this.look[i * 2 + 1] = 0.007;
+    this.look[i * 2 + 1] = size;
     this.alive++;
     this.points.visible = true;
   }
@@ -362,7 +375,7 @@ export class SparkField {
       let vy = (velocity[o + 1] as number) * keep - GRAVITY * dt;
       const ground = state[o + 2] as number;
       if ((position[o + 1] as number) + vy * dt < ground && vy < 0) {
-        vy *= -0.38;
+        vy *= this.stone === null ? -0.38 : -0.25;
         velocity[o] = (velocity[o] as number) * 0.75;
         velocity[o + 2] = (velocity[o + 2] as number) * 0.75;
       }
@@ -414,7 +427,7 @@ export class SkidMarks {
   private readonly at: BufferAttribute;
   private readonly inkAt: BufferAttribute;
 
-  constructor(wheels: number, private readonly capacity: number) {
+  constructor(wheels: number, private readonly capacity: number, earth: StoneTint | null = null) {
     this.position = new Float32Array(capacity * 12);
     this.ink = new Float32Array(capacity * 8);
     this.trail = new Float32Array(wheels * 8);
@@ -449,7 +462,17 @@ export class SkidMarks {
           float edge = 1.0 - smoothstep(0.78, 1.0, abs(vInk.y));
           float groove = mix(1.0, 0.72, smoothstep(0.14, 0.06, abs(abs(vInk.y) - 0.33)));
           float worn = 0.72 + 0.28 * grain(mod(vAt, 512.0) * 26.0);
-          gl_FragColor = vec4(vec3(0.012, 0.012, 0.013), vInk.x * edge * groove * worn);
+          ${
+            earth === null
+              ? 'gl_FragColor = vec4(vec3(0.012, 0.012, 0.013), vInk.x * edge * groove * worn);'
+              : `// 车辙:中间压实了、翻出底下潮一点的土,两边挤起来一道浮土,迎着光发亮。
+          float lump = grain(mod(vAt, 512.0) * 14.0) * 0.5 + grain(mod(vAt, 512.0) * 37.0) * 0.5;
+          float side = abs(vInk.y);
+          float bank = smoothstep(0.52, 0.74, side) * (1.0 - smoothstep(0.8, 1.0, side));
+          float bed = 1.0 - smoothstep(0.45, 0.72, side);
+          vec3 tone = vec3(${earth.map((c) => c.toFixed(4)).join(', ')}) * mix(0.72, 1.3, bank) * (0.75 + 0.5 * lump);
+          gl_FragColor = vec4(tone, vInk.x * max(bed * (0.6 + 0.4 * lump), bank * 0.75 * smoothstep(0.25, 0.7, lump)));`
+          }
           #include <fog_fragment>
         }`,
       transparent: true,

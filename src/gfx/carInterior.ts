@@ -15,7 +15,8 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type BodyShape, cabinFloorY } from './carBody';
 import { prism, solid, span, sweep, type Vec2 } from './carRear';
-import type { CarStyle } from './carStyles';
+import { type CarStyle, RALLY } from './carStyles';
+import { paceBook, rallyCage } from './rallyCabin';
 
 type Rgb = CarStyle['upholstery'];
 
@@ -186,7 +187,8 @@ function shellPatch(nu: number, nv: number, at: (u: number, v: number) => Vector
   return g;
 }
 
-function driver(out: Cabin, x: number, floor: number, k: number, wheelY: number): void {
+/** `hands` 是两只手的位置:离中线多远、高、前后。默认握着方向盘。 */
+function driver(out: Cabin, x: number, floor: number, k: number, wheelY: number, hands: readonly [number, number, number] = [0.16, wheelY + 0.03, 0.25]): void {
   // 躯干顺着椅背的倾角坐:[离坐垫高度, 半宽, 半厚]。
   const lean = (h: number): number => -0.36 - h * k * 0.3;
   const y = (h: number): number => floor + 0.1 + h * k;
@@ -201,11 +203,11 @@ function driver(out: Cabin, x: number, floor: number, k: number, wheelY: number)
     const arm = new CatmullRomCurve3([
       new Vector3(x + s * 0.2, y(0.46), lean(0.46)),
       new Vector3(x + s * 0.27, y(0.28), lean(0.28) + 0.2),
-      new Vector3(x + s * 0.16, wheelY + 0.02, 0.235),
+      new Vector3(x + s * hands[0], hands[1] - 0.01, hands[2] - 0.015),
     ]);
     out.suit.push(new TubeGeometry(arm, 12, 0.042, 8));
     const glove = new SphereGeometry(0.045, 10, 8);
-    glove.translate(x + s * 0.16, wheelY + 0.03, 0.25);
+    glove.translate(x + s * hands[0], hands[1], hands[2]);
     out.visor.push(glove);
   }
   const headY = y(0.735);
@@ -238,8 +240,38 @@ function driver(out: Cabin, x: number, floor: number, k: number, wheelY: number)
   }
 }
 
+const empty = (): Cabin => ({ cloth: [], leather: [], accent: [], metal: [], suit: [], helmet: [], crest: [], visor: [] });
+
+/** 座椅按头顶余量缩多少,矮车里头枕不顶车顶。 */
+const seatScale = (shape: BodyShape, floor: number): number => Math.min(1.04, (shape.roof(-0.72 + shape.style.seat) - 0.08 - (floor + 0.1)) / 0.86);
+
+/** 整体前后挪到这台车的座舱位置,并压在车顶线以下 —— 矮车的风挡很低,不能戳出去。 */
+function settle(shape: BodyShape, out: Cabin): void {
+  for (const g of Object.values(out).flat()) {
+    g.translate(0, 0, shape.style.seat);
+    const p = g.getAttribute('position');
+    for (let i = 0; i < p.count; i++) p.setY(i, Math.min(p.getY(i), shape.roof(p.getZ(i)) - 0.035));
+  }
+}
+
+/** 领航员:两只手捧着膝上的路书。 */
+function navigator(out: Cabin, floor: number, k: number): void {
+  driver(out, -0.3, floor, k, 0, [0.15, floor + 0.44, 0.17]);
+}
+
+/** 第一人称里要单独摆的副驾,坐标已经挪到位。 */
+export function createNavigator(shape: BodyShape): { geometry: BufferGeometry; tone: Rgb }[] {
+  const out = empty();
+  const floor = cabinFloorY(shape, -0.3 + shape.style.seat);
+  navigator(out, floor, seatScale(shape, floor));
+  settle(shape, out);
+  return (Object.keys(out) as (keyof Cabin)[]).flatMap((key) =>
+    out[key].map((geometry) => ({ geometry, tone: key === 'accent' ? shape.style.upholstery : key === 'crest' ? crestColour(shape.style) : TONES[key] })),
+  );
+}
+
 function build(shape: BodyShape): Cabin {
-  const out: Cabin = { cloth: [], leather: [], accent: [], metal: [], suit: [], helmet: [], crest: [], visor: [] };
+  const out = empty();
   const { style } = shape;
   const offset = style.seat;
   // 零件先按不带偏移的位置摆,最后整体挪;高度要按挪过去之后的位置查。
@@ -272,9 +304,7 @@ function build(shape: BodyShape): Cabin {
       0.6,
     ),
   );
-  // 座椅高度按头顶余量缩,矮车里头枕不顶车顶。
-  const headroom = shape.roof(-0.72 + offset) - 0.08 - (floor + 0.1);
-  const k = Math.min(1.04, headroom / 0.86);
+  const k = seatScale(shape, floor);
   for (const x of [-0.3, 0.3]) seat(out, x, floor, k);
 
   // 仪表台:横向一根有厚度的梁,驾驶位上方鼓出仪表罩(左舵,+X 是车左)。
@@ -410,12 +440,13 @@ function build(shape: BodyShape): Cabin {
   }
 
   driver(out, 0.3, floor, k, Math.min(floor + 0.6, top - 0.04));
+  if (style === RALLY) navigator(out, floor, k);
 
-  // 整体前后挪到这台车的座舱位置,并压在车顶线以下 —— 矮车的风挡很低,不能戳出去。
-  for (const g of Object.values(out).flat()) {
-    g.translate(0, 0, offset);
-    const p = g.getAttribute('position');
-    for (let i = 0; i < p.count; i++) p.setY(i, Math.min(p.getY(i), shape.roof(p.getZ(i)) - 0.035));
+  settle(shape, out);
+  // 这两样直接按车体坐标摆,不用再挪。
+  if (style === RALLY) {
+    out.metal.push(...rallyCage(shape));
+    out.helmet.push(...paceBook(new Vector3(-0.3, floor + 0.43, offset + 0.2)));
   }
   return out;
 }

@@ -1,7 +1,7 @@
 import { Group, type PerspectiveCamera, Vector3, Vector4 } from 'three';
 import { clamp, smoothstep } from '../core/mathx';
 import type { InputFrame } from '../core/input';
-import { CAR, CAR_EFFECTS, GEARBOX, REFERENCE_TOP_SPEED } from '../game/tuning';
+import { CAR, CAR_EFFECTS, DIRT_EFFECTS, GEARBOX, REFERENCE_TOP_SPEED } from '../game/tuning';
 import type { Vehicle } from '../game/vehicle';
 import { hash } from '../core/hash';
 import { GROUND_Y } from './carShell';
@@ -17,6 +17,12 @@ const push = new Vector3();
 const ahead = new Vector3();
 const left = new Vector3();
 const seen = new Vector3();
+
+/** 砂石赛段扬起来的土是什么颜色。 */
+export function dirtTint(theme: string): readonly [number, number, number] {
+  const { desert, volcanic, forest } = DIRT_EFFECTS.tint;
+  return theme === '荒漠' ? desert : theme === '火山' ? volcanic : forest;
+}
 
 /** 一辆车上一步的状态,看变化才知道什么时候升挡、收油。 */
 interface Memory {
@@ -41,6 +47,8 @@ export class CarEffects {
   readonly flames = new PuffField(CAR_EFFECTS.flames, true, 6);
   readonly sparks = new SparkField(CAR_EFFECTS.sparks);
   readonly marks: SkidMarks;
+  /** 砂石路上轮子掀起来的石子。赛道上没有。 */
+  readonly stones: SparkField | null;
   /** 热浪:屏幕上的 x、y(0..1)、半径(画面高的几分之几)、强度。强度 0 = 没有。 */
   readonly haze: readonly Vector4[] = Array.from({ length: HAZE_SPOTS }, () => new Vector4());
 
@@ -55,12 +63,17 @@ export class CarEffects {
     sun: Vector3,
     /** 下着雨,水雾翻几倍。 */
     private spray = 1,
+    /** 整条路都是砂石:留的是车辙不是胎印,还往后掀石子。 */
+    private readonly gravel = false,
   ) {
     this.smoke.lightFrom(sun);
-    this.marks = new SkidMarks(styles.length * 4, CAR_EFFECTS.marks);
+    const [r, g, b] = dust;
+    this.marks = new SkidMarks(styles.length * 4, CAR_EFFECTS.marks, gravel ? [r * 0.5, g * 0.48, b * 0.46] : null);
+    this.stones = gravel ? new SparkField(DIRT_EFFECTS.stones, [r * 0.72, g * 0.7, b * 0.68]) : null;
     this.memory = styles.map(() => ({ gear: 0, throttle: 0, flame: 0, rest: 0, impact: 0, budget: new Float32Array(4) }));
     this.group.name = 'car-effects';
     this.group.add(this.marks.mesh, this.smoke.points, this.flames.points, this.sparks.points);
+    if (this.stones !== null) this.group.add(this.stones.points);
   }
 
   /** 半路变天:路有多湿、水雾翻几倍。 */
@@ -92,6 +105,7 @@ export class CarEffects {
     this.smoke.step(dt);
     this.flames.step(dt);
     this.sparks.step(dt);
+    this.stones?.step(dt);
   }
 
   private random(k: number): number {
@@ -106,19 +120,24 @@ export class CarEffects {
       const wheel = car.wheelViews[w];
       if (wheel === undefined) continue;
       const at = wheel.contact;
-      const paved = 1 - smoothstep(0.15, 0.5, wheel.loose);
+      const paved = 1 - smoothstep(0.15, 0.5, wheel.dusty);
       const slide = wheel.grounded ? wheel.slide : 0;
 
       // 印子的宽度方向:顺着走的时候是轮轴,横着滑的时候仍然垂直于滑行方向,印子才不会细成一条线。
       const flat = Math.hypot(car.velocity.x, car.velocity.z);
       const sx = flat > 1 ? -car.velocity.z / flat : left.x;
       const sz = flat > 1 ? car.velocity.x / flat : left.z;
-      const ink = paved * smoothstep(markFrom, markFull, slide) * (car.inPit ? 0.4 : 1) * 0.62;
-      this.marks.mark(index * 4 + w, at.x, at.y + 0.012, at.z, sx, sz, 0.115, ink);
+      const ink = this.gravel
+        ? wheel.grounded && flat > 0.6
+          ? DIRT_EFFECTS.rut + DIRT_EFFECTS.rutSlide * smoothstep(1, 6, slide)
+          : 0
+        : paved * smoothstep(markFrom, markFull, slide) * (car.inPit ? 0.4 : 1) * 0.62;
+      this.marks.mark(index * 4 + w, at.x, at.y + 0.012, at.z, sx, sz, this.gravel ? DIRT_EFFECTS.rutHalf : 0.115, ink);
+      if (this.gravel && near && wheel.grounded) this.throwStones(dt, index, car, w, slide);
       if (!near || !wheel.grounded) continue;
 
       const burn = paved * smoothstep(smokeFrom, smokeFull, slide);
-      const dirt = speed > CAR_EFFECTS.dustSpeed || slide > 4 ? wheel.loose : 0;
+      const dirt = speed > CAR_EFFECTS.dustSpeed || slide > 4 ? wheel.dusty : 0;
       const wet = this.damp > CAR_EFFECTS.sprayDamp ? this.damp * this.spray * paved * smoothstep(14, 45, speed) : 0;
       const rate =
         CAR_EFFECTS.smokeRate * burn + CAR_EFFECTS.dustRate * dirt * Math.min(1.6, Math.max(speed, slide) / 30) + CAR_EFFECTS.sprayRate * wet;
@@ -128,7 +147,7 @@ export class CarEffects {
         this.n++;
         const pick = this.random(9) * rate;
         const kind = pick < CAR_EFFECTS.smokeRate * burn ? 0 : pick < rate - CAR_EFFECTS.sprayRate * wet ? 1 : 2;
-        const drag = kind === 0 ? 0.32 : kind === 1 ? 0.42 : 0.6;
+        const drag = kind === 0 ? 0.32 : kind === 1 ? (this.gravel ? DIRT_EFFECTS.dustDrag : 0.42) : 0.6;
         puff.ground = at.y;
         puff.x = at.x + (this.random(1) - 0.5) * 0.24;
         puff.y = at.y + 0.1;
@@ -149,10 +168,16 @@ export class CarEffects {
           puff.to = 2.6 + 1.6 * vary;
           puff.life = 1.5 * vary;
           puff.alpha = 0.42;
+          if (this.gravel) {
+            const thick = 0.7 + 0.5 * smoothstep(1, 7, slide);
+            puff.to = DIRT_EFFECTS.dustSize * vary * thick;
+            puff.life = DIRT_EFFECTS.dustLife * vary;
+            puff.alpha = DIRT_EFFECTS.dustAlpha * thick;
+          }
           puff.r = this.dust[0] * vary;
           puff.g = this.dust[1] * vary;
           puff.b = this.dust[2] * vary;
-          puff.rise = -0.5;
+          puff.rise = this.gravel ? 0.1 : -0.5;
         } else {
           puff.from = 0.3;
           puff.to = 2.4 * vary;
@@ -165,6 +190,38 @@ export class CarEffects {
         }
         this.smoke.emit(puff, this.random(7) * 6.283);
       }
+    }
+  }
+
+  /** 轮子往后掀石子:空转往正后方抛,横着滑就顺着滑的方向铲出去。 */
+  private throwStones(dt: number, index: number, car: Vehicle, w: number, slide: number): void {
+    const wheel = car.wheelViews[w];
+    if (this.stones === null || wheel === undefined || car.groundSpeed + slide < 2) return;
+    const rate = Math.min(DIRT_EFFECTS.stonesMax, DIRT_EFFECTS.stonesRolling * Math.min(1, car.groundSpeed / 15) + DIRT_EFFECTS.stonesPerSlide * slide);
+    this.n++;
+    const wanted = rate * dt;
+    const count = Math.floor(wanted) + (this.random(40 + w + index * 4) < wanted % 1 ? 1 : 0);
+    const at = wheel.contact;
+    const forward = car.velocity.dot(ahead);
+    const over = Math.max(0, wheel.spin * CAR.wheelRadius - forward);
+    for (let i = 0; i < count; i++) {
+      this.n++;
+      const fling = (1.5 + over * 0.75) * (0.4 + 0.9 * this.random(11));
+      const carry = 0.45 + 0.4 * this.random(12);
+      push.copy(car.velocity).multiplyScalar(carry).addScaledVector(ahead, -fling).addScaledVector(left, (this.random(13) - 0.5) * (1.6 + slide * 0.35));
+      const up = 0.8 + (1.4 + 0.45 * Math.min(8, slide)) * this.random(14);
+      const big = this.random(15) ** 4;
+      this.stones.emit(
+        at.x + (this.random(16) - 0.5) * 0.2 - ahead.x * 0.15,
+        at.y + 0.05,
+        at.z + (this.random(17) - 0.5) * 0.2 - ahead.z * 0.15,
+        push.x,
+        Math.max(0, car.velocity.y) + up,
+        push.z,
+        0.5 + 0.7 * this.random(18),
+        at.y,
+        0.006 + 0.015 * big,
+      );
     }
   }
 
@@ -274,6 +331,7 @@ export class CarEffects {
     this.smoke.refresh();
     this.flames.refresh();
     this.sparks.refresh();
+    this.stones?.refresh();
     this.marks.wipe();
   }
 
@@ -282,6 +340,7 @@ export class CarEffects {
     this.smoke.present(lead);
     this.flames.present(lead);
     this.sparks.present(lead, eyeVelocity);
+    this.stones?.present(lead, eyeVelocity);
   }
 
   /** 排气口后面那团热空气在画面上的位置,给后处理用。要在相机摆好之后调。 */
@@ -316,6 +375,7 @@ export class CarEffects {
     this.smoke.clear();
     this.flames.clear();
     this.sparks.clear();
+    this.stones?.clear();
     this.marks.clear();
     for (const m of this.memory) {
       m.flame = 0;

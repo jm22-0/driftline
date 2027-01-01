@@ -12,7 +12,7 @@ import {
   Vector3,
 } from 'three';
 import { EDGE_BASE, GROUND_Y, Part } from './carShell';
-import { ALL_STYLES, baseOf, type CarStyle } from './carStyles';
+import { ALL_STYLES, baseOf, type CarStyle, RALLY } from './carStyles';
 
 /*
  * 灯具的立体件。
@@ -116,6 +116,12 @@ const FRONT_LAMPS: Readonly<Record<string, (s: Shapes) => void>> = {
     }
     s.gloss(AMBER, [[0.79, 0.722], [0.792, 0.775]], 0.007, 0.45);
   },
+  RALLY(s) {
+    s.projector(0.6, 0.735, 0.034);
+    s.projector(0.715, 0.77, 0.03);
+    s.drl([[0.5, 0.7], [0.62, 0.688], [0.74, 0.712], [0.79, 0.75]], 0.004);
+    s.gloss(AMBER, [[0.79, 0.775], [0.795, 0.83]], 0.007, 0.45);
+  },
   SALOON(s) {
     s.bowl(0.64, 0.68, 0.064);
     s.bowl(0.465, 0.68, 0.058);
@@ -160,6 +166,12 @@ const REAR_LAMPS: Readonly<Record<string, (s: Shapes) => void>> = {
     s.tail([[0.57, 0.84], [0.78, 0.835]], 0.011, 0.55);
     s.gloss(CLEAR, [[0.58, 0.808], [0.76, 0.804]], 0.007, 0.35);
     s.badge(RED, [[0.54, 0.43], [0.68, 0.432]], 0.011);
+  },
+  RALLY(s) {
+    s.tail([[0.72, 0.98], [0.79, 0.9], [0.8, 0.8], [0.72, 0.785]], 0.01, 0.75);
+    s.tail([[0.66, 0.87], [0.76, 0.865]], 0.011, 0.55);
+    s.gloss(CLEAR, [[0.64, 0.82], [0.75, 0.815]], 0.008, 0.35);
+    s.badge(RED, [[0.34, 0.45], [0.5, 0.45]], 0.011);
   },
   SALOON(s) {
     // E30 的尾灯是一格一格带横棱的方灯:上排橙色转向,下排红,靠里一格倒车灯。
@@ -727,7 +739,7 @@ function recessOf(style: CarStyle, part: Part): number {
 }
 
 function build(style: CarStyle, body: BufferGeometry): LampGeometry {
-  const name = Object.keys(ALL_STYLES).find((k) => ALL_STYLES[k] === baseOf(style)) ?? 'MID';
+  const name = style === RALLY ? 'RALLY' : Object.keys(ALL_STYLES).find((k) => ALL_STYLES[k] === baseOf(style)) ?? 'MID';
   const half = (): Record<BagName, Bag> => ({ chrome: new Bag(), gloss: new Bag(), trim: new Bag(), drl: new Bag(), tail: new Bag() });
   const ends = [
     { dir: 1, part: Part.Lamp, draw: FRONT_LAMPS[name] },

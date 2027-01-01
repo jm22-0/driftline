@@ -163,6 +163,42 @@ export const CORNER_HINT = {
   box: [96, 74] as readonly [number, number],
 } as const;
 
+/** 拉力赛段的路书,实现见 `game/paceNotes.ts`。 */
+export const PACE_NOTES = {
+  /** 曲率(1/米)过这条线算在拐;同方向隔这么近(米)算一个弯;转不到这么多度的不念。 */
+  curvature: 1 / 230,
+  joinGap: 15,
+  minDegrees: 12,
+  /** 转过这么多度、半径又小于这么多米的是发卡弯。 */
+  hairpinDegrees: 120,
+  hairpinRadius: 26,
+  /** 1 级到 5 级各到多大的半径(米),再大是 6 级。 */
+  radii: [24, 36, 54, 82, 125] as readonly number[],
+  /** 每一级的弯多长(米)算「长」:慢弯本来就短。 */
+  longMetres: [95, 65, 75, 85, 100, 115, 130] as readonly number[],
+  /** 后半段比前半段急出几倍算「越拐越急」。 */
+  tighten: 1.45,
+  /** 弯前多少米里找坡顶;坡顶两侧各看多远;高出多少米才算。 */
+  crestLook: 130,
+  crestReach: 24,
+  crestDrop: 0.55,
+  /** 间隔小于这么多米念「紧接着」,再远念最接近的整数。 */
+  into: 20,
+  calls: [30, 50, 70, 100, 150, 200, 300] as readonly number[],
+  /** 提前几秒的路程开始念,最近多少米;屏幕上的箭头最早多远出来。 */
+  seconds: 4.4,
+  minAhead: 55,
+  showAhead: 260,
+} as const;
+
+/** 领航员的声音,实现见 `audio/coDriver.ts`。 */
+export const CO_DRIVER = {
+  gain: 1.15,
+  /** 一条里两段录音之间、两条之间留多久(秒)。 */
+  gap: 0.03,
+  breath: 0.12,
+} as const;
+
 /** 车内提示音,实现见 `audio/cabin.ts`。什么时候响用的是仪表灯那套门槛。 */
 export const CABIN_SOUND = {
   gain: 0.2,
@@ -774,6 +810,10 @@ export const TRACK = {
    * 直接限制变化率比无脑加大模糊好:后者会把弯道峰值一起抹平。
    */
   maxBankRatePerMeter: 0.003,
+  /** 1 = 整条路是压实的砂石(拉力赛段),0 = 沥青。 */
+  gravel: 0,
+  /** 几道飞坡,见 `JUMP`。赛道上没有。 */
+  jumps: 0,
 
   /** 贴图在世界里的重复尺度(米)。小 = 纹理更细密。 */
   textureScale: 5,
@@ -1708,6 +1748,174 @@ export const LOOSE_GROUND = {
   dragSpeed: 12,
   /** 硬路面到松土的过渡宽度(米)。 */
   edgeBlend: 0.4,
+} as const;
+
+/** 拉力赛段的路:窄、弯多弯急、一路起伏,地形贴着路边就起来。其余和 `TRACK` 同一个意思。 */
+export const RALLY_ROAD = {
+  ...TRACK,
+  gravel: 1,
+  jumps: 6,
+  halfWidth: 3.3,
+  shoulderWidth: 2.7,
+  mainStraightMin: 220,
+  mainStraightMax: 320,
+  mainStraightDepthMin: 420,
+  mainStraightDepthMax: 560,
+  startAlongStraight: 0.4,
+  minControlPoints: 19,
+  maxControlPoints: 24,
+  minRadius: 420,
+  maxRadius: 1000,
+  radiusSwingMin: 0.25,
+  radiusAlternate: 0.7,
+  cornerRadiusScale: 34,
+  cornerRadiusMin: 15,
+  cornerRadiusMax: 190,
+  cornerRadiusVariety: 2.6,
+  chicaneMinStraight: 120,
+  chicaneChance: 0.95,
+  chicaneLength: 50,
+  chicaneShift: 24,
+  /** 第 24、36 次谐波是坡顶:一两百米一个,快速通过时车会发飘。 */
+  reliefAmplitudes: [15, 11, 8, 6, 4, 3, 2.4, 2, ...Array<number>(16).fill(0), 2, ...Array<number>(11).fill(0), 1.1],
+  reliefFlatNear: 15,
+  reliefFlatFar: 160,
+  minLength: 4600,
+  maxLength: 7600,
+  minSeparation: 48,
+  separationArc: 120,
+  minCurvatureRadius: 12,
+  maxGrade: 0.17,
+  maxBank: 0.05,
+  terrainFlatCore: 6,
+  terrainFlattenRadius: 210,
+};
+
+/** 砂石路的声音,见 `audio/gravel.ts`。 */
+export const GRAVEL_SOUND = {
+  rollFreq: 260,
+  rollGain: 0.34,
+  washFreq: [900, 2100],
+  washGain: 0.3,
+  /** 车速、滑速到多少(m/s)算满。 */
+  fullSpeed: 32,
+  fullSlide: 7,
+  stonesPerSecond: 15,
+  stoneGain: 0.3,
+  stoneKinds: 9,
+} as const;
+
+/** 砂石路上轮子掀起来的东西,见 `carEffects.ts` 的 `dirt()`。 */
+export const DIRT_EFFECTS = {
+  stones: 1400,
+  /** 一个轮子每秒掀几颗:匀速跑的底数,加上每 1 m/s 空转或横滑多几颗。 */
+  stonesRolling: 7,
+  stonesPerSlide: 11,
+  stonesMax: 90,
+  /** 扬尘和石子的颜色(线性,太阳底下看到的亮度):荒漠偏红黄,火山偏灰黑,林道是干土。 */
+  tint: { desert: [0.98, 0.76, 0.53], volcanic: [0.52, 0.48, 0.45], forest: [0.5, 0.42, 0.32] },
+  /** 扬尘比出界扬土久、散得开:车过去几秒后还挂在路上。 */
+  dustLife: 3.4,
+  dustSize: 4.6,
+  dustAlpha: 0.3,
+  dustDrag: 0.24,
+  /** 车辙:正常滚过去压出来的深浅,滑起来再加多少。 */
+  rut: 0.24,
+  rutSlide: 0.55,
+  rutHalf: 0.125,
+} as const;
+
+/**
+ * 赛段上的飞坡:一道 2 × `half` 米长、`low`~`high` 米高的坎。坡顶弯度约 `高/2·(π/half)²`,
+ * 一米高时 90 km/h 起跳。只放在弯度小于 `bend`(1/米)、纵坡小于 `grade` 的地方,坡后 `clear` 米内没有弯。
+ */
+export const JUMP = { half: 18, low: 0.75, high: 1.15, every: 380, fromStart: 260, clear: 60, bend: 1 / 130, grade: 0.07 } as const;
+
+/** 车身上的泥(0..1)。出发时就有一点:前面几条赛段带过来的。跑过赛段的 `fullAt` 之后不再变多。 */
+export const MUD = { atStart: 0.12, fullAt: 0.8 } as const;
+
+/** 砂石路面(2027-01 人类:「越野车就是类似拉力赛这种」)。 */
+export const RALLY = {
+  /** 压实的砂石路抓地是柏油的几成(公路胎)。砂石胎再乘 `RALLY_CAR.dirtGrip`。 */
+  packedGrip: 0.6,
+  /** 比柏油多出来的滚动阻力系数:表面那层浮土。 */
+  packedDrag: 0.018,
+  /** 路边压实到松软的过渡(米)。 */
+  verge: 0.9,
+  /** 路边那圈浮石上再滑几成。 */
+  edgeGrip: 0.86,
+  /**
+   * 花纹块要先把浮土推开才咬得住:侧偏角要比柏油上大这么多倍才到顶。入弯反应因此软一拍,
+   * 但滑起来是一点一点来的,不会像柏油那样突然丢。
+   */
+  slipStretch: 1.55,
+  /** AI 在砂石上按柏油几成的抓地算弯速和刹车。 */
+  planGrip: 0.8,
+  /** 砂石上方向可以打过峰值侧偏角多少。 */
+  steerRoom: 1.25,
+  /** 车速从前者到后者(m/s),没滑起来时方向收到 `steerFast` 倍。 */
+  steerCalm: [20, 34],
+  steerFast: 0.75,
+  /**
+   * 横着滑的轮子在前面推起一道土。阻力按载荷算,滑速从 `from` 到 `full`(m/s)长满;
+   * 路边的浮石厚,推得更多。柏油上滑得越多抓地越少,砂石上反过来 —— 甩着走才站得住就是因为它。
+   */
+  plough: { share: 0.2, edge: 0.16, from: 1.2, full: 8 },
+  /** 刹到快抱死时轮子前面堆起来的那道楔子,多给多少减速(按载荷)。 */
+  wedge: 0.1,
+} as const;
+
+/** 砂石路面的起伏,见 `gravelBump()`。幅度照林道赛段的样子:轮辙里几厘米,偶尔一个坑。 */
+export const RALLY_ROAD_SURFACE = {
+  waves: [
+    { length: 11, height: 0.022 },
+    { length: 4.3, height: 0.013 },
+    { length: 1.9, height: 0.0055 },
+  ],
+  /** 每隔这么远最多一个坑,有坑的占几成。 */
+  holeEvery: 9,
+  holeShare: 0.34,
+  /** 坑的半长和最深(米)。 */
+  holeLength: 0.95,
+  holeDepth: 0.055,
+  /** 轮辙半宽:离中线这么远以内是压实的。 */
+  sweptHalf: 1.7,
+  edgeRough: 0.7,
+  /** 轮胎先吃掉几成起伏,剩下的才传给悬挂。 */
+  tyreSoaks: 0.3,
+  /** 悬挂被路面顶起来的最快速度(m/s)。 */
+  maxRate: 1.6,
+} as const;
+
+/**
+ * 拉力车和 `CAR` 不同的那些数。量级照 WRC Rally1 的公开数据:轴距 2.63 米、最低 1180 公斤
+ * (加两个人)、四驱、砂石设定极速约 200 km/h。轴距和轮距各车共用 `CAR` 的(2.6 / 1.6)。
+ */
+export const RALLY_CAR = {
+  mass: 1230,
+  driveTorque: CAR.driveTorque,
+  dragArea: CAR.dragArea * 1.15,
+  /** 安装点不变,悬挂长出来的部分就是离地高度。 */
+  suspensionRest: 0.55,
+  suspensionTravel: 0.28,
+  suspensionStiffness: 31_000,
+  suspensionDamping: 3_300,
+  /** 越压越硬:压到底时弹簧硬几成。长行程车平时软,落地不会一下子打到底。 */
+  springRise: 0.9,
+  /** 回弹比压缩硬几倍:轮子压过坑可以快,车身弹回来要慢,不然一个坎要晃三下。 */
+  reboundRatio: 1.55,
+  /** 液压缓冲块:最后一段行程(米)里额外的阻尼(N·s/m)。 */
+  stopZone: 0.09,
+  stopDamping: 9_000,
+  /** 砂石胎在柏油上反而差。 */
+  grip: 0.9,
+  dirtGrip: 1.14,
+  /** 砂石上后轴比前轴少几成抓地:后防倾杆硬、后差速器锁得紧。没有它车只会推头,甩不起来。 */
+  dirtRear: 0.95,
+  /** 中央差速器前后怎么分;前轮不许空转(见 `frontSlipCap`),多出来的都送到后轮。 */
+  rearBias: 0.62,
+  frontSlipCap: 0.9,
+  topSpeed: 201 / 3.6,
 } as const;
 
 export const TIRE = {
@@ -4080,6 +4288,8 @@ export const GAMEPAD = {
   hitFull: 9,
   roughFull: 30,
   rough: 0.45,
+  /** 压实的砂石路颠得有草地的几成。 */
+  gravel: 0.4,
   slide: 0.3,
 } as const;
 

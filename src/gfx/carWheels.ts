@@ -1,3 +1,4 @@
+import { addMud, type CarMud } from './carMud';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -407,6 +408,12 @@ const DESIGNS: Readonly<Record<WheelStyle['kind'], Design>> = {
       [-1, 1].map((s) => ({ from: [0.05, a + s * 0.23], to: [SPOKE_END, a + s * 0.135], width: [0.0085, 0.0095] })),
     ),
   },
+  // 砂石路用的小孔厚圈:十二根粗短辐,中间几乎是一块整盘,石头不容易卡进去。
+  gravel: {
+    hubX: 0.034,
+    endX: 0.05,
+    spokes: around(12, (a) => [{ from: [0.05, a], to: [SPOKE_END, a], width: [0.0125, 0.0185] }]),
+  },
   // 十根直辐,碗深。
   ten: {
     hubX: 0.038,
@@ -713,7 +720,7 @@ export interface Wheels {
 }
 
 /** 四个轮子共用同一份几何与材质。 */
-export function createWheels(parent: Group, style: WheelStyle): Wheels {
+export function createWheels(parent: Group, style: WheelStyle, mud: CarMud | null = null): Wheels {
   const geometry = wheelGeometry(style);
   pixels ??= { tire: tirePixels(), disc: discPixels() };
 
@@ -747,6 +754,8 @@ export function createWheels(parent: Group, style: WheelStyle): Wheels {
   disc.emissive.setRGB(0, 0, 0);
   const rearDisc = disc.clone();
   const caliper = new MeshStandardMaterial({ color: new Color(...style.caliper), roughness: 0.35, metalness: 0.25 });
+
+  if (mud !== null) for (const material of [tire, rim]) addMud(material, mud, 'wheel');
 
   const halfBase = CAR.wheelBase / 2;
   const halfTrack = CAR.trackWidth / 2;

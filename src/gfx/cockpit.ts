@@ -362,6 +362,9 @@ export class Cockpit {
     track: readonly { readonly x: number; readonly z: number }[],
     outline: MirrorOutline,
     shift: CabinShift = { y: 0, z: 0, width: 1 },
+    /** 这款车多出来的东西(防滚架、副驾),车体坐标。 */
+    extra: Group | null = null,
+    stage = false,
   ) {
     this.group.name = 'cockpit';
     this.group.position.set(0, shift.y, shift.z);
@@ -389,7 +392,17 @@ export class Cockpit {
     this.addMirrors(outline);
     this.hangMirror(still);
 
-    this.screens = new CockpitScreens(track);
+    if (extra !== null) {
+      // 座舱挪过、收窄过,这些是按车壳量的,要还原。
+      extra.position.set(0, -shift.y, -shift.z);
+      extra.scale.x = 1 / shift.width;
+      extra.traverse((child) => {
+        if (child instanceof Mesh && child.material instanceof MeshPhysicalMaterial) this.materials.push(child.material);
+      });
+      this.group.add(extra);
+    }
+
+    this.screens = new CockpitScreens(track, stage);
     this.addScreen('cluster', this.screens.cluster, 0.3, 0.135, new Vector3(X, 0.4, 0.4522), 0);
     this.addScreen('centre', this.screens.centre, 0.184, 0.108, new Vector3(0, 0.405, 0.4512), 0.16);
 

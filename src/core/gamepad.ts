@@ -245,7 +245,7 @@ export class GamepadInput implements InputSource {
 /** 撞击重重震一下,路肩和草地一直轻轻抖,轮胎到极限时细细地颤。 */
 export function shake(
   pad: GamepadInput,
-  car: { readonly wallNormalSpeed: number; readonly bumpSpeed: number; readonly groundSpeed: number; readonly looseShare: number; readonly onTrack: boolean; readonly gripSaturation: number; readonly lateralSpeed: number },
+  car: { readonly wallNormalSpeed: number; readonly bumpSpeed: number; readonly groundSpeed: number; readonly looseShare: number; readonly onGravel: boolean; readonly onTrack: boolean; readonly gripSaturation: number; readonly lateralSpeed: number },
 ): void {
   const hit = Math.max(car.wallNormalSpeed, car.bumpSpeed);
   if (hit > 0.5) {
@@ -254,7 +254,7 @@ export function shake(
     return;
   }
   const moving = clamp(car.groundSpeed / GAMEPAD.roughFull, 0, 1);
-  const rough = (car.onTrack ? car.looseShare : 1) * moving * GAMEPAD.rough;
+  const rough = (car.onTrack ? Math.max(car.looseShare, car.onGravel ? GAMEPAD.gravel : 0) : 1) * moving * GAMEPAD.rough;
   const slide = clamp((Math.abs(car.lateralSpeed) - 1) / 5, 0, 1) * clamp(car.gripSaturation, 0, 1) * GAMEPAD.slide;
   if (rough > 0.03 || slide > 0.03) pad.rumble(rough, Math.max(rough, slide), 90);
 }

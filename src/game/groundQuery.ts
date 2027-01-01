@@ -22,6 +22,8 @@ export interface GroundHit {
    * 白线到护墙之间的土路肩算 `onTrack`(没冲出赛道),但它是松的。
    */
   loose: number;
+  /** 压实的砂石路(拉力赛段),0 或 1。和 `loose` 不同:开得快,只是滑。 */
+  packed: number;
   /** 踩的是不是维修道的路面(维修道也算 `onTrack`)。 */
   inPit: boolean;
   /** 赛道前进方向的水平切线(单位向量)。撞墙时要靠它算墙面朝向。 */
@@ -62,6 +64,7 @@ export function createGroundHit(): GroundHit {
     segment: 0,
     onTrack: true,
     loose: 0,
+    packed: 0,
     inPit: false,
     tangentX: 0,
     tangentZ: 1,

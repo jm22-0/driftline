@@ -207,7 +207,7 @@ export function planVerge(course: Course, theme: string, pit: PitLane | null, la
         const x = s.x - s.tangentZ * d + s.tangentX * along;
         const z = s.z + s.tangentX * d + s.tangentZ * along;
         course.sample(x, z, hit);
-        if (!hit.onTrack || hit.inPit || hit.softLeft || hit.softRight) continue;
+        if (!hit.onTrack || hit.inPit || (!course.gravel && (hit.softLeft || hit.softRight))) continue;
         if (Math.abs(hit.lateral) < course.outerHalfWidth - VERGE_BAND - 0.3) continue;
         spots.push({ x, z, scale: style.height * (0.35 + 0.45 * plantHash(seed, 4, 57)), seed, y: hit.height });
       }
@@ -247,7 +247,7 @@ export function planMown(course: Course, theme: string, pit: PitLane | null): Gr
         const z = s.z + s.tangentX * d + s.tangentZ * along;
         course.sample(x, z, hit);
         // 红白条外沿的硬边、轮胎墙底下不长。
-        if (!hit.onTrack || hit.inPit || hit.softLeft || hit.softRight || hit.loose < 1) continue;
+        if (!hit.onTrack || hit.inPit || (!course.gravel && (hit.softLeft || hit.softRight)) || hit.loose < 1) continue;
         spots.push({ x, z, scale: style.height * (0.26 + 0.22 * plantHash(seed, 4, 59)), seed: seed * 8 + 3, y: hit.height });
       }
     }

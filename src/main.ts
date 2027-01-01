@@ -48,6 +48,7 @@ import { GamepadInput, shake } from './core/gamepad';
 import { steerMenus } from './core/padMenu';
 import { pace } from './game/carBuild';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
+import { getRallyStage } from './game/rallyStages';
 import { getCuratedTrack } from './game/curatedTracks';
 import { AUDIO, CAR, DAMAGE_LOOK, DETAIL, FINISH_SHOW, HUD_TUNING, NIGHT, PERF, POST, RAIN, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SEASON, SKY, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
 import { installTestApi } from './core/testApi';
@@ -92,6 +93,7 @@ import { createRegion } from './start/region';
 import { type Choice, StartScreen } from './start/startScreen';
 import { type CourseKind, World } from './game/world';
 import { createGroundHit } from './game/groundQuery';
+import { writePaceNotes } from './game/paceNotes';
 import './style.css';
 
 const DEFAULT_SEED = 1337;
@@ -118,7 +120,7 @@ const direct = testMode || ['seed', 'course', 'pit'].some((name) => params.has(n
 /** `?night=1`:夜赛。启动界面里是一个开关。 */
 const nightParam = params.get('night') === '1';
 // ?course=flat 切回 M1 那块带跳台的平地。调手感时没有赛道干扰更干净。
-const courseKind: CourseKind = params.get('course') === 'flat' ? 'flat' : 'race';
+const courseKind: CourseKind = params.get('course') === 'flat' ? 'flat' : params.get('course') === 'rally' ? 'rally' : 'race';
 /**
  * 手机和平板。显卡带不动电脑那一套:光追、叠帧、分块阴影、光柱、动态模糊和热浪都不开,分辨率也低一些。
  * 看主要的指点设备而不是「有没有触摸」:带触屏的笔记本还是电脑。网址里写明的开关仍然说了算。
@@ -224,6 +226,8 @@ if (pad !== null) {
 const SKIP_GARAGE = 'driftline:skip-garage';
 /** 赛季里跑完一站出来:直接翻到积分榜那一页。 */
 const OPEN_SEASON = 'driftline:open-season';
+/** 跑完拉力赛段出来:翻到拉力赛那一页。 */
+const OPEN_RALLY = 'driftline:open-rally';
 let carKit: Promise<void> | null = null;
 let assets: Promise<[Texture | null, void, void, void, void]> | null = null;
 
@@ -342,8 +346,8 @@ async function raiseHills({ scene, track, atmosphere }: Stage, seed: number): Pr
 
 /** 赛道、地形、天空:不需要物理引擎的那一半。 */
 async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean, alive: () => boolean = () => true): Promise<{ stage: Stage; post: Postprocess } | null> {
-  const natural = forecastDamp(seed);
-  const shift = rainParam !== null ? null : pickShift(natural);
+  const natural = courseKind === 'rally' ? 0 : forecastDamp(seed);
+  const shift = rainParam !== null || courseKind === 'rally' ? null : pickShift(natural);
   const rain = rainParam === null ? rainOf(shift?.peak ?? natural) : clamp(Number(rainParam) || 0, 0, 1);
   const [skyPhoto] = await loadAssets();
   const clouds = rain > 0 && !night ? await loadSkyPhoto(import.meta.env.BASE_URL, 'overcast_soil_puresky') : null;
@@ -515,13 +519,14 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   let shown = Number.NaN;
   const screen = new StartScreen(container, {
     // 等镜头落稳(切昼夜时等天色转完)再动手:造赛道会占住主线程,按钮在那一下点了没反应。
+    onRally: (seed) => window.setTimeout(() => window.location.assign(`${window.location.pathname}?course=rally&seed=${seed}`), 650),
     onSelect: (choice) => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => begin(choice).catch(showFatal), choice.seed === shown ? 2600 : 1000);
       shown = choice.seed;
     },
     onBack: () => window.clearTimeout(timer),
-  }, { car: carParam ?? loadCar(), carReady: loadCarKit(), skipGarage: takeFlag(SKIP_GARAGE), openSeason: takeFlag(OPEN_SEASON) });
+  }, { car: carParam ?? loadCar(), carReady: loadCarKit(), skipGarage: takeFlag(SKIP_GARAGE), openSeason: takeFlag(OPEN_SEASON), openRally: takeFlag(OPEN_RALLY) });
   document.documentElement.dataset['staged'] = String(Math.round(performance.now()));
 
   void preheat(() => leaving || current !== null);
@@ -661,7 +666,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         seed,
         world.track,
         world.race,
-        getCuratedTrack(seed),
+        courseKind === 'rally' ? null : getCuratedTrack(seed),
         world.pitLane,
         world.liveries.map(hudColor),
         // 暂停菜单盖在上面时还能用键盘按到它。
@@ -733,7 +738,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    * `AudioContext` 起不来,建了也是空跑。`rng.fork()` 排在 World 已经
    * 消耗完的那些 fork 之后,不影响赛道/地形/配色的既有随机数序列。
    */
-  const audio = testMode ? null : new AudioDirector(rng.fork(), findCrowdSources(stage.trackMesh), { night: stage.night, base: import.meta.env.BASE_URL, place: seed, lineup: world.lineup, player: { number: world.car.number, car: world.car.car } });
+  const audio = testMode ? null : new AudioDirector(rng.fork(), findCrowdSources(stage.trackMesh), { night: stage.night, base: import.meta.env.BASE_URL, place: seed, lineup: world.lineup, player: { number: world.car.number, car: world.car.car }, notes: courseKind === 'rally' && stage.track !== null ? writePaceNotes(stage.track) : null });
 
   /*
    * 鼠标自由视角。测试模式不构造——`?test=1` 下不该有任何监听器改动相机,
@@ -797,6 +802,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     audio?.fadeOut();
     leaveFlag(SKIP_GARAGE);
     if (toSeason) leaveFlag(OPEN_SEASON);
+    if (courseKind === 'rally') leaveFlag(OPEN_RALLY);
     container.classList.add('is-leaving');
     window.setTimeout(() => window.location.assign(window.location.pathname), 650);
   }
@@ -839,6 +845,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     const own = results.find(({ id }) => id === 'player');
     driven.laps = world.race?.laps ?? 0;
     logDriving();
+    // 赛段不是赛道上的一场比赛,只记里程。
+    if (courseKind === 'rally') return;
     let career = addRace(loadCareer(), { circuit: seed, position: own?.position ?? 0, finished: (own?.time ?? 0) > 0 });
     const summary = readout?.summary;
     // 最后一站重开再拿一次,总冠军还是一个。
@@ -1154,7 +1162,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       menu?.setCockpitView(on);
       saveCockpitView(on);
     };
-    const curated = getCuratedTrack(seed);
+    const curated = courseKind === 'rally' ? null : getCuratedTrack(seed);
+    const stageOf = courseKind === 'rally' ? getRallyStage(seed) : null;
     const pauseMap = world.track === null ? null : new Minimap(world.track, world.pitLane, world.liveries.map(hudColor));
     // 拍照模式要的是停住的世界,所以不碰 loop;它自己的循环只重画。
     const probe = createGroundHit();
@@ -1284,7 +1293,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         onToggleDrivingLine: () => setLine(!lineOn),
         onToggleView: () => setView(!cockpitView),
       },
-      curated === null ? null : { name: curated.name, place: curated.place, flag: curated.flag, map: pauseMap?.element ?? null },
+      stageOf !== null ? { name: stageOf.name, place: stageOf.terrain, flag: '', map: pauseMap?.element ?? null } : curated === null ? null : { name: curated.name, place: curated.place, flag: curated.flag, map: pauseMap?.element ?? null },
     );
 
     setLine(lineOn);
