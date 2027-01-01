@@ -16,10 +16,12 @@ import { placeOf } from './places';
 import { CALENDAR, isOver, loadSeason, newSeason, roundOf, saveSeason, type Season } from '../game/season';
 import { SavePanel } from './savePanel';
 import { SettingsPanel } from './settingsPanel';
-import { loadSetup } from '../game/setup';
+import { loadSetup, saveSetup } from '../game/setup';
 import { outline } from './outline';
 import { RallyPanel } from './rallyPanel';
 import { SeasonPanel } from './seasonPanel';
+import { openingDue, Title } from './title';
+import { MenuMusic } from '../audio/menuMusic';
 import { type TrackInfo, trackInfo } from './trackInfo';
 import './start.css';
 
@@ -103,7 +105,10 @@ export class StartScreen {
   private inRally = false;
   private readonly rally = new RallyPanel((seed) => this.toRally(seed));
   private readonly saves = new SavePanel();
-  private readonly settings = new SettingsPanel();
+  private readonly music = new MenuMusic();
+  private readonly settings = new SettingsPanel(() => this.music.refresh());
+  /** 开场那一层;看过了、或者直接进后面几页时没有。 */
+  private title: Title | null = null;
   private readonly table = new SeasonPanel({
     onRace: () => this.openRound(),
     onNew: () => this.startSeason(),
@@ -155,11 +160,26 @@ export class StartScreen {
     window.addEventListener('pointerup', this.onUp);
     window.addEventListener('pointercancel', this.onUp);
     if (this.mode === 'garage') this.garage.enter();
+    if (this.mode === 'garage' && openingDue()) this.openTitle();
     requestAnimationFrame(() => this.root.classList.add('is-in'));
     void this.saves.syncQuietly().then((replaced) => {
       // 已经进场了就别打断,下次打开再换。
       if (replaced && this.mode !== 'dive') window.location.reload();
     });
+  }
+
+  private openTitle(): void {
+    const title = new Title(() => {
+      this.title = null;
+      this.root.classList.remove('is-title');
+      this.garage.root.inert = this.mode !== 'garage';
+      this.garage.focus();
+    });
+    this.title = title;
+    this.root.classList.add('is-title');
+    this.garage.root.inert = true;
+    this.root.append(title.root);
+    title.focus();
   }
 
   /** 淡出并拆掉。底下的画面这时必须已经画好。 */
@@ -211,6 +231,7 @@ export class StartScreen {
 
   /** 按键和指针都撒手,之后归游戏管。 */
   private unhook(): void {
+    this.music.stop();
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);
@@ -560,7 +581,7 @@ export class StartScreen {
     else if (this.inSeason) stat('Start', this.night ? 'Night' : 'Day');
     else actions.append(step(-1, 'Previous circuit', '‹'), step(1, 'Next circuit', '›'));
 
-    card.append(back, where, element('h2', '', this.schooling ? EVENT_NAME.school : track.name), ...(info === null ? [] : [outline(info)]), stats, ...(this.schooling ? [] : [this.formats()]), ...(this.inSeason || this.schooling ? [] : [this.timeOfDay()]), actions);
+    card.append(back, where, element('h2', '', this.schooling ? EVENT_NAME.school : track.name), ...(info === null ? [] : [outline(info)]), stats, ...(this.schooling ? [] : [this.formats()]), ...(this.inSeason || this.schooling ? [] : [this.timeOfDay()]), ...(trial || this.schooling ? [] : [this.safetyCar()]), actions);
     // 每一样依次滑进来。
     [...card.children].forEach((child, k) => (child as HTMLElement).style.setProperty('--i', String(k)));
     const hadFocus = this.detail.contains(document.activeElement);
@@ -620,6 +641,29 @@ export class StartScreen {
     return group;
   }
 
+  /** 这一场要不要安全车。和设置页里那一项是同一个。 */
+  private safetyCar(): HTMLElement {
+    const group = element('div', 'start-time');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Safety car');
+    const buttons = ([true, false] as const).map((on) => {
+      const button = element('button', '', on ? 'Safety car on' : 'Safety car off');
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        if (loadSetup().safetyCar === on || this.mode !== 'focus') return;
+        saveSetup({ ...loadSetup(), safetyCar: on });
+        mark();
+        const track = CURATED_TRACKS[this.index];
+        if (track !== undefined) this.callbacks.onSelect(this.choiceAt(track.seed));
+      });
+      return button;
+    });
+    const mark = (): void => buttons.forEach((button, k) => button.setAttribute('aria-pressed', String((k === 0) === loadSetup().safetyCar)));
+    mark();
+    group.append(...buttons);
+    return group;
+  }
+
   private step(delta: number): void {
     if (this.inSeason || this.schooling) return;
     this.open((this.index + delta + CURATED_TRACKS.length) % CURATED_TRACKS.length);
@@ -636,7 +680,7 @@ export class StartScreen {
   };
 
   private readonly onKey = (event: KeyboardEvent): void => {
-    if (this.saves.root.open || this.settings.root.open) return;
+    if (this.title !== null || this.saves.root.open || this.settings.root.open) return;
     if (this.mode === 'garage') {
       if (!event.metaKey && !event.ctrlKey && !event.altKey && this.garage.key(event.code)) event.preventDefault();
       return;

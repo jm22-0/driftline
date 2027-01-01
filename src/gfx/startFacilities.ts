@@ -266,7 +266,7 @@ function tube(a: Vector3, b: Vector3, radius: number, sides = 5): BufferGeometry
  * 方形截面的舞台桁架,沿 +X 从 0 到 `length`:四根主管 + 四个面上的斜撑。
  * 真实赛道的龙门架都是租来的这种铝桁架,不是一根实心方钢。
  */
-function trussGeometry(length: number, size: number): BufferGeometry {
+export function trussGeometry(length: number, size: number, chord = 0.035, brace = 0.017): BufferGeometry {
   const half = size / 2;
   const parts: BufferGeometry[] = [];
   const corners = [
@@ -276,7 +276,7 @@ function trussGeometry(length: number, size: number): BufferGeometry {
     [half, -half],
   ] as const;
   for (const [y, z] of corners) {
-    parts.push(tube(new Vector3(0, y, z), new Vector3(length, y, z), 0.035, 6));
+    parts.push(tube(new Vector3(0, y, z), new Vector3(length, y, z), chord, 6));
   }
   const bays = Math.max(1, Math.round(length / (size * 1.25)));
   for (let i = 0; i < bays; i++) {
@@ -286,7 +286,7 @@ function trussGeometry(length: number, size: number): BufferGeometry {
       const [y1, z1] = corners[(k + 1) % 4] ?? [0, 0];
       const flip = (i + k) % 2 === 0;
       parts.push(
-        tube(new Vector3(x0, flip ? y0 : y1, flip ? z0 : z1), new Vector3(x1, flip ? y1 : y0, flip ? z1 : z0), 0.017, 4),
+        tube(new Vector3(x0, flip ? y0 : y1, flip ? z0 : z1), new Vector3(x1, flip ? y1 : y0, flip ? z1 : z0), brace, 4),
       );
     });
   }

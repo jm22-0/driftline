@@ -1291,6 +1291,7 @@ body {
   background: linear-gradient(to bottom right, #ffffff 50%, #101216 0);
 }
 
+.hud-flagcloth.is-takeBack,
 .hud-flagcloth.is-formation,
 .hud-flagcloth.is-grid,
 .hud-flagcloth.is-green {

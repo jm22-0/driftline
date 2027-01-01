@@ -47,6 +47,8 @@ export class SafetyCar {
   speed = 0;
   /** 玩家还有几秒把位置让回去;0 = 没有违规。 */
   giveBack = 0;
+  /** 有对手抢了玩家的位置,正减速等玩家超回去。 */
+  takeBack = false;
   /** 刚罚过,提示还亮几秒。 */
   punished = 0;
   /** 刚恢复比赛,绿旗还亮几秒。 */
@@ -61,10 +63,14 @@ export class SafetyCar {
   private pending = 0;
   private readonly hurt: number[];
   private readonly still: number[];
-  /** 玩家前面有哪几辆,最后一格是安全车。 */
+  /** 各车和玩家的先后,最后一格是安全车:0 = 还没定,1 = 他在前面,2 = 玩家在前面,3 = 他抢了玩家的位置。 */
   private readonly before: number[];
   /** 玩家抢了谁的位置。 */
   private readonly robbed: number[];
+  /** 抢了位置的对手还要让几秒。 */
+  private readonly yielding: number[];
+  /** 玩家自己停着、冲出去多久了。 */
+  private lostFor = 0;
 
   private readonly length: number;
   /** 车位的弧长和横向位置。 */
@@ -84,6 +90,7 @@ export class SafetyCar {
     this.still = new Array<number>(count).fill(0);
     this.before = new Array<number>(count + 1).fill(0);
     this.robbed = new Array<number>(count + 1).fill(0);
+    this.yielding = new Array<number>(count + 1).fill(0);
     this.laneLateral = lane.lateralMin + PIT.fastLaneWidth / 2;
     this.home = wrap(lane.wallEndRow * lane.spacing - C.parkBefore, this.length);
     const entry = wrap(lane.entryRow * lane.spacing - this.home, this.length);
@@ -147,10 +154,11 @@ export class SafetyCar {
   reset(): void {
     this.phase = 'none';
     this.used = false;
-    this.gone = this.pending = this.speed = this.giveBack = this.punished = this.green = this.headArc = this.restartFor = 0;
+    this.gone = this.pending = this.speed = this.giveBack = this.punished = this.green = this.headArc = this.restartFor = this.lostFor = 0;
+    this.takeBack = false;
     this.head = -1;
     this.caps.fill(Infinity);
-    for (const list of [this.hurt, this.still, this.before, this.robbed]) list.fill(0);
+    for (const list of [this.hurt, this.still, this.before, this.robbed, this.yielding]) list.fill(0);
   }
 
   /** 每个固定步一次,在名次和赛制更新之后。 */
@@ -205,6 +213,8 @@ export class SafetyCar {
     this.used = true;
     this.before.fill(0);
     this.robbed.fill(0);
+    this.yielding.fill(0);
+    this.lostFor = 0;
     // 接上领先的车是下一次路过出口,放行是再下一次过线。
     const pickUp = this.home + this.out[0] - SAFETY_CAR.pickUp[0];
     const lap = Math.ceil((at - pickUp) / this.length);
@@ -216,7 +226,9 @@ export class SafetyCar {
     this.phase = 'none';
     this.caps.fill(Infinity);
     this.giveBack = 0;
+    this.takeBack = false;
     this.robbed.fill(0);
+    this.yielding.fill(0);
     this.green = SAFETY_CAR.greenSeconds;
   }
 
@@ -296,16 +308,26 @@ export class SafetyCar {
         }
       }
       if (nearest < C.followFrom) cap = Math.min(cap, followSpeed(nearest, speed, car.groundSpeed));
+      // 抢了玩家位置的减速,等他过去。
+      if ((this.yielding[i] as number) > 0) cap = Math.min(cap, Math.max(C.yieldSlowest, (cars[0] as Runner).groundSpeed - C.yieldSlower));
       this.caps[i] = cap;
     }
   }
 
-  /** 玩家超了车就给几秒让回去,不让就罚时。停着的、冲出去的可以超。 */
+  /**
+   * 玩家超了车就给几秒让回去,不让就罚时。停着的、冲出去的可以超。
+   *
+   * 反过来也一样:对手超了玩家,位置还是玩家的,超回去不算违规,对手减速等着。玩家自己停住、
+   * 冲出去久了才算丢了位置。
+   */
   private police(dt: number, cars: readonly Runner[], session: RaceSession): void {
     const C = SAFETY_CAR;
     const player = cars[0];
     if (player === undefined || !this.active) return;
     let guilty = false;
+    this.takeBack = false;
+    this.lostFor = this.stopped(player) ? this.lostFor + dt : 0;
+    const lost = player.inPit || this.lostFor > C.lostAfter;
     for (let j = 1; j < this.before.length; j++) {
       const car = j < cars.length ? cars[j] : null;
       if (car === undefined) continue;
@@ -314,11 +336,27 @@ export class SafetyCar {
       let gap = wrap(arc - player.arc, this.length);
       if (gap > this.length / 2) gap -= this.length;
       this.robbed[j] = 0;
+      const was = this.before[j] as number;
+      const waits = Math.max(0, (this.yielding[j] as number) - dt);
+      this.yielding[j] = 0;
       if (gone || Math.abs(gap) > C.watchReach) this.before[j] = 0;
-      else if (gap > 0) this.before[j] = 1;
-      else if (gap < -C.passedBy && this.before[j] === 1) {
-        this.robbed[j] = 1;
-        guilty = true;
+      else if (gap > C.passedBy) {
+        // 安全车本来就要开到玩家前面去。
+        if (car === null || lost || was < 2 || (was === 3 && waits === 0)) this.before[j] = 1;
+        else {
+          this.before[j] = 3;
+          this.yielding[j] = was === 2 ? C.yieldSeconds : waits;
+          this.takeBack = true;
+        }
+      } else if (gap < -C.passedBy) {
+        if (was === 1) {
+          this.robbed[j] = 1;
+          guilty = true;
+        } else this.before[j] = 2;
+      } else if (was === 3) {
+        // 正并排着过:继续让,分出前后再说。
+        this.yielding[j] = Math.max(waits, dt);
+        this.takeBack = true;
       }
     }
     if (!guilty) {

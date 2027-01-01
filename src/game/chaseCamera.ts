@@ -77,6 +77,10 @@ export class ChaseCamera {
   /** 鼠标自由视角的当前角度(平滑之后的,不是鼠标的瞬时目标值)。 */
   private lookYaw = 0;
   private lookPitch = 0;
+  /** 腾空多久了(秒);镜头放平了几成;这段时间镜头朝哪边。 */
+  private airTime = 0;
+  private level = 0;
+  private held = 0;
 
   private readonly prevPosition = new Vector3();
   private readonly prevLook = new Vector3();
@@ -103,6 +107,9 @@ export class ChaseCamera {
   snapTo(vehicle: Vehicle): void {
     this.lookYaw = 0;
     this.lookPitch = 0;
+    this.airTime = 0;
+    this.level = 0;
+    this.held = vehicle.yaw;
     this.computeDesired(vehicle);
     this.position.copy(desired);
     this.look.copy(lookTarget);
@@ -115,6 +122,7 @@ export class ChaseCamera {
 
   update(vehicle: Vehicle, dt: number): void {
     this.savePrevious();
+    this.watchAir(vehicle, dt);
     this.computeDesired(vehicle);
 
     this.position.lerp(desired, 1 - Math.exp(-CAMERA.positionLambda * dt));
@@ -132,7 +140,7 @@ export class ChaseCamera {
     const fovGain = this.reducedMotion ? CAMERA.fovGain * CAMERA.reducedMotionFovScale : CAMERA.fovGain;
     this.fov = damp(this.fov, CAMERA.fovBase + fovGain * speed01, CAMERA.fovLambda, dt);
 
-    const targetRoll = this.reducedMotion || vehicle.tumbling
+    const targetRoll = this.reducedMotion || vehicle.tumbling || this.level > 0.5
       ? 0
       : clamp(
           -vehicle.yawRate * vehicle.groundSpeed * CAMERA.rollPerLateralAccel,
@@ -175,10 +183,24 @@ export class ChaseCamera {
     this.prevRoll = this.roll;
   }
 
+  /** 腾空和翻滚时车头乱转,镜头不跟;落地后从锁住的朝向慢慢转回车头。 */
+  private watchAir(vehicle: Vehicle, dt: number): void {
+    this.airTime = vehicle.grounded && !vehicle.tumbling ? 0 : this.airTime + dt;
+    if (this.airTime > CAMERA.airAfter) {
+      this.level = damp(this.level, 1, CAMERA.airIn, dt);
+      return;
+    }
+    if (this.level > 0 && this.airTime === 0) {
+      this.level = damp(this.level, 0, CAMERA.airOut, dt);
+      if (this.level < 0.005) this.level = 0;
+    }
+    const turn = Math.atan2(Math.sin(vehicle.yaw - this.held), Math.cos(vehicle.yaw - this.held));
+    if (this.level === 0) this.held = this.airTime === 0 ? vehicle.yaw : this.held;
+    else if (this.airTime === 0) this.held += turn * (1 - this.level) * Math.min(1, CAMERA.airOut * 2 * dt);
+  }
+
   private computeDesired(vehicle: Vehicle): void {
-    // 头朝下翻过去的那一瞬间 `yaw` 会掉头,镜头不能跟着甩。
-    const facing = vehicle.tumbling ? vehicle.heading : vehicle.yaw;
-    forward.set(Math.sin(facing), 0, Math.cos(facing));
+    forward.set(Math.sin(this.held), 0, Math.cos(this.held));
 
     /*
      * 相机相对车的偏移。自由视角就是把这个偏移**绕着车**转:先绕世界 Y 轴
@@ -230,7 +252,7 @@ export class ChaseCamera {
     const groundLook = lookHit.height + CAMERA.lookUp;
     const flatLook = vehicle.position.y + CAMERA.lookUp;
     lookTarget.y =
-      flatLook + clamp(groundLook - flatLook, -CAMERA.slopeLookLimit, CAMERA.slopeLookLimit);
+      flatLook + clamp(groundLook - flatLook, -CAMERA.slopeLookLimit, CAMERA.slopeLookLimit) * (1 - this.level);
 
     /*
      * 一开始环视就把注视点从「车前方的路」挪到「车本身」。不挪的话镜头绕到

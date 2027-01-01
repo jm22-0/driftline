@@ -3,6 +3,7 @@ import { findPadSpeaker, padSpeakerSupported } from '../audio/padSpeaker';
 import { type DriveAction, keyName, keyOf, rebind, resetKeys, saveKeys } from '../core/keyBindings';
 import { loadNumber, loadSwitch, saveNumber, saveSwitch } from '../core/preferences';
 import { element } from '../game/hudDom';
+import { aboutSection } from './aboutSection';
 import { DAMAGE, LAPS, loadSetup, RIVALS, saveSetup, type Setup } from '../game/setup';
 
 const CONTROLS: readonly (readonly [DriveAction, string])[] = [
@@ -25,7 +26,8 @@ export class SettingsPanel {
   /** 正在等人按键的那一项。 */
   private waiting: DriveAction | null = null;
 
-  constructor() {
+  /** `onMix`:音量改了,菜单音乐马上跟着变。 */
+  constructor(private readonly onMix: () => void) {
     this.root.setAttribute('aria-labelledby', 'settings-title');
     const title = element('h2', '', 'Settings');
     title.id = 'settings-title';
@@ -61,6 +63,10 @@ export class SettingsPanel {
       saveKeys();
       this.refill(null);
     });
+    const mixed = (change: Parameters<typeof saveMix>[0]): void => {
+      saveMix(change);
+      this.onMix();
+    };
     const onOff = (name: string, hint: string, on: boolean, set: (on: boolean) => void): HTMLElement =>
       this.choice(name, hint, [[false, 'Off'], [true, 'On']], on, set);
     this.body.replaceChildren(
@@ -68,19 +74,22 @@ export class SettingsPanel {
       this.choice('Laps', '', LAPS.map((n) => [n, String(n)] as const), setup.laps, (laps) => this.change({ laps })),
       this.choice('Rivals', '', RIVALS.map((one) => [one, NAMES[one] as string] as const), setup.rivals, (rivals) => this.change({ rivals })),
       this.choice('Damage', 'How much a crash hurts your own car', DAMAGE.map((one) => [one, NAMES[one] as string] as const), setup.damage, (damage) => this.change({ damage })),
+      onOff('Safety car', 'Comes out after a big crash, no overtaking behind it', setup.safetyCar, (safetyCar) => this.change({ safetyCar })),
       element('h3', '', 'Driving aids'),
       onOff('Anti-lock brakes', 'Keeps the wheels turning under full braking', setup.abs, (abs) => this.change({ abs })),
       onOff('Traction control', 'Limits wheelspin out of corners', setup.traction, (traction) => this.change({ traction })),
       element('h3', '', 'Sound'),
-      this.slider('Overall', mix.volume, (volume) => saveMix({ volume, muted: false })),
+      this.slider('Overall', mix.volume, (volume) => mixed({ volume, muted: false })),
       this.slider('Cars and track', mix.track, (track) => saveMix({ track })),
       this.slider('Commentary', mix.voice, (voice) => saveMix({ voice })),
+      this.slider('Menu music', mix.music, (music) => mixed({ music })),
       this.padSpeaker(),
       element('h3', '', 'Picture'),
       this.choice('Quality', 'Automatic lowers detail when the frame rate drops', PICTURE, loadNumber('picture', -1), (level) => saveNumber('picture', level)),
       element('h3', '', 'Keyboard'),
       ...CONTROLS.map(([action, name]) => this.key(action, name)),
       reset,
+      ...aboutSection((name, hint) => this.line(name, hint)),
     );
   }
 

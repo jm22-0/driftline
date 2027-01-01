@@ -7,6 +7,7 @@ const FLAG_TEXT: Readonly<Record<Exclude<Flag, 'none'>, string>> = {
   inThisLap: 'Safety car in this lap',
   restart: 'No overtaking before the line',
   giveBack: 'Give the place back',
+  takeBack: 'Take your place back',
   penalty: '5 second penalty',
   formation: 'Formation lap, Enter or tap here to skip',
   grid: 'Stop in your grid box',

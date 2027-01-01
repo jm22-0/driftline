@@ -1,7 +1,9 @@
 import type { Course } from '../game/course';
 import type { Obstacle } from '../game/wildGround';
+import { STAGE_GANTRY } from '../game/tuning';
 import type { TreeSpot } from './landscape';
 import { ROCK_BLOCKS, type RockSpot } from './stageRocks';
+import { BALE, type Bale } from './strawBales';
 import type { LogPile } from './stageTimber';
 
 /*
@@ -18,11 +20,11 @@ export function planObstacles(
   rocks: readonly RockSpot[],
   timber: readonly LogPile[],
   tents: readonly { x: number; z: number; r: number }[],
-  galleries: readonly { readonly row: number; readonly side: -1 | 1 }[],
+  bales: readonly Bale[],
 ): Obstacle[] {
   const out: Obstacle[] = [];
-  const put = (x: number, z: number, r: number, tall: number): void => {
-    if (course.surfaceEdgeDistance(x, z) < REACH) out.push({ x, z, r, top: course.groundHeightAt(x, z) + tall });
+  const put = (x: number, z: number, r: number, tall: number, soft = false): void => {
+    if (course.surfaceEdgeDistance(x, z) < REACH) out.push({ x, z, r, top: course.groundHeightAt(x, z) + tall, soft });
   };
   for (const t of trees) if (!t.far) put(t.x, t.z, 0.1 + 0.09 * t.scale, 9 * t.scale);
   for (const c of rocks) {
@@ -40,23 +42,17 @@ export function planObstacles(
   }
   for (const p of timber) for (const end of [-1.5, 0, 1.5]) put(p.x + p.tx * end, p.z + p.tz * end, 1.3, 1.9);
   for (const z of tents) put(z.x, z.z, z.r * 0.85, 3);
-  // 拱门的两条腿。
+  // 龙门的两条腿。
   const { samples, spacing } = course.layout;
-  const gate = samples[Math.round(6 / spacing)];
+  const gate = samples[Math.round(STAGE_GANTRY.arc / spacing)];
   for (const side of [-1, 1]) {
-    const d = side * (course.outerHalfWidth + 0.4);
-    if (gate !== undefined) put(gate.x - gate.tangentZ * d, gate.z + gate.tangentX * d, 0.35, 5);
+    const d = side * (course.outerHalfWidth + STAGE_GANTRY.out + 0.15);
+    if (gate !== undefined) put(gate.x - gate.tangentZ * d, gate.z + gate.tangentX * d, 0.5, STAGE_GANTRY.height);
   }
-  // 观众前面:坎挡不住飞起来的车,警戒带这条线也算实的。
-  for (const { row, side } of galleries) {
-    const s = samples[row % samples.length];
-    if (s === undefined) continue;
-    for (let along = -14; along <= 14; along++) {
-      const at = samples[(row + Math.round(along / spacing) + samples.length) % samples.length] ?? s;
-      const d = side * (course.outerHalfWidth + 1.5);
-      const rest = along - Math.round(along / spacing) * spacing;
-      put(at.x - at.tangentZ * d + at.tangentX * rest, at.z + at.tangentX * d + at.tangentZ * rest, 0.55, 3);
-    }
+  // 观众前面的草捆。人站在后面,警戒带只是根带子,不挡车。
+  for (const b of bales) {
+    const half = BALE.length / 2 - BALE.depth / 2;
+    for (const t of [-half, 0, half]) put(b.x + b.tx * t, b.z + b.tz * t, BALE.depth / 2, BALE.height, true);
   }
   return out;
 }

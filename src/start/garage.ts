@@ -195,6 +195,10 @@ export class Garage {
     return this.picked;
   }
 
+  focus(): void {
+    this.next.focus({ preventScroll: true });
+  }
+
   enter(): void {
     this.open = true;
     this.next.focus({ preventScroll: true });

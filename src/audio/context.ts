@@ -12,9 +12,11 @@ interface StoredAudioSettings {
   /** 赛道上的声音和解说各自的音量,乘在总音量上。 */
   track: number;
   voice: number;
+  /** 菜单音乐。 */
+  music: number;
 }
 
-const DEFAULTS: StoredAudioSettings = { volume: AUDIO.masterVolume, muted: false, track: 1, voice: 1 };
+const DEFAULTS: StoredAudioSettings = { volume: AUDIO.masterVolume, muted: false, track: 1, voice: 1, music: 0.7 };
 
 const level = (value: unknown, fallback: number): number => (typeof value === 'number' && value >= 0 && value <= 1 ? value : fallback);
 
@@ -44,6 +46,7 @@ function loadSettings(): StoredAudioSettings {
       muted: parsed['silenced'] === true,
       track: level(parsed['track'], 1),
       voice: level(parsed['voice'], 1),
+      music: level(parsed['music'], DEFAULTS.music),
     };
   } catch {
     return DEFAULTS;
@@ -56,7 +59,7 @@ function saveSettings(settings: StoredAudioSettings): void {
     return;
   }
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify({ volume: settings.volume, silenced: settings.muted, track: settings.track, voice: settings.voice }));
+    storage.setItem(STORAGE_KEY, JSON.stringify({ volume: settings.volume, silenced: settings.muted, track: settings.track, voice: settings.voice, music: settings.music }));
   } catch {
     // 存不下就算了,音量控件本身还能用,只是刷新后回到默认值。
   }

@@ -19,6 +19,8 @@ function makeVehicle(groundSpeed: number, yawRate: number): Vehicle {
     yaw: 0,
     yawRate,
     groundSpeed,
+    grounded: true,
+    tumbling: false,
   } as unknown as Vehicle;
 }
 
@@ -196,5 +198,61 @@ describe('镜头不跑到护墙外面', () => {
     settle(free, vehicle, 2);
     settle(kept, vehicle, 2);
     expect(kept.camera.position.equals(free.camera.position)).toBe(true);
+  });
+});
+
+describe('腾空时镜头放平', () => {
+  // 起跳之后前方地面一下子掉 20 米。
+  const cliff: GroundQuery = {
+    sample(_x: number, z: number, out: GroundHit): void {
+      Object.assign(out, createGroundHit());
+      out.height = z > 20 ? -20 : 0;
+    },
+  };
+  const aim = new Vector3();
+
+  /** 飞 1.2 秒,车头一直在转;返回这段里镜头俯仰和朝向各摆了多大(弧度)。 */
+  function fly(): { pitch: number; yaw: number; camera: ChaseCamera; car: Vehicle } {
+    const camera = new ChaseCamera(cliff, 16 / 9, false);
+    const car = makeVehicle(25, 0) as unknown as { position: Vector3; yaw: number; grounded: boolean; tumbling: boolean };
+    car.grounded = true;
+    car.tumbling = false;
+    camera.snapTo(car as unknown as Vehicle);
+    settle(camera, car as unknown as Vehicle, 1);
+    car.grounded = false;
+    const pitch: number[] = [];
+    const yaw: number[] = [];
+    for (let i = 0; i < 72; i++) {
+      car.position.z += 25 / 60;
+      car.yaw += 0.02;
+      camera.update(car as unknown as Vehicle, 1 / 60);
+      camera.present(1);
+      camera.camera.getWorldDirection(aim);
+      pitch.push(Math.asin(aim.y));
+      yaw.push(Math.atan2(aim.x, aim.z));
+    }
+    const swing = (a: number[]): number => Math.max(...a) - Math.min(...a);
+    return { pitch: swing(pitch), yaw: swing(yaw), camera, car: car as unknown as Vehicle };
+  }
+
+  it('地面掉下去、车头乱转,镜头几乎不动', () => {
+    const { pitch, yaw } = fly();
+    expect(pitch).toBeLessThan(0.05);
+    expect(yaw).toBeLessThan(0.05);
+  });
+
+  it('落地后慢慢接回车头,不是一下子甩过去', () => {
+    const { camera, car } = fly();
+    (car as unknown as { grounded: boolean }).grounded = true;
+    let last = Math.atan2(aim.x, aim.z);
+    for (let i = 0; i < 240; i++) {
+      camera.update(car, 1 / 60);
+      camera.present(1);
+      camera.camera.getWorldDirection(aim);
+      const now = Math.atan2(aim.x, aim.z);
+      expect(Math.abs(now - last)).toBeLessThan(0.06);
+      last = now;
+    }
+    expect(Math.abs(last - car.yaw)).toBeLessThan(0.05);
   });
 });

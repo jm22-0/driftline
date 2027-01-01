@@ -1,11 +1,12 @@
 {
-  "name": "Driftline",
-  "short_name": "Driftline",
+  "name": "DRIFTLINE",
+  "short_name": "DRIFTLINE",
+  "description": "A realistic racing game: circuits, seasons and rally stages.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
   "orientation": "landscape",
-  "background_color": "#03050a",
-  "theme_color": "#03050a",
-  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "background_color": "#07090c",
+  "theme_color": "#07090c",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

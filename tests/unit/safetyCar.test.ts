@@ -154,6 +154,45 @@ describe('安全车', () => {
     expect(session.results.map((r) => [r.id, r.position])).toEqual([['rival0', 1], ['player', 2]]);
   });
 
+  it('对手超了玩家:位置还是玩家的,对手减速让,超回去不罚', () => {
+    const race = field([1230, 1200, 1400]);
+    const { safety, session } = race;
+    safety.deploy(race.standings, session);
+    race.run(1);
+    // 玩家松油慢下来,后面那辆硬挤过去。
+    race.own = 25;
+    const thief = race.cars[1] as Dot;
+    thief.arc = (race.cars[0] as Dot).arc + 12;
+    race.run(DT);
+    expect(safety.takeBack).toBe(true);
+    race.own = 32;
+    race.run(10, () => (race.cars[0] as Dot).arc - thief.arc > 10);
+    expect((race.cars[0] as Dot).arc).toBeGreaterThan(thief.arc);
+    race.run(DT * 2);
+    expect(safety.takeBack).toBe(false);
+    expect(safety.giveBack).toBe(0);
+    expect(session.penalty).toBe(0);
+  });
+
+  it('玩家自己在路边停久了,位置就丢了,再超回去照样要让', () => {
+    const race = field([1230, 1200, 1400]);
+    const { safety } = race;
+    safety.deploy(race.standings, race.session);
+    race.run(1);
+    const me = race.cars[0] as Dot;
+    me.onTrack = false;
+    race.own = 3;
+    race.run(SAFETY_CAR.lostAfter + 5);
+    expect(safety.takeBack).toBe(false);
+    me.onTrack = true;
+    me.arc = (race.cars[1] as Dot).arc - 20;
+    race.own = 60;
+    race.run(DT);
+    me.groundSpeed = 60;
+    race.run(10, () => safety.giveBack > 0);
+    expect(safety.giveBack).toBeGreaterThan(0);
+  });
+
   it('超停在路上的车不算违规', () => {
     const race = field([1200, 1260, 1400]);
     race.safety.deploy(race.standings, race.session);
