@@ -170,6 +170,64 @@ body {
   width: 12.5em;
 }
 
+/* 教学时场上只有自己,卡片放在排名表的位置上。 */
+.hud-lesson {
+  position: absolute;
+  top: 8.4em;
+  left: 2.1em;
+  width: 21em;
+  padding: 1.1em 1.3em 1.2em;
+  border-left: 3px solid #fff;
+  background: rgb(10 12 16 / 78%);
+  text-shadow: none;
+}
+
+.hud-lesson[hidden] {
+  display: none;
+}
+
+.hud-lesson.is-good {
+  border-color: #46c26a;
+}
+
+.hud-lesson.is-again {
+  border-color: var(--hud-amber);
+}
+
+.hud-lesson-step {
+  margin: 0;
+  color: rgb(255 255 255 / 72%);
+}
+
+.hud-lesson h3 {
+  margin: 0.1em 0 0.4em;
+  font-size: 1.6em;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.hud-lesson-text {
+  margin: 0;
+  font-size: 1.08em;
+  line-height: 1.4;
+}
+
+.hud-lesson-pips {
+  display: flex;
+  gap: 0.4em;
+}
+
+.hud-lesson-pips span {
+  width: 2.4em;
+  height: 0.3em;
+  margin-top: 1em;
+  background: rgb(255 255 255 / 26%);
+}
+
+.hud-lesson-pips .is-done {
+  background: #46c26a;
+}
+
 .hud-board-row {
   position: absolute;
   top: 0;
@@ -1163,6 +1221,12 @@ body {
   .hud-race {
     top: 1em;
     left: 1em;
+  }
+
+  .hud-lesson {
+    top: 5.6em;
+    left: 1em;
+    width: 18em;
   }
 
   .hud-board {

@@ -81,6 +81,7 @@ import { Rain } from '../gfx/rain';
 import { RaceReplay } from './raceReplay';
 import type { PoseFrame } from './replay';
 import { Rewind } from './rewind';
+import { School } from './school';
 import { toss } from './temperament';
 import { DEFAULT_SETUP, rivalPace, type Setup } from './setup';
 import { type ShowKind, filmFinish, filmGrid, filming } from './raceShow';
@@ -681,10 +682,27 @@ export class World {
     return (this.grid[0] ?? 0) - 1;
   }
 
+  /** 新手教学,别的时候是 null。 */
+  school: School | null = null;
+  private readonly lessonFacts = { arc: 0, lateral: 0, speed: 0, grip: 1, onTrack: true, inPit: false, servicing: false };
+
+  private teach(dt: number): void {
+    if (this.school === null) return;
+    const { vehicle, lessonFacts: facts } = this;
+    facts.arc = vehicle.arc;
+    facts.lateral = vehicle.lateral;
+    facts.speed = vehicle.groundSpeed;
+    facts.grip = vehicle.gripScale;
+    facts.onTrack = vehicle.onTrack;
+    facts.inPit = vehicle.inPit;
+    facts.servicing = this.pit.phase === 'servicing';
+    this.school.update(facts, dt);
+  }
+
   /** 计时的一节过线:记成绩,跑满圈数就收。 */
   private lapDone(race: Race): void {
     if (race.lastLapClean) this.times?.set(0, race.lastLapTime);
-    if (this.format === 'trial') {
+    if (this.format === 'trial' || this.format === 'school') {
       // 每一圈都是同样的车:新胎、轻油。撞坏的不修,要重来。
       this.vehicle.condition.tireWear = 0;
       this.vehicle.fuel.reset(this.startFuel);
@@ -715,6 +733,8 @@ export class World {
     this.effects?.clear();
     this.rewind?.clear();
     this.replay?.clear();
+    if (this.format !== 'school') this.school = null;
+    else if (track !== null) (this.school ??= new School(track)).reset();
     this.race?.reset(rollFrom);
     this.control?.reset(timed);
     this.safety?.reset();
@@ -1115,6 +1135,8 @@ export class World {
     if (this.timed && this.times !== null && this.standings !== null && this.session !== null && this.track !== null) {
       this.times.update(this.standings.rows, this.track.totalLength, this.session.elapsed);
     }
+
+    this.teach(dt);
 
     const lapsBefore = this.race?.laps ?? 0;
     if (warming) this.race?.rescue(this.vehicle, dt);

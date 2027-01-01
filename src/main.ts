@@ -94,7 +94,7 @@ import { createRegion } from './start/region';
 import { type Choice, StartScreen } from './start/startScreen';
 import { type CourseKind, World } from './game/world';
 import { createGroundHit } from './game/groundQuery';
-import { EVENTS, type RaceEvent } from './game/raceEvent';
+import { EVENTS, isSolo, type RaceEvent } from './game/raceEvent';
 import { writePaceNotes } from './game/paceNotes';
 import './style.css';
 
@@ -186,8 +186,8 @@ const forceTouch = params.get('touch') === '1';
 const pitParam = params.get('pit');
 const spawnAtPit = pitParam === '1' ? 'box' : pitParam === 'entry' ? 'entry' : null;
 
-/** `?event=weekend|trial`:直接进比赛周末或计时赛。 */
-const eventParam: RaceEvent = EVENTS.find((one) => one === params.get('event')) ?? 'race';
+/** `?event=weekend|trial|school`:直接进比赛周末、计时赛或新手教学。 */
+const eventParam: RaceEvent = [...EVENTS, 'school' as const].find((one) => one === params.get('event')) ?? 'race';
 
 const qualityParam = params.get('quality');
 const forcedQuality =
@@ -354,7 +354,7 @@ async function raiseHills({ scene, track, atmosphere }: Stage, seed: number): Pr
 async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night: boolean, event: RaceEvent, alive: () => boolean = () => true): Promise<{ stage: Stage; post: Postprocess } | null> {
   const natural = courseKind === 'rally' ? 0 : forecastDamp(seed);
   // 计时赛从头到尾一个天气,不然成绩没法比。
-  const shift = rainParam !== null || courseKind === 'rally' || event === 'trial' ? null : pickShift(natural);
+  const shift = rainParam !== null || courseKind === 'rally' || isSolo(event) ? null : pickShift(natural);
   const rain = rainParam === null ? rainOf(shift?.peak ?? natural) : clamp(Number(rainParam) || 0, 0, 1);
   const [skyPhoto] = await loadAssets();
   const clouds = rain > 0 && !night ? await loadSkyPhoto(import.meta.env.BASE_URL, 'overcast_soil_puresky') : null;
@@ -428,7 +428,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
 
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
-  const world = new World(rng, courseKind, { ...worldOptions(renderer), car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, alone: eventParam === 'trial' }, stage);
+  const world = new World(rng, courseKind, { ...worldOptions(renderer), car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, alone: isSolo(eventParam) }, stage);
   await boot(container, { seed, rng, renderer, stage, post, world, season: null, event: eventParam }, null);
 }
 
@@ -462,7 +462,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     const kept = made.get(key);
     if (kept !== undefined) return kept;
     for (const [old, prepared] of made) {
-      if (prepared.seed === seed && carKey(prepared.world.car) === carKey(car) && prepared.season === season && (prepared.event === 'trial') === (event === 'trial')) continue;
+      if (prepared.seed === seed && carKey(prepared.world.car) === carKey(car) && prepared.season === season && isSolo(prepared.event) === isSolo(event)) continue;
       made.delete(old);
       release(prepared);
     }
@@ -482,7 +482,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     const own = styleOf(car);
     const grid = [own, ...FIRST_LINEUP.map((_, i) => rivalStyle(i, own))];
     if ((await inTurns(preheatCars(grid), alive)) === null) return discard();
-    const world = new World(rng, courseKind, { ...worldOptions(renderer), car, lineup: season === null ? drawLineup(new Rng(Date.now())) : lineupOf(season, roundOf(season)), skipCountdown: false, alone: event === 'trial' }, stage);
+    const world = new World(rng, courseKind, { ...worldOptions(renderer), car, lineup: season === null ? drawLineup(new Rng(Date.now())) : lineupOf(season, roundOf(season)), skipCountdown: false, alone: isSolo(event) }, stage);
     made3d = world;
     await breathe();
     if (!alive()) return discard();
@@ -515,7 +515,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   };
   const begin = (choice: Choice): Promise<Prepared | null> => {
     // 只跑正赛和整个周末用的是同一份,进场时才分。
-    const key = `${choice.seed}${choice.night ? 'n' : ''}${choice.event === 'trial' ? 't' : ''}${choice.season === null ? '' : `s${choice.season.draw}-${roundOf(choice.season)}`}/${carKey(choice.car)}/${setupKey(loadSetup())}`;
+    const key = `${choice.seed}${choice.night ? 'n' : ''}${isSolo(choice.event) ? 't' : ''}${choice.season === null ? '' : `s${choice.season.draw}-${roundOf(choice.season)}`}/${carKey(choice.car)}/${setupKey(loadSetup())}`;
     window.clearTimeout(timer);
     if (current?.key === key) return current.result;
     // 一次只造一份:上一份发现自己没人要了会自己收掉,再轮到这份。
@@ -720,6 +720,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     control: world.control,
     format: world.format,
     times: world.times,
+    school: world.school,
     pit: world.pitStatus,
     tags: hudTags,
     arc: 0,
@@ -1335,7 +1336,12 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       stageOf !== null ? { name: stageOf.name, place: stageOf.terrain, flag: '', map: pauseMap?.element ?? null } : curated === null ? null : { name: curated.name, place: curated.place, flag: curated.flag, map: pauseMap?.element ?? null },
     );
 
-    setLine(lineOn);
+    // 教学讲的就是地上那条线,没开也给打开;不动存下来的选择。
+    if (event === 'school' && !lineOn) {
+      lineOn = true;
+      world.showDrivingLine(true);
+      menu?.setDrivingLine(true);
+    } else setLine(lineOn);
     if (cockpitView && arrival === null) setView(true);
     enterCockpit = () => {
       if (cockpitView) setView(true);
@@ -1575,7 +1581,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         arrival.leave();
       } else {
         // 计时赛场上只有自己,没人解说。
-        if (event !== 'trial') audio?.welcome(world.timed ? null : world.poleRival);
+        if (!isSolo(event)) audio?.welcome(world.timed ? null : world.poleRival);
         await flyIn({
           renderer,
           scene: world.scene,

@@ -2,17 +2,21 @@ import { clamp } from '../core/mathx';
 import type { TrackLayout } from './trackLayout';
 import { TIMED } from './tuning';
 
-/** 这一场跑什么:只跑正赛、整个比赛周末、或者一个人刷圈速。 */
-export type RaceEvent = 'race' | 'weekend' | 'trial';
+/** 这一场跑什么:只跑正赛、整个比赛周末、或者一个人刷圈速;`school` 是新手教学。 */
+export type RaceEvent = 'race' | 'weekend' | 'trial' | 'school';
 
 /** 周末里的一节。除了 `race` 都是计时的:比最快圈,不比谁先到。 */
-export type SessionKind = 'race' | 'practice' | 'qualifying' | 'trial';
+export type SessionKind = 'race' | 'practice' | 'qualifying' | 'trial' | 'school';
 
+/** 明细页上能选的。教学有自己的入口。 */
 export const EVENTS: readonly RaceEvent[] = ['race', 'weekend', 'trial'];
 
-export const EVENT_NAME: Readonly<Record<RaceEvent, string>> = { race: 'Race', weekend: 'Race weekend', trial: 'Time trial' };
+export const EVENT_NAME: Readonly<Record<RaceEvent, string>> = { race: 'Race', weekend: 'Race weekend', trial: 'Time trial', school: 'Driving school' };
 
-export const SESSION_NAME: Readonly<Record<SessionKind, string>> = { race: 'Race', practice: 'Practice', qualifying: 'Qualifying', trial: 'Time trial' };
+/** 场上只有自己。 */
+export const isSolo = (event: RaceEvent): boolean => event === 'trial' || event === 'school';
+
+export const SESSION_NAME: Readonly<Record<SessionKind, string>> = { race: 'Race', practice: 'Practice', qualifying: 'Qualifying', trial: 'Time trial', school: 'Lessons' };
 
 export const firstSession = (event: RaceEvent): SessionKind => (event === 'weekend' ? 'practice' : event);
 
