@@ -383,6 +383,8 @@ export const PAINT = {
   metallic: { metalness: 0.95, roughness: 0.42, gain: 1.4, flake: 0.09 },
   solid: { metalness: 0, roughness: 0.5, gain: 1, flake: 0 },
   edge: 0.5,
+  /** 车身下沿的路灰最浓处盖住多少漆。 */
+  dust: 0.4,
   clearcoatRoughness: 0.025,
   /** 清漆正对着看反多少。物理值是 0.04,倒影贴图滤过一遍又偏暗,补回来一点。 */
   clearcoatF0: 0.055,

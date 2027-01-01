@@ -1,8 +1,10 @@
-import { type BufferAttribute, Color, Mesh, Vector3 } from 'three';
+import { type BufferAttribute, Color, Mesh, MeshPhysicalMaterial, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Rng } from '../../src/core/rng';
 import { CAR, RACE_FORMAT } from '../../src/game/tuning';
 import { BodyShape, createBodyGeometry, createCabinGeometry, GROUND_Y, WHEEL_Y } from '../../src/gfx/carBody';
+import { addGlassCracks } from '../../src/gfx/carScuffs';
+import { Part } from '../../src/gfx/carShell';
 import { ALL_STYLES, type CarStyle, PLAYER_STYLE, rivalStyle } from '../../src/gfx/carStyles';
 import { createCraft } from '../../src/gfx/craft';
 import { createPalette } from '../../src/gfx/palette';
@@ -133,5 +135,37 @@ describe('车型', () => {
       if (!arch) open++;
     }
     expect(open).toBe(0);
+  });
+});
+
+describe('车头车尾的端面', () => {
+  // 机盖比翼子板低的车,端面往一个点收会折出几百个翻面的三角:车头一道虚线,车灯像折过。
+  it.each(Object.entries(ALL_STYLES))('%s:漆面上没有翻过去的三角', (_, style) => {
+    const g = createBodyGeometry(new BodyShape(style));
+    const p = g.getAttribute('position');
+    const index = g.getIndex();
+    const paint = g.groups.find((group) => group.materialIndex === Part.Paint);
+    if (index === null || paint === undefined) throw new Error('车壳没有漆面');
+    const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+    const folded: string[] = [];
+    for (let t = paint.start; t < paint.start + paint.count; t += 3) {
+      a.fromBufferAttribute(p, index.getX(t));
+      b.fromBufferAttribute(p, index.getX(t + 1)).sub(a);
+      c.fromBufferAttribute(p, index.getX(t + 2)).sub(a);
+      // 只看离端面近、又不在底沿的:那里的漆面一定朝外。
+      if (Math.abs(a.z) < 1.9 || a.y < -0.1) continue;
+      const n = b.cross(c);
+      const area = n.length();
+      // `area` 是两倍面积:小于 20 平方毫米的碎片看不见,不算。
+      // 鸭尾的顶面可以朝天,稍稍背过去一点也正常;朝下又朝里的才是折了。
+      if (area > 4e-5 && (n.z * Math.sign(a.z)) / area < -0.1 && n.y / area < 0.5) folded.push(a.toArray().map((v) => v.toFixed(2)).join());
+    }
+    expect(folded).toEqual([]);
+  });
+});
+
+describe('车窗', () => {
+  it('没撞过的车,四面玻璃都没有裂', () => {
+    expect(addGlassCracks(new MeshPhysicalMaterial()).cracks.toArray()).toEqual([0, 0, 0, 0]);
   });
 });

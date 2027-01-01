@@ -19,6 +19,7 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { SignCanvas, textWidth } from './signText';
 import { type BodyShape, bodyHalfSection, floorLine, GROUND_Y } from './carBody';
 import { Part } from './carShell';
 import { type CarStyle, type Graphic, REAR } from './carStyles';
@@ -474,7 +475,7 @@ function plate(shape: BodyShape): Piece[] {
     { geometry: slab(PLATE_W + 0.016, 0.007, 0, 0.007), skin: 'trim' },
     // 坑口的斜壁用车漆色:上沿背光、下沿受光,正后方也看得出是凹进去的。
     {
-      geometry: bezel(shape, fullLoop(pocket.shape), 0.016, 0.024, recess, 0.24),
+      geometry: bezel(shape, fullLoop(pocket.shape), 0.006, 0.009, recess, 0.24),
       skin: 'paint',
       shadow: shape.style.wing === 'roof' || shape.style.wing === 'deck',
     },
@@ -768,50 +769,21 @@ function rearPieces(shape: BodyShape): Piece[] {
   return combine(pieces);
 }
 
-/** 5×7 点阵,只放车牌用得到的字。每行一个 5 位掩码。 */
-const GLYPHS: Readonly<Record<string, readonly number[]>> = {
-  D: [30, 17, 17, 17, 17, 17, 30],
-  R: [30, 17, 17, 30, 20, 18, 17],
-  F: [31, 16, 16, 30, 16, 16, 16],
-  T: [31, 4, 4, 4, 4, 4, 4],
-  L: [16, 16, 16, 16, 16, 16, 31],
-  '0': [14, 17, 19, 21, 25, 17, 14],
-  '1': [4, 12, 4, 4, 4, 4, 14],
-  '2': [14, 17, 1, 2, 4, 8, 31],
-  '3': [30, 1, 1, 14, 1, 1, 30],
-  '4': [2, 6, 10, 18, 31, 2, 2],
-  '5': [31, 16, 30, 1, 1, 17, 14],
-  '6': [6, 8, 16, 30, 17, 17, 14],
-  '7': [31, 1, 2, 4, 8, 8, 8],
-  '8': [14, 17, 17, 14, 17, 17, 14],
-  '9': [14, 17, 17, 15, 1, 2, 12],
-};
-
 function plateTexture(text: string): DataTexture {
-  const w = 256;
-  const h = 64;
+  const w = 512;
+  const h = 128;
   const data = new Uint8Array(w * h * 4);
-  const fill = (x0: number, y0: number, x1: number, y1: number, r: number, g: number, b: number): void => {
-    for (let y = y0; y < y1; y++) {
-      // DataTexture 第一行在下面。
-      for (let x = x0; x < x1; x++) data.set([r, g, b, 255], ((h - 1 - y) * w + x) * 4);
-    }
-  };
-  const write = (s: string, x: number, y: number, scale: number, gap: number, tone: number): void => {
-    for (const ch of s) {
-      GLYPHS[ch]?.forEach((row, j) => {
-        for (let i = 0; i < 5; i++) {
-          if (row & (16 >> i)) fill(x + i * scale, y + j * scale, x + (i + 1) * scale, y + (j + 1) * scale, tone, tone, tone);
-        }
-      });
-      x += ch === ' ' ? 3 * scale : 5 * scale + gap;
-    }
-  };
-  fill(0, 0, w, h, 28, 28, 30);
-  fill(4, 4, w - 4, h - 4, 214, 215, 210);
-  fill(4, 4, 30, h - 4, 24, 52, 128);
-  write('DL', 8, 42, 2, 2, 220);
-  write(text, 44, 14, 5, 5, 22);
+  const canvas = new SignCanvas(data, w, 0, 0, w, h);
+  // 压印的圆角外框。
+  const box = (x0: number, y0: number, x1: number, y1: number, r: number) => (x: number, y: number): number =>
+    r + 0.5 - Math.hypot(Math.max(0, x0 + r - x, x - x1 + r), Math.max(0, y0 + r - y, y - y1 + r));
+  canvas.fill([28, 28, 30], () => 1);
+  canvas.fill([208, 209, 204], box(5, 5, w - 5, h - 5, 9));
+  canvas.fill([46, 46, 48], (x, y) => Math.min(box(11, 11, w - 11, h - 11, 7)(x, y), 1 - box(14, 14, w - 14, h - 14, 5)(x, y)));
+  canvas.fill([24, 52, 128], box(14, 14, 62, h - 14, 4));
+  canvas.text('DL', 21, 24, 22, 0.17, [225, 225, 225], 0);
+  const size = 66;
+  canvas.text(text, 62 + (w - 76 - textWidth(text, size, 0)) / 2, (h - size) / 2, size, 0.15, [20, 20, 22], 0);
   const t = new DataTexture(data, w, h);
   t.colorSpace = SRGBColorSpace;
   t.magFilter = LinearFilter;

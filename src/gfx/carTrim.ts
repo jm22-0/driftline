@@ -14,7 +14,7 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type BodyShape, GROUND_Y, VISUAL_WHEEL_R } from './carBody';
+import { ARCH_R, type BodyShape, GROUND_Y, VISUAL_WHEEL_R, WHEEL_Y } from './carBody';
 import type { Line } from './carShell';
 import { PAINT } from '../game/tuning';
 import { ALL_STYLES, baseOf, type CarStyle, FRONT, HALF_BASE, REAR } from './carStyles';
@@ -111,11 +111,15 @@ function seamLines(shape: BodyShape): Seam[] {
   // 后角往里收,钻到通风盖板底下;停在翼子板上的话,看着像划了一刀。
   const tuck = cowlHalf(shape) * 0.86;
   const corner = Math.min(0.69, cowlHalf(shape) + 0.035);
-  const hood: Line = [
+  const { lid } = style;
+  const hood: Line = lid !== undefined ? [
+    [FRONT - lid.front, 0], [FRONT - lid.front - 0.015, lid.half[0]], [FRONT - lid.front - 0.14, lid.half[1]], [HALF_BASE, lid.half[2]],
+    [screenBase(shape, lid.half[2]) + 0.03, lid.half[2] + 0.02],
+  ] : [
     [FRONT - 0.36, 0], [FRONT - 0.39, 0.4], [FRONT - 0.52, 0.56], [HALF_BASE, Math.min(0.66, corner)],
     [screenBase(shape, corner) + 0.075, corner], [screenBase(shape, tuck) + 0.03, tuck],
   ];
-  seams.push([2, fillet(hood, 0.1, false)]);
+  seams.push([2, fillet(hood, lid === undefined ? 0.1 : 0.2, false)]);
   const deck = shape.cabinRear;
   if (deck > REAR + 0.45) {
     seams.push([2, fillet([[deck - 0.02, 0], [deck - 0.02, 0.62], [REAR + 0.2, 0.66], [REAR + 0.2, 0]], 0.09, false)]);
@@ -232,12 +236,18 @@ function seamTexture(shape: BodyShape, owner: Material): DataTexture {
 const SEAM_GLSL = /* glsl */ `
 uniform sampler2D seamMap;
 varying vec3 vRestNormal;
+/** 浅沟的坡度:到缝的距离是 s 时,高度随 s 怎么变。 */
+float seamSlope(float s, float a, float b, float deep) {
+  float t = clamp((s - a) / (b - a), 0.0, 1.0);
+  return deep * 6.0 * t * (1.0 - t) / (b - a);
+}
 float seamDistance(vec2 uvSide, vec2 uvTop, vec3 n, float left) {
   vec4 a = texture2D(seamMap, uvSide);
   float side = mix(a.r, min(a.r, a.g), left);
   float top = texture2D(seamMap, uvTop).b;
-  side = mix(1.0, side, smoothstep(0.3, 0.5, abs(n.x)));
-  top = mix(1.0, top, smoothstep(0.25, 0.45, n.y));
+  // 机盖两侧的斜坡也朝外,保险杠那条缝不能画到灯里侧去。
+  side = mix(1.0, side, smoothstep(0.3, 0.5, abs(n.x)) * smoothstep(0.68, 0.72, uvTop.y * ${V_SPAN.toFixed(3)}));
+  top = mix(1.0, top, smoothstep(0.1, 0.25, n.y));
   return min(side, top) * ${REACH.toFixed(4)};
 }
 `;
@@ -311,24 +321,51 @@ export function addSeams(paint: MeshStandardMaterial, shape: BodyShape): void {
         #if CARBON > 0
           diffuseColor.rgb = mix(diffuseColor.rgb, carbonCloth(vRest), carbon);
         #endif
-        diffuseColor.rgb *= (1.0 + 0.45 * lip) * (1.0 - 0.9 * groove);`,
+        diffuseColor.rgb *= (1.0 + 0.45 * lip) * (1.0 - 0.9 * groove);
+        // 路上的灰:车身下沿一层薄的,轮子后面甩得最高。
+        float aft = (vRest.z > ${(-HALF_BASE).toFixed(3)} ? ${(HALF_BASE - ARCH_R).toFixed(3)} : ${(-HALF_BASE - ARCH_R).toFixed(3)}) - vRest.z;
+        float behind = step(0.0, aft) * (1.0 - smoothstep(0.0, 0.5, aft));
+        float dustTop = 0.24 + 0.2 * behind;
+        float dust = (1.0 - smoothstep(0.12, dustTop, seamH)) * (0.55 + 0.45 * scuffNoise(vRest * vec3(7.0, 9.0, 5.0)));
+        dust *= ${PAINT.dust.toFixed(2)};
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.135, 0.115), dust);`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
-        '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - carbon;',
+        '#include <metalnessmap_fragment>\nmetalnessFactor *= (1.0 - carbon) * (1.0 - dust);\nroughnessFactor = mix(roughnessFactor, 0.85, dust);',
       )
       // 缝两侧的板边是倒过角的:按距离场压一道浅沟,高光在两条边上一明一暗。
       .replace(
         '#include <clearcoat_normal_fragment_maps>',
         /* glsl */ `#include <clearcoat_normal_fragment_maps>
         float bevelFade = 1.0 - smoothstep(0.003, 0.012, px);
-        float bevelH = -0.0028 * (1.0 - smoothstep(0.001, 0.009, seamD)) * bevelFade;
+        /*
+         * 坡度从车身坐标里算好再投到屏幕上。直接对高度求屏幕导数,相邻两个像素共用一个差值,
+         * 细缝的边会断成一串亮点。
+         */
+        vec3 rise = vec3(0.0);
+        if (seamD < 0.012) {
+          const float e = 0.002;
+          bool flank = abs(rn.x) > rn.y;
+          vec2 dz = vec2(e / ${Z_SPAN.toFixed(2)}, 0.0);
+          vec2 dv = vec2(0.0, e / ${V_SPAN.toFixed(2)});
+          float along = seamDistance(uvSide + dz, uvTop + dz, rn, seamLeft) - seamDistance(uvSide - dz, uvTop - dz, rn, seamLeft);
+          float over = seamDistance(uvSide + dv, uvTop + dv, rn, seamLeft) - seamDistance(uvSide - dv, uvTop - dv, rn, seamLeft);
+          rise = vec3(flank ? 0.0 : over * sign(vRest.x), flank ? over : 0.0, along) / (2.0 * e);
+          rise *= seamSlope(seamD, 0.001, 0.009, 0.0028);
+        }
+        // 轮拱口沿翻出来的一圈窄边。用几何压过一道宽沟,整块翼子板的倒影都跟着起皱。
+        vec2 fromHub = vec2(vRest.y - ${WHEEL_Y.toFixed(4)}, abs(vRest.z) - ${HALF_BASE.toFixed(4)});
+        float archD = length(fromHub) - ${ARCH_R.toFixed(4)};
+        float lipSlope = -seamSlope(archD, 0.014, 0.026, 0.0035) * smoothstep(0.45, 0.7, abs(rn.x));
+        rise += lipSlope * vec3(0.0, fromHub.x, fromHub.y * sign(vRest.z)) / max(length(fromHub), 0.1);
+        rise *= bevelFade;
         vec3 sx = dFdx(-vViewPosition);
         vec3 sy = dFdy(-vViewPosition);
         vec3 r1 = cross(sy, normal);
         vec3 r2 = cross(normal, sx);
         float det = dot(sx, r1);
-        vec3 bend = sign(det) * (dFdx(bevelH) * r1 + dFdy(bevelH) * r2);
+        vec3 bend = sign(det) * (dot(rise, dFdx(vRest)) * r1 + dot(rise, dFdy(vRest)) * r2);
         normal = normalize(abs(det) * normal - bend);
         #ifdef USE_CLEARCOAT
         clearcoatNormal = normalize(abs(det) * clearcoatNormal - bend);
@@ -336,7 +373,7 @@ export function addSeams(paint: MeshStandardMaterial, shape: BodyShape): void {
       )
       .replace(
         '#include <lights_physical_fragment>',
-        `#include <lights_physical_fragment>\nmaterial.specularColor *= 1.0 - 0.9 * groove;\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - groove;\nmaterial.clearcoatF0 = vec3(${PAINT.clearcoatF0});\n#endif
+        `#include <lights_physical_fragment>\nmaterial.specularColor *= 1.0 - 0.9 * groove;\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= (1.0 - groove) * (1.0 - dust);\nmaterial.clearcoatF0 = vec3(${PAINT.clearcoatF0});\n#endif
         // 金属片大多平躺着:正对着亮,侧过去只剩漆的底色。
         float flop = mix(1.0, mix(${PAINT.edge.toFixed(2)}, 1.0, saturate(dot(normal, normalize(vViewPosition)))), metalnessFactor);
         material.specularColorBlended *= flop;`,
@@ -571,10 +608,11 @@ function sill(shape: BodyShape, probes: Probes, bits: Bits): void {
     // 多出来的首尾两排缩回车里,把端头封上。
     const out = i < 0 || i > n ? 0 : 1;
     const at = (dx: number, h: number): Vector3 => new Vector3(x + (dx > 0 ? dx * out : dx), h + GROUND_Y, z);
-    rows.push([at(-0.05, 0.11), at(0.03, 0.112), at(0.042, 0.126), at(0.038, 0.14), at(0.014, 0.146), at(0.012, 0.19), at(-0.015, 0.208)]);
+    rows.push([at(-0.05, 0.11), at(0.026, 0.112), at(0.034, 0.12), at(0.035, 0.145), at(0.033, 0.168), at(0.022, 0.18), at(0.004, 0.194), at(-0.015, 0.208)]);
   }
   const g = loft(rows, false, new Vector3(1, 0.3, 0));
-  bits.trim.push(g, mirrored(g));
+  // 没装套件的车,门槛是车身色的;黑的那条只有赛道件才有。
+  (shape.style.splitter === false ? bits.paint : bits.trim).push(g, mirrored(g));
 }
 
 /** 侧面进气口的轮廓在高度 h 处的前后两端。 */
@@ -639,7 +677,7 @@ function cowl(shape: BodyShape, probes: Probes, bits: Bits): void {
   // [离根部多远, 抬多高, 在哪儿量车身高度]。玻璃根部是一级竖直的台阶,盖板要在台阶前面就抬到
   // 上沿那么高,不然台阶会从两排点中间穿出来。
   const profile: readonly (readonly [number, number, number?])[] = [
-    [0.085, 0.001], [0.074, 0.009], [0.058, 0.004], [0.046, 0.011], [0.03, 0.004], [0.018, 0.011], [0.01, 0.006, -0.012], [-0.012, 0.006], [-0.024, 0.005],
+    [0.03, 0.001], [0.027, 0.006], [0.023, 0.003], [0.02, 0.007], [0.017, 0.004], [0.013, 0.008], [0.01, 0.006, -0.012], [-0.012, 0.006], [-0.024, 0.005],
   ];
   const rows = profile.map(([dz, lift, probe = dz]) =>
     Array.from({ length: 41 }, (_, i) => {
@@ -683,8 +721,8 @@ interface MirrorSpec {
 }
 
 const MIRRORS: Record<Kind['mirror'], MirrorSpec> = {
-  stalk: { half: [0.092, 0.047, 0.055], power: 2.5, arm: 0.011 },
-  shell: { half: [0.098, 0.058, 0.062], power: 3, arm: 0.022 },
+  stalk: { half: [0.098, 0.046, 0.068], power: 3.2, arm: 0.013 },
+  shell: { half: [0.1, 0.056, 0.074], power: 3.6, arm: 0.02 },
   box: { half: [0.085, 0.056, 0.05], power: 5.5, arm: 0.019 },
 };
 
@@ -738,7 +776,7 @@ function mirrorAssembly(shape: BodyShape, probes: Probes, bits: Bits): void {
   const bezel = loft([ring((q) => point(0, q)), ring((q) => point(0, q, 0.86)), ring((q) => point(0, q, 0.84, 0.014))], true, back);
   const glass = loft([ring((q) => point(0, q, 0.85, 0.01)), ring((q) => point(0, q, 0.02, 0.008))], true, back);
   const lens = loft(
-    [0.5, 0.62, 0.74, 0.84, 0.92].map((t) => [-0.16, 0, 0.16].map((q) => point(t, q, 1.035))),
+    [0.3, 0.45, 0.6, 0.72, 0.82].map((t) => [-0.012, 0, 0.012].map((q) => point(t, q, 1.03))),
     false,
     OUT,
   );

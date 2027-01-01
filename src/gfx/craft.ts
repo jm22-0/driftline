@@ -160,7 +160,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     clearcoat: 1,
     clearcoatRoughness: 0.02,
     transparent: true,
-    opacity: 0.6,
+    opacity: 0.76,
   });
   // 车尾撞坏时右半边尾灯单独熄掉。
   const tailLampRight = tailLamp.clone();
@@ -657,7 +657,7 @@ export function hash2(x: number, y: number, k: number): number {
 
 /** 金属漆颗粒法线:每个像素一片随机朝向、轻微倾斜的金属片。 */
 function flakeNormalTexture(): DataTexture {
-  const n = 128;
+  const n = 256;
   const data = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
@@ -673,8 +673,8 @@ function flakeNormalTexture(): DataTexture {
   const tex = new DataTexture(data, n, n);
   tex.wrapS = RepeatWrapping;
   tex.wrapT = RepeatWrapping;
-  // uv 按米:一片颗粒约 3 毫米,近看是闪点、远看融成均匀的金属感。
-  tex.repeat.set(2.5, 2.5);
+  // uv 按米:一片颗粒约 0.8 毫米。做到 3 毫米时近看像皮革。
+  tex.repeat.set(5, 5);
   tex.generateMipmaps = true;
   tex.minFilter = LinearMipmapLinearFilter;
   // 默认的 1 倍各向异性在车侧斜着看时会把颗粒拉成斜纹。

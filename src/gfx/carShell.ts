@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Uint16BufferAttribute, Uint32BufferAttribute } from 'three';
+import { BufferAttribute, BufferGeometry, Uint16BufferAttribute, Uint32BufferAttribute, Vector3 } from 'three';
 import { CAR } from '../game/tuning';
 
 /*
@@ -546,6 +546,12 @@ function sink(shell: Shell, inside: readonly number[], depth: number, axis: 0 | 
   }
 }
 
+/** 两头的端面各有几圈,以及端面上的法线怎么算。三角又细又长,按面平均出来的法线会在漆面上留褶子。 */
+export interface Ends {
+  readonly rings: number;
+  normal(sign: 1 | -1, x: number, y: number, out: Vector3): void;
+}
+
 export type RingPoint = readonly [number, number, number];
 
 /**
@@ -554,7 +560,7 @@ export type RingPoint = readonly [number, number, number];
  * 圈内从底部中线出发、先走 +X 侧再回来(从 +Z 看逆时针),这个约定定死了面朝向。
  * `h` 是半截面上的序号,镜像侧折回来。
  */
-export function shellGeometry(rings: readonly (readonly RingPoint[])[], regions: readonly Region[]): BufferGeometry {
+export function shellGeometry(rings: readonly (readonly RingPoint[])[], regions: readonly Region[], ends?: Ends): BufferGeometry {
   const size = (rings[0] as readonly RingPoint[]).length;
   const position = new Float32Array(rings.length * size * 3);
   let filled = 0;
@@ -587,6 +593,20 @@ export function shellGeometry(rings: readonly (readonly RingPoint[])[], regions:
   smooth.setIndex(index);
   smooth.computeVertexNormals();
   const normal = smooth.getAttribute('normal').array;
+  if (ends !== undefined) {
+    const n = new Vector3();
+    for (const sign of [-1, 1] as const) {
+      for (let j = 0; j < ends.rings; j++) {
+        const ring = sign < 0 ? j : rings.length - 1 - j;
+        for (let i = ring * size; i < (ring + 1) * size; i++) {
+          ends.normal(sign, position[i * 3] as number, position[i * 3 + 1] as number, n);
+          normal[i * 3] = n.x;
+          normal[i * 3 + 1] = n.y;
+          normal[i * 3 + 2] = n.z;
+        }
+      }
+    }
+  }
 
   const shell = new Shell();
   for (let i = 0; i < rings.length * size; i++) {
@@ -613,16 +633,25 @@ export function shellGeometry(rings: readonly (readonly RingPoint[])[], regions:
     while (same[r] !== r) r = same[r] as number;
     return r;
   };
+  const weld = (i: number, j: number): void => {
+    const a = root(i);
+    const b = root(j);
+    if (a === b || shell.edge(a, b) >= 1e-6) return;
+    same[Math.max(a, b)] = Math.min(a, b);
+    const [keep, gone] = [Math.min(a, b) * STRIDE + 3, Math.max(a, b) * STRIDE + 3];
+    const n = [0, 1, 2].map((c) => (shell.v[keep + c] as number) + (shell.v[gone + c] as number));
+    const l = Math.hypot(...n) || 1;
+    n.forEach((v, c) => (shell.v[keep + c] = v / l));
+  };
   for (let t = 0; t < index.length; t += 3) {
-    for (let k = 0; k < 3; k++) {
-      const a = root(index[t + k] as number);
-      const b = root(index[t + ((k + 1) % 3)] as number);
-      if (a === b || shell.edge(a, b) >= 1e-6) continue;
-      same[Math.max(a, b)] = Math.min(a, b);
-      const [keep, gone] = [Math.min(a, b) * STRIDE + 3, Math.max(a, b) * STRIDE + 3];
-      const n = [0, 1, 2].map((c) => (shell.v[keep + c] as number) + (shell.v[gone + c] as number));
-      const l = Math.hypot(...n) || 1;
-      n.forEach((v, c) => (shell.v[keep + c] = v / l));
+    for (let k = 0; k < 3; k++) weld(index[t + k] as number, index[t + ((k + 1) % 3)] as number);
+  }
+  // 两头收成一条线的:上下两排逐点对上。左右两半各是一圈的一半。
+  const half = size / 2;
+  for (const i of [0, rings.length - 1]) {
+    for (let k = 0; k <= half; k++) {
+      weld(i * size + k, i * size + half - k);
+      weld(i * size + ((size - k) % size), i * size + half + k);
     }
   }
   for (let t = 0; t < index.length; t += 3) {

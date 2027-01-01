@@ -15,8 +15,9 @@ import {
 } from 'three';
 import { clamp } from '../core/mathx';
 import { CAR } from '../game/tuning';
-import { ARCH_INNER, ARCH_R, type BodyShape, bodyHalfSection, CAR_COLORS, TIRE_WIDTH, VISUAL_WHEEL_R, WHEEL_Y } from './carBody';
+import { ARCH_INNER, ARCH_R, type BodyShape, bodyHalfSection, TIRE_WIDTH, VISUAL_WHEEL_R, WHEEL_Y } from './carBody';
 import type { CarStyle } from './carStyles';
+import { SignCanvas, textWidth } from './signText';
 
 /*
  * 轮胎、轮毂、刹车和轮拱内衬。
@@ -140,7 +141,7 @@ const WHITE: Rgb = [1, 1, 1];
 const scaled = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
 
 /** 胎侧两段在贴图 v 上各占的比例。 */
-const WALL_V = 0.3;
+const WALL_V = 0.2;
 const WALL_IN = 0.24;
 const WALL_OUT = 0.305;
 
@@ -150,14 +151,14 @@ function createTireGeometry(): BufferGeometry {
   // [x, r, v],只写内侧一半,外侧镜像。
   const half: readonly (readonly [number, number, number])[] = [
     [-w + 0.016, WALL_IN, 0],
-    [-w + 0.004, 0.251, 0.06],
-    [-w - 0.003, 0.257, 0.09],
-    [-w + 0.003, 0.264, 0.11],
-    [-w - 0.001, 0.284, 0.205],
-    [-w + 0.002, 0.297, 0.263],
+    [-w + 0.004, 0.251, 0.04],
+    [-w - 0.003, 0.257, 0.06],
+    [-w + 0.003, 0.264, 0.075],
+    [-w - 0.001, 0.284, 0.136],
+    [-w + 0.002, 0.297, 0.175],
     [-w + 0.008, WALL_OUT, WALL_V],
-    [-w + 0.018, R - 0.007, 0.36],
-    [-w + 0.034, R, 0.42],
+    [-w + 0.018, R - 0.007, 0.25],
+    [-w + 0.034, R, 0.3],
   ];
   const full = [...half, ...[...half].reverse().map(([x, r, v]) => [-x, r, 1 - v] as const)];
   const mold = new Mold();
@@ -171,89 +172,85 @@ function createTireGeometry(): BufferGeometry {
   return mold.build({ uv: true });
 }
 
-/** 5×7 点阵,每个字符 7 行、每行 5 位。只收胎侧用得到的字。 */
-const GLYPHS: Readonly<Record<string, readonly number[]>> = {
-  D: [30, 17, 17, 17, 17, 17, 30],
-  R: [30, 17, 17, 30, 20, 18, 17],
-  I: [14, 4, 4, 4, 4, 4, 14],
-  F: [31, 16, 16, 30, 16, 16, 16],
-  T: [31, 4, 4, 4, 4, 4, 4],
-  L: [16, 16, 16, 16, 16, 16, 31],
-  N: [17, 25, 21, 19, 17, 17, 17],
-  E: [31, 16, 16, 30, 16, 16, 31],
-  S: [15, 16, 16, 14, 1, 1, 30],
-  P: [30, 17, 17, 30, 16, 16, 16],
-  O: [14, 17, 17, 17, 17, 17, 14],
-  W: [17, 17, 17, 21, 21, 27, 17],
-  '0': [14, 17, 19, 21, 25, 17, 14],
-  '1': [4, 12, 4, 4, 4, 4, 14],
-  '2': [14, 17, 1, 2, 4, 8, 31],
-  '4': [2, 6, 10, 18, 31, 2, 2],
-  '5': [31, 16, 30, 1, 1, 17, 14],
-  '8': [14, 17, 17, 14, 17, 17, 14],
-  '9': [14, 17, 17, 15, 1, 2, 12],
-  '/': [1, 1, 2, 4, 8, 16, 16],
-};
-
-const TIRE_TEX_W = 1024;
-const TIRE_TEX_H = 128;
+const TIRE_TEX_W = 3072;
+const TIRE_TEX_H = 512;
+const RUBBER: Rgb = [40, 40, 42];
+/** 胎面跑过,磨得比胎侧发灰;沟底照不到光。 */
+const SCRUBBED: Rgb = [54, 53, 52];
+const GROOVE: Rgb = [16, 16, 17];
+/** 厂里印的白字,不会是纯白。 */
+const LETTERS: Rgb = [196, 195, 188];
 
 /**
- * 轮胎贴图(灰度,同时当颜色和凹凸用):x 绕一圈,y 沿剖面。
+ * 轮胎的颜色图和凹凸图:x 绕一圈,y 沿剖面,内外两半对称。
  * 两面胎侧的字分别按各自外面看过去的方向排,不然有一面是镜像字。
  */
-function tirePixels(): Uint8Array {
-  const data = new Uint8Array(TIRE_TEX_W * TIRE_TEX_H * 4);
-  // 胎侧字样:一圈两组品牌名和两组尺寸。
-  const words: readonly (readonly [number, string])[] = [
-    [0, 'DRIFTLINE SPORT'],
-    [310, '225/40 R18 92W'],
-    [520, 'DRIFTLINE SPORT'],
-    [830, '225/40 R18'],
-  ];
-  const textRow = (((0.264 - WALL_IN) / (WALL_OUT - WALL_IN)) * WALL_V * TIRE_TEX_H) | 0;
-  const letter = (column: number, row: number): boolean => {
-    const gy = Math.floor((row - textRow) / 2);
-    if (gy < 0 || gy > 6) return false;
-    for (const [start, text] of words) {
-      const i = Math.floor((column - start) / 18);
-      if (i < 0 || i >= text.length) continue;
-      const gx = Math.floor((column - start - i * 18) / 3);
-      const rows = GLYPHS[text.charAt(i)];
-      if (rows !== undefined && gx < 5 && ((rows[6 - gy] as number) >> (4 - gx)) & 1) return true;
-    }
-    return false;
+function tirePixels(): { readonly color: Uint8Array; readonly bump: Uint8Array } {
+  const color = new Uint8Array(TIRE_TEX_W * TIRE_TEX_H * 4);
+  const bump = new Uint8Array(TIRE_TEX_W * TIRE_TEX_H * 4);
+  const wall = Math.round(WALL_V * TIRE_TEX_H);
+  const rowAt = (r: number): number => ((r - WALL_IN) / (WALL_OUT - WALL_IN)) * wall;
+
+  // 一面胎侧先单独画好,再正反各贴一次。
+  const side = new Uint8Array(TIRE_TEX_W * wall * 4);
+  const relief = new Uint8Array(TIRE_TEX_W * wall * 4);
+  const paint = new SignCanvas(side, TIRE_TEX_W, 0, 0, TIRE_TEX_W, wall);
+  const mold = new SignCanvas(relief, TIRE_TEX_W, 0, 0, TIRE_TEX_W, wall);
+  paint.fill(RUBBER, () => 1);
+  mold.fill([120, 120, 120], () => 1);
+  for (const r of [0.2615, 0.2965]) mold.fill([190, 190, 190], (_, y) => 2 - Math.abs(y - rowAt(r)), { y0: rowAt(r) - 4, y1: rowAt(r) + 4 });
+  const big = rowAt(0.291) - rowAt(0.267);
+  const small = big * 0.36;
+  for (const turn of [0, TIRE_TEX_W / 2]) {
+    const width = textWidth('DRIFTLINE', big, 0);
+    for (const [canvas, ink] of [[paint, LETTERS], [mold, [210, 210, 210]]] as const) canvas.text('DRIFTLINE', turn + 60, rowAt(0.267), big, 0.19, ink, 0);
+    // 规格和旋向只是同色的凸字,凑近才看得见。
+    const start = turn + 60 + width + 150;
+    mold.text('265/35 R18 97Y', start, rowAt(0.28), small, 0.15, [215, 215, 215], 0);
+    mold.text('SPORT CUP', start, rowAt(0.268), small, 0.15, [215, 215, 215], 0);
+  }
+
+  // 沿胎宽 t = 0..1(中线到胎肩)的半热熔花纹:两条主沟,中间一圈实心,外面是斜着甩出去的刀槽。
+  const cuts = 44;
+  const tread = (u: number, t: number, flip: number): number => {
+    for (const g of [0.2, 0.56]) if (Math.abs(t - g) < 0.035) return 1;
+    const phase = (u * cuts + flip) % 1;
+    const at = (start: number, slope: number, from: number, to: number, width: number): boolean => {
+      if (t < from || t > to) return false;
+      const d = Math.abs((((phase - start - (t - from) * slope) % 1) + 1.5) % 1 - 0.5);
+      // 刀槽两头收尖。
+      const k = (t - from) / (to - from);
+      return d < width * Math.min(1, 6 * k, 6 * (1 - k));
+    };
+    return at(0.1, 1.1, 0.26, 0.74, 0.055) || at(0.6, 0.5, 0.64, 1.3, 0.06) ? 1 : 0;
   };
   for (let y = 0; y < TIRE_TEX_H; y++) {
     const v = (y + 0.5) / TIRE_TEX_H;
+    const inner = v < 0.5;
+    const row = inner ? y : TIRE_TEX_H - 1 - y;
+    const t = (0.5 - Math.min(v, 1 - v)) / 0.2;
     for (let x = 0; x < TIRE_TEX_W; x++) {
-      const u = (x + 0.5) / TIRE_TEX_W;
-      let lum = 125;
-      if (v > 0.42 && v < 0.58) {
-        // 三条纵向主沟。
-        const t = (v - 0.42) / 0.16;
-        lum = 110;
-        for (const g of [0.2, 0.5, 0.8]) if (Math.abs(t - g) < 0.05) lum = 30;
-      } else if ((v > 0.34 && v <= 0.42) || (v >= 0.58 && v < 0.66)) {
-        // 胎肩横向花纹块:斜切,两边反向。
-        const phase = (u * 64 + Math.abs(v - 0.5) * 9) % 1;
-        lum = phase < 0.18 ? 35 : 110;
-      } else {
-        const inner = v < 0.5;
-        const row = Math.floor((inner ? v : 1 - v) * TIRE_TEX_H);
-        const column = inner ? x : TIRE_TEX_W - 1 - x;
-        if (letter(column, row)) lum = 255;
-        // 字样上下各一道细棱。
-        else if (row === textRow - 4 || row === textRow + 16) lum = 180;
-      }
       const o = (y * TIRE_TEX_W + x) * 4;
-      data[o] = lum;
-      data[o + 1] = lum;
-      data[o + 2] = lum;
-      data[o + 3] = 255;
+      if (row < wall) {
+        const from = (row * TIRE_TEX_W + (inner ? x : TIRE_TEX_W - 1 - x)) * 4;
+        for (let c = 0; c < 4; c++) {
+          color[o + c] = side[from + c] as number;
+          bump[o + c] = relief[from + c] as number;
+        }
+        continue;
+      }
+      const cut = tread((x + 0.5) / TIRE_TEX_W, t, inner ? 0 : 0.5);
+      // 胎肩往胎侧过渡,磨痕慢慢没了。
+      const worn = clamp((1.45 - t) / 0.3, 0, 1);
+      for (let c = 0; c < 3; c++) {
+        const base = (RUBBER[c] as number) + ((SCRUBBED[c] as number) - (RUBBER[c] as number)) * worn;
+        color[o + c] = cut > 0 ? (GROOVE[c] as number) : base;
+        bump[o + c] = cut > 0 ? 0 : 120;
+      }
+      color[o + 3] = bump[o + 3] = 255;
     }
   }
-  return data;
+  return { color, bump };
 }
 
 const DISC_TEX = 256;
@@ -679,7 +676,7 @@ interface WheelGeometry {
 
 /** 按车型缓存的母版;拿到的是拷贝,每辆车单独释放(和车壳一样)。 */
 const masters = new WeakMap<WheelStyle, WheelGeometry>();
-let pixels: { readonly tire: Uint8Array; readonly disc: Uint8Array } | undefined;
+let pixels: { readonly tire: ReturnType<typeof tirePixels>; readonly disc: Uint8Array } | undefined;
 
 function wheelGeometry(style: WheelStyle): WheelGeometry {
   let m = masters.get(style);
@@ -720,15 +717,15 @@ export function createWheels(parent: Group, style: WheelStyle): Wheels {
   const geometry = wheelGeometry(style);
   pixels ??= { tire: tirePixels(), disc: discPixels() };
 
-  const tireTex = mipped(pixels.tire, TIRE_TEX_W, TIRE_TEX_H);
-  tireTex.wrapS = RepeatWrapping;
+  const tireTex = mipped(pixels.tire.color, TIRE_TEX_W, TIRE_TEX_H);
+  tireTex.colorSpace = SRGBColorSpace;
+  const tireBump = mipped(pixels.tire.bump, TIRE_TEX_W, TIRE_TEX_H);
+  for (const t of [tireTex, tireBump]) t.wrapS = RepeatWrapping;
   const discTex = mipped(pixels.disc, DISC_TEX, DISC_TEX);
   discTex.colorSpace = SRGBColorSpace;
-  // 同一张灰度图既当颜色乘数(沟底更黑、字更亮)也当凹凸。
   const tire = new MeshStandardMaterial({
-    color: CAR_COLORS.tire,
     map: tireTex,
-    bumpMap: tireTex,
+    bumpMap: tireBump,
     bumpScale: 2,
     roughness: 0.82,
     metalness: 0,
