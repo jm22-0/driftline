@@ -464,6 +464,13 @@
   }
 }
 
+/* 卡片要给标题让出位置。 */
+@media (max-height: 740px) {
+  .start:not(.is-tall) .start-card .start-map {
+    display: none;
+  }
+}
+
 @media (max-height: 620px) {
   .start-map {
     display: none;

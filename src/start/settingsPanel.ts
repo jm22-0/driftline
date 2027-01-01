@@ -68,6 +68,7 @@ export class SettingsPanel {
       this.choice('Laps', '', LAPS.map((n) => [n, String(n)] as const), setup.laps, (laps) => this.change({ laps })),
       this.choice('Rivals', '', RIVALS.map((one) => [one, NAMES[one] as string] as const), setup.rivals, (rivals) => this.change({ rivals })),
       this.choice('Damage', 'How much a crash hurts your own car', DAMAGE.map((one) => [one, NAMES[one] as string] as const), setup.damage, (damage) => this.change({ damage })),
+      onOff('Safety car', 'Comes out after a big crash, no overtaking behind it', setup.safetyCar, (safetyCar) => this.change({ safetyCar })),
       element('h3', '', 'Driving aids'),
       onOff('Anti-lock brakes', 'Keeps the wheels turning under full braking', setup.abs, (abs) => this.change({ abs })),
       onOff('Traction control', 'Limits wheelspin out of corners', setup.traction, (traction) => this.change({ traction })),

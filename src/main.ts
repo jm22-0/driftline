@@ -266,7 +266,8 @@ function wantsRays(renderer: WebGLRenderer): boolean {
 /** 两条进场路径造 `World` 时相同的那几项。 */
 function worldOptions(renderer: WebGLRenderer): { rays: boolean; rewind: boolean; replay: boolean; safety: boolean; dentSlice: number; setup: Setup } {
   // 截图隔很多步才画一张,等不了钣金慢慢算。
-  return { rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar, dentSlice: testMode ? Infinity : DAMAGE_LOOK.slice, setup: testMode ? DEFAULT_SETUP : loadSetup() };
+  const setup = testMode ? DEFAULT_SETUP : loadSetup();
+  return { rays: wantsRays(renderer), rewind: rewindWanted, replay: replayWanted, safety: wantsSafetyCar && setup.safetyCar, dentSlice: testMode ? Infinity : DAMAGE_LOOK.slice, setup };
 }
 
 /** 叠帧要连着画才有意义,截图是隔很多步画一张,默认不开;`?taa=1` 可以硬开。 */

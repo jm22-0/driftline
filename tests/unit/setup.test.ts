@@ -12,6 +12,8 @@ describe('比赛设置', () => {
   it('读不懂的那一项用默认的,别的照留', () => {
     expect(parseSetup(null)).toEqual(DEFAULT_SETUP);
     expect(parseSetup({ laps: 10, rivals: 'boss', abs: false, damage: 'off' })).toEqual({ ...DEFAULT_SETUP, laps: 10, abs: false, damage: 'off' });
+    expect(parseSetup({ safetyCar: false }).safetyCar).toBe(false);
+    expect(parseSetup({ safetyCar: 'no' }).safetyCar).toBe(true);
     expect(parseSetup({ laps: 1e9 }).laps).toBe(DEFAULT_SETUP.laps);
   });
 

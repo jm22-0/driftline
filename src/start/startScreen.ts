@@ -16,7 +16,7 @@ import { placeOf } from './places';
 import { CALENDAR, isOver, loadSeason, newSeason, roundOf, saveSeason, type Season } from '../game/season';
 import { SavePanel } from './savePanel';
 import { SettingsPanel } from './settingsPanel';
-import { loadSetup } from '../game/setup';
+import { loadSetup, saveSetup } from '../game/setup';
 import { outline } from './outline';
 import { RallyPanel } from './rallyPanel';
 import { SeasonPanel } from './seasonPanel';
@@ -560,7 +560,7 @@ export class StartScreen {
     else if (this.inSeason) stat('Start', this.night ? 'Night' : 'Day');
     else actions.append(step(-1, 'Previous circuit', '‹'), step(1, 'Next circuit', '›'));
 
-    card.append(back, where, element('h2', '', this.schooling ? EVENT_NAME.school : track.name), ...(info === null ? [] : [outline(info)]), stats, ...(this.schooling ? [] : [this.formats()]), ...(this.inSeason || this.schooling ? [] : [this.timeOfDay()]), actions);
+    card.append(back, where, element('h2', '', this.schooling ? EVENT_NAME.school : track.name), ...(info === null ? [] : [outline(info)]), stats, ...(this.schooling ? [] : [this.formats()]), ...(this.inSeason || this.schooling ? [] : [this.timeOfDay()]), ...(trial || this.schooling ? [] : [this.safetyCar()]), actions);
     // 每一样依次滑进来。
     [...card.children].forEach((child, k) => (child as HTMLElement).style.setProperty('--i', String(k)));
     const hadFocus = this.detail.contains(document.activeElement);
@@ -615,6 +615,29 @@ export class StartScreen {
       return button;
     });
     const mark = (): void => buttons.forEach((button, k) => button.setAttribute('aria-pressed', String((k === 1) === this.night)));
+    mark();
+    group.append(...buttons);
+    return group;
+  }
+
+  /** 这一场要不要安全车。和设置页里那一项是同一个。 */
+  private safetyCar(): HTMLElement {
+    const group = element('div', 'start-time');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Safety car');
+    const buttons = ([true, false] as const).map((on) => {
+      const button = element('button', '', on ? 'Safety car on' : 'Safety car off');
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        if (loadSetup().safetyCar === on || this.mode !== 'focus') return;
+        saveSetup({ ...loadSetup(), safetyCar: on });
+        mark();
+        const track = CURATED_TRACKS[this.index];
+        if (track !== undefined) this.callbacks.onSelect(this.choiceAt(track.seed));
+      });
+      return button;
+    });
+    const mark = (): void => buttons.forEach((button, k) => button.setAttribute('aria-pressed', String((k === 0) === loadSetup().safetyCar)));
     mark();
     group.append(...buttons);
     return group;
