@@ -17,7 +17,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { ARCH_R, type BodyShape, GROUND_Y, VISUAL_WHEEL_R, WHEEL_Y } from './carBody';
 import type { Line } from './carShell';
 import { PAINT } from '../game/tuning';
-import { ALL_STYLES, baseOf, type CarStyle, FRONT, HALF_BASE, REAR } from './carStyles';
+import { ALL_STYLES, baseOf, type CarStyle, FRONT, HALF_BASE, RALLY, REAR } from './carStyles';
 
 /*
  * 车身上的小件:缝线、门把手、后视镜、雨刮、通风盖板、侧裙。
@@ -41,6 +41,7 @@ const KINDS = new Map<CarStyle | undefined, Kind>([
   [ALL_STYLES['GT'], { mirror: 'shell', pull: false }],
   [ALL_STYLES['CLASSIC'], { mirror: 'shell', pull: false }],
   [ALL_STYLES['HATCH'], { mirror: 'shell', pull: true }],
+  [RALLY, { mirror: 'shell', pull: false }],
   [ALL_STYLES['SALOON'], { mirror: 'box', pull: true }],
 ]);
 

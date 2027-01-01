@@ -7,6 +7,9 @@ import { type ClusterReadings, HudCluster } from './hudCluster';
 import { element } from './hudDom';
 import { HudFlag, HudSectors } from './hudControl';
 import { HudCorner } from './hudCorner';
+import { getRallyStage } from './rallyStages';
+import { HudPace } from './hudPace';
+import { writePaceNotes } from './paceNotes';
 import { GlyphText, svg } from './hudGlyphs';
 import type { RaceControl } from './raceControl';
 import { findTurns } from './turns';
@@ -110,6 +113,7 @@ export class Hud {
   private readonly flag: HudFlag | null;
   private readonly sectors = new HudSectors();
   private readonly corner: HudCorner;
+  private readonly pace: HudPace | null;
   private readonly map: Minimap | null;
   private readonly speedOf: (index: number) => number;
   private readonly placeOf: (index: number) => number;
@@ -126,6 +130,11 @@ export class Hud {
   private lastShownCountdown = -1;
   private countdownHideAt = 0;
   private resultsShown = false;
+  /** 拉力赛段的目标时间(秒);赛道上是 null。 */
+  /** 赛段多长(米),赛道上是 0。 */
+  private readonly stageLength: number;
+  private shownTenths = -1;
+  private readonly stageTarget: number | null;
   private lastUpdateAt = 0;
   private drivenMs = 0;
   private counting = false;
@@ -147,6 +156,7 @@ export class Hud {
     /** 赛季里的一站:结算时记分,再给一个去下一站的按钮。 */
     private readonly season: SeasonRace | null = null,
   ) {
+    this.stageTarget = (track?.shape?.gravel ?? 0) > 0 ? (getRallyStage(seed)?.target ?? null) : null;
     this.root = element('div', this.rootClass());
     this.root.id = 'readout';
     this.board = new HudBoard(colors);
@@ -210,7 +220,12 @@ export class Hud {
     // 分段差:过计时点时闪几秒,放在视线正前方偏上。
     const turns = track === null ? [] : findTurns(track.samples, track.spacing).turns;
     this.flag = track === null ? null : new HudFlag(turns, track.spacing, track.totalLength);
-    this.corner = new HudCorner(track, turns);
+    // 赛段上听路书,不再另外提示大弯。
+    const rally = (track?.shape?.gravel ?? 0) > 0;
+    this.stageLength = rally ? (track?.totalLength ?? 0) : 0;
+    if (rally) this.board.lapLabel.textContent = 'TO GO';
+    this.pace = rally && track !== null ? new HudPace(writePaceNotes(track)) : null;
+    this.corner = new HudCorner(rally ? null : track, turns);
     this.deltaBadge = element('div', 'hud-delta-badge');
     this.deltaBadge.hidden = true;
     this.lapPanel = element('div', 'hud-lap-panel');
@@ -255,6 +270,7 @@ export class Hud {
       info,
       this.cluster.element,
       this.corner.element,
+      ...(this.pace === null ? [] : [this.pace.element]),
       ...(this.flag === null ? [] : [this.flag.element]),
       this.deltaBadge,
       this.lapPanel,
@@ -294,6 +310,8 @@ export class Hud {
       this.updateTiming(frame.race, frame.session?.totalLaps ?? 0);
     }
     const racing = frame.session === null || frame.session.phase === 'running';
+    this.pace?.update(frame.arc, racing);
+    if (this.stageLength > 0) this.showDistance(frame.arc, (frame.race?.laps ?? 0) > 0);
     this.corner.update(frame.arc, frame.car.speed, racing && frame.pit?.inLane !== true);
     if (frame.control !== null) {
       this.flag?.update(frame.control);
@@ -363,6 +381,17 @@ export class Hud {
     }
   }
 
+  /** 赛段上没有圈数,显示离终点还有多远。 */
+  private showDistance(arc: number, finished: boolean): void {
+    const done = arc / this.stageLength;
+    // 发车位在起点线后面一点,弧长还在上一圈的末尾。
+    const left = finished ? 0 : done > 0.98 ? this.stageLength : this.stageLength - arc;
+    const tenths = Math.ceil(left / 100);
+    if (tenths === this.shownTenths) return;
+    this.shownTenths = tenths;
+    this.board.lapBadge.textContent = `${(tenths / 10).toFixed(1)} KM`;
+  }
+
   private updateTiming(race: Race, total: number): void {
     // 冲线之后圈数停在总圈数上,不要显示 "4/3";减速圈也不记进列表。
     const done = total > 0 ? Math.min(race.laps, total) : race.laps;
@@ -371,7 +400,7 @@ export class Hud {
     const lapKey = done * 100 + total;
     if (lapKey !== this.lastShownLaps) {
       this.lastShownLaps = lapKey;
-      this.board.lapBadge.textContent = total > 0 ? `${lap}/${total}` : String(lap);
+      if (this.stageLength === 0) this.board.lapBadge.textContent = total > 0 ? `${lap}/${total}` : String(lap);
       if (done < this.seenLaps) {
         // 重开了一场,或者倒带倒过了线。
         this.seenLaps = done;
@@ -500,6 +529,7 @@ export class Hud {
       const winner = session.results[0]?.time ?? 0;
       this.summary = this.season?.record(session.results) ?? null;
       if (this.summary !== null) this.resultsTitle.textContent = roundTitle(this.summary.round);
+      if (this.stageTarget !== null) this.resultsTitle.textContent = winner > 0 && winner <= this.stageTarget ? 'TARGET BEATEN' : 'STAGE COMPLETE';
       for (const [i, result] of session.results.entries()) {
         const row = element(
           'div',
@@ -508,7 +538,9 @@ export class Hud {
         // time 为 0 = 没冲线就被强制结算(见 raceSession.ts 的 finish())。
         const time = result.time > 0 ? formatLap(result.time) : 'DNF';
         const gap =
-          result.time > 0 && result.position > 1 ? `+${(result.time - winner).toFixed(3)}` : '';
+          result.time > 0 && this.stageTarget !== null
+            ? `${result.time > this.stageTarget ? '+' : '−'}${Math.abs(result.time - this.stageTarget).toFixed(3)} to target`
+            : result.time > 0 && result.position > 1 ? `+${(result.time - winner).toFixed(3)}` : '';
         row.append(
           element('span', 'hud-results-pos', String(result.position)),
           element('span', 'hud-results-who', racerName(result.id)),

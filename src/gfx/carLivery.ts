@@ -1,7 +1,7 @@
 import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, type MeshStandardMaterial, Vector3 } from 'three';
 import { type Design, DESIGNS } from '../game/garage';
 import { GROUND_Y } from './carBody';
-import type { CarStyle } from './carStyles';
+import { type CarStyle, RALLY } from './carStyles';
 import { SignCanvas, textWidth } from './signText';
 
 export interface Livery {
@@ -29,6 +29,62 @@ export function platePixels(number: number): Uint8Array {
   return data;
 }
 
+/** 拉力车的字:上半张是侧面的大字,下半张是车头和尾翼的小字。R 是字。 */
+export function rallyPixels(): Uint8Array {
+  const data = new Uint8Array(SIZE * 2 * SIZE * 4);
+  const big = new SignCanvas(data, SIZE * 2, 0, SIZE / 2, SIZE * 2, SIZE / 2);
+  const small = new SignCanvas(data, SIZE * 2, 0, 0, SIZE * 2, SIZE / 2);
+  const put = (canvas: SignCanvas, text: string, size: number, weight: number): void =>
+    canvas.text(text, (SIZE * 2 - textWidth(text, size)) / 2, (SIZE / 2 - size) / 2, size, weight, [255, 0, 0]);
+  put(big, 'DRIFTLINE', 138, 0.22);
+  put(small, 'RALLY TEAM', 120, 0.19);
+  return data;
+}
+
+/*
+ * 拉力涂装:车身原色在前,车门往后一道斜切的白、一道细的橙红,再到车尾是深色;大字压在侧裙上方。
+ * 全部按车身坐标画,三段在机盖、车顶、侧面连得上。
+ */
+const RALLY_GLSL = /* glsl */ `
+uniform sampler2D rallyMap;
+// 中心、宽(米);字图宽高比 4:1。
+float rallyWord(vec2 at, float wide, float row) {
+  vec2 uv = at / vec2(wide, wide * 0.25) + 0.5;
+  vec2 within = step(abs(uv - 0.5), vec2(0.495));
+  return texture2D(rallyMap, vec2(uv.x, (uv.y + row) * 0.5)).r * within.x * within.y;
+}
+`;
+
+const RALLY_PAINT = /* glsl */ `
+          {
+            // 斜切:越高越靠后。
+            float cut = vRest.z + 0.62 * (high - 0.6);
+            float aa = max(fwidth(cut), 1e-4);
+            float white = smoothstep(aa, -aa, cut - 0.02);
+            float flash = white * smoothstep(-aa, aa, cut + 0.13);
+            float dark = smoothstep(aa, -aa, cut + 0.98);
+            vec3 tone = mix(vec3(0.66, 0.66, 0.64), vec3(0.72, 0.1, 0.012), flash);
+            tone = mix(tone, vec3(0.014, 0.016, 0.022), dark);
+            // 门槛一条深的,把三段拉到一起。
+            float skirt = step(vRest.z, 1.3) * smoothstep(soft, -soft, high - 0.3 - 0.05 * smoothstep(0.9, -1.2, vRest.z));
+            diffuseColor.rgb = mix(diffuseColor.rgb, tone, white);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.014, 0.016, 0.022), skirt);
+            decal = max(decal, max(white, skirt));
+            // 侧面:号码牌后面的大字。
+            float word = rallyWord(vec2((-0.44 - vRest.z) * sign(vRest.x), high - 0.53), 0.74, 1.0) * side * step(0.6, abs(vRest.x));
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.016, 0.018, 0.026), vec3(0.64), dark), word);
+            // 机盖:一行横着的字,从车头正面看是正的。
+            float bonnet = rallyWord(vec2(vRest.x, (1.62 - vRest.z) * 1.0), 0.86, 1.0) * (1.0 - side) * step(0.9, vRest.z) * step(0.6, high);
+            diffuseColor.rgb = mix(diffuseColor.rgb, liveryStripe, bonnet);
+            // 车尾门。
+            float boot = rallyWord(vec2(-vRest.x, high - 0.56), 0.8, 0.0) * (1.0 - side) * step(vRest.z, -1.6);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.64), boot);
+            decal = max(decal, max(word, max(bonnet, boot)));
+          }`;
+
+/** 图案编号:`DESIGNS` 的序号之外,拉力车自己的那一套。 */
+const RALLY_DESIGN = 9;
+
 /**
  * 车门号码牌和拉花,画在车漆里而不是贴一片面:按变形前的车身坐标(`vRest`)取样,
  * 撞瘪了跟着皱,刮痕和掉漆也会盖在它上面。
@@ -49,7 +105,18 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
   // 浅色的车配深色拉花,不然看不见。
   const hsl = paint.color.getHSL({ h: 0, s: 0, l: 0 });
   const stripe = hsl.l > 0.36 ? new Color(0.012, 0.013, 0.016) : new Color(0.62, 0.62, 0.6);
-  const layout = new Vector3(centre, PLATE_HEIGHT, DESIGNS.indexOf(livery.design));
+  const rally = style === RALLY;
+  const layout = new Vector3(centre, rally ? PLATE_HEIGHT + 0.13 : PLATE_HEIGHT, rally ? RALLY_DESIGN : DESIGNS.indexOf(livery.design));
+  let lettering: DataTexture | null = null;
+  if (rally) {
+    lettering = new DataTexture(rallyPixels(), SIZE * 2, SIZE);
+    lettering.magFilter = LinearFilter;
+    lettering.minFilter = LinearMipmapLinearFilter;
+    lettering.generateMipmaps = true;
+    lettering.anisotropy = 8;
+    lettering.needsUpdate = true;
+    paint.addEventListener('dispose', () => lettering?.dispose());
+  }
 
   const base = paint.onBeforeCompile.bind(paint);
   const key = paint.customProgramCacheKey.bind(paint);
@@ -58,8 +125,9 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
     shader.uniforms['plateMap'] = { value: plate };
     shader.uniforms['liveryAt'] = { value: layout };
     shader.uniforms['liveryStripe'] = { value: stripe };
+    if (rally) shader.uniforms['rallyMap'] = { value: lettering };
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', 'uniform sampler2D plateMap;\nuniform vec3 liveryAt;\nuniform vec3 liveryStripe;\nvoid main() {')
+      .replace('void main() {', `uniform sampler2D plateMap;\n${rally ? RALLY_GLSL : ''}uniform vec3 liveryAt;\nuniform vec3 liveryStripe;\nvoid main() {`)
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -81,6 +149,7 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
             decal = max(wide, thin) * side;
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, liveryStripe, decal);
+          ${rally ? RALLY_PAINT : ''}
           vec2 at = vec2((liveryAt.x - vRest.z) * sign(vRest.x), high - liveryAt.y) / ${PLATE.toFixed(2)} + 0.5;
           vec4 plate = texture2D(plateMap, at);
           vec2 within = step(abs(at - 0.5), vec2(0.5));
@@ -94,5 +163,5 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, decal));')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - decal;');
   };
-  paint.customProgramCacheKey = () => `${key()}-livery`;
+  paint.customProgramCacheKey = () => `${key()}-livery${rally ? '-rally' : ''}`;
 }

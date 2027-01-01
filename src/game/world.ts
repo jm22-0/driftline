@@ -14,13 +14,15 @@ import {
 import { type InputFrame, InputRecorder, createInputFrame } from '../core/input';
 import { rollAt } from './wheelView';
 import { Rng } from '../core/rng';
-import { cabinShift, type CarStyle, rivalStyle, styleOf } from '../gfx/carStyles';
+import { type CarMud, createMud } from '../gfx/carMud';
+import { gravelTones } from '../gfx/rallyStage';
+import { RALLY, cabinShift, type CarStyle, rivalStyle, styleOf } from '../gfx/carStyles';
 import type { Denting } from '../gfx/carDamage';
 import { type Craft, createCraft } from '../gfx/craft';
 import { CarDebris } from '../gfx/carDebris';
 import { BentRails } from '../gfx/bentRails';
 import { LooseTires } from '../gfx/looseTires';
-import { CarEffects, brakeGlow } from '../gfx/carEffects';
+import { CarEffects, dirtTint, brakeGlow } from '../gfx/carEffects';
 import { CarSmoke } from '../gfx/carSmoke';
 import { FIXED_DT } from '../core/loop';
 import type { BufferGeometry, Group, Object3D } from 'three';
@@ -28,7 +30,9 @@ import { repaint, rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
 import { setCarGround } from '../gfx/lightShaping';
 import { markInside, setBeam } from '../gfx/nightLight';
-import { seatDriver } from '../gfx/carInterior';
+import { createNavigator, seatDriver } from '../gfx/carInterior';
+import { BodyShape } from '../gfx/carBody';
+import { createRallyCabin } from '../gfx/rallyCabin';
 import { applyRoadWet, applyTrackDamp } from '../gfx/trackMesh';
 import { gridPose } from './startGrid';
 import { MarshalLights, type PostLight } from '../gfx/marshalLights';
@@ -40,7 +44,7 @@ import type { RigidBody } from '@dimforge/rapier3d-compat';
 import { findStartLamps, setStartLamps, startLampsLit } from '../gfx/startFacilities';
 import { lampShare } from '../gfx/trackside';
 import type { MeshStandardMaterial } from 'three';
-import { normalize01 } from '../core/mathx';
+import { lerp, normalize01 } from '../core/mathx';
 import { raceFuelLitres } from './fuel';
 import type { Duel } from '../audio/raceMoments';
 import { DuelWatch } from './duelWatch';
@@ -63,6 +67,7 @@ import { ChaseCamera } from './chaseCamera';
 import type { Course } from './course';
 import { carNumber, FIRST_LINEUP } from './drivers';
 import { pace, specOf } from './carBuild';
+import { RALLY_SPEC } from './carSpec';
 import { type CarChoice, DEFAULT_CAR, type Design, DESIGNS, type Paint, PAINTS } from './garage';
 import { Ghost } from './ghost';
 import type { PitStatus } from './hud';
@@ -91,7 +96,7 @@ import { LapTrace } from './lapTrace';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, SETUP, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { MUD, CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, SETUP, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -214,6 +219,7 @@ export class World {
   private readonly reflections: CarReflections;
   private readonly cockpitCamera = new CockpitCamera();
   private cockpit: Cockpit | null = null;
+  private mud: CarMud | null = null;
   private readonly cockpitReadings = createCockpitReadings();
   private readonly rivalPilots: RacingPilot[] = [];
   /**
@@ -241,6 +247,7 @@ export class World {
   /** 每辆车的漆色,玩家在第 0 个。HUD 用它让排名表、小地图和画面上的车对得上。 */
   readonly liveries: Color[] = [];
   private readonly setup: Setup;
+  private readonly kind: CourseKind;
   /** 玩家在车库里选的车。 */
   readonly car: CarChoice;
   private readonly style: CarStyle;
@@ -336,12 +343,13 @@ export class World {
       throw new Error(`Stage 是 ${stage.kind} 场地,World 要的是 ${kind}`);
     }
     this.lineup = options.lineup ?? FIRST_LINEUP;
+    this.kind = kind;
     this.setup = options.setup ?? DEFAULT_SETUP;
     this.skipCountdown = options.skipCountdown === true;
     this.dentSlice = options.dentSlice ?? Infinity;
     this.scene = stage.scene;
     this.car = options.car ?? DEFAULT_CAR;
-    this.style = styleOf(this.car);
+    this.style = kind === 'rally' ? RALLY : styleOf(this.car);
     const { hsl, solid } = PAINTS[this.car.paint] as Paint;
     const palette = repaint(stage.palette, hsl, solid);
     const trackMesh = stage.trackMesh;
@@ -353,7 +361,7 @@ export class World {
     this.track = stage.track;
     this.field = stage.field;
     this.course = stage.course;
-    this.blimp = stage.course === null ? null : new Blimp(stage.course);
+    this.blimp = stage.course === null || kind === 'rally' ? null : new Blimp(stage.course);
     if (this.blimp !== null) {
       this.scene.add(this.blimp.group);
     }
@@ -361,7 +369,8 @@ export class World {
 
     this.race = this.track === null ? null : new Race(this.track, pace(this.car.build));
     this.physics = new Physics();
-    const spec = specOf(this.car.build);
+    const rally = kind === 'rally';
+    const spec = rally ? RALLY_SPEC : specOf(this.car.build);
     this.vehicle = new Vehicle(this.field, this.physics, undefined, spec);
     // 和玩家共享 this.physics:所有车安全地
     // 共用同一个 Rapier 世界(见 vehicle.ts 的 applyForces()/readState() 拆分、
@@ -371,7 +380,7 @@ export class World {
     this.vehicle.traction = this.setup.traction;
     this.vehicle.condition.damageScale = SETUP.damage[this.setup.damage];
     const { aggression, spread } = rivalPace(this.setup);
-    const rivalCount = track === null ? 0 : RACE_FORMAT.rivalCount;
+    const rivalCount = track === null || rally ? 0 : RACE_FORMAT.rivalCount;
     // 阵容每场重抽,拿它当这一场的运气:重开同一场,谁状态好、在哪个弯犯错都一样。
     const luck = this.lineup.reduce((sum, d) => sum * 31 + d, 0) % 9973;
     for (let i = 0; i < rivalCount; i++) {
@@ -392,12 +401,12 @@ export class World {
       this.rivalPrevPositions.push(new Vector3());
       this.rivalPrevOrientations.push(new Quaternion());
     }
-    this.session = track === null ? null : new RaceSession(this.setup.laps);
+    this.session = track === null ? null : new RaceSession(rally ? 1 : this.setup.laps);
     this.standings =
       track === null ? null : new Standings(racerIds(rivalCount), track.totalLength);
     this.control = track === null ? null : new RaceControl(rivalCount + 1, track.totalLength);
     if (options.safety === true && track !== null && this.pitLane !== null) this.safety = new SafetyCar(rivalCount + 1, track, this.pitLane);
-    this.formation = track === null ? null : new FormationLap(track, [rivalCount, ...this.rivals.map((_, i) => i)]);
+    this.formation = track === null || rally ? null : new FormationLap(track, [rivalCount, ...this.rivals.map((_, i) => i)]);
     for (let i = 0; i < rivalCount; i++) this.escorts.push({ cap: Infinity, offset: Number.NaN });
     this.chase = new ChaseCamera(this.field);
     this.fixedCamera = this.chase.camera.clone();
@@ -405,7 +414,11 @@ export class World {
     this.spawnAtStart();
 
     const soaked = stage.rain > 0 ? { strength: stage.rain, sky: this.sprayTint(1.3), road: this.sprayTint(0.16) } : null;
-    this.craft = createCraft(rng.fork(), palette, this.style, soaked, this.car);
+    if (rally) {
+      const { road, loose } = gravelTones(palette.themeName);
+      this.mud = createMud(road, loose);
+    }
+    this.craft = createCraft(rng.fork(), palette, this.style, soaked, this.car, this.mud);
     this.liveries.push(palette.craftHull);
     this.scene.add(this.craft.group);
     for (let i = 0; i < this.rivals.length; i++) {
@@ -446,6 +459,8 @@ export class World {
      * 作废。所以取数排在这里,车辆和路面材质回过头来补。
      */
     this.baseWeather = createWeather(rng.fork(), this.atmosphere.sunElevation);
+    // 赛段固定是晴天:湿砂石是另一种路面,还没做。
+    if (rally) this.baseWeather = { ...this.baseWeather, damp: 0 };
     this.weather = { ...this.baseWeather };
     this.cars.push(this.vehicle, ...this.rivals);
     this.dressForWeather();
@@ -466,10 +481,11 @@ export class World {
     this.effects = new CarEffects(
       [this.style, ...this.rivals.map((_, i) => rivalStyle(i, this.style))],
       // 扬在空中的是最细最干的那层土,比地面亮。
-      [r * 0.8 + 0.16, g * 0.8 + 0.14, b * 0.8 + 0.11],
+      this.course?.gravel === true ? dirtTint(palette.themeName) : [r * 0.8 + 0.16, g * 0.8 + 0.14, b * 0.8 + 0.11],
       this.weather.damp,
       this.atmosphere.sunDirection,
       this.rainfall > 0 ? RAIN.spray : 1,
+      this.course?.gravel === true,
     );
     this.scene.add(this.effects.group);
     const history = options.rewind === true ? Math.round(REWIND.seconds / FIXED_DT) + REWIND.particleEvery + 1 : 0;
@@ -671,7 +687,7 @@ export class World {
     const startFuel =
       this.track === null
         ? FUEL.startLitres
-        : raceFuelLitres(this.setup.laps, this.track.totalLength);
+        : raceFuelLitres(this.kind === 'rally' ? 1 : this.setup.laps, this.track.totalLength);
     this.vehicle.fuel.reset(startFuel);
     this.pit.reset();
     this.crew?.reset();
@@ -1235,9 +1251,10 @@ export class World {
     const coarse = new StateTape(Math.ceil(history / REWIND.particleEvery) + 1);
     const { effects, debris, smokes } = this;
     if (effects !== null) {
-      fine.add(effects, ['group', 'smoke', 'flames', 'sparks', 'marks', 'haze', 'styles', 'dust']);
+      fine.add(effects, ['group', 'smoke', 'flames', 'sparks', 'stones', 'marks', 'haze', 'styles', 'dust']);
       fine.add(effects.marks, ['mesh', 'position', 'ink', 'at', 'inkAt', 'drawn']);
       for (const field of [effects.smoke, effects.flames, effects.sparks]) coarse.add(field, ['points', 'attributes']);
+      if (effects.stones !== null) coarse.add(effects.stones, ['points', 'attributes', 'stone']);
     }
     for (const smoke of smokes) coarse.add(smoke, ['points']);
     if (debris !== null) coarse.add(debris, ['group', 'chunks', 'pieces', 'out', 'chips', 'inner', 'field']);
@@ -1287,6 +1304,15 @@ export class World {
     return v.x * Math.sin(this.vehicle.yaw) + v.z * Math.cos(this.vehicle.yaw);
   }
 
+  /** 这条赛段跑完了几成。冲线之后弧长从头算,别让泥一下子没了。 */
+  private stageDone(): number {
+    if (this.track === null) return 0;
+    if ((this.race?.laps ?? 0) > 0) return 1;
+    const done = this.vehicle.arc / this.track.totalLength;
+    // 发车位在起点线后面一点,弧长还在上一圈的末尾。
+    return done > 0.98 ? 0 : done;
+  }
+
   /** 撞坏的样子带进第一人称:后视镜掉没掉,车顶压下来多少。 */
   private batterCockpit(): void {
     const { zones, spots } = this.vehicle.condition;
@@ -1297,7 +1323,10 @@ export class World {
 
   /** 精细座舱是异步加载的,到了再装。返回新加的子树,后处理要把它标成会动的。 */
   installCockpit(model: CockpitModel): Object3D {
-    this.cockpit = new Cockpit(model, [this.craft.interior], this.craft.liner, this.liveries[0] as Color, this.track?.samples ?? [], this.craft.mirrorGlass, cabinShift(this.style));
+    const rally = this.style === RALLY;
+    const shape = rally ? new BodyShape(RALLY) : null;
+    const cabin = shape === null ? null : createRallyCabin(shape, createNavigator(shape));
+    this.cockpit = new Cockpit(model, [this.craft.interior], this.craft.liner, this.liveries[0] as Color, this.track?.samples ?? [], this.craft.mirrorGlass, cabinShift(this.style), cabin, rally);
     this.cockpitCamera.sitAt(cabinShift(this.style));
     this.craft.group.add(this.cockpit.group);
     if (this.night) markInside(this.cockpit.group);
@@ -1381,6 +1410,7 @@ export class World {
     const { gearbox, position } = this.vehicle;
     const row = this.standings?.rowOf('player') ?? null;
     r.speed = this.vehicle.groundSpeed;
+    r.toGo = (1 - this.stageDone()) * (this.track?.totalLength ?? 0);
     r.rpm = gearbox.rpm;
     r.gear = this.input.reverse > 0 && this.forwardSpeed() < VEHICLE.reverseBelow ? -1 : gearbox.gear;
     r.fuel = this.vehicle.fuel.fraction;
@@ -1398,7 +1428,8 @@ export class World {
   /** 开关地上的行车线。第一次打开才建网格:测试和截图用不到,不白花那份时间。 */
   showDrivingLine(on: boolean): void {
     this.lineShown = on;
-    if (on && this.drivingLine === null && this.course !== null) {
+    // 赛段上没有走线可看:靠路书。
+    if (on && this.drivingLine === null && this.course !== null && !this.course.gravel) {
       this.drivingLine = new DrivingLine(this.course);
       this.scene.add(this.drivingLine.mesh);
     }
@@ -1530,7 +1561,7 @@ export class World {
   /** 飘在空中、一闪而过的:烟、火花、雨。 */
   get airborne(): readonly Object3D[] {
     const { effects, rain } = this;
-    const all: Object3D[] = effects === null ? [] : [effects.smoke.points, effects.flames.points, effects.sparks.points];
+    const all: Object3D[] = effects === null ? [] : [effects.smoke.points, effects.flames.points, effects.sparks.points, ...(effects.stones === null ? [] : [effects.stones.points])];
     if (rain !== null) all.push(rain.group);
     return all;
   }
@@ -1653,6 +1684,8 @@ export class World {
     let busy = dent !== 'idle';
     for (const smoke of this.smokes) smoke.present(drift, FIXED_DT);
     this.effects?.present(drift, FIXED_DT, this.vehicle.velocity);
+    // 跟着里程走,不累加:倒带、重开、回放看到的泥都对得上。
+    if (this.mud !== null && this.track !== null) this.mud.level.value = lerp(MUD.atStart, 1, Math.min(1, this.stageDone() / MUD.fullAt));
     this.craft.setBrakeGlow(brakeGlow(this.vehicle));
     // 尾焰要油门和速度都满才到全亮:光有油门(起步)或光有速度(松手滑行)
     // 都只是半亮,踩着油门冲刺才烧起来。

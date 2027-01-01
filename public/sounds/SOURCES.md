@@ -39,3 +39,9 @@ George 用声音 `bm_george`,搭档 Kate 用 `af_heart`(声音文件取自 npm �
 演法(语气、起伏、停顿):Chatterbox,MIT License,https://huggingface.co/onnx-community/chatterbox-ONNX,
 照着上面两个合成嗓子念的参考录音来演,没有用任何真人的声音。
 仓库里只放生成出来的音频,不放模型。加载失败就没有解说。
+
+## 拉力赛领航员(`codriver/`)
+
+由 `tools/sound/make_codriver.py` 从里面那张词表生成,不是任何真人的录音。
+嗓子:Kokoro-82M v1.0,Apache License 2.0,https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX,声音 `bf_emma`。
+仓库里只放生成出来的音频。加载失败就没有念的,画面上的路书照常。

@@ -4,9 +4,9 @@ import { cornerRowMask } from './corners';
 import type { GroundHit, GroundQuery } from './groundQuery';
 import { type PitLane, pitLaneWidthAt, pitRowIndex, pitWallAtRow } from './pitLane';
 import { TerrainNoise } from './terrainNoise';
-import type { TrackLayout, TrackSample } from './trackLayout';
+import type { TrackLayout, TrackSample, TrackShape } from './trackLayout';
 import { planTireWalls, tireWallShare } from './tireWalls';
-import { LOOSE_GROUND, TIRE_WALL, TRACK } from './tuning';
+import { LOOSE_GROUND, RALLY, TIRE_WALL, TRACK } from './tuning';
 
 const normalScratch = new Float32Array(3);
 
@@ -132,20 +132,29 @@ export class Course implements GroundQuery {
   /** 每行两个数,左、右:是不是钢护栏。没告诉过就全是混凝土墙。 */
   private readonly rails: Uint8Array;
 
+  private readonly shape: TrackShape;
+  /** 整条路都是砂石(拉力赛段)。 */
+  readonly gravel: boolean;
+
   constructor(layout: TrackLayout, rng: Rng, pit: PitLane | null = null) {
     this.layout = layout;
+    this.shape = layout.shape ?? TRACK;
+    this.gravel = this.shape.gravel > 0;
     this.halfWidth = layout.halfWidth;
-    this.outerHalfWidth = layout.halfWidth + TRACK.shoulderWidth;
+    this.outerHalfWidth = layout.halfWidth + this.shape.shoulderWidth;
     this.lateralStep = (this.outerHalfWidth * 2) / LATERAL_DIVISIONS;
     this.rows = layout.samples.length;
     this.rails = new Uint8Array(this.rows * 2);
     this.pit = pit;
     this.tireWalls = planTireWalls(layout, pit);
+    if (this.gravel) this.tireWalls.fill(0);
     this.kerbs = cornerRowMask(this);
+    // 砂石路没有路肩红白条,也没有轮胎墙。
+    if (this.gravel) this.kerbs.fill(0);
 
     this.terrain = new TerrainNoise(rng.fork(), {
-      scale: TRACK.terrainScale,
-      amplitude: TRACK.terrainAmplitude,
+      scale: this.shape.terrainScale,
+      amplitude: this.shape.terrainAmplitude,
       octaves: 4,
     });
 
@@ -180,7 +189,7 @@ export class Course implements GroundQuery {
       minZ = Math.min(minZ, this.vz[i] ?? 0);
       maxZ = Math.max(maxZ, this.vz[i] ?? 0);
     }
-    const pad = TRACK.terrainFlattenRadius + INDEX_CELL;
+    const pad = this.shape.terrainFlattenRadius + INDEX_CELL;
     this.gridMinX = minX - pad;
     this.gridMinZ = minZ - pad;
     this.gridCols = Math.ceil((maxX - minX + pad * 2) / INDEX_CELL) + 2;
@@ -189,7 +198,7 @@ export class Course implements GroundQuery {
     const near = this.buildIndex(NEAR_INDEX_PAD);
     this.cellStart = near.cellStart;
     this.cellItems = near.cellItems;
-    const far = this.buildIndex(TRACK.terrainFlattenRadius);
+    const far = this.buildIndex(this.shape.terrainFlattenRadius);
     this.farCellStart = far.cellStart;
     this.farCellItems = far.cellItems;
   }
@@ -237,8 +246,8 @@ export class Course implements GroundQuery {
    */
   private blendTerrain(trackY: number, lateral: number, x: number, z: number): number {
     const blend = smoothstep(
-      this.outerHalfWidth + TRACK.terrainFlatCore,
-      this.outerHalfWidth + TRACK.terrainFlattenRadius,
+      this.outerHalfWidth + this.shape.terrainFlatCore,
+      this.outerHalfWidth + this.shape.terrainFlattenRadius,
       lateral,
     );
     return blend <= 0 ? trackY : trackY + (this.terrain.heightAt(x, z) - trackY) * blend;
@@ -348,6 +357,7 @@ export class Course implements GroundQuery {
         out.onTrack = true;
         out.inPit = true;
         out.loose = 0;
+        out.packed = 0;
         // 维修道里,内侧是隔离墙(缺口处则一路通回赛道),外侧是自己的外墙。
         out.wallLeft = openToPit ? -this.outerHalfWidth : pit.lateralMin;
         out.wallRight = pitOuter;
@@ -366,6 +376,7 @@ export class Course implements GroundQuery {
     out.onTrack = true;
     out.inPit = false;
     out.loose = openToPit && lateral > 0 ? 0 : this.looseAt(bestRow, bestT, lateral);
+    out.packed = this.gravel ? 1 : 0;
     this.fillFromRibbon(x, z, bestRow, bestT, lateral, out);
   }
 
@@ -399,8 +410,9 @@ export class Course implements GroundQuery {
     const softR = openToPit ? 0 : tireWallShare(this.tireWalls, row, t, 1);
     out.wallLeft = -this.outerHalfWidth + softL * TIRE_WALL.depth;
     out.wallRight = openToPit ? pitOuter : this.outerHalfWidth - softR * TIRE_WALL.depth;
-    out.softLeft = softL > 0;
-    out.softRight = softR > 0;
+    // 砂石路两边是土坎:吸得住车,和轮胎墙一个脾气。
+    out.softLeft = softL > 0 || this.gravel;
+    out.softRight = softR > 0 || this.gravel;
     out.railLeft = softL === 0 && this.rails[row * 2] === 1;
     out.railRight = softR === 0 && this.rails[row * 2 + 1] === 1;
     out.tires = Math.max(softL, softR) * TIRE_WALL.depth;
@@ -408,6 +420,7 @@ export class Course implements GroundQuery {
 
   /** 条带上 `lateral` 处的松软程度。硬路面的边界和路面着色器里的 `pavedTo` 是同一条。 */
   private looseAt(row: number, t: number, lateral: number): number {
+    if (this.gravel) return clamp((Math.abs(lateral) - this.halfWidth) / RALLY.verge, 0, 1);
     const kerb = lerp(this.kerbs[row] ?? 0, this.kerbs[(row + 1) % this.rows] ?? 0, t);
     const paved =
       this.halfWidth + lerp(TRACK.pavedMargin, TRACK.kerbWidth + TRACK.kerbMargin, smoothstep(0.45, 0.55, kerb));
@@ -904,7 +917,7 @@ export class Course implements GroundQuery {
           // 路肩:从路面边缘平滑过渡到地形高度,不留台阶。
           const edgeY = sample.y + Math.sign(d) * this.halfWidth * tanBank;
           const target = this.blendTerrain(sample.y, Math.abs(d), px, pz);
-          const blend = smoothstep(0, TRACK.shoulderWidth, overshoot);
+          const blend = smoothstep(0, this.shape.shoulderWidth, overshoot);
           y = edgeY + (target - edgeY) * blend;
         }
 
@@ -984,6 +997,7 @@ export class Course implements GroundQuery {
     out.onTrack = false;
     out.inPit = false;
     out.loose = 1;
+    out.packed = 0;
     out.lateral = Number.POSITIVE_INFINITY;
     out.arc = 0;
     out.segment = 0;

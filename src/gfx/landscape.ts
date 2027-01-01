@@ -219,7 +219,7 @@ export function planTrees(
       const scale = flora.scale * (0.7 + 0.6 * plantHash(gx, gz, 5));
       const crown = CROWN_RADIUS * scale;
       // 量的是到路面(含维修道)外缘的距离:维修道比中心线远得多,树冠会伸到上面去。
-      if (d < wall + 40 && course.surfaceEdgeDistance(x, z) < crown + CROWN_CLEARANCE) continue;
+      if (d < wall + 40 && course.surfaceEdgeDistance(x, z) < (course.gravel ? crown * 0.45 + 1.3 : crown + CROWN_CLEARANCE)) continue;
       let blocked = false;
       for (const b of near) {
         const reach = b.r + crown;
@@ -483,7 +483,7 @@ function broadleafGeometry(leaf: readonly [number, number, number], far: boolean
 /** 树按多大的方块(米)分开剔除。 */
 const TREE_CHUNK = 220;
 
-function createTrees(
+export function createTrees(
   course: Course,
   palette: Palette,
   buildings: SurroundingsPlan,

@@ -1,7 +1,7 @@
 import { clamp } from '../core/mathx';
 import { Gearbox } from './gearbox';
 import type { TyreKind } from './tyres';
-import { CAR, LIMITED_TOP_SPEED, PIT_AI, TIRE, VEHICLE } from './tuning';
+import { CAR, LIMITED_TOP_SPEED, PIT_AI, RALLY_CAR, TIRE, VEHICLE } from './tuning';
 
 /**
  * 一台车的整车参数。车架尺寸(轴距、轮距、外轮廓)各车相同,仍然直接读 `CAR`;
@@ -17,8 +17,20 @@ export interface CarSpec {
   readonly suspensionTravel: number;
   readonly suspensionStiffness: number;
   readonly suspensionDamping: number;
+  /** 长行程悬挂才有的三样,见 `RALLY_CAR`;公路车是 0、1、0。 */
+  readonly springRise: number;
+  readonly reboundRatio: number;
+  readonly stopZone: number;
+  readonly stopDamping: number;
   /** 干胎的抓地倍数。雨天光头胎反而更差,见 `compoundGrip()`。 */
   readonly grip: number;
+  /** 砂石和土上抓地再乘几。公路胎是 1,砂石胎靠花纹块咬进去。 */
+  readonly dirtGrip: number;
+  readonly dirtRear: number;
+  /** 前轮驱动时滑移最多到峰值的几倍。 */
+  readonly frontSlipCap: number;
+  /** 后轮分到几成驱动力,1 = 后驱。 */
+  readonly rearBias: number;
   /** 电子限速(m/s)。 */
   readonly topSpeed: number;
 }
@@ -34,9 +46,20 @@ export const STOCK_SPEC: CarSpec = {
   suspensionTravel: CAR.suspensionTravel,
   suspensionStiffness: CAR.suspensionStiffness,
   suspensionDamping: CAR.suspensionDamping,
+  springRise: 0,
+  reboundRatio: 1,
+  stopZone: 0,
+  stopDamping: 0,
   grip: 1,
+  dirtGrip: 1,
+  dirtRear: 1,
+  frontSlipCap: 9,
+  rearBias: CAR.rearDriveBias,
   topSpeed: LIMITED_TOP_SPEED,
 };
+
+/** 拉力车:四驱、长行程软悬挂、砂石胎,数字见 `RALLY_CAR`。 */
+export const RALLY_SPEC: CarSpec = { ...STOCK_SPEC, ...RALLY_CAR };
 
 /** 停在平地上时悬挂的长度(安装点到接地点)。 */
 export function rideLength(spec: CarSpec): number {

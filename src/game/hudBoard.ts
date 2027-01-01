@@ -37,6 +37,7 @@ export class HudBoard {
   readonly head: HTMLDivElement;
   readonly list: HTMLDivElement;
   readonly lapBadge: HTMLSpanElement;
+  readonly lapLabel = element('span', 'hud-stat-label', 'LAP');
 
   private readonly posBox: HTMLDivElement;
   private readonly posBadge: HTMLSpanElement;
@@ -66,7 +67,7 @@ export class HudBoard {
     this.posInfo.append(element('span', 'hud-stat-label', 'POSITION'), this.posTotal);
     const lapInfo = element('div', 'hud-stat');
     this.lapBadge = element('span', 'hud-stat-value hud-lap-badge', '1');
-    lapInfo.append(element('span', 'hud-stat-label', 'LAP'), this.lapBadge);
+    lapInfo.append(this.lapLabel, this.lapBadge);
     this.head.append(this.posBox, this.posInfo, lapInfo);
     this.list = element('div', 'hud-board');
     // 没有对手车(flat 场地)时名次整个隐藏,不占位。

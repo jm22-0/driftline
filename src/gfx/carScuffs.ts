@@ -15,9 +15,8 @@ import { clamp } from '../core/mathx';
  * 撞伤处的漆面:清漆哑掉,刮出底漆和裸金属。花纹按**变形前**的车身坐标取样
  * (`aRest`),钣金怎么皱,划痕都跟着走。`aDamage` 为 0 时画面和原来一样。
  */
-const NOISE_GLSL = /* glsl */ `
+export const NOISE_GLSL = /* glsl */ `
 varying float vDamage;
-varying vec3 vRest;
 float scuffHash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
   p *= 17.0;
@@ -72,7 +71,7 @@ export function addScuffs(material: MeshStandardMaterial): void {
       .replace('#include <common>', '#include <common>\nattribute float aDamage;\nattribute vec3 aRest;\nvarying float vDamage;\nvarying vec3 vRest;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDamage = aDamage;\nvRest = aRest;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}${FOLD_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vRest;\n${NOISE_GLSL}${FOLD_GLSL}`)
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>

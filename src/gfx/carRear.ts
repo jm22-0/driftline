@@ -21,6 +21,7 @@ import {
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SignCanvas, textWidth } from './signText';
 import { type BodyShape, bodyHalfSection, floorLine, GROUND_Y } from './carBody';
+import { rallyKit } from './carRally';
 import { Part } from './carShell';
 import { type CarStyle, type Graphic, REAR } from './carStyles';
 
@@ -155,7 +156,7 @@ function strap(path: readonly Vec2[], width: number): Vec2[] {
 
 type Skin = 'trim' | 'paint' | 'tailLamp' | 'steel' | 'carbon' | 'plate';
 
-interface Piece {
+export interface Piece {
   readonly geometry: BufferGeometry;
   readonly skin: Skin;
   readonly shadow?: boolean;
@@ -571,7 +572,7 @@ function ducktail(shape: BodyShape, rise: number, half: number): Piece[] {
  * 倒装翼型(赛车翼吸力面朝下):前缘圆、后缘薄、尾部上翘,后缘带一条格尼襟翼。
  * `lead` 是前缘的 (z, y)。
  */
-function wingSection(lead: Vec2, chord: number, pitch: number): Vec2[] {
+export function wingSection(lead: Vec2, chord: number, pitch: number): Vec2[] {
   const n = 10;
   const upper: Vec2[] = [];
   const lower: Vec2[] = [];
@@ -763,6 +764,7 @@ function rearPieces(shape: BodyShape): Piece[] {
   const pieces = [...diffuser(shape), ...exhaust(shape), ...louvres(shape), ...plate(shape)];
   if (wing === 'gt') pieces.push(...gtWing(shape));
   else if (wing === 'deck') pieces.push(...deckWing(shape));
+  else if (wing === 'rally') pieces.push(...rallyKit(shape));
   else if (wing === 'roof') pieces.push(...roofSpoiler(shape));
   // 尾部越翘的车鸭尾越明显;尾盖本来就往下溜的只收一道薄边。
   else pieces.push(...ducktail(shape, (roof[0]?.[1] ?? 1) > 0.94 ? 0.058 : 0.046, 0.66));

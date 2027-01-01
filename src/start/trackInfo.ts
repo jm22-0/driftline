@@ -1,5 +1,5 @@
 import { Rng } from '../core/rng';
-import { generateTrack } from '../game/trackLayout';
+import { generateTrack, type TrackShape } from '../game/trackLayout';
 import { rowCurvature } from '../game/corners';
 import { findTurns } from '../game/turns';
 
@@ -28,11 +28,11 @@ export interface TrackInfo {
  * 随机数取第三个分支,和 `Stage` 造赛道时一样(前两个给了配色和大气)。
  * `tests/unit/start.test.ts` 守着两边不走样。
  */
-export function trackInfo(seed: number): TrackInfo {
+export function trackInfo(seed: number, shape?: TrackShape): TrackInfo {
   const rng = new Rng(seed);
   rng.fork();
   rng.fork();
-  const layout = generateTrack(rng.fork());
+  const layout = generateTrack(rng.fork(), shape);
   const { samples, spacing, totalLength } = layout;
   const n = samples.length;
 

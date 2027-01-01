@@ -1,3 +1,5 @@
+import type { PaceNote } from '../game/paceNotes';
+import { CoDriver } from './coDriver';
 import type { InputFrame } from '../core/input';
 import { FIXED_DT } from '../core/loop';
 import { normalize01 } from '../core/mathx';
@@ -14,6 +16,7 @@ import { RewindSound } from './rewind';
 import { type Moment, type MomentCar, type MomentScene, RaceMoments } from './raceMoments';
 import { Samples } from './samples';
 import { EngineSound } from './engine';
+import { type GravelState, GravelSound } from './gravel';
 import { ImpactPlayer } from './impact';
 import { type Pedals, type RivalCar, RivalEngines } from './rivals';
 import { ScrapeNoise } from './scrape';
@@ -69,22 +72,25 @@ export class AudioDirector {
   private readonly voice: RecordedVoice;
   private readonly partner: RecordedVoice;
   private readonly commentator: Commentator;
+  private readonly coDriver: CoDriver | null;
   private readonly moments = new RaceMoments((moment) => this.onMoment(moment));
   private readonly cabin: CabinSound;
   private readonly alerts = new CabinAlerts((alert) => this.cabin.play(alert));
   private stale = false;
   private readonly rewindSound: RewindSound;
+  private readonly gravel: GravelSound | null;
   private readonly rain: RainSound;
   private readonly ambience: GainNode;
   private commentaryOn = loadCommentary();
   private gone = false;
   private rewinding = false;
   private arrivedAt = 0;
+  private readonly underfoot: { -readonly [K in keyof GravelState]: GravelState[K] } = { onGravel: false, grounded: false, groundSpeed: 0, lateralSpeed: 0, slide: 0, looseShare: 0 };
   private readonly readings: { -readonly [K in keyof CabinReadings]: CabinReadings[K] } = {
     rpm: 0, gear: 0, throttle: 0, fuel: 1, brakeHeat: 0, tyreWear: 0, damage: 0, inPit: false, pitPhase: 'idle', laps: 0, best: false, countdown: 0,
   };
 
-  constructor(rng: Rng, crowdSources: readonly CrowdSource[] = [], options: { readonly night: boolean; readonly base: string; readonly place: number; readonly lineup?: readonly number[]; readonly player: CallSign }) {
+  constructor(rng: Rng, crowdSources: readonly CrowdSource[] = [], options: { readonly night: boolean; readonly base: string; readonly place: number; readonly lineup?: readonly number[]; readonly player: CallSign; /** 拉力赛段的路书:有它就由领航员说话,不要解说。 */ readonly notes?: readonly PaceNote[] | null }) {
     this.bus = new AudioBus();
     this.engine = new EngineSound(this.bus, rng.fork());
     this.wind = new WindNoise(this.bus, rng.fork());
@@ -108,9 +114,11 @@ export class AudioDirector {
     this.voice = new RecordedVoice(this.bus.context, this.bus.booth, samples, clips, -RACE_CALL.pan);
     this.partner = new RecordedVoice(this.bus.context, this.bus.booth, samples, clips, RACE_CALL.pan);
     this.commentator = new Commentator(this.voice, this.dice, options.night, this.partner, options.place, options.lineup, options.player);
+    this.coDriver = options.notes == null ? null : new CoDriver(this.bus.context, this.bus.booth, samples, options.notes);
     this.cabin = new CabinSound(this.bus);
     this.rewindSound = new RewindSound(this.bus, rng.fork());
     this.rain = new RainSound(this.bus, rng.fork());
+    this.gravel = options.notes == null ? null : new GravelSound(this.bus, rng.fork());
     this.ambience = this.bus.context.createGain();
     this.ambience.gain.value = 0;
     this.ambience.connect(this.bus.master);
@@ -123,7 +131,7 @@ export class AudioDirector {
   }
 
   private onMoment(moment: Moment): void {
-    if (this.commentaryOn) this.commentator.hear(moment);
+    if (this.talkative) this.commentator.hear(moment);
     const pick = this.dice.next();
     if (moment.kind === 'crash' && moment.hard >= RACE_CALL.bigCrash) this.crowd.react('gasp', 0.6 + 0.4 * moment.hard, pick);
     else if (moment.kind === 'start' || moment.kind === 'finish') this.crowd.react('cheer', 1, pick * 0.2);
@@ -170,7 +178,19 @@ export class AudioDirector {
     }
 
     // 甩尾:抓地饱和 + 真的滑出速度,两个条件都在 TireSqueal 里判。
-    this.squeal.update(vehicle.gripSaturation, vehicle.lateralSpeed, this.bus.context);
+    // 石子和土上胎面不粘不滑,叫不起来。
+    this.squeal.update(vehicle.onGravel ? 0 : vehicle.gripSaturation, vehicle.lateralSpeed, this.bus.context);
+    if (this.gravel !== null) {
+      let slide = 0;
+      for (const wheel of vehicle.wheelViews) if (wheel.grounded) slide = Math.max(slide, wheel.slide);
+      this.underfoot.slide = slide;
+      this.underfoot.onGravel = vehicle.onGravel;
+      this.underfoot.grounded = vehicle.grounded;
+      this.underfoot.groundSpeed = vehicle.groundSpeed;
+      this.underfoot.lateralSpeed = vehicle.lateralSpeed;
+      this.underfoot.looseShare = vehicle.looseShare;
+      this.gravel.update(this.underfoot, FIXED_DT);
+    }
     // 出界:压在土石上的滚动噪声,和气流音色刻意分开。
     this.surface.update(vehicle.onTrack ? vehicle.looseShare : 1, speed01, this.bus.context);
 
@@ -199,12 +219,16 @@ export class AudioDirector {
       const phase = scene.session?.phase ?? '';
       // 第一次倒计时接着飞进来时的招呼说,重开才换话。
       if (phase === 'countdown' && this.phase !== 'countdown' && this.phase !== 'formation' && this.phase !== '') {
-        if (this.commentaryOn) this.commentator.again();
+        if (this.talkative) this.commentator.again();
         else this.commentator.hush();
       }
       this.phase = phase;
-      if (this.commentaryOn) this.commentator.update(player?.position ?? 0, phase === 'running' || (phase === 'formation' && scene.showing === null), FIXED_DT);
-      this.bus.speech(this.commentator.speaking);
+      if (this.coDriver !== null) {
+        if (this.commentaryOn && phase === 'running') this.coDriver.update(vehicle.arc, vehicle.groundSpeed);
+        else this.coDriver.hush();
+      }
+      if (this.talkative) this.commentator.update(player?.position ?? 0, phase === 'running' || (phase === 'formation' && scene.showing === null), FIXED_DT);
+      this.bus.speech(this.commentator.speaking || this.coDriver?.speaking === true);
       this.crowd.update(this.mood.closeness, this.mood.excitement, this.bus.context, this.commentator.speaking ? 1 : 0);
       const calm = Math.exp(-vehicle.groundSpeed / CROWD_SOUND.ambienceSpeed);
       this.ambience.gain.setTargetAtTime(CROWD_SOUND.ambienceGain * calm, this.bus.context.currentTime, 0.4);
@@ -217,9 +241,15 @@ export class AudioDirector {
     this.squeal.update(0, 0, context);
     this.scrape.update(0, context);
     this.surface.update(0, 0, context);
+    this.gravel?.hush();
     this.commentator.hush();
+    this.coDriver?.hush();
     this.bus.speech(false);
     this.bus.hold(true);
+  }
+
+  private get talkative(): boolean {
+    return this.commentaryOn && this.coDriver === null;
   }
 
   /** 正在说的那句,字幕用。 */
@@ -234,6 +264,7 @@ export class AudioDirector {
   setCommentary(on: boolean): void {
     this.commentaryOn = on;
     if (!on) this.commentator.hush();
+    if (!on) this.coDriver?.hush();
     saveCommentary(on);
   }
 
@@ -259,7 +290,7 @@ export class AudioDirector {
 
   /** 镜头开始飞向赛道:解说员打招呼。 */
   welcome(): void {
-    if (this.commentaryOn) this.commentator.welcome();
+    if (this.talkative) this.commentator.welcome();
     this.arrivedAt = this.bus.context.currentTime;
   }
 
@@ -281,8 +312,10 @@ export class AudioDirector {
     this.rewinding = on;
     this.bus.duck(on);
     this.rewindSound.set(on);
-    if (on) this.commentator.hush();
-    else {
+    if (on) {
+      this.commentator.hush();
+      this.coDriver?.hush();
+    } else {
       this.moments.jump();
       this.stale = true;
     }
@@ -306,6 +339,7 @@ export class AudioDirector {
 
   fadeOut(): void {
     this.commentator.hush();
+    this.coDriver?.hush();
     this.bus.fadeOut();
   }
 
@@ -325,6 +359,7 @@ export class AudioDirector {
     this.scrape.dispose();
     this.squeal.dispose();
     this.surface.dispose();
+    this.gravel?.dispose();
     this.rivals.dispose();
     this.crowd.dispose();
     this.gone = true;

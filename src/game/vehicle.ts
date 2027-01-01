@@ -1,7 +1,8 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { InputFrame } from '../core/input';
 import { FIXED_DT } from '../core/loop';
-import { clamp, damp, lerp, normalize01 } from '../core/mathx';
+import { clamp, damp, lerp, normalize01, smoothstep } from '../core/mathx';
+import { gravelBump, gravelEdge } from './gravelBump';
 import { type GroundHit, type GroundQuery, createGroundHit } from './groundQuery';
 import type { Hull } from './carContact';
 import { type BodyState, type ChassisSpec, type Physics, createBodyState } from './physics';
@@ -21,6 +22,9 @@ import {
   CONDITION,
   LIMITED_TOP_SPEED,
   LOOSE_GROUND,
+  RALLY,
+  RALLY_ROAD,
+  RALLY_ROAD_SURFACE,
   RAIL,
   ROLLOVER,
   TIRE,
@@ -104,6 +108,8 @@ export interface WheelView {
   readonly slide: number;
   /** 脚下有多松,0 = 沥青,1 = 草地碎石。 */
   readonly loose: number;
+  /** 扬不扬土:松的和压实的砂石都算。 */
+  readonly dusty: number;
   /** 接地点(世界坐标)。腾空时是上一次着地的地方。 */
   readonly contact: Vector3;
 }
@@ -131,6 +137,9 @@ interface Wheel {
   slipAngle: number;
   slide: number;
   loose: number;
+  dusty: number;
+  /** 砂石路上轮下那一点的起伏(米),算悬挂被顶起来多快要用上一步的。 */
+  bump: number;
   readonly contact: Vector3;
 }
 
@@ -146,6 +155,9 @@ interface WheelContext {
   friction: number;
   /** 这个轮子脚下有多松,见 `GroundHit.loose`。 */
   loose: number;
+  packed: number;
+  /** 砂石路上离轮辙多远,0..1。 */
+  edge: number;
   contactX: number;
   contactY: number;
   contactZ: number;
@@ -172,6 +184,8 @@ function createWheelContext(): WheelContext {
     slipAngle: 0,
     friction: 1,
     loose: 0,
+    packed: 0,
+    edge: 0,
     contactX: 0,
     contactY: 0,
     contactZ: 0,
@@ -231,6 +245,8 @@ export class Vehicle {
   onTrack = true;
   /** 四个轮子里踩在松土上的比例(0..1)。音效、画面、仪表用。 */
   looseShare = 0;
+  /** 脚下是压实的砂石路(拉力赛段)。 */
+  onGravel = false;
   /** 这一步 ABS 有没有出手。 */
   absActive = false;
   /**
@@ -468,7 +484,8 @@ export class Vehicle {
 
   /** AI 算刹车距离用的:一摊水只有几米,照它在水里的抓地算整段距离,车会在水里踩死刹车。 */
   get planGrip(): number {
-    return this.gripScale / Math.min(1, this.roadGrip);
+    const plan = this.gripScale / Math.min(1, this.roadGrip);
+    return this.onGravel ? plan * RALLY.planGrip : plan;
   }
 
   /** 胎的种类、胎温、脚下的路。先乘成一个数:全是 1 的时候,`mu` 的乘法顺序和没有它们时一样。 */
@@ -600,6 +617,7 @@ export class Vehicle {
       wheel.load = (this.spec.mass * VEHICLE.gravity) / 4;
       wheel.slipRatio = 0;
       wheel.slipAngle = 0;
+      wheel.bump = 0;
     }
 
     this.physics.setTransform(
@@ -666,10 +684,20 @@ export class Vehicle {
       this.field.sample(attach.x, attach.z, this.hit);
       normal.set(this.hit.normalX, this.hit.normalY, this.hit.normalZ);
 
-      const distance =
+      let distance =
         upComponent > MIN_UP_COMPONENT
           ? (attach.y - this.hit.height) / upComponent
           : Number.POSITIVE_INFINITY;
+      // 砂石路面:比路网细的坑洼。柏油上整段跳过,`distance` 一位不变。
+      let bumpRate = 0;
+      let edge = 0;
+      if (this.hit.packed > 0) {
+        edge = gravelEdge(this.hit.lateral, RALLY_ROAD.halfWidth);
+        const bump = gravelBump(this.hit.arc, this.hit.lateral, edge) * (1 - RALLY_ROAD_SURFACE.tyreSoaks);
+        distance -= bump;
+        bumpRate = clamp((bump - wheel.bump) / dt, -RALLY_ROAD_SURFACE.maxRate, RALLY_ROAD_SURFACE.maxRate);
+        wheel.bump = bump;
+      }
 
       if (!(distance < maxLength)) {
         wheel.grounded = false;
@@ -688,6 +716,8 @@ export class Vehicle {
         ctx.slipAngle = 0;
         ctx.friction = 1;
         ctx.loose = 0;
+        ctx.packed = 0;
+        ctx.edge = 0;
         ctx.normalX = normal.x;
         ctx.normalY = normal.y;
         ctx.normalZ = normal.z;
@@ -726,11 +756,15 @@ export class Vehicle {
       const penetration = Math.max(0, minLength - distance);
       const bumpStopForce = penetration * 150_000;
 
-      const compressionRate = -pointVelocity.dot(chassisUp);
+      const compressionRate = -pointVelocity.dot(chassisUp) + bumpRate;
+      const { springRise, reboundRatio, stopZone, stopDamping } = this.spec;
+      const spring = this.spec.suspensionStiffness * (1 + (springRise * compression) / this.spec.suspensionTravel);
+      const nearStop = stopZone > 0 ? clamp((compression - this.spec.suspensionTravel + stopZone) / stopZone, 0, 1) : 0;
+      const damping = compressionRate < 0 ? this.spec.suspensionDamping * reboundRatio : this.spec.suspensionDamping + stopDamping * nearStop;
       const load = Math.max(
         0,
-        this.spec.suspensionStiffness * compression +
-          this.spec.suspensionDamping * compressionRate +
+        spring * compression +
+          damping * compressionRate +
           bumpStopForce,
       );
       wheel.length = Math.max(0, distance);
@@ -762,8 +796,13 @@ export class Vehicle {
       const reference = Math.max(Math.abs(vLong), SLIP_SPEED_FLOOR);
       const slipAngle = Math.atan2(vLeft, reference);
       const loose = this.hit.loose;
-      const friction = lerp(1, LOOSE_GROUND.grip, loose);
+      const packed = this.hit.packed;
+      const dirt = Math.max(loose, packed);
+      // 干沥青上这几项都恰好是 1:赛道上的手感逐位不变。
+      const friction = lerp(1, LOOSE_GROUND.grip, loose) * lerp(1, lerp(RALLY.packedGrip, 1, loose), packed) * lerp(1, this.spec.dirtGrip, dirt) * (packed > 0 ? lerp(1, RALLY.edgeGrip, edge) * (wheel.steered ? 1 : this.spec.dirtRear) : 1);
+      ctx.packed = packed;
       ctx.loose = loose;
+      ctx.edge = edge;
 
       ctx.grounded = true;
       ctx.load = load;
@@ -851,7 +890,7 @@ export class Vehicle {
         : this.gearbox.engineBrake(input.throttle) *
           this.spec.driveTorque *
           clamp((ctx2.vLong + ctx3.vLong) / 2 / TRACTION.speedMin, -1, 1);
-    const rearDriveTotal = throttleTorque * CAR.rearDriveBias - drag;
+    const rearDriveTotal = throttleTorque * this.spec.rearBias - drag;
     const w2_old = this.wheels[2]!.spin;
     const w3_old = this.wheels[3]!.spin;
 
@@ -939,7 +978,7 @@ export class Vehicle {
       const ctx = contexts[i]!;
       const brakeFront =
         input.airBrake * this.spec.brakeTorque * this.condition.brakeScale * (CAR.frontBrakeBias / 2);
-      const driveFront = throttleTorque * ((1 - CAR.rearDriveBias) / 2);
+      const driveFront = throttleTorque * ((1 - this.spec.rearBias) / 2);
 
       let w = wheel.spin;
       if (ctx.grounded && ctx.load > 0) {
@@ -951,8 +990,12 @@ export class Vehicle {
           const KFront = (peakFront * R * R) / (TIRE.peakSlipRatio * ctx.reference);
           w = (CI * wheel.spin + KFront * w_target) / (CI + KFront);
         } else {
-          const excess = driveFront - Math.sign(driveFront) * peakTorqueFront;
-          w += (excess / I) * dt;
+          // 四驱的前轮空转和后轮同一套算法;后驱车到不了这里。
+          const gain = TIRE.overdriveSlipGain * Math.min(1, this.groundSpeed / TIRE.overdriveSlipSpeed);
+          const slipScale = Math.min(this.slipCap, this.spec.frontSlipCap, 1 + gain * (Math.abs(driveFront) / peakTorqueFront - 1));
+          const w_target = (ctx.vLong + TIRE.peakSlipRatio * slipScale * Math.sign(driveFront) * ctx.reference) / R;
+          const KFront = (peakFront * R * R) / (TIRE.peakSlipRatio * ctx.reference);
+          w = (CI * wheel.spin + KFront * w_target) / (CI + KFront);
         }
       } else {
         w += (driveFront / I) * dt;
@@ -1015,12 +1058,13 @@ export class Vehicle {
       groundedCount++;
       wheel.slide = Math.hypot(wheel.spin * R - ctx.vLong, ctx.vLeft);
       wheel.loose = ctx.loose;
+      wheel.dusty = Math.max(ctx.loose, ctx.packed);
       wheel.contact.set(ctx.contactX, ctx.contactY, ctx.contactZ);
       wheel.slipRatio = (wheel.spin * R - ctx.vLong) / ctx.reference;
       wheel.slipAngle = ctx.slipAngle;
 
       tireState.slipRatio = wheel.slipRatio;
-      tireState.slipAngle = wheel.slipAngle;
+      tireState.slipAngle = ctx.packed > 0 ? wheel.slipAngle / RALLY.slipStretch : wheel.slipAngle;
       tireState.load = ctx.load;
       // 湿滑、积水、胎种要进到力里。以前只有轮速和打方向按它们算:路越滑轮子滑得越多,
       // 刹车和过弯反而更猛(第一百九十节)。胎温和磨损没进来:那会改掉干地已经定下的手感,要先问人类。
@@ -1037,10 +1081,18 @@ export class Vehicle {
         Math.min(1, Math.abs(ctx.vLong) / LOOSE_GROUND.dragSpeed),
       );
       const rolling =
-        -lerp(TIRE.rollingResistance, sink, ctx.loose) *
+        -(lerp(TIRE.rollingResistance, sink, ctx.loose) + ctx.packed * RALLY.packedDrag) *
         ctx.load *
         Math.tanh(ctx.vLong / TIRE.rollingResistanceSpeed);
-      const fy = tireOut.lateral;
+      let fy = tireOut.lateral;
+      let heap = 0;
+      if (ctx.packed > 0) {
+        const { share, edge, from, full } = RALLY.plough;
+        const sideways = smoothstep(from, full, Math.abs(ctx.vLeft));
+        fy -= Math.sign(ctx.vLeft) * ctx.load * (share + edge * ctx.edge) * sideways;
+        // 刹到抓地用满、轮子还在往前走:前面堆起一道土。
+        if (ctx.vLong > 2) heap = -ctx.load * RALLY.wedge * normalize01(-wheel.slipRatio, TIRE.peakSlipRatio * 0.5, TIRE.peakSlipRatio);
+      }
 
       // 后轮按差速器约束归一,见上面 rearLoadAvg 处的注释。归一会把力从重载轮
       // 匀给轻载轮,所以必须按**轻载轮自己的**摩擦预算封顶 —— 匀过去也吃不下的
@@ -1052,7 +1104,7 @@ export class Vehicle {
         const shared = (tireOut.longitudinal * rearLoadAvg) / ctx.load;
         drive = clamp(shared, -room, room);
       }
-      const fx = drive + rolling;
+      const fx = ctx.packed > 0 ? drive + rolling + heap : drive + rolling;
       const tireFx = ctx.wfX * fx + ctx.wlX * fy;
       const tireFy = ctx.wfY * fx + ctx.wlY * fy;
       const tireFz = ctx.wfZ * fx + ctx.wlZ * fy;
@@ -1136,6 +1188,7 @@ export class Vehicle {
 
     this.grounded = groundedCount > 0;
     this.looseShare = (contexts[0].loose + contexts[1].loose + contexts[2].loose + contexts[3].loose) / 4;
+    this.onGravel = contexts[0].packed + contexts[1].packed + contexts[2].packed + contexts[3].packed > 0;
     this.gripSaturation = saturation;
     this.lateralGripAccel = Math.abs(totalLateralForce) / this.spec.mass;
 
@@ -1400,7 +1453,14 @@ export class Vehicle {
     const speed = Math.max(this.groundSpeed, 1);
     const gripAccel = this.mu * VEHICLE.gravity;
     const kinematic = (CAR.wheelBase * gripAccel) / (speed * speed);
-    return Math.min(CAR.steerMax, kinematic + TIRE.peakSlipAngle * CAR.steerPastPeak);
+    let stretch = 1;
+    if (contexts[0].packed > 0) {
+      // 砂石上峰值侧偏角大,前轮要能多打一些;但高速直行时给这么多,修一下方向车就画龙。滑起来了再放开,反打才够。
+      const sliding = Math.abs(this.lateralSpeed) / speed;
+      const calm = normalize01(speed, RALLY.steerCalm[0], RALLY.steerCalm[1]) * (1 - normalize01(sliding, 0.06, 0.2));
+      stretch = lerp(RALLY.slipStretch * RALLY.steerRoom, RALLY.steerFast, calm);
+    }
+    return Math.min(CAR.steerMax, kinematic + TIRE.peakSlipAngle * CAR.steerPastPeak * stretch);
   }
 
   /** ABS:刹车时不让轮子慢过这个力矩该有的滑移。 */
@@ -1792,6 +1852,8 @@ function makeWheel(localX: number, localZ: number, steered: boolean, length: num
     slipAngle: 0,
     slide: 0,
     loose: 0,
+    dusty: 0,
+    bump: 0,
     contact: new Vector3(),
   };
 }

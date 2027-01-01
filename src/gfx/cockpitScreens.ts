@@ -16,12 +16,14 @@ export interface CockpitReadings {
   racers: number;
   lapTime: number;
   trackTemp: number;
+  /** 离终点还有多远(米),拉力赛段用。 */
+  toGo: number;
   x: number;
   z: number;
 }
 
 export function createCockpitReadings(): CockpitReadings {
-  return { speed: 0, rpm: 0, gear: 0, fuel: 1, lap: 1, laps: 0, position: 1, racers: 1, lapTime: 0, trackTemp: 20, x: 0, z: 0 };
+  return { speed: 0, rpm: 0, gear: 0, fuel: 1, lap: 1, laps: 0, position: 1, racers: 1, lapTime: 0, trackTemp: 20, toGo: 0, x: 0, z: 0 };
 }
 
 const FONT = "'Saira Semi Condensed', 'Helvetica Neue', Arial, sans-serif";
@@ -152,7 +154,11 @@ export class CockpitScreens {
   private clusterRace = -1;
   private mapKey = -1;
 
-  constructor(track: readonly { readonly x: number; readonly z: number }[]) {
+  constructor(
+    track: readonly { readonly x: number; readonly z: number }[],
+    /** 拉力赛段:没有圈数和名次,换成还剩多远。 */
+    private readonly stage = false,
+  ) {
     this.cluster = screenTexture(this.front.canvas);
     this.centre = screenTexture(this.map.canvas);
     this.paintFace();
@@ -170,7 +176,7 @@ export class CockpitScreens {
     const kmh = r.speed * 3.6;
     const key = Math.round(r.rpm / COCKPIT.gaugeRpmStep) * 4096 + Math.round(kmh * 2);
     const info = Math.floor(r.lapTime * 10) * 8 + (r.gear + 1);
-    const race = ((r.lap * 100 + r.position) * 256 + Math.round(r.fuel * 200)) * 128 + Math.round(r.trackTemp);
+    const race = ((r.lap * 100 + r.position) * 256 + Math.round(r.fuel * 200)) * 128 + Math.round(r.trackTemp) + (this.stage ? Math.round(r.toGo / 100) * 2 ** 32 : 0);
     if (key !== this.clusterKey || info !== this.clusterText || race !== this.clusterRace) {
       this.clusterKey = key;
       this.clusterText = info;
@@ -232,9 +238,9 @@ export class CockpitScreens {
     needle(c, DIAL.right, SWEEP_START + (Math.min(MAX_KMH, kmh) / MAX_KMH) * SWEEP);
     text(c, String(Math.round(kmh)), DIAL.right, DIAL.y + 14, 92, '#ffffff', 700);
 
-    text(c, `LAP ${r.lap}/${r.laps}`, DIAL.left, DIAL.y - 52, 30);
+    text(c, this.stage ? 'STAGE' : `LAP ${r.lap}/${r.laps}`, DIAL.left, DIAL.y - 52, 30);
     text(c, clock(r.lapTime), DIAL.left, DIAL.y - 4, 44, '#ffffff', 700);
-    text(c, `POS ${r.position}/${r.racers}`, DIAL.left, DIAL.y + 44, 30);
+    text(c, this.stage ? `${(r.toGo / 1000).toFixed(1)} KM` : `POS ${r.position}/${r.racers}`, DIAL.left, DIAL.y + 44, 30);
 
     text(c, `${Math.round(r.trackTemp)}°`, 470, 64, 30);
     // 油量:一段弧。
@@ -308,7 +314,7 @@ export class CockpitScreens {
     c.textBaseline = 'middle';
     c.drawImage(this.mapFace.canvas, 0, 0);
     c.textAlign = 'left';
-    text(c, 'CIRCUIT', 20, 27, 27);
+    text(c, this.stage ? 'STAGE' : 'CIRCUIT', 20, 27, 27);
     c.textAlign = 'right';
     text(c, `TRACK ${Math.round(r.trackTemp)}°C`, MAP_W - 20, 27, 27, '#b9c8d8', 500);
     c.beginPath();

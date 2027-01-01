@@ -35,6 +35,7 @@ import { addLamps } from './carLamps';
 import { addRear } from './carRear';
 import { addAero } from './carAero';
 import { addAeroKit } from './carKit';
+import { addMud, type CarMud } from './carMud';
 import { addLivery, type Livery } from './carLivery';
 import { type CarStyle, PLAYER_STYLE } from './carStyles';
 import { Rng } from '../core/rng';
@@ -116,7 +117,7 @@ export interface CraftRain {
 }
 
 /** 造一辆车。造型全部由代码生成(`carBody.ts`),不读任何素材文件。 */
-export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYER_STYLE, rain: CraftRain | null = null, livery: Livery | null = null): Craft {
+export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYER_STYLE, rain: CraftRain | null = null, livery: Livery | null = null, mud: CarMud | null = null): Craft {
   const shape = new BodyShape(style);
   const group = new Group();
   group.name = 'craft';
@@ -194,6 +195,10 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   addScuffs(housing);
   if (style.carbon === 2) addCarbonRoof(housing, style);
   const glassDamage = addGlassCracks(glass);
+  if (mud !== null) {
+    for (const material of [paint, trim, housing]) addMud(material, mud, 'body');
+    addMud(glass, mud, 'glass');
+  }
 
   addSeams(paint, shape);
   if (livery !== null) addLivery(paint, style, livery);
@@ -278,7 +283,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
   };
 
   const glow = new Color();
-  const wheels = createWheels(group, style.wheel);
+  const wheels = createWheels(group, style.wheel, mud);
   const bends = new Float32Array(wheels.nodes.length);
 
   return {

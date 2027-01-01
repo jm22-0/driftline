@@ -135,8 +135,8 @@ export class BodyShape {
   private sheet(x: number, y: number): number {
     const ax = Math.abs(x);
     // 机盖往后倒,两侧翼子板的前缘却是立着的:照中间那样倒,前轮会从翼子板顶上露出来。
-    const [from, to] = this.style.upright ?? [0.5, 0.86];
-    const lean = 1 - 0.8 * smooth(from, to, ax);
+    const [from, to, hold = 0.8] = this.style.upright ?? [0.5, 0.86];
+    const lean = 1 - hold * smooth(from, to, ax);
     return FRONT - FRONT_PLAN(ax) - this.nose(y - GROUND_Y) * lean;
   }
 

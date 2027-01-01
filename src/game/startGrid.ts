@@ -49,7 +49,8 @@ export function gridPlacement(
 export function gridPose(layout: TrackLayout, slot: number): { x: number; z: number; yaw: number } {
   const { samples, spacing, halfWidth } = layout;
   const count = samples.length;
-  const { back, lateral } = gridPlacement(slot, spacing, halfWidth);
+  // 赛段一次只发一台车,停在线上、路中间。
+  const { back, lateral } = gridPlacement((layout.shape?.gravel ?? 0) > 0 ? 0 : slot, spacing, halfWidth);
   const sample = samples[((-Math.round(back / spacing) % count) + count) % count];
   if (sample === undefined) {
     return { x: 0, z: 0, yaw: 0 };

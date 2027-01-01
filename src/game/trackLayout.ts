@@ -2,7 +2,7 @@ import { clamp, lerp, smoothstep } from '../core/mathx';
 import type { Rng } from '../core/rng';
 import { type Vec3, resampleByArcLength } from './spline';
 import { type TrackValidation, validateTrack } from './trackValidator';
-import { TRACK, VEHICLE } from './tuning';
+import { JUMP, TRACK, VEHICLE } from './tuning';
 
 /** 中心线上的一个采样点,附带条带生成和地面查询需要的全部信息。 */
 export interface TrackSample {
@@ -18,11 +18,16 @@ export interface TrackSample {
   arc: number;
 }
 
+/** 生成一条路要的全部数字。赛道用 `TRACK`,拉力赛段用 `RALLY_ROAD`。 */
+export type TrackShape = { readonly [K in keyof typeof TRACK]: (typeof TRACK)[K] extends number ? number : readonly number[] };
+
 export interface TrackLayout {
   samples: TrackSample[];
   totalLength: number;
   spacing: number;
   halfWidth: number;
+  /** 没有就是 `TRACK`。 */
+  shape?: TrackShape;
   /** 多边形的顶点(倒圆角之前)。0 → 1 是主直道。 */
   control: Vec3[];
   /** 试了几次才生成出合格的赛道。1 表示第一次就过了。 */
@@ -43,47 +48,49 @@ export interface TrackLayout {
  * **一定会返回结果。** 每失败一次就把形状往规整处收一档,极限是半圆加一条直道,
  * 必然通过校验。把「生成不出来」甩给调用方,就是玩家点开白屏。
  */
-export function generateTrack(rng: Rng): TrackLayout {
+export function generateTrack(rng: Rng, shape: TrackShape = TRACK): TrackLayout {
   let lastValidation: TrackValidation | null = null;
 
-  for (let attempt = 1; attempt <= TRACK.maxAttempts; attempt++) {
-    const tameness = 1 - (attempt - 1) / (TRACK.maxAttempts - 1);
+  for (let attempt = 1; attempt <= shape.maxAttempts; attempt++) {
+    const tameness = 1 - (attempt - 1) / (shape.maxAttempts - 1);
     const fork = rng.fork();
-    const control = buildCircuit(fork, tameness);
+    const control = buildCircuit(fork, tameness, shape);
     // 随机数全在这里取完:取用次数不能跟着「倒角倒没倒成」变。
-    const relief = drawRelief(fork, tameness);
+    const relief = drawRelief(fork, tameness, shape);
     const openness = control.map(
-      () => 1 + (TRACK.cornerRadiusVariety - 1) * Math.pow(fork.next(), 2) * tameness,
+      () => 1 + (shape.cornerRadiusVariety - 1) * Math.pow(fork.next(), 2) * tameness,
     );
-    const outline = filletPolygon(control, openness);
+    const outline = filletPolygon(control, openness, shape);
     if (outline === null) {
       continue;
     }
-    const plan = resampleByArcLength(outline, TRACK.outlineStep);
+    const plan = resampleByArcLength(outline, shape.outlineStep);
     const { points, totalLength, spacing } = resampleByArcLength(
-      blurClosed(plan.points, TRACK.transitionPasses),
-      TRACK.spacing,
+      blurClosed(plan.points, shape.transitionPasses),
+      shape.spacing,
     );
-    applyRelief(points, relief, control);
-    if (tooClose(points, spacing)) {
+    applyRelief(points, relief, control, shape);
+    if (tooClose(points, spacing, shape)) {
       continue;
     }
     const validation = validateTrack(points, {
-      halfWidth: TRACK.halfWidth,
-      minCurvatureRadius: TRACK.minCurvatureRadius,
-      maxGrade: TRACK.maxGrade,
+      halfWidth: shape.halfWidth,
+      minCurvatureRadius: shape.minCurvatureRadius,
+      maxGrade: shape.maxGrade,
     });
     lastValidation = validation;
-    if (!validation.ok || totalLength < TRACK.minLength || totalLength > TRACK.maxLength) {
+    if (!validation.ok || totalLength < shape.minLength || totalLength > shape.maxLength) {
       continue;
     }
 
-    const samples = buildSamples(points, spacing);
+    if (shape.jumps > 0) addJumps(points, spacing, shape.jumps);
+    const samples = buildSamples(points, spacing, shape);
     return {
-      samples: rotateStart(samples, startRow(samples, control), spacing),
+      samples: rotateStart(samples, startRow(samples, control, shape), spacing),
       totalLength,
       spacing,
-      halfWidth: TRACK.halfWidth,
+      halfWidth: shape.halfWidth,
+      shape,
       control,
       attempts: attempt,
       validation,
@@ -92,7 +99,7 @@ export function generateTrack(rng: Rng): TrackLayout {
 
   // 走到这里说明收敛策略失效了,是我们的 bug 而不是运气问题,应该炸得明显。
   throw new Error(
-    `试了 ${TRACK.maxAttempts} 组控制点仍未生成出合格赛道,` +
+    `试了 ${shape.maxAttempts} 组控制点仍未生成出合格赛道,` +
       `最后一次校验:${JSON.stringify(lastValidation?.problems.slice(0, 3) ?? null)}`,
   );
 }
@@ -101,13 +108,13 @@ export function generateTrack(rng: Rng): TrackLayout {
  * 摆多边形。0 → 1 这条边是主直道,起跑线、维修道、看台都在它上面,所以先把它钉死,
  * 其余顶点绕着剩下的方向一圈摆开,远近交替得越厉害,弯就越急。
  */
-function buildCircuit(rng: Rng, tameness: number): Vec3[] {
-  const straight = lerp(TRACK.mainStraightMin, TRACK.mainStraightMax, rng.next());
-  const depth = lerp(TRACK.mainStraightDepthMin, TRACK.mainStraightDepthMax, rng.next());
+function buildCircuit(rng: Rng, tameness: number, shape: TrackShape): Vec3[] {
+  const straight = lerp(shape.mainStraightMin, shape.mainStraightMax, rng.next());
+  const depth = lerp(shape.mainStraightDepthMin, shape.mainStraightDepthMax, rng.next());
   const count =
-    TRACK.minControlPoints + rng.int(TRACK.maxControlPoints - TRACK.minControlPoints + 1);
-  const mid = (TRACK.minRadius + TRACK.maxRadius) / 2;
-  const spread = ((TRACK.maxRadius - TRACK.minRadius) / 2) * tameness;
+    shape.minControlPoints + rng.int(shape.maxControlPoints - shape.minControlPoints + 1);
+  const mid = (shape.minRadius + shape.maxRadius) / 2;
+  const spread = ((shape.maxRadius - shape.minRadius) / 2) * tameness;
 
   // 绕行方向固定:维修道在行进方向的右手边,这个方向下它落在赛道里侧。
   const corners: Vec3[] = [
@@ -118,12 +125,12 @@ function buildCircuit(rng: Rng, tameness: number): Vec3[] {
   const sweep = Math.PI * 2 - from * 2;
   let far = rng.next() < 0.5;
   for (let i = 1; i <= count; i++) {
-    const jitter = rng.range(-TRACK.angleJitter, TRACK.angleJitter) * tameness;
+    const jitter = rng.range(-shape.angleJitter, shape.angleJitter) * tameness;
     const angle = from + (sweep * (i + jitter)) / (count + 1);
-    const reach = rng.range(TRACK.radiusSwingMin, 1) * spread;
+    const reach = rng.range(shape.radiusSwingMin, 1) * spread;
     const radius = mid + (far ? reach : -reach);
     // 偶尔连着两个同向:一直严格交替的话每条赛道都是同一颗星星。
-    far = rng.next() < TRACK.radiusAlternate ? !far : far;
+    far = rng.next() < shape.radiusAlternate ? !far : far;
     corners.push({ x: Math.cos(angle) * radius, y: 0, z: Math.sin(angle) * radius });
   }
 
@@ -140,15 +147,15 @@ function buildCircuit(rng: Rng, tameness: number): Vec3[] {
     const side = rng.next() < 0.5 ? -1 : 1;
     const where = rng.range(0.42, 0.62);
     const length = Math.hypot(b.x - a.x, b.z - a.z);
-    if (i === 0 || length < TRACK.chicaneMinStraight || roll > TRACK.chicaneChance * tameness) {
+    if (i === 0 || length < shape.chicaneMinStraight || roll > shape.chicaneChance * tameness) {
       continue;
     }
     // 减速弯:直道走到一半横着错开一条路宽多,左右连打两把方向。
     const ux = (b.x - a.x) / length;
     const uz = (b.z - a.z) / length;
     const enter = length * where;
-    const leave = enter + TRACK.chicaneLength;
-    const shift = side * TRACK.chicaneShift;
+    const leave = enter + shape.chicaneLength;
+    const shift = side * shape.chicaneShift;
     out.push({ x: a.x + ux * enter, y: 0, z: a.z + uz * enter });
     out.push({ x: a.x + ux * leave - uz * shift, y: 0, z: a.z + uz * leave + ux * shift });
   }
@@ -160,7 +167,7 @@ function buildCircuit(rng: Rng, tameness: number): Vec3[] {
  * `openness` 再给每个弯一个自己的放大倍数,同样 90 度的弯也有紧有松。
  * 某个角的两条边放不下最小半径就返回 null,换一组形状。
  */
-function filletPolygon(corners: readonly Vec3[], openness: readonly number[]): Vec3[] | null {
+function filletPolygon(corners: readonly Vec3[], openness: readonly number[], shape: TrackShape): Vec3[] | null {
   const count = corners.length;
   const arcs: Vec3[][] = [];
   for (let i = 0; i < count; i++) {
@@ -184,12 +191,12 @@ function filletPolygon(corners: readonly Vec3[], openness: readonly number[]): V
     }
     const half = Math.tan(turn / 2);
     const wanted = clamp(
-      ((openness[i] ?? 1) * TRACK.cornerRadiusScale) / Math.pow(turn, TRACK.cornerRadiusPower),
-      TRACK.cornerRadiusMin,
-      TRACK.cornerRadiusMax,
+      ((openness[i] ?? 1) * shape.cornerRadiusScale) / Math.pow(turn, shape.cornerRadiusPower),
+      shape.cornerRadiusMin,
+      shape.cornerRadiusMax,
     );
-    const radius = Math.min(wanted, (Math.min(inLen, outLen) * TRACK.cornerEdgeShare) / half);
-    if (radius < TRACK.cornerRadiusMin) {
+    const radius = Math.min(wanted, (Math.min(inLen, outLen) * shape.cornerEdgeShare) / half);
+    if (radius < shape.cornerRadiusMin) {
       return null;
     }
     const tangent = radius * half;
@@ -198,7 +205,7 @@ function filletPolygon(corners: readonly Vec3[], openness: readonly number[]): V
     const sz = c.z - iz * tangent;
     const cx = sx - iz * side * radius;
     const cz = sz + ix * side * radius;
-    const steps = Math.max(2, Math.ceil((radius * turn) / TRACK.outlineStep));
+    const steps = Math.max(2, Math.ceil((radius * turn) / shape.outlineStep));
     const arc: Vec3[] = [];
     for (let k = 0; k <= steps; k++) {
       const a = (turn * k) / steps;
@@ -222,7 +229,7 @@ function filletPolygon(corners: readonly Vec3[], openness: readonly number[]): V
     }
     outline.push(...arc);
     const gap = Math.hypot(next.x - last.x, next.z - last.z);
-    const fill = Math.max(1, Math.round(gap / TRACK.outlineStep));
+    const fill = Math.max(1, Math.round(gap / shape.outlineStep));
     for (let k = 1; k < fill; k++) {
       outline.push({ x: lerp(last.x, next.x, k / fill), y: 0, z: lerp(last.z, next.z, k / fill) });
     }
@@ -257,9 +264,9 @@ interface Relief {
   waves: { amplitude: number; phase: number }[];
 }
 
-function drawRelief(rng: Rng, tameness: number): Relief {
+function drawRelief(rng: Rng, tameness: number, shape: TrackShape): Relief {
   return {
-    waves: TRACK.reliefAmplitudes.map((amplitude) => ({
+    waves: shape.reliefAmplitudes.map((amplitude) => ({
       amplitude: amplitude * tameness * rng.range(0.5, 1),
       phase: rng.range(0, Math.PI * 2),
     })),
@@ -267,7 +274,7 @@ function drawRelief(rng: Rng, tameness: number): Relief {
 }
 
 /** 主直道是平的(起步不溜车、维修道不歪),离它越远起伏越完整。 */
-function applyRelief(points: Vec3[], relief: Relief, control: readonly Vec3[]): void {
+function applyRelief(points: Vec3[], relief: Relief, control: readonly Vec3[], shape: TrackShape): void {
   const a = control[0];
   const b = control[1];
   if (a === undefined || b === undefined) {
@@ -286,15 +293,52 @@ function applyRelief(points: Vec3[], relief: Relief, control: readonly Vec3[]): 
     });
     const along = clamp((p.z - a.z) / (b.z - a.z), 0, 1);
     const away = Math.hypot(p.x - a.x, p.z - (a.z + (b.z - a.z) * along));
-    p.y = y * smoothstep(TRACK.reliefFlatNear, TRACK.reliefFlatFar, away);
+    p.y = y * smoothstep(shape.reliefFlatNear, shape.reliefFlatFar, away);
   }
 }
 
+/**
+ * 飞坡:直一点、平一点的地方鼓起一道坎,开到九十以上四个轮子会离地。位置按路形挑,不取随机数;
+ * 两道之间至少隔 `JUMP.every` 米,起终点附近不放。
+ */
+function addJumps(points: Vec3[], spacing: number, most: number): void {
+  const n = points.length;
+  const at = (i: number): Vec3 => points[((i % n) + n) % n] as Vec3;
+  const reach = Math.round(JUMP.clear / spacing);
+  const turn = (i: number): number => {
+    const [a, b, c] = [at(i - 3), at(i), at(i + 3)];
+    const cross = (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x);
+    return Math.abs(cross) / (Math.hypot(b.x - a.x, b.z - a.z) * Math.hypot(c.x - b.x, c.z - b.z)) / (3 * spacing);
+  };
+  const spots: { row: number; bend: number }[] = [];
+  for (let i = Math.round(JUMP.fromStart / spacing); i < n - Math.round(JUMP.fromStart / spacing); i++) {
+    let bend = 0;
+    for (let k = -Math.round(reach * 0.6); k <= reach; k++) bend = Math.max(bend, turn(i + k));
+    const grade = Math.abs(at(i + 8).y - at(i - 8).y) / (16 * spacing);
+    if (bend < JUMP.bend && grade < JUMP.grade) spots.push({ row: i, bend });
+  }
+  spots.sort((a, b) => a.bend - b.bend || a.row - b.row);
+  const chosen: number[] = [];
+  for (const { row } of spots) {
+    if (chosen.length >= most) break;
+    if (chosen.every((other) => Math.abs(other - row) * spacing > JUMP.every)) chosen.push(row);
+  }
+  const before = points.map((p) => p.y);
+  chosen.forEach((row, j) => {
+    const height = lerp(JUMP.low, JUMP.high, (j * 0.618) % 1);
+    const half = Math.round(JUMP.half / spacing);
+    for (let k = -half; k <= half; k++) {
+      const p = at(row + k);
+      p.y = (before[(row + k + n) % n] as number) + height * Math.cos((k / half) * (Math.PI / 2)) ** 2;
+    }
+  });
+}
+
 /** 两段不相邻的赛道是不是挨得太近,近到护墙和场边设施会叠在一起。 */
-function tooClose(points: readonly Vec3[], spacing: number): boolean {
+function tooClose(points: readonly Vec3[], spacing: number, shape: TrackShape): boolean {
   const count = points.length;
-  const skip = Math.ceil(TRACK.separationArc / spacing);
-  const limit = TRACK.minSeparation * TRACK.minSeparation;
+  const skip = Math.ceil(shape.separationArc / spacing);
+  const limit = shape.minSeparation * shape.minSeparation;
   for (let i = 0; i < count; i++) {
     const a = points[i];
     for (let j = i + skip; j < count; j++) {
@@ -316,14 +360,14 @@ function tooClose(points: readonly Vec3[], spacing: number): boolean {
 }
 
 /** 起跑线在主直道上的行号:前面留够冲到一号弯的距离,后面留够进站的引道。 */
-function startRow(samples: readonly TrackSample[], control: readonly Vec3[]): number {
+function startRow(samples: readonly TrackSample[], control: readonly Vec3[], shape: TrackShape): number {
   const a = control[0];
   const b = control[1];
   if (a === undefined || b === undefined) {
     return 0;
   }
-  const x = a.x + (b.x - a.x) * TRACK.startAlongStraight;
-  const z = a.z + (b.z - a.z) * TRACK.startAlongStraight;
+  const x = a.x + (b.x - a.x) * shape.startAlongStraight;
+  const z = a.z + (b.z - a.z) * shape.startAlongStraight;
   let best = 0;
   let bestDistance = Number.POSITIVE_INFINITY;
   samples.forEach((s, i) => {
@@ -400,7 +444,7 @@ function rotateStart(
   return rotated;
 }
 
-function buildSamples(points: readonly Vec3[], spacing: number): TrackSample[] {
+function buildSamples(points: readonly Vec3[], spacing: number, shape: TrackShape): TrackSample[] {
   const count = points.length;
   const samples: TrackSample[] = [];
 
@@ -430,7 +474,7 @@ function buildSamples(points: readonly Vec3[], spacing: number): TrackSample[] {
     });
   }
 
-  applyBanking(samples, spacing);
+  applyBanking(samples, spacing, shape);
   return samples;
 }
 
@@ -440,9 +484,9 @@ function buildSamples(points: readonly Vec3[], spacing: number): TrackSample[] {
  * 形式借用「无侧向摩擦时刚好平衡」的理想侧倾角 `atan(v² / (r·g))`,但参考速度
  * 是造型参数而不是真实速度 —— 理由见 tuning.ts 里 bankReferenceSpeed 的注释。
  */
-function applyBanking(samples: TrackSample[], spacing: number): void {
+function applyBanking(samples: TrackSample[], spacing: number, shape: TrackShape): void {
   const count = samples.length;
-  const designSpeed = TRACK.bankReferenceSpeed;
+  const designSpeed = shape.bankReferenceSpeed;
 
   for (let i = 0; i < count; i++) {
     const prev = samples[(i - 1 + count) % count];
@@ -469,13 +513,13 @@ function applyBanking(samples: TrackSample[], spacing: number): void {
     const ideal = Math.atan((designSpeed * designSpeed) / (radius * VEHICLE.gravity));
 
     // 左转时弯心在左,外侧是右侧,所以右侧要抬高 —— 与 bank 正方向一致。
-    current.bank = Math.sign(cross) * Math.min(ideal, TRACK.maxBank);
+    current.bank = Math.sign(cross) * Math.min(ideal, shape.maxBank);
   }
 
-  smoothBanking(samples);
-  // 用重采样后的**实际**间距,不是 TRACK.spacing —— 两者差千分之一,
+  smoothBanking(samples, shape);
+  // 用重采样后的**实际**间距,不是 shape.spacing —— 两者差千分之一,
   // 而变化率上界是按间距推的,用错会让下游的保证差那么一点点。
-  limitBankRate(samples, spacing);
+  limitBankRate(samples, spacing, shape);
 }
 
 /**
@@ -484,9 +528,9 @@ function applyBanking(samples: TrackSample[], spacing: number): void {
  * 前向和反向各扫一遍并夹住相邻差值,重复几轮让约束绕过闭环的接缝传播开。
  * 每一步只会把值往下压,所以单调收敛,不会来回震荡。
  */
-function limitBankRate(samples: TrackSample[], spacing: number): void {
+function limitBankRate(samples: TrackSample[], spacing: number, shape: TrackShape): void {
   const count = samples.length;
-  const maxDelta = TRACK.maxBankRatePerMeter * spacing;
+  const maxDelta = shape.maxBankRatePerMeter * spacing;
 
   for (let round = 0; round < 6; round++) {
     for (let i = 0; i < count; i++) {
@@ -520,11 +564,11 @@ function clampAgainst(
  * 逐点算出来的理想侧倾在弯道进出口是阶跃的,车压上去会被直接弹起来。
  * 真实赛道的侧倾也是渐变的(过渡段),所以这一步不是美化而是必需。
  */
-function smoothBanking(samples: TrackSample[]): void {
+function smoothBanking(samples: TrackSample[], shape: TrackShape): void {
   const count = samples.length;
   const buffer = new Float64Array(count);
 
-  for (let pass = 0; pass < TRACK.bankSmoothingPasses; pass++) {
+  for (let pass = 0; pass < shape.bankSmoothingPasses; pass++) {
     for (let i = 0; i < count; i++) {
       const prev = samples[(i - 1 + count) % count]?.bank ?? 0;
       const current = samples[i]?.bank ?? 0;

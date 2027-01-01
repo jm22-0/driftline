@@ -7,20 +7,22 @@ import { createGround } from '../gfx/ground';
 import { type Palette, createPalette } from '../gfx/palette';
 import { createTerrainMesh } from '../gfx/terrainMesh';
 import { steelAt } from '../gfx/barriers';
+import { rallyMeshSteps } from '../gfx/rallyStage';
 import { trackMeshSteps } from '../gfx/trackMesh';
 import { Course } from './course';
 import type { GroundQuery } from './groundQuery';
 import { Heightfield } from './heightfield';
 import { type PitLane, createPitLane } from './pitLane';
 import { type TrackLayout, alignStartAwayFromSun, generateTrack } from './trackLayout';
-import { NIGHT, RAIN, SKY, TRACK } from './tuning';
+import { NIGHT, RAIN, RALLY_ROAD, SKY, TRACK } from './tuning';
 import { clearCarGround } from '../gfx/lightShaping';
 import { FloodMap, nightMark, useNight } from '../gfx/nightLight';
 import { setRain, soak } from '../gfx/rainSurface';
 import { lightBuildings } from '../gfx/nightBuildings';
 import { createLampGlow, createMasts, trackLamps } from '../gfx/trackside';
 
-export type CourseKind = 'race' | 'flat';
+/** `rally` = 砂石赛段:一台车对着钟跑一趟,没有维修道和对手。 */
+export type CourseKind = 'race' | 'flat' | 'rally';
 
 /** `partSteps()` 造好的东西,字段含义见 `Stage`。 */
 interface StageParts {
@@ -141,20 +143,21 @@ function* partSteps(rng: Rng, kind: CourseKind, dark: boolean, wet: number): Ste
   yield;
   // 起点要避开逆光,而太阳方位角是 Atmosphere 定的,所以只能等它先造好。
   // 换起点不消耗随机数,rng 的取用顺序不变 —— 同 seed 的赛道形状还是那条。
-  const track = alignStartAwayFromSun(generateTrack(rng.fork()), atmosphere.sunDirection.x, atmosphere.sunDirection.z);
+  const track = alignStartAwayFromSun(generateTrack(rng.fork(), kind === 'rally' ? RALLY_ROAD : undefined), atmosphere.sunDirection.x, atmosphere.sunDirection.z);
   yield;
   /*
    * 维修道只依赖赛道长度、采样间距和条带外缘半宽,**不消耗随机数** ——
    * 所以可以排在这里,而 `rng.fork()` 的取用顺序一个字没动:同一个 seed
    * 还是同一条赛道(HANDOFF 第五十七节踩过一次的那条线)。
    */
-  const pitLane = createPitLane(track, track.halfWidth + TRACK.shoulderWidth);
+  const rally = kind === 'rally';
+  const pitLane = rally ? null : createPitLane(track, track.halfWidth + TRACK.shoulderWidth);
   const course = new Course(track, rng.fork(), pitLane);
-  course.layRails((row, side) => steelAt(course, pitLane, palette.themeName, row, side));
+  if (!rally) course.layRails((row, side) => steelAt(course, pitLane, palette.themeName, row, side));
   yield;
   scene.add(createTerrainMesh(course, rng.fork(), palette));
   yield;
-  const trackMesh = yield* trackMeshSteps(course, rng.fork(), palette, pitLane);
+  const trackMesh = yield* (rally ? rallyMeshSteps(course, rng.fork(), palette) : trackMeshSteps(course, rng.fork(), palette, pitLane));
   scene.add(trackMesh);
   yield;
   let flood: FloodMap | null = null;
