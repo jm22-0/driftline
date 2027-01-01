@@ -16,6 +16,7 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { plantHash } from '../core/hash';
 import { smoothstep } from '../core/mathx';
 import type { Course } from '../game/course';
 import { createMarshalLights } from './marshalLights';
@@ -35,6 +36,10 @@ import {
   CROWD_U_PER_METRE,
   STAND_DEPTH,
   STAND_SETBACK,
+  STAND_TIER_RISE,
+  STAND_TIER_RUN,
+  standEnd,
+  tierProfile,
   crowdPixels,
   type Seating,
   startLamps,
@@ -63,16 +68,17 @@ const HOARDING_PANEL_LENGTH = 12;
 
 /** 弯道看台前沿离条带外缘多远(米):在广告牌和灯柱后面。 */
 export const CORNER_STAND_SETBACK = 4.5;
-const CORNER_STAND_TIERS = 6;
-const TIER_RUN = 0.85;
-const TIER_RISE = 0.5;
+/** 矮的、高的各几排。真赛道上看台的中位数是 69 米长、16 米深(21 条赛道 162 座)。 */
+const CORNER_STAND_TIERS = [10, 15] as const;
 /** 第一排离地(米)。要高过广告牌上沿,不然第一排看的是牌子的背面。 */
 const CORNER_STAND_FRONT_HEIGHT = 2.5;
 const CORNER_STAND_RAIL = 1;
-/** 弯至少这么长才配一座看台;看台最长这么长(米)。 */
+/** 弯至少这么长才配一座看台;看台最长从这个数到那个数(米),一座一座不一样。 */
 const CORNER_STAND_MIN_LENGTH = 24;
-const CORNER_STAND_MAX_LENGTH = 48;
-export const CORNER_STAND_DEPTH = CORNER_STAND_TIERS * TIER_RUN;
+const CORNER_STAND_MAX_LENGTH = [54, 105] as const;
+/** 占位按最深的算。 */
+export const CORNER_STAND_DEPTH = CORNER_STAND_TIERS[1] * STAND_TIER_RUN;
+const cornerTiers = (run: SideRun): number => CORNER_STAND_TIERS[plantHash(run.from, 1, 467) < 0.45 ? 0 : 1];
 
 /** 灯柱每隔多远一根(米)。 */
 const LAMP_EVERY = 48;
@@ -89,8 +95,8 @@ export const MARSHAL_FLOOR = 1.2;
 
 /** 沿赛道隔了这么远(米)以上算「别的路段」,离它的条带外缘至少要 `FAR_CLEARANCE`。 */
 const FAR_ARC = 120;
-/** 24 米:盖得住那一段可能有的维修道(12)加车库(1.6 + 8),或者主看台(3 + 8.9)。 */
-const FAR_CLEARANCE = 24;
+/** 26 米:盖得住那一段可能有的维修道(12)加车库(1.6 + 8),或者主看台(3 + 21)。 */
+const FAR_CLEARANCE = 26;
 
 /** 一段连续的行。`from`/`to` 都含,**不回绕**(`to` 可以超过总行数)。 */
 export interface SideRun {
@@ -223,18 +229,23 @@ export function planTrackside(course: Course, pit: PitLane | null): TracksidePla
     if ((rings - 1) * spacing < CORNER_STAND_MIN_LENGTH) {
       continue;
     }
-    const length = Math.min(rings, Math.round(CORNER_STAND_MAX_LENGTH / spacing) + 1);
-    const from = run.from + Math.floor((rings - length) / 2);
-    let clear = true;
-    for (let row = from; row < from + length; row++) {
+    const [short, long] = CORNER_STAND_MAX_LENGTH;
+    const most = Math.min(rings, Math.round((short + (long - short) * plantHash(run.from, 2, 467)) / spacing) + 1);
+    // 放得下的最长一段;一样长的取离弯心最近的。
+    const middle = (run.from + run.to) / 2;
+    let best: SideRun | null = null;
+    let open = run.from;
+    for (let row = run.from; row <= run.to; row++) {
       if (!siteClear(course, pit, row, run.side, CORNER_STAND_SETBACK + CORNER_STAND_DEPTH + 1)) {
-        clear = false;
-        break;
+        open = row + 1;
+        continue;
       }
+      const from = Math.max(open, row - most + 1);
+      const size = row - from;
+      const closer = best !== null && size === best.to - best.from && Math.abs((from + row) / 2 - middle) < Math.abs((best.from + best.to) / 2 - middle);
+      if (best === null || size > best.to - best.from || closer) best = { from, to: row, side: run.side };
     }
-    if (clear) {
-      stands.push({ from, to: from + length - 1, side: run.side });
-    }
+    if (best !== null && (best.to - best.from) * spacing >= CORNER_STAND_MIN_LENGTH) stands.push(best);
   }
 
   const lamps: { row: number; side: -1 | 1 }[] = [];
@@ -386,69 +397,27 @@ function createHoardings(course: Course, runs: readonly SideRun[]): Group {
   return group;
 }
 
-/** 看台两头的山墙:不封上的话,从弯前开过来正好看进台阶底下。 */
-function standEndCap(course: Course, run: SideRun, row: number): BufferGeometry {
-  const samples = course.layout.samples;
-  const sample = samples[wrap(row, samples.length)];
-  const positions: number[] = [];
-  if (sample !== undefined) {
-    const base = run.side * (course.outerHalfWidth + CORNER_STAND_SETBACK);
-    const by = course.groundHeightAt(
-      sample.x - sample.tangentZ * base,
-      sample.z + sample.tangentX * base,
-    );
-    const at = (out: number, up: number): [number, number, number] => {
-      const d = base + run.side * out;
-      return [sample.x - sample.tangentZ * d, by + up, sample.z + sample.tangentX * d];
-    };
-    for (let tier = 0; tier < CORNER_STAND_TIERS; tier++) {
-      const top = CORNER_STAND_FRONT_HEIGHT + tier * TIER_RISE;
-      const a = at(tier * TIER_RUN, -SKIRT);
-      const b = at((tier + 1) * TIER_RUN, -SKIRT);
-      const c = at((tier + 1) * TIER_RUN, top);
-      const d = at(tier * TIER_RUN, top);
-      positions.push(...a, ...b, ...c, ...a, ...c, ...d);
-    }
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-  geometry.setAttribute(
-    'uv',
-    new BufferAttribute(new Float32Array((positions.length / 3) * 2), 2),
-  );
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
 function createCornerStands(course: Course, palette: Palette, runs: readonly SideRun[]): Group {
   const group = new Group();
   group.name = 'corner-stands';
-  const tiers: ProfilePoint[] = [];
-  for (let i = 0; i <= CORNER_STAND_TIERS; i++) {
-    const up = CORNER_STAND_FRONT_HEIGHT + i * TIER_RISE;
-    // 人群贴图纵向四排一循环,和主看台同一个比例。
-    tiers.push({ out: i * TIER_RUN, up, v: i / 4 });
-    if (i < CORNER_STAND_TIERS) {
-      tiers.push({ out: (i + 1) * TIER_RUN, up, v: (i + 0.45) / 4 });
-    }
-  }
-  const top = CORNER_STAND_FRONT_HEIGHT + CORNER_STAND_TIERS * TIER_RISE;
-  const shell: ProfilePoint[] = [
-    { out: 0, up: CORNER_STAND_FRONT_HEIGHT, v: 0 },
-    { out: 0, up: -SKIRT, v: 0 },
-    // 后墙往外让 4 厘米:和最后一级台阶的立面同一个平面的话,两层会互相闪。
-    { out: CORNER_STAND_DEPTH + 0.04, up: -SKIRT, v: 0 },
-    { out: CORNER_STAND_DEPTH + 0.04, up: top + CORNER_STAND_RAIL, v: 0 },
-  ];
   const crowds: BufferGeometry[] = [];
   const shells: BufferGeometry[] = [];
+  const base = course.outerHalfWidth + CORNER_STAND_SETBACK;
   for (const run of runs) {
+    const count = cornerTiers(run);
+    const tiers = tierProfile(0, CORNER_STAND_FRONT_HEIGHT, count);
+    const depth = count * STAND_TIER_RUN;
+    const shell: ProfilePoint[] = [
+      { out: 0, up: CORNER_STAND_FRONT_HEIGHT, v: 0 },
+      { out: 0, up: -SKIRT, v: 0 },
+      // 后墙往外让 4 厘米:和最后一级台阶的立面同一个平面的话,两层会互相闪。
+      { out: depth + 0.04, up: -SKIRT, v: 0 },
+      { out: depth + 0.04, up: CORNER_STAND_FRONT_HEIGHT + count * STAND_TIER_RISE + CORNER_STAND_RAIL, v: 0 },
+    ];
     const rows = rowRange(run);
-    const baseOut = (): number => course.outerHalfWidth + CORNER_STAND_SETBACK;
-    crowds.push(sweep(course, rows, run.side, baseOut, tiers, CROWD_U_PER_METRE));
-    shells.push(sweep(course, rows, run.side, baseOut, shell, 0));
-    shells.push(standEndCap(course, run, run.from));
-    shells.push(standEndCap(course, run, run.to));
+    crowds.push(sweep(course, rows, run.side, () => base, tiers, CROWD_U_PER_METRE));
+    shells.push(sweep(course, rows, run.side, () => base, shell, 0));
+    for (const row of [run.from, run.to]) shells.push(standEnd(course, row, run.side, base, tiers));
   }
   const crowd = merged(crowds);
   if (crowd !== null) {
@@ -461,7 +430,7 @@ function createCornerStands(course: Course, palette: Palette, runs: readonly Sid
       }),
     );
     mesh.name = 'corner-stand-crowd';
-    mesh.userData['seating'] = runs.map((run) => ({ rows: rowRange(run), side: run.side, base: course.outerHalfWidth + CORNER_STAND_SETBACK, tiers: CORNER_STAND_TIERS, front: CORNER_STAND_FRONT_HEIGHT })) satisfies Seating[];
+    mesh.userData['seating'] = runs.map((run) => ({ rows: rowRange(run), side: run.side, base, tiers: cornerTiers(run), front: CORNER_STAND_FRONT_HEIGHT })) satisfies Seating[];
     mesh.receiveShadow = true;
     group.add(mesh);
   }

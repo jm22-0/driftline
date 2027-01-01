@@ -56,15 +56,29 @@ const LAMP_SPACING = 0.75;
  * 后面,影子就落到发车格前方去了。
  */
 export const STAND_BEFORE = 12;
-export const STAND_AFTER = 66;
+/** 量了 21 条真赛道(Overture 建筑轮廓):每条最大的那座看台,长的中位数约 220 米、进深二十几米。 */
+export const STAND_AFTER = 198;
 /** 看台前沿离条带外缘多远(米)。护墙厚 0.55,再留一条走道。 */
 export const STAND_SETBACK = 3;
-const STAND_TIERS = 10;
+/** 下层、上层各几排;中间一条横走道,上层从一堵有出入口的墙上面开始。 */
+const LOWER_TIERS = 9;
+const UPPER_TIERS = 13;
+const WALKWAY = 2.4;
+const WALKWAY_WALL = 2.3;
 export const STAND_TIER_RUN = 0.85;
 export const STAND_TIER_RISE = 0.5;
-export const STAND_DEPTH = STAND_TIERS * STAND_TIER_RUN;
+const LOWER_DEPTH = LOWER_TIERS * STAND_TIER_RUN;
+const UPPER_OUT = LOWER_DEPTH + WALKWAY;
+export const STAND_DEPTH = UPPER_OUT + UPPER_TIERS * STAND_TIER_RUN;
 /** 第一排座位离地多高(米):要高过护墙(1.08 米),不然第一排看的是墙。 */
 const STAND_FRONT_HEIGHT = 1.4;
+const LOWER_TOP = STAND_FRONT_HEIGHT + LOWER_TIERS * STAND_TIER_RISE;
+const UPPER_FRONT = LOWER_TOP + WALKWAY_WALL;
+const STAND_TOP = UPPER_FRONT + UPPER_TIERS * STAND_TIER_RISE;
+/** 顶棚后沿多高;前沿伸到走道上面就停,下层露天。 */
+const STAND_ROOF = STAND_TOP + 3.2;
+const ROOF_FRONT = LOWER_DEPTH - 1.5;
+const ROOF_RISE = 1.1;
 /** 地形不平:结构往地面以下多埋这么深,免得悬空露缝。 */
 export const SKIRT = 3;
 
@@ -300,8 +314,28 @@ export function bannerPixels(): Uint8Array {
   return data;
 }
 
+/** 上层看台下面那堵墙上的出入口:观众从后面的楼梯穿出来,约二十米一个。 */
+function standDoors(course: Course, rows: readonly number[]): BufferGeometry {
+  const { samples, spacing } = course.layout;
+  const every = Math.max(1, Math.round(20 / spacing));
+  const parts: BufferGeometry[] = [];
+  for (let i = Math.floor(every / 2); i < rows.length; i += every) {
+    const s = samples[(((rows[i] ?? 0) % samples.length) + samples.length) % samples.length];
+    if (s === undefined) continue;
+    const base = course.outerHalfWidth + STAND_SETBACK;
+    const ground = course.groundHeightAt(s.x + s.tangentZ * base, s.z - s.tangentX * base);
+    const d = base + UPPER_OUT - 0.02;
+    const door = new PlaneGeometry(2.2, 2.05);
+    // 平面朝 +Z,转到朝着赛道(横向正的那一侧)。
+    door.rotateY(Math.atan2(-s.tangentZ, s.tangentX));
+    door.translate(s.x + s.tangentZ * d, ground + LOWER_TOP + 1.03, s.z - s.tangentX * d);
+    parts.push(door);
+  }
+  return mergeGeometries(parts) ?? new BufferGeometry();
+}
+
 /** 顶棚下面的挑梁:每个采样行一榀,后面带立柱。没有它顶棚就是一块悬空的板。 */
-function roofFrames(course: Course, rows: readonly number[], depth: number, roof: number): BufferGeometry {
+function roofFrames(course: Course, rows: readonly number[]): BufferGeometry {
   const samples = course.layout.samples;
   const parts: BufferGeometry[] = [];
   for (const row of rows) {
@@ -316,15 +350,17 @@ function roofFrames(course: Course, rows: readonly number[], depth: number, roof
     const ground = course.groundHeightAt(foot.x, foot.z);
     const point = (out: number, up: number): Vector3 => at(out, ground + up);
     // 顶棚从后墙到前沿抬高 1.1 米,上弦贴着它走。
-    const under = (out: number): number => roof + (1.1 * (depth + 0.4 - out)) / (depth + 1.9) - 0.12;
-    const back = depth + 0.2;
-    parts.push(tube(point(back, under(back)), point(-1.35, under(-1.35)), 0.07));
-    parts.push(tube(point(back, under(back) - 1), point(1.2, under(1.2) - 0.05), 0.06));
+    const under = (out: number): number => STAND_ROOF + (ROOF_RISE * (STAND_DEPTH + 0.4 - out)) / (STAND_DEPTH + 0.4 - ROOF_FRONT) - 0.12;
+    const back = STAND_DEPTH + 0.2;
+    const tip = ROOF_FRONT + 0.15;
+    const inner = ROOF_FRONT + 2.7;
+    parts.push(tube(point(back, under(back)), point(tip, under(tip)), 0.1));
+    parts.push(tube(point(back, under(back) - 1.6), point(inner, under(inner) - 0.05), 0.08));
     parts.push(tube(point(back - 0.3, -SKIRT), point(back - 0.3, under(back)), 0.11, 6));
-    for (let k = 0; k < 4; k++) {
-      const o0 = back - ((back - 1.2) * k) / 4;
-      const o1 = back - ((back - 1.2) * (k + 0.5)) / 4;
-      const lower = (o: number): number => under(o) - 0.05 - (0.95 * (o - 1.2)) / (back - 1.2);
+    for (let k = 0; k < 6; k++) {
+      const o0 = back - ((back - inner) * k) / 6;
+      const o1 = back - ((back - inner) * (k + 0.5)) / 6;
+      const lower = (o: number): number => under(o) - 0.05 - (1.55 * (o - inner)) / (back - inner);
       parts.push(tube(point(o0, lower(o0)), point(o1, under(o1)), 0.035, 4));
     }
   }
@@ -338,6 +374,43 @@ export interface Seating {
   readonly base: number;
   readonly tiers: number;
   readonly front: number;
+  /** 第一排从 `base` 再往外多远;高度仍然从 `base` 那儿的地面算。 */
+  readonly out?: number;
+}
+
+/** 一段台阶的剖面。`v` 从第几排起算:人群贴图纵向四排一循环。 */
+export function tierProfile(out: number, front: number, count: number, first = 0): ProfilePoint[] {
+  const points: ProfilePoint[] = [];
+  for (let i = 0; i <= count; i++) {
+    const up = front + i * STAND_TIER_RISE;
+    points.push({ out: out + i * STAND_TIER_RUN, up, v: (first + i) / CROWD_ROWS });
+    if (i < count) points.push({ out: out + (i + 1) * STAND_TIER_RUN, up, v: (first + i + 0.45) / CROWD_ROWS });
+  }
+  return points;
+}
+
+/** 看台一头的山墙:剖面往下一直封到地里。不封的话,从旁边开过来正好看进台阶底下。 */
+export function standEnd(course: Course, row: number, side: -1 | 1, base: number, profile: readonly ProfilePoint[]): BufferGeometry {
+  const { samples } = course.layout;
+  const s = samples[((row % samples.length) + samples.length) % samples.length];
+  const positions: number[] = [];
+  if (s !== undefined) {
+    const foot = course.groundHeightAt(s.x - s.tangentZ * side * base, s.z + s.tangentX * side * base);
+    const at = (out: number, up: number): [number, number, number] => {
+      const d = side * (base + out);
+      return [s.x - s.tangentZ * d, foot + up, s.z + s.tangentX * d];
+    };
+    profile.forEach((a, i) => {
+      const b = profile[i + 1];
+      if (b === undefined || b.out <= a.out) return;
+      positions.push(...at(a.out, -SKIRT), ...at(b.out, -SKIRT), ...at(b.out, b.up), ...at(a.out, -SKIRT), ...at(b.out, b.up), ...at(a.out, a.up));
+    });
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute('uv', new BufferAttribute(new Float32Array((positions.length / 3) * 2), 2));
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 function createGrandstand(course: Course, palette: Palette): Group {
@@ -350,16 +423,10 @@ function createGrandstand(course: Course, palette: Palette): Group {
   const baseOut = (): number => course.outerHalfWidth + STAND_SETBACK;
 
   // 座位区:一级一级的台阶,每级的踏面 + 踢面占人群贴图里的一排。
-  const tiers: ProfilePoint[] = [];
-  for (let i = 0; i <= STAND_TIERS; i++) {
-    const up = STAND_FRONT_HEIGHT + i * STAND_TIER_RISE;
-    tiers.push({ out: i * STAND_TIER_RUN, up, v: i / CROWD_ROWS });
-    if (i < STAND_TIERS) {
-      tiers.push({ out: (i + 1) * STAND_TIER_RUN, up, v: (i + 0.45) / CROWD_ROWS });
-    }
-  }
+  const lower = tierProfile(0, STAND_FRONT_HEIGHT, LOWER_TIERS);
+  const upper = tierProfile(UPPER_OUT, UPPER_FRONT, UPPER_TIERS, LOWER_TIERS);
   const crowd = new Mesh(
-    sweep(course, rows, -1, baseOut, tiers, CROWD_U_PER_METRE),
+    mergeGeometries([sweep(course, rows, -1, baseOut, lower, CROWD_U_PER_METRE), sweep(course, rows, -1, baseOut, upper, CROWD_U_PER_METRE)]) ?? new BufferGeometry(),
     new MeshStandardMaterial({
       map: tiledTexture(crowdPixels(), CROWD_TEX_WIDTH, CROWD_TEX_HEIGHT),
       roughness: 0.9,
@@ -367,25 +434,37 @@ function createGrandstand(course: Course, palette: Palette): Group {
     }),
   );
   crowd.name = 'grandstand-crowd';
-  crowd.userData['seating'] = [{ rows, side: -1, base: baseOut(), tiers: STAND_TIERS, front: STAND_FRONT_HEIGHT }] satisfies Seating[];
+  crowd.userData['seating'] = [
+    { rows, side: -1, base: baseOut(), tiers: LOWER_TIERS, front: STAND_FRONT_HEIGHT },
+    { rows, side: -1, base: baseOut(), tiers: UPPER_TIERS, front: UPPER_FRONT, out: UPPER_OUT },
+  ] satisfies Seating[];
   crowd.receiveShadow = true;
   group.add(crowd);
 
-  const depth = STAND_TIERS * STAND_TIER_RUN;
-  const top = STAND_FRONT_HEIGHT + STAND_TIERS * STAND_TIER_RISE;
-  const roof = top + 3.2;
-  // 结构:前墙、后墙、挑出去的顶棚(上下两面)。
+  // 结构:前墙、后墙、挑出去的顶棚(上下两面);走道和它后面那堵墙单独一条。
   const shell: ProfilePoint[] = [
     { out: 0, up: STAND_FRONT_HEIGHT, v: 0 },
     { out: 0, up: -SKIRT, v: 0 },
-    { out: depth + 0.4, up: -SKIRT, v: 0 },
-    { out: depth + 0.4, up: roof, v: 0 },
-    { out: -1.5, up: roof + 1.1, v: 0 },
-    { out: -1.5, up: roof + 1.35, v: 0 },
-    { out: depth + 0.4, up: roof + 0.25, v: 0 },
+    { out: STAND_DEPTH + 0.4, up: -SKIRT, v: 0 },
+    { out: STAND_DEPTH + 0.4, up: STAND_ROOF, v: 0 },
+    { out: ROOF_FRONT, up: STAND_ROOF + ROOF_RISE, v: 0 },
+    { out: ROOF_FRONT, up: STAND_ROOF + ROOF_RISE + 0.25, v: 0 },
+    { out: STAND_DEPTH + 0.4, up: STAND_ROOF + 0.25, v: 0 },
   ];
-  const structure = new Mesh(
+  const walkway: ProfilePoint[] = [
+    { out: LOWER_DEPTH, up: LOWER_TOP, v: 0 },
+    { out: UPPER_OUT, up: LOWER_TOP, v: 0 },
+    { out: UPPER_OUT, up: UPPER_FRONT, v: 0 },
+  ];
+  const first = rows[0] ?? 0;
+  const last = rows[rows.length - 1] ?? 0;
+  const walls = mergeGeometries([
     sweep(course, rows, -1, baseOut, shell, 0),
+    sweep(course, rows, -1, baseOut, walkway, 0),
+    ...[first, last].map((row) => standEnd(course, row, -1, baseOut(), [...lower, ...walkway.slice(1), ...upper])),
+  ]);
+  const structure = new Mesh(
+    walls ?? new BufferGeometry(),
     new MeshStandardMaterial({ color: palette.wallCap, roughness: 0.85, side: DoubleSide }),
   );
   structure.name = 'grandstand-structure';
@@ -394,13 +473,17 @@ function createGrandstand(course: Course, palette: Palette): Group {
   group.add(structure);
 
   const frames = new Mesh(
-    roofFrames(course, rows, depth, roof),
+    roofFrames(course, rows.filter((_, i) => i % 2 === 0)),
     new MeshStandardMaterial({ color: 0x8d9196, roughness: 0.5, metalness: 0.6 }),
   );
   frames.name = 'grandstand-frames';
   frames.castShadow = true;
   frames.receiveShadow = true;
   group.add(frames);
+
+  const doors = new Mesh(standDoors(course, rows), new MeshStandardMaterial({ color: 0x0b0c0d, roughness: 0.9 }));
+  doors.name = 'grandstand-doors';
+  group.add(doors);
   return group;
 }
 
@@ -538,12 +621,11 @@ export function startLamps(course: Course, pit: PitLane | null): Lamp[] {
     lamps.push({ x, y: course.groundHeightAt(x, z) + up, z, power });
   };
   const every = Math.max(1, Math.round(11 / course.layout.spacing));
-  const roof = STAND_FRONT_HEIGHT + STAND_TIERS * STAND_TIER_RISE + 3.2;
   const base = course.outerHalfWidth + STAND_SETBACK;
   const last = Math.round(STAND_AFTER / course.layout.spacing);
   for (let row = -Math.round(STAND_BEFORE / course.layout.spacing) + 1; row < last; row += every) {
-    add(row, -(base - 1.4), roof + 0.95, 4);
-    add(row, -(base + STAND_DEPTH * 0.45), roof + 0.3, 0.9);
+    add(row, -(base + ROOF_FRONT + 0.1), STAND_ROOF + 0.95, 4);
+    add(row, -(base + UPPER_OUT + 4), STAND_ROOF + 0.3, 0.9);
   }
   if (pit !== null) {
     // 维修楼屋檐前沿的灯,照维修道。
