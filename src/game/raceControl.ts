@@ -69,8 +69,13 @@ export class RaceControl {
     this.incident = new Array<number>(count).fill(-1);
   }
 
-  reset(): void {
+  /** `rolling`:各车是从半路起步的,过第一个计时点才开始掐。 */
+  reset(rolling = false): void {
     for (const list of [this.times, this.paces, this.passed, this.since, this.personal, this.overall, this.slow]) list.fill(0);
+    if (rolling) {
+      this.passed.fill(Number.NaN);
+      this.since.fill(-1);
+    }
     this.incident.fill(-1);
     this.flag = this.notice = 'none';
     this.neutral = false;
@@ -103,8 +108,14 @@ export class RaceControl {
     }
     for (let i = 0; i < this.passed.length; i++) {
       const count = Math.floor((standings.rows[i]?.distance ?? 0) / part);
-      if (count <= (this.passed[i] as number)) continue;
+      const passed = this.passed[i] as number;
+      if (Number.isNaN(passed)) this.passed[i] = count;
+      if (!(count > passed)) continue;
       this.passed[i] = count;
+      if ((this.since[i] as number) < 0) {
+        this.since[i] = now;
+        continue;
+      }
       const sector = (count - 1) % SECTORS;
       const took = now - (this.since[i] as number);
       this.since[i] = now;

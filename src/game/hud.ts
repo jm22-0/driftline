@@ -2,6 +2,11 @@ import type { CuratedTrack } from './curatedTracks';
 import { prefersReducedMotion } from '../core/reducedMotion';
 import { roundTitle, type RoundSummary, type SeasonRace } from './seasonRace';
 import { driverName, PLAYER } from './season';
+import { formatClock } from './hudTime';
+
+export { formatClock };
+import type { LapTimes } from './lapTimes';
+import { SESSION_NAME, type SessionKind } from './raceEvent';
 import { HudBoard, racerName } from './hudBoard';
 import { type ClusterReadings, HudCluster } from './hudCluster';
 import { element } from './hudDom';
@@ -61,6 +66,9 @@ export interface HudFrame {
   /** 车在屏幕上的位置,给名牌用。与 `cars` 同序。 */
   readonly tags?: readonly HudTag[];
   readonly control: RaceControl | null;
+  /** 现在是哪一节,和练习、排位的成绩表。 */
+  readonly format?: SessionKind;
+  readonly times?: LapTimes | null;
   /** 自己的车在赛道上的位置(弧长,米)。 */
   readonly arc: number;
 }
@@ -155,6 +163,8 @@ export class Hud {
     onReplay: (() => void) | null = null,
     /** 赛季里的一站:结算时记分,再给一个去下一站的按钮。 */
     private readonly season: SeasonRace | null = null,
+    /** 比赛周末里去下一节。 */
+    private readonly onNext: (() => void) | null = null,
   ) {
     this.stageTarget = (track?.shape?.gravel ?? 0) > 0 ? (getRallyStage(seed)?.target ?? null) : null;
     this.root = element('div', this.rootClass());
@@ -306,8 +316,10 @@ export class Hud {
     if (frame.pit !== null) {
       this.updatePit(frame.pit);
     }
+    this.showFormat(frame.format ?? 'race');
     if (frame.race !== null) {
-      this.updateTiming(frame.race, frame.session?.totalLaps ?? 0);
+      const total = frame.session?.totalLaps ?? 0;
+      this.updateTiming(frame.race, Number.isFinite(total) ? total : 0);
     }
     const racing = frame.session === null || frame.session.phase === 'running';
     this.pace?.update(frame.arc, racing);
@@ -318,7 +330,8 @@ export class Hud {
       this.sectors.update(frame.control);
       this.map?.showTrouble(frame.control.trouble);
     }
-    this.board.update(frame.standings, this.speedOf);
+    if (this.format !== 'race' && frame.times != null) this.board.updateTimed(frame.times);
+    else this.board.update(frame.standings, this.speedOf);
     if (frame.tags !== undefined) {
       this.tags.update(frame.tags, this.placeOf);
     }
@@ -330,6 +343,22 @@ export class Hud {
       this.lapPanelHideAt = 0;
       this.lapPanel.hidden = true;
     }
+  }
+
+  private format: SessionKind = 'race';
+
+  /** 换了一节:圈数那格上写着现在是哪一节。 */
+  private showFormat(format: SessionKind): void {
+    if (format === this.format) return;
+    this.format = format;
+    this.board.lapLabel.textContent = format === 'race' ? 'LAP' : SESSION_NAME[format].toUpperCase();
+    this.help.textContent = format === 'practice' ? 'Drive as long as you like. When you are ready, press Esc and start qualifying.' : HUD_TUNING.controlsHelp;
+    this.help.className = 'readout-help';
+    this.drivenMs = 0;
+    this.lastShownLaps = -1;
+    this.seenLaps = 0;
+    this.lapTimes.length = 0;
+    this.lapPanel.hidden = true;
   }
 
   private rootClass(): string {
@@ -345,7 +374,7 @@ export class Hud {
     const elapsed = Math.min(100, now - this.lastUpdateAt);
     this.lastUpdateAt = now;
     const limit = HUD_TUNING.hintFadeSeconds * 1000;
-    if (this.drivenMs < limit && speed > 1) {
+    if (this.format !== 'practice' && this.drivenMs < limit && speed > 1) {
       this.drivenMs += elapsed;
       if (this.drivenMs >= limit) {
         this.help.className = 'readout-help is-faded';
@@ -397,10 +426,10 @@ export class Hud {
     const done = total > 0 ? Math.min(race.laps, total) : race.laps;
     const lap = total > 0 ? Math.min(done + 1, total) : done + 1;
     // 键里要有跑完的圈数:最后一圈冲线时显示的还是 3/3。
-    const lapKey = done * 100 + total;
+    const lapKey = (done * 100 + total) * 2 + (race.outLap ? 1 : 0);
     if (lapKey !== this.lastShownLaps) {
       this.lastShownLaps = lapKey;
-      if (this.stageLength === 0) this.board.lapBadge.textContent = total > 0 ? `${lap}/${total}` : String(lap);
+      if (this.stageLength === 0) this.board.lapBadge.textContent = race.outLap ? 'OUT' : total > 0 ? `${lap}/${total}` : String(lap);
       if (done < this.seenLaps) {
         // 重开了一场,或者倒带倒过了线。
         this.seenLaps = done;
@@ -495,6 +524,8 @@ export class Hud {
       this.root.className = this.rootClass();
     }
     this.counting = session.phase === 'countdown';
+    // 计时的几节没有倒计时,上一场留下的「GO」也不该亮。
+    if (session.open && session.phase === 'running') this.lastShownCountdown = 0;
 
     // 倒计时:剩余秒数向上取整,最后显示 GO。
     if (session.phase === 'countdown') {
@@ -527,7 +558,8 @@ export class Hud {
       // 两块都在画面中央。
       this.lapPanel.hidden = true;
       const winner = session.results[0]?.time ?? 0;
-      this.summary = this.season?.record(session.results) ?? null;
+      this.summary = session.open ? null : (this.season?.record(session.results) ?? null);
+      this.resultsTitle.textContent = session.open ? 'QUALIFYING RESULTS' : 'RACE RESULTS';
       if (this.summary !== null) this.resultsTitle.textContent = roundTitle(this.summary.round);
       if (this.stageTarget !== null) this.resultsTitle.textContent = winner > 0 && winner <= this.stageTarget ? 'TARGET BEATEN' : 'STAGE COMPLETE';
       for (const [i, result] of session.results.entries()) {
@@ -536,7 +568,7 @@ export class Hud {
           result.id === 'player' ? 'hud-results-row is-player' : 'hud-results-row',
         );
         // time 为 0 = 没冲线就被强制结算(见 raceSession.ts 的 finish())。
-        const time = result.time > 0 ? formatLap(result.time) : 'DNF';
+        const time = result.time > 0 ? formatLap(result.time) : session.open ? 'No time' : 'DNF';
         const gap =
           result.time > 0 && this.stageTarget !== null
             ? `${result.time > this.stageTarget ? '+' : '−'}${Math.abs(result.time - this.stageTarget).toFixed(3)} to target`
@@ -550,6 +582,12 @@ export class Hud {
         this.resultsBody.append(row);
       }
       if (this.summary !== null) this.offerTable(this.summary);
+      if (session.open && this.onNext !== null) {
+        const button = element('button', 'hud-results-replay is-main', 'Go to the grid');
+        button.type = 'button';
+        button.addEventListener('click', () => this.onNext?.());
+        this.resultsBody.append(button);
+      }
     } else if (session.phase !== 'finished' && this.resultsShown) {
       this.resultsShown = false;
       this.resultsEl.hidden = true;
@@ -611,15 +649,6 @@ function record(
   const value = element('span', `hud-record-val ${className}`, text);
   row.append(element('span', 'hud-record-label', name), value);
   return { row, value };
-}
-
-/** 正在走的圈时:M'SS.mmm。 */
-export function formatClock(seconds: number): string {
-  const total = Math.floor(Math.max(0, seconds) * 1000 + 1e-6);
-  const minutes = Math.floor(total / 60000);
-  const rest = total % 60000;
-  const whole = String(Math.floor(rest / 1000)).padStart(2, '0');
-  return `${minutes}'${whole}.${String(rest % 1000).padStart(3, '0')}`;
 }
 
 /** 一个成绩:M'SS.mmm,还没有成绩时是横线。 */

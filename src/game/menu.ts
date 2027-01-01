@@ -9,6 +9,7 @@
 import { keyName, keyOf } from '../core/keyBindings';
 import { clamp } from '../core/mathx';
 import { element } from './hudDom';
+import { SESSION_NAME, type SessionKind } from './raceEvent';
 
 export interface MenuAudioState {
   volume: number;
@@ -104,6 +105,8 @@ class Choice {
 export class Menu {
   private readonly root: HTMLDivElement;
   private readonly actions: readonly HTMLButtonElement[];
+  private readonly next: HTMLButtonElement;
+  private readonly restart: HTMLButtonElement;
   private readonly volumeInput: HTMLInputElement;
   private readonly volumeText: HTMLSpanElement;
   private readonly muteButton: HTMLButtonElement;
@@ -126,6 +129,8 @@ export class Menu {
     callbacks: {
       onResume: () => void;
       onRestart: () => void;
+      /** 比赛周末:去下一节。 */
+      onNextSession?: () => void;
       /** 不给就不出现这一项(测试和其它入口可以不带拍照)。 */
       onPhotoMode?: () => void;
       onChangeCircuit: () => void;
@@ -153,10 +158,14 @@ export class Menu {
       button.addEventListener('click', run);
       return button;
     };
+    this.next = action(' menu-next-button', '', () => callbacks.onNextSession?.());
+    this.next.hidden = true;
+    this.restart = action('', 'Restart race', () => callbacks.onRestart());
     const resume = action(' menu-button-primary', 'Resume', () => callbacks.onResume());
     this.actions = [
       resume,
-      action('', 'Restart race', () => callbacks.onRestart()),
+      this.next,
+      this.restart,
       action('', 'Photo mode', () => callbacks.onPhotoMode?.()),
       action(' menu-circuit-button', 'Change circuit', () => callbacks.onChangeCircuit()),
     ];
@@ -229,7 +238,16 @@ export class Menu {
     this.padKeys.hidden = !connected;
   }
 
+  /** 现在是哪一节、后面还有没有。 */
+  setSession(now: SessionKind, next: SessionKind | null): void {
+    this.restart.textContent = `Restart ${SESSION_NAME[now].toLowerCase()}`;
+    this.next.hidden = next === null;
+    if (next !== null) this.next.textContent = next === 'race' ? 'Go to the race' : `Start ${SESSION_NAME[next].toLowerCase()}`;
+  }
+
   show(status: MenuStatus = []): void {
+    // 换了一节,说的事也不一样。
+    for (const [label, node] of this.statusValues) (node.parentElement as HTMLElement).hidden = !status.some(([name]) => name === label);
     keyRows().flatMap(([keys]) => keys).forEach((key, i) => ((this.keyCaps[i] as HTMLElement).textContent = key));
     this.open = true;
     for (const [label, value] of status) {

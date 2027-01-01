@@ -55,10 +55,10 @@ export function gridShot(t: number): number {
   return t < a ? 0 : t < b ? 1 : 2;
 }
 
-/** 这一刻镜头里的主角是第几格(0 = 杆位),没有就是 −1。`slots` = 每格在杆位后面多远(米),最后一格是玩家。 */
-export function filming(t: number, slots: readonly number[]): number {
+/** 这一刻镜头里的主角是第几格(0 = 杆位),没有就是 −1。`slots` = 每格在杆位后面多远(米),`own` 是玩家那一格。 */
+export function filming(t: number, slots: readonly number[], own = slots.length - 1): number {
   const shot = gridShot(t);
-  if (shot === 1) return slots.length - 1;
+  if (shot === 1) return own;
   if (shot === 2) return -1;
   const end = (slots[slots.length - 1] ?? 0) - 4;
   const at = lerp(-GRID_SHOW.lead, end, ease(clamp(t / GRID_SHOW.cuts[0], 0, 1))) + 6.5;

@@ -326,6 +326,27 @@ body {
   background: linear-gradient(#aa151b 25%, #f1bf00 25% 75%, #aa151b 75%);
 }
 
+.hud-board-time {
+  display: none;
+  margin-right: 0.6em;
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hud-board.is-timed {
+  width: 15.5em;
+}
+
+.is-timed .hud-board-time {
+  display: block;
+}
+
+.is-timed .hud-board-gap,
+.is-timed .hud-board-behind {
+  display: none;
+}
+
 .hud-board-gap {
   position: absolute;
   top: 0;

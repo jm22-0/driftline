@@ -96,8 +96,10 @@ import { LapTrace } from './lapTrace';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { MUD, CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, SETUP, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { MUD, CAR, TIMED, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, SETUP, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
+import { LapTimes } from './lapTimes';
+import { nextSession, type RaceEvent, firstSession, rollingArc, rollingPose, type SessionKind, timedLaps } from './raceEvent';
 import { Vehicle } from './vehicle';
 
 const ZONES = ['front', 'rear', 'left', 'right'] as const;
@@ -156,6 +158,8 @@ export interface RaceShowScene {
   readonly showing: ShowKind | null;
   readonly showSeconds: number;
   readonly filming: number;
+  /** 那一格是哪辆车:0 是玩家,i + 1 是第 i 号对手。 */
+  readonly filmed: number;
 }
 
 /** 一场比赛的全部状态:赛道场景、玩家和对手、赛制、机位。画和录音的人只读它。 */
@@ -199,6 +203,13 @@ export class World {
    * 赛制(M7):倒计时发车、跑 N 圈、结算。`flat` 场地没有赛道也就没有比赛。
    */
   readonly session: RaceSession | null;
+  /** 这一场的赛制,和现在跑到的那一节。 */
+  private event: RaceEvent = 'race';
+  format: SessionKind = 'race';
+  /** 练习和排位的最快圈。只有自己一台车时是 null。 */
+  readonly times: LapTimes | null;
+  /** 发车格从前往后各是哪辆车(0 = 玩家)。没有排位就是玩家最后。 */
+  private grid: readonly number[];
 
   /** 这一局的赛道状态(气温/路温/湿度)。由 seed 决定,一局之内不变。 */
   readonly weather: { airTempC: number; trackTempC: number; damp: number };
@@ -275,7 +286,7 @@ export class World {
   private readonly safetyModel: SafetyCarModel | null = null;
   private safetyBody: RigidBody | null = null;
   private safetyPrev = 0;
-  private readonly formation: FormationLap | null;
+  private formation: FormationLap | null = null;
   private readonly escorts: { cap: number; offset: number }[] = [];
   /** 起跑灯。平地场没有龙门架,是空数组。 */
   private readonly startLamps: MeshStandardMaterial[];
@@ -336,7 +347,7 @@ export class World {
   constructor(
     rng: Rng,
     kind: CourseKind = 'race',
-    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; replay?: boolean; safety?: boolean; dentSlice?: number; setup?: Setup } = {},
+    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; replay?: boolean; safety?: boolean; dentSlice?: number; setup?: Setup; /** 场上只有自己。 */ alone?: boolean } = {},
     stage: Stage = new Stage(rng, kind),
   ) {
     if (stage.kind !== kind) {
@@ -380,7 +391,7 @@ export class World {
     this.vehicle.traction = this.setup.traction;
     this.vehicle.condition.damageScale = SETUP.damage[this.setup.damage];
     const { aggression, spread } = rivalPace(this.setup);
-    const rivalCount = track === null || rally ? 0 : RACE_FORMAT.rivalCount;
+    const rivalCount = track === null || rally || options.alone === true ? 0 : RACE_FORMAT.rivalCount;
     // 阵容每场重抽,拿它当这一场的运气:重开同一场,谁状态好、在哪个弯犯错都一样。
     const luck = this.lineup.reduce((sum, d) => sum * 31 + d, 0) % 9973;
     for (let i = 0; i < rivalCount; i++) {
@@ -404,9 +415,11 @@ export class World {
     this.session = track === null ? null : new RaceSession(rally ? 1 : this.setup.laps);
     this.standings =
       track === null ? null : new Standings(racerIds(rivalCount), track.totalLength);
+    this.times = rivalCount === 0 || track === null ? null : new LapTimes(rivalCount + 1);
+    this.grid = [...this.rivals.map((_, i) => i + 1), 0];
     this.control = track === null ? null : new RaceControl(rivalCount + 1, track.totalLength);
     if (options.safety === true && track !== null && this.pitLane !== null) this.safety = new SafetyCar(rivalCount + 1, track, this.pitLane);
-    this.formation = track === null || rally ? null : new FormationLap(track, [rivalCount, ...this.rivals.map((_, i) => i)]);
+    this.lineUp(this.grid);
     for (let i = 0; i < rivalCount; i++) this.escorts.push({ cap: Infinity, offset: Number.NaN });
     this.chase = new ChaseCamera(this.field);
     this.fixedCamera = this.chase.camera.clone();
@@ -530,6 +543,8 @@ export class World {
 
   /** 发车之后多少秒。冲线之后钟停了,雨也就保持那样。 */
   private get raceSeconds(): number {
+    // 变天是正赛里的事;练习和排位照开场时的天气跑。
+    if (this.timed) return 0;
     return Math.min(this.replayTime ?? Infinity, this.session?.elapsed ?? 0);
   }
 
@@ -625,8 +640,70 @@ export class World {
     }
   }
 
+  /** 定发车顺序。 */
+  private lineUp(grid: readonly number[]): void {
+    this.grid = grid;
+    this.formation = this.track === null || this.kind === 'rally' ? null : new FormationLap(this.track, grid.map((_, i) => grid.indexOf(i)));
+  }
+
+  /** 计时的一节:练习、排位、计时赛。 */
+  get timed(): boolean {
+    return this.format !== 'race';
+  }
+
+  /** 选定这一场的赛制,从头一节开始。 */
+  startEvent(event: RaceEvent): void {
+    if (this.track === null || this.kind === 'rally') return;
+    this.event = event;
+    this.lineUp([...this.rivals.map((_, i) => i + 1), 0]);
+    this.format = firstSession(event);
+    this.spawnAtStart();
+  }
+
+  /** 后面还有哪一节,没有是 null。 */
+  get upcoming(): SessionKind | null {
+    return this.event === 'weekend' ? nextSession(this.format) : null;
+  }
+
+  /** 进下一节。排位的成绩定发车格;`formation`:正赛从暖胎圈开始。 */
+  nextSession(formation = false): void {
+    const next = this.upcoming;
+    if (next === null) return;
+    if (this.format === 'qualifying' && this.times !== null) this.lineUp([...this.times.order]);
+    this.format = next;
+    this.spawnAtStart(next === 'race' && formation);
+  }
+
+  /** 杆位上的对手是几号,玩家自己是 −1。 */
+  get poleRival(): number {
+    return (this.grid[0] ?? 0) - 1;
+  }
+
+  /** 计时的一节过线:记成绩,跑满圈数就收。 */
+  private lapDone(race: Race): void {
+    if (race.lastLapClean) this.times?.set(0, race.lastLapTime);
+    if (this.format === 'trial') {
+      // 每一圈都是同样的车:新胎、轻油。撞坏的不修,要重来。
+      this.vehicle.condition.tireWear = 0;
+      this.vehicle.fuel.reset(this.startFuel);
+    }
+    const { times, session } = this;
+    if (session === null || race.laps < session.totalLaps) return;
+    const order = times?.order ?? [0];
+    session.close(order.map((i) => (i === 0 ? 'player' : `rival${i - 1}`)), order.map((i) => times?.best[i] ?? 0));
+  }
+
+  /** 起步油量按赛程加余量算,不是灌满一箱(见 `fuel.ts`)。平地没有赛道可量。 */
+  private get startFuel(): number {
+    if (this.track === null) return FUEL.startLitres;
+    const laps = this.format === 'race' ? (this.kind === 'rally' ? 1 : this.setup.laps) : TIMED.fuelLaps[this.format];
+    return raceFuelLitres(laps, this.track.totalLength);
+  }
+
   /** 把载具放到起跑线,车头朝赛道前进方向。平地场景就是原点朝 +Z。 */
   spawnAtStart(formation = false, warmed = false): void {
+    const { timed, track } = this;
+    const rollFrom = timed && track !== null ? rollingArc(track.totalLength, 0, this.rivals.length + 1) : null;
     this.endShow();
     for (const smoke of this.smokes) smoke.clear();
     this.debris?.clear();
@@ -636,14 +713,16 @@ export class World {
     this.effects?.clear();
     this.rewind?.clear();
     this.replay?.clear();
-    this.race?.reset();
-    this.control?.reset();
+    this.race?.reset(rollFrom);
+    this.control?.reset(timed);
     this.safety?.reset();
     this.safetyPrev = 0;
     this.formation?.begin();
     this.recorder.clear();
     this.trace.clear();
     this.ghost?.restartLap(warmed);
+    // 过线才一起出发,在那之前别停在线上挡着。构造途中第一次摆车时幽灵还没造出来。
+    if (this.ghost) this.ghost.hidden = timed;
     // 倒计时里对手不跑车手逻辑,不清的话上一场的油门会一直喷尾焰、响引擎。
     for (const input of this.rivalInputs) Object.assign(input, createInputFrame());
     if (this.track === null || this.track.samples[0] === undefined) {
@@ -659,16 +738,16 @@ export class World {
        * 一脚油门就没人了,整场只看得见空赛道。两两一排交错开,不是一字纵队。
        */
       const track = this.track;
-      const placeAt = (vehicle: Vehicle, slot: number): void => {
-        const pose = gridPose(track, slot);
+      const placeAt = (vehicle: Vehicle, car: number): void => {
+        const pose = timed ? rollingPose(track, rollingArc(track.totalLength, car, this.rivals.length + 1)) : gridPose(track, this.grid.indexOf(car));
         vehicle.reset(pose.x, pose.z, pose.yaw);
       };
 
-      placeAt(this.vehicle, this.rivals.length);
+      placeAt(this.vehicle, 0);
       for (let i = 0; i < this.rivals.length; i++) {
         const rival = this.rivals[i];
         if (rival !== undefined) {
-          placeAt(rival, i);
+          placeAt(rival, i + 1);
           this.rivalPilots[i]?.launch(rival);
         }
       }
@@ -678,16 +757,8 @@ export class World {
     // ——把车扶回赛道是回收,不是修车(见 condition.ts 的类注释)。
     this.vehicle.condition.reset();
     // 暖胎圈演完的车是暖胎发车;没有暖胎圈就微凉起步(见 `tyreHeat.ts`)。
-    this.vehicle.tyres.startRace(warmed);
-    /*
-     * 起步油量按**赛程 + 余量**算,不是灌满一箱(见 `fuel.ts`)。所以改
-     * `RACE_FORMAT.lapCount` 或者换一条更长的赛道,加油量会自己跟着变。
-     * `flat` 那块没有赛道的平地拿不到长度,退回 `FUEL.startLitres`。
-     */
-    const startFuel =
-      this.track === null
-        ? FUEL.startLitres
-        : raceFuelLitres(this.kind === 'rally' ? 1 : this.setup.laps, this.track.totalLength);
+    this.vehicle.tyres.startRace(warmed || timed);
+    const { startFuel } = this;
     this.vehicle.fuel.reset(startFuel);
     this.pit.reset();
     this.crew?.reset();
@@ -695,14 +766,15 @@ export class World {
     this.duels.reset();
     for (const rival of this.rivals) {
       rival.condition.reset();
-      rival.tyres.startRace(warmed);
+      rival.tyres.startRace(warmed || timed);
       rival.fuel.reset(startFuel);
     }
     for (const recovery of this.rivalRecoveries) {
       recovery.reset();
     }
     this.standings?.reset([this.vehicle.arc, ...this.rivals.map((r) => r.arc)]);
-    this.session?.begin({ skipCountdown: this.skipCountdown, formation });
+    if (this.standings !== null) this.times?.reset(this.standings.rows, this.track.totalLength);
+    this.session?.begin({ skipCountdown: this.skipCountdown, formation: formation && !timed, open: timed, laps: timed ? timedLaps(this.format) : this.kind === 'rally' ? 1 : this.setup.laps });
     // 排在 `begin()` 后面:湿度按发车后的秒数算,钟还没归零的话读到的是上一场的雨。
     this.dressForWeather();
     this.settle();
@@ -822,8 +894,19 @@ export class World {
   /** 扫格的镜头正对着第几格,−1 = 没对着谁。 */
   get filming(): number {
     if (this.show !== 'grid') return -1;
-    const pole = (this.rivals[0] ?? this.vehicle).position;
-    return filming(this.showTime, [...this.rivals, this.vehicle].map((car) => Math.hypot(car.position.x - pole.x, car.position.z - pole.z)));
+    const pole = this.poleCar.position;
+    return filming(this.showTime, this.grid.map((i) => {
+      const { position } = this.cars[i] as Vehicle;
+      return Math.hypot(position.x - pole.x, position.z - pole.z);
+    }), this.grid.indexOf(0));
+  }
+
+  get filmed(): number {
+    return this.grid[this.filming] ?? -1;
+  }
+
+  private get poleCar(): Vehicle {
+    return this.cars[this.grid[0] ?? 0] ?? this.vehicle;
   }
 
   get showSeconds(): number {
@@ -871,8 +954,9 @@ export class World {
       filmFinish(t, this.stageAnchor, this.showCamera);
       return;
     }
-    const pole = this.rivals[0] ?? this.vehicle;
-    const length = Math.hypot(pole.position.x - this.vehicle.position.x, pole.position.z - this.vehicle.position.z);
+    const pole = this.poleCar;
+    const last = (this.cars[this.grid[this.grid.length - 1] ?? 0] ?? this.vehicle).position;
+    const length = Math.hypot(pole.position.x - last.x, pole.position.z - last.z);
     this.chase.present(1);
     filmGrid(t, { pole, length, player: this.vehicle, goal: this.chase.camera }, this.showCamera);
   }
@@ -931,7 +1015,8 @@ export class World {
     const countingDown = this.session?.phase === 'countdown';
     // 暖胎圈车照开,但和倒计时一样什么都不记。
     const warming = this.forming;
-    const untimed = countingDown || warming;
+    const wasOut = this.race?.outLap === true;
+    const untimed = countingDown || warming || wasOut;
     setStartLamps(
       this.startLamps,
       countingDown ? startLampsLit(this.session?.countdown ?? 0, RACE_FORMAT.countdownSeconds) : 0,
@@ -1025,11 +1110,20 @@ export class World {
     }
     this.postLights?.update(this.sceneTime, this.lightAt);
 
+    if (this.timed && this.times !== null && this.standings !== null && this.session !== null && this.track !== null) {
+      this.times.update(this.standings.rows, this.track.totalLength, this.session.elapsed);
+    }
+
     const lapsBefore = this.race?.laps ?? 0;
     if (warming) this.race?.rescue(this.vehicle, dt);
     else if (!countingDown) this.race?.update(this.vehicle, dt);
 
+    if (wasOut && this.race?.outLap === false && this.ghost !== null) {
+      this.ghost.hidden = false;
+      this.ghost.restartLap();
+    }
     if (this.race !== null && this.race.laps > lapsBefore) {
+      if (this.timed) this.lapDone(this.race);
       if (this.race.isNewBestLap) {
         const seed = this.race.getSeed();
         if (seed !== null) {
@@ -1065,12 +1159,13 @@ export class World {
       this.endFormation();
       return;
     }
-    if (this.rewind !== null && !untimed) {
+    const standing = countingDown || warming;
+    if (this.rewind !== null && !standing) {
       this.ghostCursor = this.ghost?.cursor ?? 0;
       this.recordedLength = this.recorder.length;
       this.rewind.record();
     }
-    if (!untimed && this.session !== null) this.replay?.record(this.session.elapsed, this.session.phase === 'finished', dt);
+    if (!standing && this.session !== null) this.replay?.record(this.session.elapsed, this.session.phase === 'finished', dt);
   }
 
   /** 安全车或暖胎圈期间,告诉每个对手最多开多快。 */
@@ -1092,7 +1187,7 @@ export class World {
   private runSafetyCar(dt: number): void {
     const { safety, session, standings, control } = this;
     if (control !== null) control.notice = this.notice();
-    if (safety === null || session === null || standings === null || session.phase === 'formation' || session.phase === 'countdown') return;
+    if (this.timed || safety === null || session === null || standings === null || session.phase === 'formation' || session.phase === 'countdown') return;
     this.safetyPrev = safety.gone;
     safety.update(dt, this.cars, standings, session);
     for (const car of this.cars) car.fuel.saving = safety.active;
@@ -1519,7 +1614,7 @@ export class World {
       pilot.drive(rival, input, rivalOpponents);
       if (this.crew !== null && this.session !== null && !this.forming) {
         const laps = this.standings?.rows[i + 1]?.laps ?? 0;
-        const racing = this.session.phase === 'running' && pilot.escort === null;
+        const racing = !this.timed && this.session.phase === 'running' && pilot.escort === null;
         this.crew.drive(i, rival, input, rivalOpponents, dt, laps, this.session.totalLaps, this.tyreDamp, racing, this.safety);
       }
       if (locked) {

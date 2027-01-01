@@ -3,6 +3,8 @@ import { type CuratedTrack, CURATED_TRACKS } from '../game/curatedTracks';
 import { formatLap } from '../game/hud';
 import { element } from '../game/hudDom';
 import { loadRecord } from '../game/records';
+import { EVENT_NAME, EVENTS, type RaceEvent } from '../game/raceEvent';
+import { loadNumber, saveNumber } from '../core/preferences';
 import { pace } from '../game/carBuild';
 import { CAR_MODELS, type CarChoice } from '../game/garage';
 import { Garage } from './garage';
@@ -26,6 +28,7 @@ export interface Choice {
   readonly car: CarChoice;
   /** 赛季里的一站;单场是 null。 */
   readonly season: Season | null;
+  readonly event: RaceEvent;
 }
 
 export interface StartCallbacks {
@@ -90,6 +93,7 @@ export class StartScreen {
   private readonly heading = element('h2', '');
   private readonly carLine = element('span', 'start-car-name');
   private night = false;
+  private event: RaceEvent = EVENTS[loadNumber('event', 0)] ?? 'race';
   private season: Season | null = loadSeason();
   /** 列表翻在赛季那一页。 */
   private inSeason = false;
@@ -407,7 +411,12 @@ export class StartScreen {
   }
 
   private choiceAt(seed: number): Choice {
-    return { seed, night: this.night, car: this.garage.choice, season: this.inSeason ? this.season : null };
+    return { seed, night: this.night, car: this.garage.choice, season: this.inSeason ? this.season : null, event: this.format };
+  }
+
+  /** 赛季的一站要记分,没有计时赛。 */
+  private get format(): RaceEvent {
+    return this.inSeason && this.event === 'trial' ? 'race' : this.event;
   }
 
   private wireHover(node: HTMLElement, i: number): void {
@@ -508,7 +517,8 @@ export class StartScreen {
     const best = loadRecord(track.seed, pace(this.garage.choice.build))?.bestLapTime ?? null;
     const { laps } = loadSetup();
     stat('Length', info === null ? '–' : `${(info.length / 1000).toFixed(2)} km`);
-    stat('Race', info === null ? '–' : `${laps} ${laps === 1 ? 'lap' : 'laps'}, ${((info.length * laps) / 1000).toFixed(1)} km`);
+    const trial = this.format === 'trial';
+    if (!trial) stat('Race', info === null ? '–' : `${laps} ${laps === 1 ? 'lap' : 'laps'}, ${((info.length * laps) / 1000).toFixed(1)} km`);
     stat('Corners', info === null ? '–' : `${info.corners}, ${info.clockwise ? 'clockwise' : 'anticlockwise'}`);
     stat('Tightest corner', info === null || info.tightest === null ? '–' : `Turn ${info.tightest.number}, ${Math.round(info.tightest.radius)} m`);
     stat('Longest straight', info === null ? '–' : `${Math.round(info.straight / 10) * 10} m`);
@@ -518,7 +528,7 @@ export class StartScreen {
     if (best !== null) stat('Your best', formatLap(best));
 
     const actions = element('div', 'start-actions');
-    this.race = element('button', 'start-race', 'Race');
+    this.race = element('button', 'start-race', trial ? 'Start the clock' : this.format === 'weekend' ? 'Go to practice' : 'Race');
     this.race.type = 'button';
     this.race.addEventListener('click', () => this.go());
     const step = (delta: number, name: string, glyph: string): HTMLButtonElement => {
@@ -532,12 +542,39 @@ export class StartScreen {
     if (this.inSeason) stat('Start', this.night ? 'Night' : 'Day');
     else actions.append(step(-1, 'Previous circuit', '‹'), step(1, 'Next circuit', '›'));
 
-    card.append(back, where, element('h2', '', track.name), ...(info === null ? [] : [outline(info)]), stats, ...(this.inSeason ? [] : [this.timeOfDay()]), actions);
+    card.append(back, where, element('h2', '', track.name), ...(info === null ? [] : [outline(info)]), stats, this.formats(), ...(this.inSeason ? [] : [this.timeOfDay()]), actions);
     // 每一样依次滑进来。
     [...card.children].forEach((child, k) => (child as HTMLElement).style.setProperty('--i', String(k)));
     const hadFocus = this.detail.contains(document.activeElement);
     this.detail.replaceChildren(card);
     if (hadFocus) this.race.focus({ preventScroll: true });
+  }
+
+  /** 只跑正赛、整个周末,还是一个人刷圈速。 */
+  private formats(): HTMLElement {
+    const group = element('div', 'start-time');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Format');
+    for (const event of EVENTS) {
+      if (this.inSeason && event === 'trial') continue;
+      const button = element('button', '', EVENT_NAME[event]);
+      button.type = 'button';
+      button.dataset['event'] = event;
+      button.setAttribute('aria-pressed', String(event === this.format));
+      button.addEventListener('click', () => {
+        if (event === this.format || this.mode !== 'focus') return;
+        this.event = event;
+        saveNumber('event', EVENTS.indexOf(event));
+        this.fillDetail(this.index);
+        // 整张卡片重画了:不用再滑进来一遍,焦点留在刚按的那一格上。
+        for (const child of this.detail.firstElementChild?.children ?? []) (child as HTMLElement).style.animation = 'none';
+        this.detail.querySelector<HTMLButtonElement>(`[data-event='${event}']`)?.focus({ preventScroll: true });
+        const track = CURATED_TRACKS[this.index];
+        if (track !== undefined) this.callbacks.onSelect(this.choiceAt(track.seed));
+      });
+      group.append(button);
+    }
+    return group;
   }
 
   /** 白天还是夜里。换赛场时保留上一次的选择。 */
