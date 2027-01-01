@@ -11,7 +11,7 @@ export function openingDue(): boolean {
   }
 }
 
-/** 开场:车在后面转着,前面只有名字,按任意键进来。顺便让浏览器肯放音乐。 */
+/** 开场:只有名字,按任意键进来(人类看过带车的一版,不要)。顺便让浏览器肯放音乐。 */
 export class Title {
   readonly root = element('div', 'title');
   private done = false;
