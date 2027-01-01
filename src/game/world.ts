@@ -66,7 +66,8 @@ import { Standings } from './standings';
 import { ChaseCamera } from './chaseCamera';
 import type { Course } from './course';
 import { carNumber, FIRST_LINEUP } from './drivers';
-import { pace, specOf } from './carBuild';
+import { specOf, STOCK_BUILD } from './carBuild';
+import { careerSpec, classed, paceKey, type Task } from './campaign';
 import { RALLY_SPEC } from './carSpec';
 import { type CarChoice, DEFAULT_CAR, type Design, DESIGNS, type Paint, PAINTS } from './garage';
 import { Ghost } from './ghost';
@@ -259,6 +260,8 @@ export class World {
   /** 每辆车的漆色,玩家在第 0 个。HUD 用它让排名表、小地图和画面上的车对得上。 */
   readonly liveries: Color[] = [];
   private readonly setup: Setup;
+  /** 成绩按哪一套车分开记。 */
+  readonly paceKey: string;
   private readonly kind: CourseKind;
   /** 玩家在车库里选的车。 */
   readonly car: CarChoice;
@@ -348,7 +351,7 @@ export class World {
   constructor(
     rng: Rng,
     kind: CourseKind = 'race',
-    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; replay?: boolean; safety?: boolean; dentSlice?: number; setup?: Setup; /** 场上只有自己。 */ alone?: boolean } = {},
+    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; replay?: boolean; safety?: boolean; dentSlice?: number; setup?: Setup; /** 生涯里的一场:车分级,对手快慢照赛事表。 */ task?: Task | null; /** 场上只有自己。 */ alone?: boolean } = {},
     stage: Stage = new Stage(rng, kind),
   ) {
     if (stage.kind !== kind) {
@@ -379,10 +382,13 @@ export class World {
     }
     this.pitLane = stage.pitLane;
 
-    this.race = this.track === null ? null : new Race(this.track, pace(this.car.build));
+    this.paceKey = paceKey(this.car.car, this.car.build, options.task != null);
+    this.race = this.track === null ? null : new Race(this.track, this.paceKey);
     this.physics = new Physics();
     const rally = kind === 'rally';
-    const spec = rally ? RALLY_SPEC : specOf(this.car.build);
+    const { task = null } = options;
+    const spec = rally ? RALLY_SPEC : task === null ? specOf(this.car.build) : careerSpec(this.car.car, this.car.build);
+    const rivalSpec = task === null ? (this.car.build.rivals === 0 ? spec : undefined) : classed(specOf(STOCK_BUILD), task.event.tier);
     this.vehicle = new Vehicle(this.field, this.physics, undefined, spec);
     // 和玩家共享 this.physics:所有车安全地
     // 共用同一个 Rapier 世界(见 vehicle.ts 的 applyForces()/readState() 拆分、
@@ -396,12 +402,12 @@ export class World {
     // 阵容每场重抽,拿它当这一场的运气:重开同一场,谁状态好、在哪个弯犯错都一样。
     const luck = this.lineup.reduce((sum, d) => sum * 31 + d, 0) % 9973;
     for (let i = 0; i < rivalCount; i++) {
-      this.rivals.push(new Vehicle(this.field, this.physics, undefined, this.car.build.rivals === 0 ? spec : undefined));
+      this.rivals.push(new Vehicle(this.field, this.physics, undefined, rivalSpec));
       // 每辆对手的难度递减一档:全场同速会变成一列火车,谁也超不了谁。
       this.rivalPilots.push(
         new RacingPilot(
           track as TrackLayout,
-          RACING_AI.defaultAggression + aggression -
+          RACING_AI.defaultAggression + aggression + (task?.event.pace ?? 0) -
             Math.max(0, i + (toss(luck, i) - 0.5) * RACING_AI.formSwing) * RACING_AI.aggressionSpread * spread,
           this.lineup[i] ?? i,
           luck,

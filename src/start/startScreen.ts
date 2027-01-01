@@ -7,7 +7,6 @@ import { LESSONS } from '../game/school';
 import { SCHOOL } from '../game/tuning';
 import { EVENT_NAME, EVENTS, isSolo, type RaceEvent } from '../game/raceEvent';
 import { loadNumber, saveNumber } from '../core/preferences';
-import { pace } from '../game/carBuild';
 import { CAR_MODELS, type CarChoice } from '../game/garage';
 import { Garage } from './garage';
 import { Globe, type GlobeCommand, type GlobeOptions, type GlobeReport, type Pose } from './globe';
@@ -18,6 +17,9 @@ import { SavePanel } from './savePanel';
 import { SettingsPanel } from './settingsPanel';
 import { loadSetup, saveSetup } from '../game/setup';
 import { outline } from './outline';
+import { CareerPanel } from './careerPanel';
+import { type Campaign, bonusText, buyRallyCar, goalText, loadCampaign, money, paceKey, newCampaign, saveCampaign, type Task, taskFor } from '../game/campaign';
+import type { CareerEvent } from '../game/campaignEvents';
 import { RallyPanel } from './rallyPanel';
 import { SeasonPanel } from './seasonPanel';
 import { openingDue, Title } from './title';
@@ -33,6 +35,8 @@ export interface Choice {
   /** 赛季里的一站;单场是 null。 */
   readonly season: Season | null;
   readonly event: RaceEvent;
+  /** 生涯里的一场;别的时候是 null。 */
+  readonly task: Task | null;
 }
 
 export interface StartCallbacks {
@@ -41,7 +45,7 @@ export interface StartCallbacks {
   /** 从明细退回列表。 */
   readonly onBack: () => void;
   /** 挑了一条拉力赛段。 */
-  readonly onRally: (seed: number) => void;
+  readonly onRally: (seed: number, career: string | null) => void;
 }
 
 export interface StartOptions {
@@ -62,6 +66,9 @@ export interface Landing {
 }
 
 type Mode = 'garage' | 'browse' | 'focus' | 'dive';
+
+const PAGES = ['career', 'single', 'season', 'rally'] as const;
+type Page = (typeof PAGES)[number];
 
 /** 面板占左边多宽时,地球往右让多少(单位是半屏)。 */
 const SHIFT_WIDE = 0.34;
@@ -103,6 +110,16 @@ export class StartScreen {
   /** 列表翻在赛季那一页。 */
   private inSeason = false;
   private inRally = false;
+  private inCareer = false;
+  private campaign: Campaign = loadCampaign();
+  private task: Task | null = null;
+  /** 每次打开抽一次:同一场生涯赛事停在明细上时,阵容不能变来变去。 */
+  private readonly luck = Date.now();
+  private readonly career = new CareerPanel({
+    onRace: (event) => this.openEvent(event),
+    onRallyCar: () => this.keep(buyRallyCar(this.campaign), true),
+    onNew: () => this.keep(newCampaign(), true),
+  });
   private readonly rally = new RallyPanel((seed) => this.toRally(seed));
   private readonly saves = new SavePanel();
   private readonly music = new MenuMusic();
@@ -126,7 +143,7 @@ export class StartScreen {
     private readonly callbacks: StartCallbacks,
     options: StartOptions,
   ) {
-    this.garage = new Garage(options.car, options.carReady, () => this.toCircuits());
+    this.garage = new Garage(options.car, options.carReady, () => this.toCircuits(), (c) => this.keep(c, false));
     this.chosen = new Promise((resolve) => (this.choose = resolve));
 
     const brand = element('header', 'start-brand');
@@ -145,9 +162,11 @@ export class StartScreen {
       this.labels.push(label);
       pins.append(label);
     }
-    this.root.append(pins, element('div', 'start-shade'), brand, this.list, this.table.root, this.rally.root, this.detail, this.wait, this.garage.root, this.saves.root, this.settings.root);
-    this.turnTo(options.openSeason && this.season !== null ? 'season' : options.openRally ? 'rally' : 'single');
-    this.setMode(options.skipGarage ? 'browse' : 'garage');
+    this.root.append(pins, element('div', 'start-shade'), brand, this.list, this.career.root, this.table.root, this.rally.root, this.detail, this.wait, this.garage.root, this.saves.root, this.settings.root);
+    const page = options.openSeason && this.season !== null ? 'season' : options.openRally ? 'rally' : (PAGES[loadNumber('page', 0)] ?? 'career');
+    this.turnTo(page);
+    // 生涯先看接下来跑哪场,车是现成的;别的几页先挑车。
+    this.setMode(options.skipGarage || page === 'career' ? 'browse' : 'garage');
     parent.append(this.root);
 
     this.startGlobe();
@@ -160,7 +179,7 @@ export class StartScreen {
     window.addEventListener('pointerup', this.onUp);
     window.addEventListener('pointercancel', this.onUp);
     if (this.mode === 'garage') this.garage.enter();
-    if (this.mode === 'garage' && openingDue()) this.openTitle();
+    if (!options.skipGarage && openingDue()) this.openTitle();
     requestAnimationFrame(() => this.root.classList.add('is-in'));
     void this.saves.syncQuietly().then((replaced) => {
       // 已经进场了就别打断,下次打开再换。
@@ -173,7 +192,8 @@ export class StartScreen {
       this.title = null;
       this.root.classList.remove('is-title');
       this.garage.root.inert = this.mode !== 'garage';
-      this.garage.focus();
+      if (this.mode === 'garage') this.garage.focus();
+      else this.focusPage();
     });
     this.title = title;
     this.root.classList.add('is-title');
@@ -330,7 +350,7 @@ export class StartScreen {
   };
 
   private buildList(): void {
-    this.list.append(this.pages(), this.heading);
+    this.list.append(this.pages(), this.heading, this.career.list);
     const items = element('ol', 'start-rows');
     for (const [i, track] of CURATED_TRACKS.entries()) {
       const row = element('button', 'start-row');
@@ -363,7 +383,7 @@ export class StartScreen {
     school.addEventListener('click', () => this.toSchool());
     const career = element('button', 'start-career');
     career.type = 'button';
-    career.append(element('span', '', 'Career and saves'), element('span', 'start-car-change', 'Open'));
+    career.append(element('span', '', 'Record and saves'), element('span', 'start-car-change', 'Open'));
     career.addEventListener('click', () => this.saves.open());
     const settings = element('button', 'start-career');
     settings.type = 'button';
@@ -381,10 +401,10 @@ export class StartScreen {
     const group = element('div', 'start-time start-pages');
     group.setAttribute('role', 'group');
     group.setAttribute('aria-label', 'Race format');
-    for (const [i, name] of (['Single race', 'Season', 'Rally'] as const).entries()) {
+    for (const [i, name] of (['Career', 'Single race', 'Season', 'Rally'] as const).entries()) {
       const button = element('button', '', name);
       button.type = 'button';
-      button.addEventListener('click', () => this.turnTo((['single', 'season', 'rally'] as const)[i] ?? 'single'));
+      button.addEventListener('click', () => this.turnTo(PAGES[i] ?? 'career'));
       this.tabs.push(button);
       group.append(button);
     }
@@ -396,11 +416,49 @@ export class StartScreen {
     this.setMode('dive');
     this.unhook();
     this.root.classList.add('is-out');
-    this.callbacks.onRally(seed);
+    this.callbacks.onRally(seed, this.task?.event.id ?? null);
   }
 
-  private turnTo(page: 'single' | 'season' | 'rally'): void {
+  /** 生涯存档变了。`redraw`:那一页也重画(车库里改的等回来再画)。 */
+  private keep(campaign: Campaign, redraw: boolean): void {
+    this.campaign = campaign;
+    saveCampaign(campaign);
+    if (!redraw) return;
+    this.garage.setShop(campaign);
+    this.career.show(campaign);
+    this.nameCar();
+  }
+
+  /** 生涯里的一场:拉力赛直接出发,别的飞到赛道上看明细。 */
+  private openEvent(event: CareerEvent): void {
+    this.task = taskFor(this.campaign, event, this.luck);
+    const leg = event.legs[this.task.leg];
+    if (leg === undefined) return;
+    if (event.kind === 'rally') {
+      this.toRally(leg.seed);
+      return;
+    }
+    this.night = leg.night === true;
+    this.send({ type: 'night', on: this.night });
+    this.open(CURATED_TRACKS.findIndex(({ seed }) => seed === leg.seed));
+  }
+
+  private focusPage(): void {
+    if (this.inCareer) this.career.focus();
+    else if (this.inSeason) this.table.focus();
+    else if (this.inRally) this.rally.focus();
+    else this.rows[this.index]?.focus({ preventScroll: true });
+  }
+
+  private turnTo(page: Page): void {
     const season = page === 'season';
+    saveNumber('page', PAGES.indexOf(page));
+    this.inCareer = page === 'career';
+    this.task = null;
+    this.root.classList.toggle('is-career', this.inCareer);
+    this.garage.setShop(this.inCareer ? this.campaign : null);
+    if (this.inCareer) this.career.show(this.campaign);
+    this.nameCar();
     this.inSeason = season;
     this.inRally = page === 'rally';
     this.root.classList.toggle('is-rally', this.inRally);
@@ -410,9 +468,9 @@ export class StartScreen {
       this.night = false;
       this.send({ type: 'night', on: false });
     }
-    this.tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === (season ? 1 : this.inRally ? 2 : 0))));
+    this.tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(PAGES[i] === page)));
     this.root.classList.toggle('is-season', season);
-    this.heading.textContent = season ? 'Championship' : 'Choose a circuit';
+    this.heading.textContent = season ? 'Championship' : this.inCareer ? 'Career' : 'Choose a circuit';
     for (const [i, row] of this.rows.entries()) {
       const next = season && i === this.round;
       row.classList.toggle('is-next', next);
@@ -439,12 +497,13 @@ export class StartScreen {
   }
 
   private choiceAt(seed: number): Choice {
-    return { seed, night: this.night, car: this.garage.choice, season: this.inSeason ? this.season : null, event: this.format };
+    return { seed, night: this.night, car: this.garage.choice, season: this.inSeason ? this.season : null, event: this.format, task: this.schooling ? null : this.task };
   }
 
   /** 赛季的一站要记分,没有计时赛。 */
   private get format(): RaceEvent {
     if (this.schooling) return 'school';
+    if (this.task !== null) return this.task.event.kind === 'weekend' ? 'weekend' : 'race';
     return this.inSeason && this.event === 'trial' ? 'race' : this.event;
   }
 
@@ -471,9 +530,8 @@ export class StartScreen {
   private toCircuits(): void {
     this.garage.leave();
     this.setMode('browse');
-    if (this.inSeason) this.table.focus();
-    else if (this.inRally) this.rally.focus();
-    else this.rows[this.index]?.focus({ preventScroll: true });
+    if (this.inCareer) this.career.show(this.campaign);
+    this.focusPage();
   }
 
   private toGarage(): void {
@@ -486,11 +544,16 @@ export class StartScreen {
     this.mode = mode;
     this.root.dataset['mode'] = mode;
     this.list.inert = mode !== 'browse';
+    this.career.root.inert = mode !== 'browse';
     this.table.root.inert = mode !== 'browse';
     this.rally.root.inert = mode !== 'browse';
     this.detail.inert = mode !== 'focus';
     this.garage.root.inert = mode !== 'garage';
     this.send({ type: 'rest', on: mode === 'garage' });
+    this.nameCar();
+  }
+
+  private nameCar(): void {
     const { car, number } = this.garage.choice;
     this.carLine.textContent = `${CAR_MODELS.find((m) => m.id === car)?.name ?? ''} · ${number}`;
   }
@@ -509,6 +572,7 @@ export class StartScreen {
 
   /** 新手教学:固定一条晴天的赛道,白天。 */
   private toSchool(): void {
+    this.task = null;
     this.schooling = true;
     if (this.night) this.send({ type: 'night', on: false });
     this.night = false;
@@ -517,9 +581,14 @@ export class StartScreen {
 
   private back(): void {
     this.schooling = false;
+    this.task = null;
+    if (this.inCareer && this.night) {
+      this.night = false;
+      this.send({ type: 'night', on: false });
+    }
     this.setMode('browse');
     this.send({ type: 'browse' });
-    this.rows[this.index]?.focus({ preventScroll: true });
+    this.focusPage();
     this.callbacks.onBack();
   }
 
@@ -539,7 +608,7 @@ export class StartScreen {
     const info = this.infos[i] ?? null;
     const card = element('div', 'start-card');
 
-    const back = element('button', 'start-back', this.inSeason ? 'Championship' : 'All circuits');
+    const back = element('button', 'start-back', this.inSeason ? 'Championship' : this.task !== null ? 'Career' : 'All circuits');
     back.type = 'button';
     back.addEventListener('click', () => this.back());
 
@@ -552,8 +621,10 @@ export class StartScreen {
       cell.append(element('dt', '', name), element('dd', '', value));
       stats.append(cell);
     };
-    const best = loadRecord(track.seed, pace(this.garage.choice.build))?.bestLapTime ?? null;
-    const { laps } = loadSetup();
+    const { car, build } = this.garage.choice;
+    const best = loadRecord(track.seed, paceKey(car, build, this.inCareer))?.bestLapTime ?? null;
+    const task = this.schooling ? null : this.task;
+    const laps = task?.event.laps ?? loadSetup().laps;
     stat('Length', info === null ? '–' : `${(info.length / 1000).toFixed(2)} km`);
     const trial = isSolo(this.format);
     if (!trial) stat('Race', info === null ? '–' : `${laps} ${laps === 1 ? 'lap' : 'laps'}, ${((info.length * laps) / 1000).toFixed(1)} km`);
@@ -577,11 +648,16 @@ export class StartScreen {
       return button;
     };
     actions.append(this.race);
-    if (this.schooling) stat('Lessons', String(LESSONS.length));
+    if (task !== null) {
+      stat('To pass', goalText(task.event));
+      stat('Top prize', money(task.event.prize));
+      stat('Bonus', bonusText(task.event.bonus));
+      if (task.event.legs.length > 1) stat('Round', `${task.leg + 1} of ${task.event.legs.length}`);
+    } else if (this.schooling) stat('Lessons', String(LESSONS.length));
     else if (this.inSeason) stat('Start', this.night ? 'Night' : 'Day');
     else actions.append(step(-1, 'Previous circuit', '‹'), step(1, 'Next circuit', '›'));
 
-    card.append(back, where, element('h2', '', this.schooling ? EVENT_NAME.school : track.name), ...(info === null ? [] : [outline(info)]), stats, ...(this.schooling ? [] : [this.formats()]), ...(this.inSeason || this.schooling ? [] : [this.timeOfDay()]), ...(trial || this.schooling ? [] : [this.safetyCar()]), actions);
+    card.append(back, where, element('h2', '', this.schooling ? EVENT_NAME.school : track.name), ...(info === null ? [] : [outline(info)]), stats, ...(this.schooling || task !== null ? [] : [this.formats()]), ...(this.inSeason || this.schooling ? [] : [this.timeOfDay()]), ...(trial || this.schooling ? [] : [this.safetyCar()]), actions);
     // 每一样依次滑进来。
     [...card.children].forEach((child, k) => (child as HTMLElement).style.setProperty('--i', String(k)));
     const hadFocus = this.detail.contains(document.activeElement);
@@ -665,7 +741,7 @@ export class StartScreen {
   }
 
   private step(delta: number): void {
-    if (this.inSeason || this.schooling) return;
+    if (this.inSeason || this.inCareer || this.schooling) return;
     this.open((this.index + delta + CURATED_TRACKS.length) % CURATED_TRACKS.length);
   }
 
@@ -689,7 +765,7 @@ export class StartScreen {
     const arrow = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.code];
     if (this.mode === 'browse') {
       if (arrow === undefined) return;
-      if (this.inSeason) return;
+      if (this.inSeason || this.inCareer) return;
       const at = this.rows.indexOf(document.activeElement as HTMLButtonElement);
       const next = at < 0 ? (arrow > 0 ? 0 : this.rows.length - 1) : (at + arrow + this.rows.length) % this.rows.length;
       this.rows[next]?.focus({ preventScroll: true });

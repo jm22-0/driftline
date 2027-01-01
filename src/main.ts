@@ -48,7 +48,6 @@ import { Rng, parseSeed } from './core/rng';
 import type { Steps } from './core/steps';
 import { GamepadInput, shake } from './core/gamepad';
 import { steerMenus } from './core/padMenu';
-import { pace } from './game/carBuild';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getRallyStage } from './game/rallyStages';
 import { getCuratedTrack } from './game/curatedTracks';
@@ -89,6 +88,9 @@ import { lineupOf, PLAYER, roundOf, type Season } from './game/season';
 import { DEFAULT_SETUP, loadSetup, type Setup, setupKey } from './game/setup';
 import { loadKeys } from './core/keyBindings';
 import { seasonResults } from './game/seasonRace';
+import { isOpen, lacksCar, loadCampaign, type Task, taskFor } from './game/campaign';
+import { eventById } from './game/campaignEvents';
+import { settleTask } from './game/campaignRace';
 import { addDriving, addRace, addTitle, loadCareer, saveCareer } from './game/career';
 import { CLOUD, CloudSave } from './game/cloudSave';
 import { createRegion } from './start/region';
@@ -235,6 +237,8 @@ const SKIP_GARAGE = 'driftline:skip-garage';
 const OPEN_SEASON = 'driftline:open-season';
 /** 跑完拉力赛段出来:翻到拉力赛那一页。 */
 const OPEN_RALLY = 'driftline:open-rally';
+/** 网址里带着生涯的哪一场(只有拉力赛段要:它是换一个页面进去的)。 */
+const careerParam = params.get('career');
 let carKit: Promise<void> | null = null;
 let assets: Promise<[Texture | null, void, void, void, void]> | null = null;
 
@@ -254,6 +258,7 @@ interface Prepared {
   /** 这一局是赛季里的哪一站;单场是 null。 */
   readonly season: Season | null;
   readonly event: RaceEvent;
+  readonly task: Task | null;
 }
 
 /** 从启动界面进来时,开跑之前先把镜头飞过来。 */
@@ -433,7 +438,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
   // 同一个 rng 接着往下用:Stage 已经取走了场景那几次,车壳/幽灵/天气接在后面,
   // 和拆分前一口气造完逐位相同(见 `stage.ts`)。
   const world = new World(rng, courseKind, { ...worldOptions(renderer), car: carParam ?? loadCar(), lineup: testMode ? FIRST_LINEUP : drawLineup(new Rng(Date.now())), skipCountdown: testMode, alone: isSolo(eventParam) }, stage);
-  await boot(container, { seed, rng, renderer, stage, post, world, season: null, event: eventParam }, null);
+  await boot(container, { seed, rng, renderer, stage, post, world, season: null, event: eventParam, task: rallyTask(seed) }, null);
 }
 
 /**
@@ -460,14 +465,14 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     stage.atmosphere.dispose();
     disposeScene(stage.scene);
   };
-  const prepare = async ({ seed, night, car, season, event }: Choice, key: string): Promise<Prepared | null> => {
+  const prepare = async ({ seed, night, car, season, event, task }: Choice, key: string): Promise<Prepared | null> => {
     const alive = (): boolean => current?.key === key;
     await physicsReady;
     if (!alive()) return null;
     const kept = made.get(key);
     if (kept !== undefined) return kept;
     for (const [old, prepared] of made) {
-      if (prepared.seed === seed && carKey(prepared.world.car) === carKey(car) && prepared.season === season && isSolo(prepared.event) === isSolo(event)) continue;
+      if (prepared.seed === seed && carKey(prepared.world.car) === carKey(car) && prepared.season === season && prepared.task?.event === task?.event && isSolo(prepared.event) === isSolo(event)) continue;
       made.delete(old);
       release(prepared);
     }
@@ -487,7 +492,8 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     const own = styleOf(car);
     const grid = [own, ...FIRST_LINEUP.map((_, i) => rivalStyle(i, own))];
     if ((await inTurns(preheatCars(grid), alive)) === null) return discard();
-    const world = new World(rng, courseKind, { ...worldOptions(renderer), car, lineup: season === null ? drawLineup(new Rng(Date.now())) : lineupOf(season, roundOf(season)), skipCountdown: false, alone: isSolo(event) }, stage);
+    const options = worldOptions(renderer);
+    const world = new World(rng, courseKind, { ...options, ...(task === null ? {} : { setup: { ...options.setup, laps: task.event.laps } }), task, car, lineup: task?.lineup ?? (season === null ? drawLineup(new Rng(Date.now())) : lineupOf(season, roundOf(season))), skipCountdown: false, alone: isSolo(event) }, stage);
     made3d = world;
     await breathe();
     if (!alive()) return discard();
@@ -514,13 +520,13 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
     if (!alive()) return discard();
     post.render(world.chase.camera);
     if (!alive()) return discard();
-    const prepared: Prepared = { seed, rng, renderer, stage, post, world, season, event };
+    const prepared: Prepared = { seed, rng, renderer, stage, post, world, season, event, task };
     made.set(key, prepared);
     return prepared;
   };
   const begin = (choice: Choice): Promise<Prepared | null> => {
     // 只跑正赛和整个周末用的是同一份,进场时才分。
-    const key = `${choice.seed}${choice.night ? 'n' : ''}${isSolo(choice.event) ? 't' : ''}${choice.season === null ? '' : `s${choice.season.draw}-${roundOf(choice.season)}`}/${carKey(choice.car)}/${setupKey(loadSetup())}`;
+    const key = `${choice.seed}${choice.night ? 'n' : ''}${isSolo(choice.event) ? 't' : ''}${choice.season === null ? '' : `s${choice.season.draw}-${roundOf(choice.season)}`}${choice.task === null ? '' : `c${choice.task.event.id}-${choice.task.leg}`}/${carKey(choice.car)}/${setupKey(loadSetup())}`;
     window.clearTimeout(timer);
     if (current?.key === key) return current.result;
     // 一次只造一份:上一份发现自己没人要了会自己收掉,再轮到这份。
@@ -533,7 +539,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   let shown = Number.NaN;
   const screen = new StartScreen(container, {
     // 等镜头落稳(切昼夜时等天色转完)再动手:造赛道会占住主线程,按钮在那一下点了没反应。
-    onRally: (seed) => window.setTimeout(() => window.location.assign(`${window.location.pathname}?course=rally&seed=${seed}`), 650),
+    onRally: (seed, career) => window.setTimeout(() => window.location.assign(stageUrl(seed, career)), 650),
     onSelect: (choice) => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => begin(choice).catch(showFatal), choice.seed === shown ? 2600 : 1000);
@@ -554,6 +560,17 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   for (const other of made.values()) if (other !== prepared) release(other);
   prepared.stage.activate();
   await boot(container, { ...prepared, event: choice.event }, screen);
+}
+
+const stageUrl = (seed: number, career: string | null): string => `${window.location.pathname}?course=rally&seed=${seed}${career === null ? '' : `&career=${career}`}`;
+
+/** 网址说这是生涯里的一段:得真的轮到它,不然就当平时的赛段跑。 */
+function rallyTask(seed: number): Task | null {
+  const event = courseKind === 'rally' && !testMode ? eventById(careerParam) : null;
+  if (event === null) return null;
+  const campaign = loadCampaign();
+  const task = taskFor(campaign, event, 0);
+  return isOpen(campaign, event) && !lacksCar(campaign, event) && event.legs[task.leg]?.seed === seed ? task : null;
 }
 
 function leaveFlag(name: string): void {
@@ -629,7 +646,7 @@ function disposeScene(scene: Scene): void {
 }
 
 async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arrival | null): Promise<void> {
-  const { seed, rng, renderer, stage, post, world, season, event } = prepared;
+  const { seed, rng, renderer, stage, post, world, season, event, task } = prepared;
   useLineup(world.lineup);
   if (event !== 'race') world.startEvent(event);
   if (arrival !== null) container.classList.add('is-arriving');
@@ -645,7 +662,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
    * 存储层的开关本身就是那道闸。
    */
   if (world.ghost !== null) {
-    const record = loadRecord(seed, pace(world.car.build));
+    const record = loadRecord(seed, world.paceKey);
     const trace = record?.ghostTrace === undefined ? null : decodeTrace(record.ghostTrace);
     // 以前存的纪录只有输入。
     const bytes = trace !== null || record?.ghostInput === undefined ? null : decodeGhostInput(record.ghostInput);
@@ -691,6 +708,19 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         season === null ? null : { record: (results) => seasonResults(season, world.lineup, results), next: () => leave(true) },
         event === 'weekend' ? () => advanceWeekend() : null,
       );
+  if (readout !== null && task !== null) {
+    const target = getCuratedTrack(seed)?.targetLapTime ?? 0;
+    readout.career = {
+      settle: (results) => {
+        const lap = world.times?.best[0] ?? 0;
+        return settleTask(task, results, { damage: world.vehicle.condition.damage, lapRatio: lap > 0 && target > 0 ? lap / target : Infinity });
+      },
+      next: () => {
+        const leg = task.event.kind === 'rally' ? task.event.legs[task.leg + 1] : undefined;
+        leave(false, leg === undefined ? null : stageUrl(leg.seed, task.event.id));
+      },
+    };
+  }
   if (readout !== null) readout.onTyre = () => world.toggleTyreChoice();
   // 每帧就地改写,不在渲染路径上分配对象。
   const hudCar = {
@@ -817,13 +847,13 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
   };
 
   // 整页重来:World 只在进场时造一次。先淡到太空的底色,启动界面就从那片黑里亮起来。
-  function leave(toSeason: boolean): void {
+  function leave(toSeason: boolean, to: string | null = null): void {
     audio?.fadeOut();
     leaveFlag(SKIP_GARAGE);
     if (toSeason) leaveFlag(OPEN_SEASON);
-    if (courseKind === 'rally') leaveFlag(OPEN_RALLY);
+    if (courseKind === 'rally' && task === null) leaveFlag(OPEN_RALLY);
     container.classList.add('is-leaving');
-    window.setTimeout(() => window.location.assign(window.location.pathname), 650);
+    window.setTimeout(() => window.location.assign(to ?? window.location.pathname), 650);
   }
 
   /** 进下一节。到正赛就和直接开赛一样:扫一遍格子,再跑暖胎圈。 */

@@ -1,5 +1,5 @@
 import { Rng } from '../core/rng';
-import { offered, type CarBuild, parseBuild, PART_IDS, PART_OPTIONS, type PartId, specOf, STOCK_BUILD } from './carBuild';
+import { offered, pace, type CarBuild, parseBuild, PART_IDS, PART_OPTIONS, type PartId, specOf, STOCK_BUILD } from './carBuild';
 import { type CareerEvent, CAREER_EVENTS, eventById, type Leg, type Tier, TIERS } from './campaignEvents';
 import type { CarSpec } from './carSpec';
 import { drawLineup, DRIVERS } from './drivers';
@@ -102,6 +102,22 @@ export function lineupOf(event: CareerEvent, draw: number): readonly number[] {
   return [...field.slice(0, spot), CAMPAIGN.nemesis, ...field.slice(spot)].slice(0, size);
 }
 
+/** 进场要带的:哪一场的第几站、对手是谁。进场之后存档再变也不影响它。 */
+export interface Task {
+  readonly event: CareerEvent;
+  /** 第几站(0 起)。 */
+  readonly leg: number;
+  readonly before: Run | null;
+  readonly draw: number;
+  readonly lineup: readonly number[];
+}
+
+export function taskFor(c: Campaign, event: CareerEvent, luck: number): Task {
+  const before = c.run?.event === event.id ? c.run : null;
+  const draw = before?.draw ?? luck >>> 0;
+  return { event, leg: legOf(before, event), before, draw, lineup: lineupOf(event, draw) };
+}
+
 export const nemesis = (): string => DRIVERS[CAMPAIGN.nemesis]?.name ?? '';
 
 /** 生涯里的车分三级快慢;手感只动驱动力和限速,抓地和悬挂不碰。 */
@@ -113,6 +129,12 @@ export function classed(spec: CarSpec, tier: Tier): CarSpec {
 export const classOf = (car: CarId): Tier => CAMPAIGN.cars[car].tier;
 
 export const careerSpec = (car: CarId, build: CarBuild): CarSpec => classed(specOf(build), classOf(car));
+
+/** 成绩按哪一套车分开记:生涯里的车慢一档,圈速另算。 */
+export function paceKey(car: CarId, build: CarBuild, career: boolean): string {
+  const grade = career ? classOf(car) : 2;
+  return `${pace(build)}${grade === 2 ? '' : `~${grade}`}`;
+}
 
 // ── 买东西 ──
 

@@ -2,6 +2,7 @@ import type { CuratedTrack } from './curatedTracks';
 import { prefersReducedMotion } from '../core/reducedMotion';
 import { roundTitle, type RoundSummary, type SeasonRace } from './seasonRace';
 import { driverName, PLAYER } from './season';
+import type { CareerRace, CareerResult } from './campaignRace';
 import { formatClock } from './hudTime';
 
 export { formatClock };
@@ -121,6 +122,8 @@ export class Hud {
   private readonly resultsTitle: HTMLDivElement;
   /** 刚记下的这一站。颁奖那边也看它。 */
   summary: RoundSummary | null = null;
+  /** 生涯里的一场:结算时记账。 */
+  career: CareerRace | null = null;
 
   private readonly flag: HudFlag | null;
   private readonly sectors = new HudSectors();
@@ -568,6 +571,8 @@ export class Hud {
       this.resultsTitle.textContent = session.open ? 'QUALIFYING RESULTS' : 'RACE RESULTS';
       if (this.summary !== null) this.resultsTitle.textContent = roundTitle(this.summary.round);
       if (this.stageTarget !== null) this.resultsTitle.textContent = winner > 0 && winner <= this.stageTarget ? 'TARGET BEATEN' : 'STAGE COMPLETE';
+      const settled = session.open ? null : (this.career?.settle(session.results) ?? null);
+      if (settled !== null) this.resultsTitle.textContent = settled.title;
       for (const [i, result] of session.results.entries()) {
         const row = element(
           'div',
@@ -588,6 +593,7 @@ export class Hud {
         this.resultsBody.append(row);
       }
       if (this.summary !== null) this.offerTable(this.summary);
+      if (settled !== null) this.showPurse(settled);
       if (session.open && this.onNext !== null) {
         const button = element('button', 'hud-results-replay is-main', 'Go to the grid');
         button.type = 'button';
@@ -600,6 +606,18 @@ export class Hud {
       this.resultsBody.replaceChildren();
       this.summary = null;
     }
+  }
+
+  /** 生涯:过没过关、挣了多少、接下来去哪。 */
+  private showPurse({ verdict, earned, balance, next }: CareerResult): void {
+    const box = element('div', 'hud-results-purse');
+    box.append(element('p', 'hud-results-verdict', verdict));
+    for (const [what, sum] of earned) box.append(element('span', '', what), element('span', 'hud-results-sum', sum));
+    box.append(element('span', '', 'Balance'), element('span', 'hud-results-sum is-total', balance));
+    const button = element('button', 'hud-results-replay is-main', next);
+    button.type = 'button';
+    button.addEventListener('click', () => this.career?.next());
+    this.resultsBody.append(box, button);
   }
 
   /** 赛季:先看这一站的名次,按一下换成总积分,再按去下一站。 */

@@ -5,6 +5,10 @@ import { type CarSpec, type Performance, performanceOf, STOCK_SPEC } from '../ga
 import { CAR_MODELS, type CarChoice, type CarModel, DESIGNS, MAX_NUMBER, PAINTS, saveCar } from '../game/garage';
 import { element } from '../game/hudDom';
 import { FINISH_SWATCHES } from '../gfx/carStyles';
+import {
+  buyCar, type Campaign, carOf, carRefusal, careerSpec, classOf, dress, fitPart, money, ownsPart, partPrice, partTier, partRefusal, type Refusal, tierName, tierOf,
+} from '../game/campaign';
+import { CAMPAIGN } from '../game/tuning';
 import { Showroom } from './showroom';
 
 interface Figure {
@@ -63,6 +67,14 @@ export class Garage {
   private readonly paints: HTMLButtonElement[] = [];
   private readonly designs: HTMLButtonElement[] = [];
   private readonly next = element('button', 'start-race garage-next', 'Choose a circuit');
+  /** 生涯里才有:挑中的还没买,按它付钱。 */
+  private readonly buy = element('button', 'garage-buy');
+  private readonly cost = element('p', 'garage-cost');
+  private readonly purse = element('p', 'garage-purse');
+  /** 生涯的账。null 是平时的车库,什么都能直接装。 */
+  private shop: Campaign | null = null;
+  /** 平时车库里的那台,逛生涯的时候先放一边。 */
+  private free: CarChoice | null = null;
   private room: Showroom | null = null;
   private open = false;
   private gone = false;
@@ -76,9 +88,10 @@ export class Garage {
     /** 车身套件的模型到了没有。先造的话是简化版。 */
     private readonly ready: Promise<unknown>,
     private readonly onDone: () => void,
+    private readonly onShop: (c: Campaign) => void = () => {},
   ) {
     const panel = element('div', 'garage-panel');
-    panel.append(element('p', 'garage-step', 'Your car'), this.name, this.body, this.note);
+    panel.append(element('p', 'garage-step', 'Your car'), this.purse, this.name, this.body, this.note);
 
     const stats = element('dl', 'start-stats garage-stats');
     const stat = (label: string, value: HTMLElement): void => {
@@ -162,13 +175,16 @@ export class Garage {
     });
     this.page('Body').append(this.field('Wheel colour', this.finishName), finishRow);
     this.stock.type = 'button';
-    this.stock.addEventListener('click', () => this.pick({ build: STOCK_BUILD }));
+    this.stock.addEventListener('click', () => this.pick({ build: this.shop === null ? STOCK_BUILD : { ...STOCK_BUILD, rivals: 1 } }));
     panel.append(this.stock);
 
     this.next.type = 'button';
     this.next.addEventListener('click', () => this.onDone());
     const foot = element('div', 'garage-foot');
-    foot.append(this.next);
+    this.buy.type = 'button';
+    this.buy.addEventListener('click', () => this.pay());
+    this.cost.setAttribute('aria-live', 'polite');
+    foot.append(this.cost, this.buy, this.next);
     panel.append(foot);
 
     const strip = element('div', 'garage-cars');
@@ -191,8 +207,25 @@ export class Garage {
     this.fill();
   }
 
+  /** 生涯里只算买下的。 */
   get choice(): CarChoice {
-    return this.picked;
+    return this.shop === null ? this.picked : carOf(this.shop);
+  }
+
+  /** 进出生涯的车库。 */
+  setShop(shop: Campaign | null): void {
+    if (shop === null) {
+      if (this.free !== null) this.picked = this.free;
+      this.free = null;
+    } else {
+      this.free ??= this.picked;
+      this.picked = carOf(shop);
+    }
+    this.shop = shop;
+    this.root.classList.toggle('is-shop', shop !== null);
+    this.next.textContent = shop === null ? 'Choose a circuit' : 'Back to career';
+    this.fill();
+    if (this.open) this.room?.show(this.picked);
   }
 
   focus(): void {
@@ -227,6 +260,8 @@ export class Garage {
   /** 去选赛场了。等淡出完再收。 */
   leave(): void {
     this.open = false;
+    // 看过没买的不带走。
+    if (this.shop !== null) this.picked = carOf(this.shop);
     // 淡出时留着最后一帧就够了:地球这时要开始动,别和它抢显卡。
     this.room?.stop();
     window.clearTimeout(this.timer);
@@ -280,6 +315,7 @@ export class Garage {
     const value = element('span', 'garage-part-value');
     value.setAttribute('aria-live', 'polite');
     this.parts.set(id, value);
+    if (id === 'rivals') row.classList.add('is-rivals');
     const step = (delta: number, name: string, glyph: string): HTMLButtonElement => {
       const button = element('button', 'garage-part-step', glyph);
       button.type = 'button';
@@ -302,15 +338,68 @@ export class Garage {
 
   private pick(change: Partial<CarChoice>): void {
     const next = { ...this.picked, ...change };
+    // 生涯里每台车各装各的件。
+    if (this.shop !== null && change.car !== undefined) next.build = this.shop.cars[change.car]?.build ?? { ...STOCK_BUILD, rivals: 1 };
     // 换了车型,装不上的那件退回原厂。
     const build = { ...next.build };
     for (const id of PART_IDS) if (!offered(next.car, id).includes(build[id])) build[id] = 0;
     this.picked = { ...next, build };
-    saveCar(this.picked);
+    if (this.shop === null) saveCar(this.picked);
+    else this.settle(this.picked);
     this.fill();
     // 造一台车要几十毫秒,连着调号码时等手停下来再换。
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.room?.show(this.picked), 140);
+  }
+
+  /** 已经买下的件换上、换漆换号都不要钱,随手就存。 */
+  private settle({ car, build, ...look }: CarChoice): void {
+    if (this.shop === null) return;
+    let next = dress(this.shop, { ...look, car, build });
+    if (next.cars[car] !== undefined) for (const id of PART_IDS) if (ownsPart(next, car, id, build[id])) next = fitPart(next, car, id, build[id]);
+    this.shop = next;
+    this.onShop(next);
+  }
+
+  /** 挑中了还没买的件。 */
+  private wanted(shop: Campaign): readonly PartId[] {
+    const { car, build } = this.picked;
+    return PART_IDS.filter((id) => id !== 'rivals' && !ownsPart(shop, car, id, build[id]));
+  }
+
+  private pay(): void {
+    if (this.shop === null) return;
+    const { car, build } = this.picked;
+    let next = this.shop;
+    if (next.cars[car] === undefined) next = buyCar(next, car);
+    else for (const id of this.wanted(next)) next = fitPart(next, car, id, build[id]);
+    if (next === this.shop) return;
+    this.shop = next;
+    this.onShop(next);
+    this.picked = { ...this.picked, build: next.cars[car]?.build ?? build };
+    this.fill();
+    this.next.focus({ preventScroll: true });
+  }
+
+  /** 付钱那个按钮:写清楚买什么、多少钱;买不了写为什么。 */
+  private bill(): void {
+    const { shop } = this;
+    this.buy.hidden = this.cost.hidden = true;
+    this.purse.textContent = shop === null ? '' : money(shop.money);
+    if (shop === null) return;
+    const { car, build } = this.picked;
+    const own = shop.cars[car] !== undefined;
+    const parts = own ? this.wanted(shop) : [];
+    if (own && parts.length === 0) return;
+    const price = own ? parts.reduce((sum, id) => sum + partPrice(id, build[id]), 0) : CAMPAIGN.cars[car].price;
+    const tier = own ? Math.max(...parts.map((id) => partTier(id, build[id]))) : classOf(car);
+    const refused: Refusal = own ? (parts.some((id) => partRefusal(shop, id, build[id]) === 'tier') ? 'tier' : price > shop.money ? 'money' : null) : carRefusal(shop, car);
+    const what = own ? (parts.length === 1 ? (PART_OPTIONS[parts[0] as PartId][build[parts[0] as PartId]] ?? '') : `${parts.length} parts`) : (CAR_MODELS.find((m) => m.id === car)?.name ?? '');
+    this.buy.hidden = false;
+    this.buy.disabled = refused !== null;
+    this.buy.textContent = `${own ? 'Buy and fit' : 'Buy'} ${what}, ${money(price)}`;
+    this.cost.hidden = refused === null;
+    this.cost.textContent = refused === 'tier' ? `Sold from ${tierName(tier as 0 | 1 | 2)}. Win the ${tierName(tierOf(shop))} final first` : refused === 'money' ? `You need ${money(price - shop.money)} more` : '';
   }
 
   private fill(): void {
@@ -319,19 +408,25 @@ export class Garage {
     this.name.textContent = model.name;
     this.body.textContent = model.body;
     this.note.textContent = model.note;
-    const spec = specOf(build);
+    const spec = this.shop === null ? specOf(build) : careerSpec(car, build);
+    const base = this.shop === null ? STOCK_SPEC : careerSpec(car, STOCK_BUILD);
     const now = performanceOf(spec);
-    const factory = performanceOf(STOCK_SPEC);
+    const factory = performanceOf(base);
     FIGURES.forEach(({ of, show, better }, i) => {
       const cell = this.figures[i] as HTMLElement;
-      const [a, b] = [of(spec, now), of(STOCK_SPEC, factory)];
+      const [a, b] = [of(spec, now), of(base, factory)];
       cell.textContent = show(a);
       // 显示出来的数一样就不算变。
       cell.dataset['trend'] = show(a) === show(b) ? '' : (a - b) * better > 0 ? 'up' : 'down';
     });
     for (const [id, value] of this.parts) value.textContent = PART_OPTIONS[id][build[id]] ?? '';
     this.finishName.textContent = PART_OPTIONS.finish[build.finish] ?? '';
-    this.stock.disabled = buildKey(build) === '';
+    this.stock.disabled = buildKey(this.shop === null ? build : { ...build, rivals: 0 }) === '';
+    CAR_MODELS.forEach(({ id, body }, i) => {
+      const line = this.cars[i]?.lastElementChild;
+      if (line != null) line.textContent = this.shop === null ? body : this.shop.cars[id] === undefined ? `${money(CAMPAIGN.cars[id].price)}, ${tierName(classOf(id))}` : 'Yours';
+    });
+    this.bill();
     this.paintName.textContent = PAINTS[paint]?.name ?? '';
     this.digits.textContent = String(number);
     const mark = (buttons: readonly HTMLButtonElement[], on: number): void => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === on)));
