@@ -40,6 +40,8 @@ interface Cabin {
   readonly visor: BufferGeometry[];
   /** 头盔上的胶条和黑塑料件。 */
   readonly rubber: BufferGeometry[];
+  /** 头盔上的转轴和锚点。 */
+  readonly clasp: BufferGeometry[];
 }
 
 /** 每一类的线性颜色。一台车的内饰合成一个网格,颜色写在顶点上,只多一次绘制。 */
@@ -51,11 +53,12 @@ const TONES: Readonly<Record<Exclude<keyof Cabin, 'accent' | 'crest'>, Rgb>> = {
   helmet: [0.72, 0.72, 0.7],
   visor: [0.008, 0.009, 0.012],
   rubber: [0.022, 0.022, 0.024],
+  clasp: [0.42, 0.42, 0.44],
 };
 
 /** 头盔的漆面和镜片是亮的,别的都是布、皮和哑光塑料。写在顶点色的第四位上,不透明的材质用不着它。 */
-const GLOSS: Readonly<Partial<Record<keyof Cabin, number>>> = { helmet: 0.8, crest: 0.8, visor: 1 };
-const SEATED: readonly (keyof Cabin)[] = ['suit', 'helmet', 'crest', 'visor', 'rubber'];
+const GLOSS: Readonly<Partial<Record<keyof Cabin, number>>> = { helmet: 0.8, crest: 0.8, visor: 1, clasp: 0.7 };
+const SEATED: readonly (keyof Cabin)[] = ['suit', 'helmet', 'crest', 'visor', 'rubber', 'clasp'];
 
 /** 卡钳是灰的车,头盔用红的。 */
 const crestColour = (style: CarStyle): Rgb => {
@@ -187,9 +190,10 @@ function driver(out: Cabin, x: number, floor: number, k: number, wheelY: number,
   out.crest.push(...head.crest);
   out.visor.push(...head.visor);
   out.rubber.push(...head.trim);
+  out.clasp.push(...head.metal);
 }
 
-const empty = (): Cabin => ({ cloth: [], leather: [], accent: [], metal: [], suit: [], helmet: [], crest: [], visor: [], rubber: [] });
+const empty = (): Cabin => ({ cloth: [], leather: [], accent: [], metal: [], suit: [], helmet: [], crest: [], visor: [], rubber: [], clasp: [] });
 
 /** 座椅按头顶余量缩多少,矮车里头枕不顶车顶。 */
 const seatScale = (shape: BodyShape, floor: number): number => Math.min(1.04, (shape.roof(-0.72 + shape.style.seat) - 0.08 - (floor + 0.1)) / 0.86);
