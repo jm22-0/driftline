@@ -1,21 +1,22 @@
 import { BufferAttribute, BufferGeometry, Mesh, MeshStandardMaterial, Vector2 } from 'three';
 import { plantHash } from '../core/hash';
 import type { Rng } from '../core/rng';
-import type { Course, GroundSurvey } from '../game/course';
+import { type Course, type GroundSurvey, VERGE_MEETS } from '../game/course';
+import { GROUND_CELL, GROUND_MARGIN } from '../game/wildGround';
 import type { Palette } from './palette';
 import type { PhotoKey } from './photoTextures';
 import { createSurfaceTextures } from './textures';
-import { GRAVEL_GLSL, gravelColor, meadowTint, stageSoil } from './groundDetail';
+import { GRAVEL_GLSL, gravelColor, STAGE_TURF, meadowTint, stageSoil } from './groundDetail';
 import { TRACK, WOODLAND } from '../game/tuning';
 import type { ForestFloor } from './woodland';
 
 /** 地形网格的格子边长(米)。背景地形,不需要赛道那种精度。 */
-const CELL = 9;
+const CELL = GROUND_CELL;
 /**
  * 赛道 AABB 之外再铺多远。够远到地平线上看不到边界。压平走廊加宽到 360 米之后,
  * 山只剩走廊外这一圈,所以从 420 放到 720,远景还留得住起伏的轮廓。
  */
-export const TERRAIN_MARGIN = 720;
+export const TERRAIN_MARGIN = GROUND_MARGIN;
 
 /**
  * 地形在路面下面**留多少不切**(米)。着色器丢掉「离路面外缘向里超过这么多」
@@ -81,8 +82,7 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
   for (let iz = 0, i = 0; iz <= rows; iz++) {
     for (let ix = 0; ix <= cols; ix++, i++) {
       course.survey(minX + ix * CELL, minZ + iz * CELL, survey);
-      // 赛段的路比一格地形宽不了多少,格子连线会从路面下面戳出来。反正压在路和坎底下,往下沉一截。
-      heights[i] = survey.height - (course.gravel && survey.edge < 0.6 ? 0.55 : 0);
+      heights[i] = course.wild?.heights[i] ?? survey.height;
       onTrack[i] = survey.onTrack ? 1 : 0;
       edge[i] = survey.edge;
       corridor[i] = survey.corridor - course.outerHalfWidth;
@@ -97,7 +97,9 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
    */
   const pointNormals = new Float32Array(points * 3);
   const pointColors = new Float32Array(points * 3);
-  const meadow = meadowTint(palette.themeName);
+  // 赛段四处都看得到、也都开得上去:整片林地一个颜色,和路边的草皮接得上。
+  const woods = course.gravel && palette.themeName === '高原岩地';
+  const meadow = meadowTint(palette.themeName).map((v, c) => (woods ? v * (STAGE_TURF[c] ?? 1) : v));
   for (let iz = 0, i = 0; iz <= rows; iz++) {
     for (let ix = 0; ix <= cols; ix++, i++) {
       // 用压平后的格点高度求梯度。原来用裸噪声:走廊里地面是平的,法线却还是山的,
@@ -117,7 +119,7 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
       const shade = 1 + Math.max(-0.12, Math.min(0.22, (heights[i] as number) * 0.005)) + (plantHash(ix, iz, 91) - 0.5) * 0.1;
       // 平地那一圈染成草地(按主题),往外起伏处渐变回岩土 —— 和现实里「赛道周边是
       // 草坪、远处才是裸山」一致。
-      const meadowWeight = 1 - smoothstepRange(TRACK.terrainFlatCore * 0.7, TRACK.terrainFlattenRadius, corridor[i] as number);
+      const meadowWeight = woods ? 1 : 1 - smoothstepRange(TRACK.terrainFlatCore * 0.7, TRACK.terrainFlattenRadius, corridor[i] as number);
       for (let c = 0; c < 3; c++) pointColors[i * 3 + c] = shade * (1 + ((meadow[c] as number) - 1) * meadowWeight);
     }
   }
@@ -192,6 +194,9 @@ export function createTerrainMesh(course: Course, rng: Rng, palette: Palette): M
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
   });
+  // 赛段路边那几米由 `stageBank.ts` 画,地形到那条带的外侧才露出来。离路多远是在 9 米的三角形里插值的,
+  // 有半米多的误差,所以比物理上的交界再往里搭一段,不然缝里露出天。
+  material.userData['cutAt'] = course.gravel ? VERGE_MEETS - 0.8 : -SURFACE_OVERLAP;
   applyTracksideShader(material, course.gravel ? stageSoil(palette.themeName) : gravelColor(palette.themeName));
   const mesh = new Mesh(geometry, material);
   mesh.name = 'terrain';
@@ -215,7 +220,7 @@ function applyTracksideShader(
   gravel: readonly [number, number, number],
 ): void {
   material.onBeforeCompile = (shader) => {
-    shader.uniforms['uSurfaceOverlap'] = { value: SURFACE_OVERLAP };
+    shader.uniforms['uSurfaceOverlap'] = { value: -(material.userData['cutAt'] as number) };
     shader.uniforms['uGravelWidth'] = { value: GRAVEL_WIDTH };
     // 直接按线性值传,不经 Color 的色彩空间转换。
     shader.uniforms['uGravelColor'] = { value: gravel };
@@ -319,7 +324,10 @@ uniform mediump sampler2DArray uGround;
 uniform vec3 uLitterColor;
 uniform float uMeadow;
 vec4 forestTexel(vec2 p, float layer, float swap, vec2 dx, vec2 dy) {
-  return mix(textureGrad(uGround, vec3(p, layer), dx, dy), textureGrad(uGround, vec3(p + vec2(0.37, 0.61), layer), dx, dy), swap);
+  // 换到头的地方只取一次。
+  if (swap <= 0.0) return textureGrad(uGround, vec3(p, layer), dx, dy);
+  vec4 other = textureGrad(uGround, vec3(p + vec2(0.37, 0.61), layer), dx, dy);
+  return swap >= 1.0 ? other : mix(textureGrad(uGround, vec3(p, layer), dx, dy), other, swap);
 }
 // 按亮度除掉平均:照片自己的冷暖留一半。
 vec3 forestTone(vec4 texel, float layer) {
@@ -339,17 +347,19 @@ vec3 forestNormal = vec3(0.0, 0.0, 1.0);
   vec2 mp = vGroundXZ / ${WOODLAND.meadowTile.toFixed(2)};
   vec2 lx = dFdx(lp), ly = dFdy(lp), mx = dFdx(mp), my = dFdy(mp);
   vec3 litter = forestTone(forestTexel(lp, 0.0, swap, lx, ly), 0.0);
-  vec3 meadow = forestTone(forestTexel(mp, 2.0, swap, mx, my), 2.0);
   // 大片的深浅,不然草地还是一整块颜色。
   float broad = 0.8 + 0.4 * (gravelNoise(vGroundXZ * 0.06 + 5.0) * 0.6 + gravelNoise(vGroundXZ * 0.23) * 0.4);
   vec3 own = diffuse * textureLod(map, vMapUv, 20.0).rgb * vColor.rgb * broad;
-  diffuseColor.rgb = mix(diffuseColor.rgb, own * meadow, uMeadow);
   // 落叶是一堆一堆的:亮的叶子先盖上去,边上散着几片。
   float bright = dot(litter, vec3(0.333));
   float leaves = smoothstep(0.0, 0.3, shade - 0.34 + (gravelNoise(vGroundXZ * 0.8) - 0.5) * 0.5 + (gravelNoise(vGroundXZ * 3.1 + 6.0) - 0.5) * 0.25 + (min(bright, 2.0) - 1.0) * 0.14);
+  // 落叶盖满的地方看不见草,草地上没有落叶:各取各的。
+  if (uMeadow > 0.0 && leaves < 1.0) diffuseColor.rgb = mix(diffuseColor.rgb, own * forestTone(forestTexel(mp, 2.0, swap, mx, my), 2.0), uMeadow);
   diffuseColor.rgb = mix(diffuseColor.rgb, uLitterColor * litter * broad, leaves);
-  vec3 ln = forestTexel(lp, 1.0, swap, lx, ly).xyz * 2.0 - 1.0;
-  vec3 mn = forestTexel(mp, 3.0, swap, mx, my).xyz * 2.0 - 1.0;
+  vec3 ln = vec3(0.0, 0.0, 1.0);
+  vec3 mn = ln;
+  if (leaves > 0.0) ln = forestTexel(lp, 1.0, swap, lx, ly).xyz * 2.0 - 1.0;
+  if (leaves < 1.0) mn = forestTexel(mp, 3.0, swap, mx, my).xyz * 2.0 - 1.0;
   forestNormal = mix(mn, ln, leaves);
   forestCover = max(uMeadow, leaves);
 }

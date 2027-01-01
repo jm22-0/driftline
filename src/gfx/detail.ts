@@ -80,12 +80,14 @@ interface Look {
   /** 画影子用哪份网格。 */
   shadow: BufferGeometry | null;
   reach: ShadowReach;
+  /** 玩家自己的车。 */
+  own: boolean;
 }
 
 const looks = new WeakMap<Object3D, Look>();
 
-export function castWith(mesh: Object3D, shadow: BufferGeometry | null, reach: ShadowReach): void {
-  looks.set(mesh, { shadow, reach });
+export function castWith(mesh: Object3D, shadow: BufferGeometry | null, reach: ShadowReach, own = false): void {
+  looks.set(mesh, { shadow, reach, own });
 }
 
 export const lookOf = (mesh: Object3D): Look | undefined => looks.get(mesh);
@@ -143,12 +145,12 @@ export class DetailSwitch {
       const radius = full.boundingSphere?.radius ?? 0;
       const reach = radius > DETAIL.shadowPart ? 2 : 0;
       if (corners / 3 < DETAIL.worthwhile) {
-        castWith(child, null, reach);
+        castWith(child, null, reach, own);
         return;
       }
       const middle = coarser(full, DETAIL.middleCell);
       const far = coarser(full, DETAIL.farCell);
-      castWith(child, own ? middle : far, reach);
+      castWith(child, own ? middle : far, reach, own);
       if (!own) {
         this.entries.push({ mesh: child, full, anchor: group, steps: [{ beyond: DETAIL.farFrom, geometry: far }, { beyond: DETAIL.middleFrom, geometry: middle }] });
       }

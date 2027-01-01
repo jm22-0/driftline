@@ -5,6 +5,7 @@ import type { GroundHit, GroundQuery } from './groundQuery';
 import { type PitLane, pitLaneWidthAt, pitRowIndex, pitWallAtRow } from './pitLane';
 import { TerrainNoise } from './terrainNoise';
 import type { TrackLayout, TrackSample, TrackShape } from './trackLayout';
+import { hillside, type Obstacle, ObstacleMap, type VergeSurface, WildGround } from './wildGround';
 import { planTireWalls, tireWallShare } from './tireWalls';
 import { LOOSE_GROUND, RALLY, TIRE_WALL, TRACK } from './tuning';
 
@@ -22,6 +23,10 @@ const LATERAL_DIVISIONS = 10;
 const PIT_LATERAL_DIVISIONS = 6;
 /** 空间索引的格子边长(米)。 */
 const INDEX_CELL = 24;
+/** 赛段路外求坡度的步子(米)。 */
+const WILD_STEP = 0.25;
+/** 路边那条带从外缘往外多远开始和地形网叠着(米),和 `terrainMesh.ts` 裁掉地形的那条线对齐。 */
+export const VERGE_MEETS = 4.2;
 /** `segments` 里一段占几个数。 */
 const SEGMENT_STRIDE = 5;
 /** 路面查询用的近索引覆盖半径(米)。就是原来的压平半径,路面查询的行为一点不变。 */
@@ -136,6 +141,11 @@ export class Course implements GroundQuery {
   /** 整条路都是砂石(拉力赛段)。 */
   readonly gravel: boolean;
 
+  /** 赛段路外的地:能开上去。环形赛道路外只是布景,是 `null`。 */
+  readonly wild: WildGround | null;
+  private verge: VergeSurface | null = null;
+  private solid: ObstacleMap | null = null;
+
   constructor(layout: TrackLayout, rng: Rng, pit: PitLane | null = null) {
     this.layout = layout;
     this.shape = layout.shape ?? TRACK;
@@ -157,6 +167,8 @@ export class Course implements GroundQuery {
       amplitude: this.shape.terrainAmplitude,
       octaves: 4,
     });
+
+    this.wild = this.gravel ? new WildGround(layout, this.terrain, this.outerHalfWidth, this.shape.terrainFlatCore, this.shape.terrainFlattenRadius, this.shape.hillside) : null;
 
     this.segments = new Float64Array(this.rows * SEGMENT_STRIDE);
     layout.samples.forEach((a, row) => {
@@ -220,7 +232,50 @@ export class Course implements GroundQuery {
    * 就行,没有额外开销。
    */
   groundHeightAt(x: number, z: number): number {
+    if (this.wild !== null) return this.wildHeightAt(x, z, this.wild);
     return this.heightFromNearest(this.nearestRow(x, z, true), x, z);
+  }
+
+  /** 赛段路外看得见、踩得着的那个面:近处是路边那条带,再外面是地形网。 */
+  private wildHeightAt(x: number, z: number, wild: WildGround): number {
+    const row = this.nearestRow(x, z);
+    const a = row >= 0 ? this.layout.samples[row] : undefined;
+    if (a === undefined) return wild.heightAt(x, z);
+    return this.wildHeight(x, z, row, this.nearestT, (z - a.z) * a.tangentX - (x - a.x) * a.tangentZ, wild);
+  }
+
+  private wildHeight(x: number, z: number, row: number, t: number, lateral: number, wild: WildGround): number {
+    const out = Math.abs(lateral) - this.outerHalfWidth;
+    const side = lateral < 0 ? -1 : 1;
+    if (out <= 0) return this.edgeHeight(row, t, side);
+    if (this.verge === null || out >= this.verge.width) return wild.heightAt(x, z);
+    const near = this.verge.heightAt(row, t, side, out);
+    return out < VERGE_MEETS ? near : Math.max(near, wild.heightAt(x, z));
+  }
+
+  /** 条带外缘在两行之间 `t` 处的高度。 */
+  edgeHeight(row: number, t: number, side: -1 | 1): number {
+    const col = side < 0 ? 0 : this.columns - 1;
+    return lerp(this.vy[this.vertexIndex(row, col)] ?? 0, this.vy[this.vertexIndex(row + 1, col)] ?? 0, t);
+  }
+
+  /** 路边那条带造好之后说一声,车轮才踩得上去(同 `layRails()`)。 */
+  layVerge(verge: VergeSurface): void {
+    this.verge = verge;
+  }
+
+  /** 路外的树、石头、木头垛。 */
+  layObstacles(items: readonly Obstacle[]): void {
+    this.solid = new ObstacleMap(items);
+  }
+
+  get obstacles(): ObstacleMap | null {
+    return this.solid;
+  }
+
+  /** `row` 行 `side` 那一侧往外是上坡(正)还是下坡(负),每米多少。 */
+  slopeAt(row: number, side: -1 | 1): number {
+    return hillside(this.layout, row, this.shape.hillside) * side;
   }
 
   /** `row` 必须是刚从 `nearestRow()` 拿到的:段内参数和距离用的是它留下的那份。 */
@@ -287,7 +342,7 @@ export class Course implements GroundQuery {
     const near = this.surfaceRow >= 0 && this.nearestDistance < NEAR_INDEX_PAD - 1;
     const row = near ? this.surfaceRow : this.nearestRow(x, z, true);
     out.corridor = row < 0 ? Number.POSITIVE_INFINITY : this.nearestDistance;
-    out.height = this.heightFromNearest(row, x, z);
+    out.height = this.wild === null ? this.heightFromNearest(row, x, z) : this.wild.heightAt(x, z);
   }
 
   /**
@@ -368,7 +423,8 @@ export class Course implements GroundQuery {
         this.fillFromPit(x, z, pitRow, bestT, lateral, out);
         return;
       }
-      this.fillFromTerrain(x, z, out);
+      if (this.wild === null) this.fillFromTerrain(x, z, out);
+      else this.fillFromWild(x, z, bestRow, bestT, lateral, a, this.wild, out);
       this.fillTrackFields(bestRow, bestT, a, lateral, arc, openToPit, pitOuter, out);
       return;
     }
@@ -410,7 +466,11 @@ export class Course implements GroundQuery {
     const softR = openToPit ? 0 : tireWallShare(this.tireWalls, row, t, 1);
     out.wallLeft = -this.outerHalfWidth + softL * TIRE_WALL.depth;
     out.wallRight = openToPit ? pitOuter : this.outerHalfWidth - softR * TIRE_WALL.depth;
-    // 砂石路两边是土坎:吸得住车,和轮胎墙一个脾气。
+    // 赛段没有墙,挡住车的是坎、树和石头,见 `Vehicle.resolveScenery()`。
+    if (this.gravel) {
+      out.wallLeft = Number.NEGATIVE_INFINITY;
+      out.wallRight = Number.POSITIVE_INFINITY;
+    }
     out.softLeft = softL > 0 || this.gravel;
     out.softRight = softR > 0 || this.gravel;
     out.railLeft = softL === 0 && this.rails[row * 2] === 1;
@@ -420,7 +480,7 @@ export class Course implements GroundQuery {
 
   /** 条带上 `lateral` 处的松软程度。硬路面的边界和路面着色器里的 `pavedTo` 是同一条。 */
   private looseAt(row: number, t: number, lateral: number): number {
-    if (this.gravel) return clamp((Math.abs(lateral) - this.halfWidth) / RALLY.verge, 0, 1);
+    if (this.gravel) return RALLY.grassLoose * clamp((Math.abs(lateral) - this.halfWidth) / RALLY.verge, 0, 1);
     const kerb = lerp(this.kerbs[row] ?? 0, this.kerbs[(row + 1) % this.rows] ?? 0, t);
     const paved =
       this.halfWidth + lerp(TRACK.pavedMargin, TRACK.kerbWidth + TRACK.kerbMargin, smoothstep(0.45, 0.55, kerb));
@@ -978,6 +1038,37 @@ export class Course implements GroundQuery {
     out.height = ny !== 0 ? ay - (nx * (x - ax) + nz * (z - az)) / ny : ay;
   }
 
+  /** 赛段路外:高度和坡度都照画出来的面。 */
+  private fillFromWild(x: number, z: number, row: number, t: number, lateral: number, a: TrackSample | null, wild: WildGround, out: GroundHit): void {
+    const e = WILD_STEP;
+    const tx = a === null ? 0 : a.tangentX;
+    const tz = a === null ? 1 : a.tangentZ;
+    const across = (this.wildAt(x, z, 0, e, row, t, lateral, a, wild) - this.wildAt(x, z, 0, -e, row, t, lateral, a, wild)) / (2 * e);
+    // 段头段尾那半步会被夹住:按真正走了多远除。
+    const step = e / this.layout.spacing;
+    const span = a === null ? 2 * e : (clamp01(t + step) - clamp01(t - step)) * this.layout.spacing;
+    const along = (this.wildAt(x, z, e, 0, row, t, lateral, a, wild) - this.wildAt(x, z, -e, 0, row, t, lateral, a, wild)) / Math.max(0.1, span);
+    const nx = across * tz - along * tx;
+    const nz = -across * tx - along * tz;
+    const inv = 1 / Math.hypot(nx, 1, nz);
+    out.height = this.wildAt(x, z, 0, 0, row, t, lateral, a, wild);
+    out.normalX = nx * inv;
+    out.normalY = inv;
+    out.normalZ = nz * inv;
+    out.onTrack = false;
+    out.inPit = false;
+    out.loose = RALLY.grassLoose;
+    out.packed = 1;
+  }
+
+  /** 从 `(x, z)` 顺着路挪 `along`、往右挪 `right` 之后多高。差半米不会换最近段,沿用同一行。 */
+  private wildAt(x: number, z: number, along: number, right: number, row: number, t: number, lateral: number, a: TrackSample | null, wild: WildGround): number {
+    if (a === null) return wild.heightAt(x - right, z + along);
+    const px = x + along * a.tangentX - right * a.tangentZ;
+    const pz = z + along * a.tangentZ + right * a.tangentX;
+    return this.wildHeight(px, pz, row, clamp01(t + along / this.layout.spacing), lateral + right, wild);
+  }
+
   private fillFromTerrain(x: number, z: number, out: GroundHit): void {
     const row = this.nearestRow(x, z, true);
     const h = this.heightFromNearest(row, x, z);
@@ -1009,6 +1100,7 @@ export class Course implements GroundQuery {
     out.softRight = false;
     out.railLeft = false;
     out.railRight = false;
+    if (this.wild !== null) this.fillFromWild(x, z, 0, 0, 0, null, this.wild, out);
   }
 
   private cellIndexAt(x: number, z: number): number {

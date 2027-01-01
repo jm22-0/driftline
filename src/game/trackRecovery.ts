@@ -1,5 +1,5 @@
 import type { TrackLayout } from './trackLayout';
-import { RACING_AI, ROLLOVER, TRACK } from './tuning';
+import { RACING_AI, RALLY_RECOVERY, ROLLOVER, TRACK } from './tuning';
 import type { Vehicle } from './vehicle';
 
 /**
@@ -22,8 +22,15 @@ export class TrackRecovery {
   /** 连续几乎不动了多久(秒)。只在开了 `detectStall` 时累计。 */
   stalledTime = 0;
 
+  /** 在赛段路外几乎停着多久了(秒)。 */
+  strandedTime = 0;
+
+  private readonly margin: number;
+  private readonly grace: number;
   private readonly layout: TrackLayout;
   private readonly detectStall: boolean;
+  /** 路外能开的赛段:离得很远、或者困在林子里出不来,才拉回来。 */
+  private readonly open: boolean;
 
   /**
    * `detectStall` 只给 AI 开。玩家在赛道上停着是合法操作(看风景、等发车),
@@ -32,12 +39,17 @@ export class TrackRecovery {
    */
   constructor(layout: TrackLayout, options: { detectStall?: boolean } = {}) {
     this.layout = layout;
+    const open = (layout.shape?.gravel ?? 0) > 0;
+    this.margin = open ? RALLY_RECOVERY.margin : TRACK.outOfBoundsMargin;
+    this.grace = open ? RALLY_RECOVERY.grace : TRACK.outOfBoundsGrace;
+    this.open = open;
     this.detectStall = options.detectStall === true;
   }
 
   reset(): void {
     this.offTrackTime = 0;
     this.stalledTime = 0;
+    this.strandedTime = 0;
     this.resets = 0;
   }
 
@@ -73,7 +85,15 @@ export class TrackRecovery {
 
     const outside =
       !vehicle.onTrack &&
-      Math.abs(vehicle.lateral) > this.layout.halfWidth + TRACK.outOfBoundsMargin;
+      Math.abs(vehicle.lateral) > this.layout.halfWidth + this.margin;
+
+    if (this.open) {
+      this.strandedTime = !vehicle.onTrack && vehicle.groundSpeed < RALLY_RECOVERY.stuckSpeed ? this.strandedTime + dt : 0;
+      if (this.strandedTime >= RALLY_RECOVERY.stuckGrace) {
+        this.respawn(vehicle, respawnArc, others);
+        return true;
+      }
+    }
 
     // 翻过去躺住了,自己起不来:就近扶正,不送回检查点 —— 翻车本身已经丢了好几秒。
     if (vehicle.restTime >= ROLLOVER.rightAfter) {
@@ -89,7 +109,7 @@ export class TrackRecovery {
     this.offTrackTime += dt;
     // 给一段宽限时间:压出路肩、飞出去再落回来都不该被立刻拽走,
     // 那种「刚出界就传送」的处理比出界本身更破坏手感。
-    if (this.offTrackTime < TRACK.outOfBoundsGrace) {
+    if (this.offTrackTime < this.grace) {
       return false;
     }
 
@@ -125,6 +145,7 @@ export class TrackRecovery {
     );
     this.offTrackTime = 0;
     this.stalledTime = 0;
+    this.strandedTime = 0;
     this.resets++;
   }
 

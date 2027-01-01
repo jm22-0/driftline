@@ -11,6 +11,10 @@ gcc -O3 -march=native -ffast-math -shared -fPIC -o raster.so raster.c -lm
 python3 bake.py /tmp/plants ../../public/models/trees
 python3 grass.py /tmp/plants ../../public/models/trees
 python3 undergrowth.py /tmp/plants ../../public/models/trees
+# 近处那种立体的树:枝条图集、near.json、树干网格。
+mkdir -p /tmp/plants-wood
+python3 -I branches.py /tmp/plants ../../public/models/trees /tmp/plants-wood
+node wood.mjs /tmp/plants-wood ../../public/models/trees/wood.glb
 ```
 
 要 `numpy` 和 `Pillow`。倒木、树桩、枯枝另用 `deadwood.mjs`(用法写在文件头)。`raster.so` 不提交。

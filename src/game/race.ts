@@ -2,7 +2,7 @@ import { HUD_TUNING } from './tuning';
 import { loadRecord, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { TrackRecovery } from './trackRecovery';
-import { TRACK } from './tuning';
+import { RALLY_RECOVERY, TRACK } from './tuning';
 import type { Vehicle } from './vehicle';
 
 /**
@@ -63,9 +63,14 @@ export class Race {
 
   private seed: number | null = null;
   private readonly checkpointArc: number;
+  /** 赛段上最后一次压在路上的位置(米),出去了就回到这儿;赛道是 `null`,回检查点。 */
+  private roadArc: number | null;
+  private readonly length: number;
 
   constructor(layout: TrackLayout, /** 哪一套性能件,成绩分开记。见 `carBuild.ts` 的 `pace()`。 */ readonly pace = '') {
     this.recovery = new TrackRecovery(layout);
+    this.length = layout.totalLength;
+    this.roadArc = (layout.shape?.gravel ?? 0) > 0 ? 0 : null;
     this.checkpointArc = layout.totalLength / this.checkpointCount;
     this.currentSectorTimes = new Array<number>(this.checkpointCount).fill(0);
     this.bestSectorTimes = new Array<number>(this.checkpointCount).fill(0);
@@ -102,6 +107,7 @@ export class Race {
     this.rewound = false;
     this.lastLapClean = true;
     this.recovery.reset();
+    this.fresh = true;
     this.currentSectorTimes.fill(0);
     this.delta = null;
     this.deltaTimer = 0;
@@ -134,8 +140,24 @@ export class Race {
     this.recovery.update(vehicle, dt, vehicle.arc);
   }
 
+  /** 刚重开,还不知道车停在哪儿。 */
+  private fresh = true;
+
+  /** 抄近道回到前面的路上:不算数,送回冲出去的地方。返回这一步有没有送回去。 */
+  private followRoad(vehicle: Vehicle): boolean {
+    if (this.roadArc === null || !vehicle.onTrack) return false;
+    const ahead = (((vehicle.arc - this.roadArc) % this.length) + this.length) % this.length;
+    if (!this.fresh && ahead > RALLY_RECOVERY.cut && ahead < this.length - RALLY_RECOVERY.cut) {
+      this.recovery.respawn(vehicle, this.roadArc);
+      return true;
+    }
+    this.fresh = false;
+    this.roadArc = vehicle.arc;
+    return false;
+  }
+
   private trackCheckpoints(vehicle: Vehicle): void {
-    if (!vehicle.onTrack) {
+    if (!vehicle.onTrack || this.followRoad(vehicle)) {
       return;
     }
 
@@ -203,6 +225,6 @@ export class Race {
 
   private handleOutOfBounds(vehicle: Vehicle, dt: number): void {
     // 玩家送回**最近通过的检查点**,不是当前弧长——否则出界抄近道反而有赚。
-    this.recovery.update(vehicle, dt, this.lastCheckpoint * this.checkpointArc);
+    this.recovery.update(vehicle, dt, this.roadArc ?? this.lastCheckpoint * this.checkpointArc);
   }
 }

@@ -25,12 +25,14 @@ import { rowCurvature } from '../game/corners';
 import { TRACK } from '../game/tuning';
 import { createCrowd, type CrowdPlan } from './crowd';
 import { createGrass, createTurf, planBankGrass } from './grass';
-import { meadowTint, stageSoil } from './groundDetail';
-import { createTrees } from './landscape';
+import { STAGE_TURF, meadowTint, stageSoil } from './groundDetail';
+import { createTrees, type TreeSpot } from './landscape';
 import type { Palette } from './palette';
 import type { PhotoKey } from './photoTextures';
 import { Banks } from './stageBank';
 import { layStageGround, type StageTones } from './stageGround';
+import { barkTimber, createTimber, planTimber } from './stageTimber';
+import { planObstacles } from './stageObstacles';
 import { layRocks, planCliffs, planRocks, type RockSite, type RockSpot } from './stageRocks';
 import { SignCanvas, textWidth } from './signText';
 import { createSurfaceTextures, tiledTexture } from './textures';
@@ -69,7 +71,7 @@ export function stageTones(palette: Palette): StageTones {
   const soil = stageSoil(palette.themeName);
   if (palette.themeName === '荒漠') return { road, loose, soil, rock: [0.34, 0.185, 0.105], turf: [0.27, 0.185, 0.1] };
   if (palette.themeName === '火山') return { road, loose, soil, rock: [0.1, 0.092, 0.086], turf };
-  return { road, loose, soil, rock: [0.17, 0.165, 0.15], turf };
+  return { road, loose, soil, rock: [0.17, 0.165, 0.15], turf: [turf[0] * STAGE_TURF[0], turf[1] * STAGE_TURF[1], turf[2] * STAGE_TURF[2]] };
 }
 
 /** 砂石路面。两道轮辙压得又平又亮,中间一垄和两边堆着被甩出来的碎石。 */
@@ -266,7 +268,7 @@ export function planGalleries(course: Course): Gallery[] {
   return out;
 }
 
-function planPeople(course: Course, galleries: readonly Gallery[], banks: Banks): CrowdPlan {
+function planPeople(course: Course, galleries: readonly Gallery[]): CrowdPlan {
   const n = course.layout.samples.length;
   const plan: CrowdPlan = { people: [], stands: [], boards: [], tents: [], flags: [], zones: [], marshals: [], lined: [new Uint8Array(n), new Uint8Array(n)] };
   for (const { row, side } of galleries) {
@@ -284,15 +286,14 @@ function planPeople(course: Course, galleries: readonly Gallery[], banks: Banks)
       const z = s.z + s.tangentX * d + s.tangentZ * along;
       // 路会拐回来:按直线摆出去的人可能落到路上。
       if (course.surfaceEdgeDistance(x, z) < 1.2) continue;
-      const up = banks.height(row + along / course.layout.spacing, side, out);
-      plan.people.push({ x, z, lift: up, yaw: yaw + (plantHash(row, i, 415) - 0.5) * 1.3, tint: plantHash(row, i, 416), height: 0.92 + 0.16 * plantHash(row, i, 417) });
+      plan.people.push({ x, z, lift: 0, yaw: yaw + (plantHash(row, i, 415) - 0.5) * 1.3, tint: plantHash(row, i, 416), height: 0.92 + 0.16 * plantHash(row, i, 417) });
     }
   }
   return plan;
 }
 
 /** 观众前面拉的警戒带,和路口的箭头牌。 */
-function createTapes(course: Course, galleries: readonly Gallery[], banks: Banks): Group {
+function createTapes(course: Course, galleries: readonly Gallery[]): Group {
   const group = new Group();
   group.name = 'rally-tape';
   const { samples, spacing } = course.layout;
@@ -308,7 +309,7 @@ function createTapes(course: Course, galleries: readonly Gallery[], banks: Banks
       const d = side * (course.outerHalfWidth + 1.15);
       const x = s.x - s.tangentZ * d;
       const z = s.z + s.tangentX * d;
-      const y = course.groundHeightAt(x, z) + banks.height((row + k + n) % n, side, 1.15);
+      const y = course.groundHeightAt(x, z);
       const now = new Vector3(x, y + 0.85, z);
       stakes.push(new Matrix4().makeTranslation(x, y + 0.45, z));
       if (before !== null) {
@@ -397,18 +398,19 @@ export function* rallyMeshSteps(course: Course, rng: Rng, palette: Palette): Ste
   group.name = 'track';
   group.add(createGravelRoad(course, rng, palette));
   yield;
-  const banks = new Banks(course, palette.themeName);
+  const galleries = planGalleries(course);
+  const banks = new Banks(course, palette.themeName, galleries);
+  course.layVerge(banks);
   group.add(createBanks(course, rng, palette, banks));
   const rocks = planRocks(course, palette.themeName, banks);
   group.add(createRocks(rocks, palette));
   yield;
   group.add(createArch(course));
-  const galleries = planGalleries(course);
-  group.add(createTapes(course, galleries, banks));
+  group.add(createTapes(course, galleries));
   yield;
   const landscape = new Group();
   landscape.name = 'landscape';
-  const crowd = planPeople(course, galleries, banks);
+  const crowd = planPeople(course, galleries);
   landscape.userData['crowdSources'] = galleries.flatMap(({ row, side }) => {
     const s = course.layout.samples[row % course.layout.samples.length];
     const d = side * (course.outerHalfWidth + 4);
@@ -418,7 +420,10 @@ export function* rallyMeshSteps(course: Course, rng: Rng, palette: Palette): Ste
   const busy = [...crowd.zones, ...venueZones(service)];
   const cliffs = planCliffs(course, palette.themeName, banks, busy);
   // 树不能从崖壁里长出来。
-  const zones = [...busy, ...cliffs.map((c) => ({ x: c.x, z: c.z, r: c.kind < 9 ? c.size : 4.5 * c.size }))];
+  const taken = [...busy, ...cliffs.map((c) => ({ x: c.x, z: c.z, r: c.kind < 9 ? c.size : 4.5 * c.size }))];
+  const timber = planTimber(course, palette.themeName, taken);
+  const zones = [...taken, ...timber.map((p) => ({ x: p.x, z: p.z, r: 3.4 }))];
+  landscape.add(createTimber(course, timber));
   const tint = palette.themeName === '荒漠' ? ([1.25, 0.86, 0.66] as const) : palette.themeName === '火山' ? ([0.36, 0.42, 0.5] as const) : ([0.8, 0.82, 0.78] as const);
   group.userData['rocks'] = { rocks, cliffs, tint } satisfies RockSite;
   landscape.add(createVenue(course, service));
@@ -426,6 +431,8 @@ export function* rallyMeshSteps(course: Course, rng: Rng, palette: Palette): Ste
   const trees = createTrees(course, palette, { offices: [], sheds: [], trucks: [], paddock: [] }, zones);
   landscape.userData['woodland'] = trees.userData['woodland'];
   landscape.add(trees);
+  const planted = trees.userData['woodland'] as { trees: readonly TreeSpot[] } | undefined;
+  course.layObstacles(planObstacles(course, planted?.trees ?? [], [...rocks, ...cliffs], timber, venueZones(service), galleries));
   yield;
   const turf = turfTone(palette);
   landscape.add(createCrowd(course, crowd, [turf[0] * 0.75, turf[1] * 0.75, turf[2] * 0.75]));
@@ -439,5 +446,5 @@ export function* rallyMeshSteps(course: Course, rng: Rng, palette: Palette): Ste
 export async function dressStage(scene: Object3D, course: Course, palette: Palette, baseUrl: string): Promise<void> {
   const track = scene.getObjectByName('track');
   if (!(track instanceof Group)) return;
-  await Promise.all([layStageGround(track, baseUrl, stageTones(palette), course.halfWidth, TRACK.textureScale), layRocks(track, baseUrl)]);
+  await Promise.all([layStageGround(track, baseUrl, stageTones(palette), course.halfWidth, TRACK.textureScale), layRocks(track, baseUrl), barkTimber(track, baseUrl)]);
 }

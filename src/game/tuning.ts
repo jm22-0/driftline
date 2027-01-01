@@ -812,6 +812,8 @@ export const TRACK = {
   maxBankRatePerMeter: 0.003,
   /** 1 = 整条路是压实的砂石(拉力赛段),0 = 沥青。 */
   gravel: 0,
+  /** 路外靠山、临坡那道坡最陡每米升降多少,见 `HILLSIDE`。赛道周围是平的。 */
+  hillside: 0,
   /** 几道飞坡,见 `JUMP`。赛道上没有。 */
   jumps: 0,
 
@@ -1005,6 +1007,10 @@ export const SHADOWS = {
   far: 520,
   /** 最远那块隔几帧画一次:它一格 34 厘米,车挪了一两米看不出来。 */
   farEvery: 3,
+  /** 车一帧里挪了这么远(米)就是传送,攒着的影子作废。 */
+  jump: 6,
+  /** 裁阴影块时给树冠留多高(米)。 */
+  canopy: 24,
   /** 阴影相机前后一共多深(米)。 */
   depth: 1400,
   /** 影子边缘虚化多少米:太阳不是一个点。 */
@@ -1762,8 +1768,8 @@ export const RALLY_ROAD = {
   mainStraightDepthMin: 420,
   mainStraightDepthMax: 560,
   startAlongStraight: 0.4,
-  minControlPoints: 19,
-  maxControlPoints: 24,
+  minControlPoints: 22,
+  maxControlPoints: 28,
   minRadius: 420,
   maxRadius: 1000,
   radiusSwingMin: 0.25,
@@ -1777,7 +1783,7 @@ export const RALLY_ROAD = {
   chicaneLength: 50,
   chicaneShift: 24,
   /** 第 24、36 次谐波是坡顶:一两百米一个,快速通过时车会发飘。 */
-  reliefAmplitudes: [15, 11, 8, 6, 4, 3, 2.4, 2, ...Array<number>(16).fill(0), 2, ...Array<number>(11).fill(0), 1.1],
+  reliefAmplitudes: [17, 16, 15, 14, 12, 11, 9.5, 8, 7, 6, 5.5, 5, 4.5, 4, ...Array<number>(10).fill(0), 2.6, ...Array<number>(11).fill(0), 1.5],
   reliefFlatNear: 15,
   reliefFlatFar: 160,
   minLength: 4600,
@@ -1785,11 +1791,50 @@ export const RALLY_ROAD = {
   minSeparation: 48,
   separationArc: 120,
   minCurvatureRadius: 12,
-  maxGrade: 0.17,
+  maxGrade: 0.19,
   maxBank: 0.05,
   terrainFlatCore: 6,
   terrainFlattenRadius: 210,
+  hillside: 0.3,
 };
+
+/**
+ * 赛段路外那道坡(`wildGround.ts`)。真实的赛段是顺着山腰走的林道:量过威尔士、撒丁岛、智利、葡萄牙、
+ * 墨西哥、芬兰六地 1800 公里砂石路,每公里爬升 25~52 米、坡度中位 4~7%,做平了就不像山路。
+ */
+export const HILLSIDE = {
+  /** 靠山、临坡多长换一次边(米)。 */
+  every: 230,
+  /** 坡从路边往外铺多宽(米),再外面平过去。 */
+  width: 46,
+  /** 起终点附近是平的:要停服务区和观众。 */
+  fromStart: 110,
+} as const;
+
+/** 赛段路外撞上东西(`Vehicle.resolveScenery()`)。 */
+export const SCENERY = {
+  /** 保险杠下沿比车身原点低多少(米):地面高过它,而且陡过 `steep`,才算撞上坎,不然就是碾上去。 */
+  bumper: 0.12,
+  /** 法线竖直分量小于它就是坎(约 40°)。 */
+  steep: 0.76,
+  /** 一步最多把车往外挪多少(米)。 */
+  push: 0.5,
+} as const;
+
+/** 赛段两边砍掉树的那条空当(米):最窄、参差、急弯外侧再加多少;前后看多远来判断弯。 */
+export const STAGE_CLEARING = { base: 3.6, ragged: 3.5, corner: 9, look: 16 } as const;
+
+/** 赛段上什么时候把车拉回路上(`trackRecovery.ts`)。路外能开,所以比赛道宽松得多。 */
+export const RALLY_RECOVERY = {
+  /** 离路面边多远(米)、待多久(秒)。 */
+  margin: 42,
+  grace: 3,
+  /** 在路外慢到这个速度(m/s)这么久(秒):卡在树中间了。 */
+  stuckSpeed: 0.8,
+  stuckGrace: 5,
+  /** 回到路上时比冲出去的地方往前多了这么多米,就是抄了近道,送回去。 */
+  cut: 130,
+} as const;
 
 /** 砂石路的声音,见 `audio/gravel.ts`。 */
 export const GRAVEL_SOUND = {
@@ -1816,12 +1861,13 @@ export const DIRT_EFFECTS = {
   tint: { desert: [0.98, 0.68, 0.46], volcanic: [0.52, 0.48, 0.45], forest: [0.5, 0.42, 0.32] },
   /** 扬尘比出界扬土久、散得开:车过去几秒后还挂在路上。 */
   /** 比赛道边上扬的土多几倍;刚离开轮子时多大一团(米),往两边散多快(m/s)。 */
-  dustShare: 1.6,
+  /** 团数少一半、每团浓一些:几百团大的半透明叠在镜头前,一个像素要画十几遍。 */
+  dustShare: 0.8,
   dustFrom: 0.85,
   dustSpread: 3.2,
   dustLife: 4.6,
   dustSize: 6.2,
-  dustAlpha: 0.46,
+  dustAlpha: 0.64,
   dustDrag: 0.24,
   /** 车辙:正常滚过去压出来的深浅,滑起来再加多少。 */
   rut: 0.24,
@@ -1850,6 +1896,9 @@ export const STAGE_LOOK = {
   /** 大石头、小石子离镜头多远就不画了(米)。 */
   boulderReach: 320,
   pebbleReach: 90,
+  /** 原木垛隔多远一处、离路边多远(米)。 */
+  timberEvery: 240,
+  timberOut: 8,
   /** 林道大半在树荫里,镜头按路面曝光,不按天空。 */
   forestExposure: 1.55,
 } as const;
@@ -1858,7 +1907,7 @@ export const STAGE_LOOK = {
  * 赛段上的飞坡:一道 2 × `half` 米长、`low`~`high` 米高的坎。坡顶弯度约 `高/2·(π/half)²`,
  * 一米高时 90 km/h 起跳。只放在弯度小于 `bend`(1/米)、纵坡小于 `grade` 的地方,坡后 `clear` 米内没有弯。
  */
-export const JUMP = { half: 18, low: 0.75, high: 1.15, every: 380, fromStart: 260, clear: 60, bend: 1 / 130, grade: 0.07 } as const;
+export const JUMP = { half: 18, low: 0.75, high: 1.15, every: 380, fromStart: 260, clear: 60, bend: 1 / 130, grade: 0.09 } as const;
 
 /** 车身上的泥(0..1)。出发时就有一点:前面几条赛段带过来的。跑过赛段的 `fullAt` 之后不再变多。 */
 export const MUD = { atStart: 0.12, fullAt: 0.8 } as const;
@@ -1871,6 +1920,8 @@ export const RALLY = {
   packedDrag: 0.018,
   /** 路边压实到松软的过渡(米)。 */
   verge: 0.9,
+  /** 路外的草地有多松(0 = 压实的路,1 = 缓冲区的碎石)。拖慢车、抓地差一截,但开得过去。 */
+  grassLoose: 0.34,
   /** 路边那圈浮石上再滑几成。 */
   edgeGrip: 0.86,
   /**
@@ -4028,6 +4079,18 @@ export const PLANTS = {
   leafShade: 0.74,
 };
 
+/** 近处立体的树(`gfx/nearTrees.ts`)。 */
+export const NEAR_TREES = {
+  /** 离镜头多远以内是立体的(米)、交接那一段多宽、几十米见方分一块。 */
+  reach: 75,
+  blend: 14,
+  plot: 45,
+  /** 远到看不清一根根针叶时,把叶子补厚多少倍。 */
+  boost: 1.1,
+  /** 和几层的那种比亮度差多少。 */
+  bright: 1,
+} as const;
+
 /** 林子里的地面(`gfx/woodland.ts`)。 */
 export const WOODLAND = {
   /** 树冠遮盖图多少像素见方;一棵 1 倍大的树遮多远(米)。 */
@@ -4038,6 +4101,8 @@ export const WOODLAND = {
   bright: 1.5,
   /** 每棵树边有倒木、树桩、枯枝的机会。 */
   logs: 0.035,
+  /** 赛段上倒木和树桩离路边至少这么远(米)。 */
+  stageLogsFrom: 26,
   stumps: 0.05,
   branches: 0.4,
   /** 落叶和草地的照片铺多宽一张(米)。 */

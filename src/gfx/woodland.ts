@@ -80,7 +80,9 @@ interface Floor {
   leaf: readonly [number, number, number];
 }
 
-function floorFor(theme: string): Floor {
+function floorFor(theme: string, stage = false): Floor {
+  // 赛段开到哪儿都看得见地:空地也铺实拍的,不然远处一片一模一样的波纹。
+  if (stage && theme !== '高原岩地') return { ...floorFor(theme), meadow: theme === '荒漠' ? 'dry_ground_rocks' : 'burned_ground_01' };
   if (theme === '荒漠') return { litter: 'withered_grass', color: [0.2, 0.155, 0.095], meadow: null, plants: 4, tiles: [4, 5, 7, 7, 6], leaf: [0.13, 0.125, 0.06] };
   if (theme === '火山') return { litter: 'forest_leaves_03', color: [0.075, 0.046, 0.022], meadow: null, plants: 6, tiles: [0, 1, 2, 2, 5, 7], leaf: [0.055, 0.075, 0.025] };
   return { litter: 'forest_leaves_03', color: [0.112, 0.064, 0.026], meadow: 'forrest_ground_01', plants: 9, tiles: [0, 0, 1, 1, 2, 2, 3, 3, 4, 5, 6], leaf: [0.075, 0.11, 0.03] };
@@ -360,7 +362,7 @@ export async function growWoodland(scene: Object3D, baseUrl: string): Promise<vo
   if (landscape === undefined || site === undefined || !(terrain instanceof Mesh)) return;
   const canopy = canopyOf(landscape, terrain);
   if (canopy === null) return;
-  const floor = floorFor(site.theme);
+  const floor = floorFor(site.theme, site.course.gravel);
   const names = [floor.litter, floor.meadow ?? floor.litter];
   const id = names.join();
   const pending = grounds.get(id) ?? loadGround(baseUrl, names);
@@ -368,7 +370,10 @@ export async function growWoodland(scene: Object3D, baseUrl: string): Promise<vo
   logs ??= loadLogs(baseUrl);
   atlas ??= loadAtlas(baseUrl);
   const [ground, models, photo] = await Promise.all([pending, logs, atlas]);
-  const { plants, wood } = planWoodland(site.course, site.theme, site.trees, site.zones);
+  const plan = planWoodland(site.course, site.theme, site.trees, site.zones);
+  const { plants } = plan;
+  // 赛段的路外能开上去,倒木树桩却没有碰撞:车够得着的地方只留踩得断的枯枝。
+  const wood = site.course.gravel ? plan.wood.filter((w) => w.kind > 1 || site.course.surfaceEdgeDistance(w.x, w.z) > WOODLAND.stageLogsFrom) : plan.wood;
   if (ground !== null) {
     const map = new DataTexture(canopy.data, canopy.size, canopy.size, RedFormat, UnsignedByteType);
     map.magFilter = map.minFilter = LinearFilter;
