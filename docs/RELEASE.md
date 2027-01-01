@@ -19,10 +19,13 @@
 - 解说是合成的:Kokoro-82M(Apache-2.0)、Chatterbox(MIT),没有用真人的声音。
 - three.js(MIT)、Rapier(Apache-2.0)。
 
+- 断网能玩:`core/offline.ts` 把整个游戏存在本机(设置页 Offline 一栏,约 78 MB)。
+- 许可全文随游戏附上:设置页最底下 Licence texts(`public/licences.txt`,升级依赖后重跑 `node tools/licences.mjs`)。人类 2027-01 说不要制作名单页,只留许可要求的这一份。
+- 菜单音乐是代码合成的,没有别人的曲子。
+
 ## 还没做的
 
 - [ ] 桌面外壳:窗口、全屏、图标、存档写到用户目录。
-- [ ] 制作名单页:列出上面这些许可(OFL、Apache-2.0、MIT 都要求附上许可文字)。
 - [ ] 把 `CarStyle.reference` 从发布版里去掉。
 - [ ] 各车外形请人类或懂商标的人过目:有几台和真车很像,名字换了也可能被找上门。
 - [ ] Mac 要签名和公证(Apple 开发者账号,每年收费);Windows 要代码签名证书,或者走商店。由人类办。

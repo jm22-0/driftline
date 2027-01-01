@@ -92,6 +92,7 @@ import { seasonResults } from './game/seasonRace';
 import { addDriving, addRace, addTitle, loadCareer, saveCareer } from './game/career';
 import { CLOUD, CloudSave } from './game/cloudSave';
 import { createRegion } from './start/region';
+import { registerOffline } from './core/offline';
 import { type Choice, StartScreen } from './start/startScreen';
 import { type CourseKind, World } from './game/world';
 import { createGroundHit } from './game/groundQuery';
@@ -441,6 +442,7 @@ async function openDirectly(container: HTMLDivElement): Promise<void> {
  * 玩家停在明细上的那几秒就是造赛道的时间。换了主意就把手上这份扔掉重造。
  */
 async function openStartScreen(container: HTMLDivElement): Promise<void> {
+  registerOffline(import.meta.env.BASE_URL);
   const physicsReady = initPhysics();
   // 先把下载都发起,免得选好了才开始等网络。
   void loadAssets();

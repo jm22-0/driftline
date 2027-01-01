@@ -1358,3 +1358,107 @@ p.save-short {
   width: auto;
   bottom: 1em;
 }
+
+/* ── 开场:只有车和名字。 ── */
+.title {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 0 0 3.6em 3.2em;
+  cursor: pointer;
+  background: linear-gradient(0deg, rgb(3 5 9 / 82%), rgb(3 5 9 / 20%) 45%, transparent 70%);
+  transition: opacity 0.5s;
+}
+
+.title.is-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.title h1 {
+  margin: 0;
+  font-size: clamp(3.4rem, 13.5vw, 15rem);
+  font-weight: 700;
+  font-style: italic;
+  line-height: 0.86;
+  letter-spacing: -0.02em;
+  animation: title-in 1.5s cubic-bezier(0.16, 1, 0.3, 1) 0.25s backwards;
+}
+
+.start .title-go {
+  margin: 1.1em 0 0 0.2em;
+  padding: 0.3em 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-size: 1.5em;
+  font-weight: 600;
+  cursor: pointer;
+  animation: title-go 0.8s 1.3s backwards;
+}
+
+.start .title-go:focus-visible {
+  outline: none;
+}
+
+@keyframes title-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+    translate: -0.35em 0;
+  }
+  to {
+    clip-path: inset(-10% -10% -10% 0);
+  }
+}
+
+@keyframes title-go {
+  from {
+    opacity: 0;
+  }
+}
+
+.garage-panel,
+.garage-cars,
+.garage::after {
+  transition: opacity 0.6s 0.1s;
+}
+
+.start.is-in.is-title :is(.garage-panel, .garage-cars),
+.start.is-in.is-title .start-brand,
+.start.is-title .garage::after {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .title h1,
+  .start .title-go {
+    animation: none;
+  }
+}
+
+/* ── 许可全文。 ── */
+.about-licences {
+  margin-bottom: 1.4em;
+}
+
+.about-licences summary {
+  padding: 0.4em 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.about-licences pre {
+  max-height: 18em;
+  margin: 0.5em 0 0;
+  padding: 0.9em 1em;
+  overflow: auto;
+  background: #05080d;
+  font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  user-select: text;
+}

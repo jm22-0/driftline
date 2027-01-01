@@ -1,5 +1,6 @@
 import { execSync } from 'node:child_process';
 import { defineConfig } from 'vite';
+import { offlinePlugin } from './tools/offlinePlugin';
 
 /**
  * 构建标识,显示在左下角读数条上。
@@ -21,6 +22,8 @@ function buildId(): string {
 export default defineConfig({
   // GitHub Pages project site 挂在 /driftline/ 下,资源必须走相对于该前缀的路径。
   base: '/driftline/',
+  // 离线包:build 时生成 dist/sw.js(只在 build 生效,见 tools/offlinePlugin.ts)。
+  plugins: [offlinePlugin()],
   define: {
     __BUILD_ID__: JSON.stringify(buildId()),
   },

@@ -20,6 +20,8 @@ import { loadSetup, saveSetup } from '../game/setup';
 import { outline } from './outline';
 import { RallyPanel } from './rallyPanel';
 import { SeasonPanel } from './seasonPanel';
+import { openingDue, Title } from './title';
+import { MenuMusic } from '../audio/menuMusic';
 import { type TrackInfo, trackInfo } from './trackInfo';
 import './start.css';
 
@@ -103,7 +105,10 @@ export class StartScreen {
   private inRally = false;
   private readonly rally = new RallyPanel((seed) => this.toRally(seed));
   private readonly saves = new SavePanel();
-  private readonly settings = new SettingsPanel();
+  private readonly music = new MenuMusic();
+  private readonly settings = new SettingsPanel(() => this.music.refresh());
+  /** 开场那一层;看过了、或者直接进后面几页时没有。 */
+  private title: Title | null = null;
   private readonly table = new SeasonPanel({
     onRace: () => this.openRound(),
     onNew: () => this.startSeason(),
@@ -155,11 +160,26 @@ export class StartScreen {
     window.addEventListener('pointerup', this.onUp);
     window.addEventListener('pointercancel', this.onUp);
     if (this.mode === 'garage') this.garage.enter();
+    if (this.mode === 'garage' && openingDue()) this.openTitle();
     requestAnimationFrame(() => this.root.classList.add('is-in'));
     void this.saves.syncQuietly().then((replaced) => {
       // 已经进场了就别打断,下次打开再换。
       if (replaced && this.mode !== 'dive') window.location.reload();
     });
+  }
+
+  private openTitle(): void {
+    const title = new Title(() => {
+      this.title = null;
+      this.root.classList.remove('is-title');
+      this.garage.root.inert = this.mode !== 'garage';
+      this.garage.focus();
+    });
+    this.title = title;
+    this.root.classList.add('is-title');
+    this.garage.root.inert = true;
+    this.root.append(title.root);
+    title.focus();
   }
 
   /** 淡出并拆掉。底下的画面这时必须已经画好。 */
@@ -211,6 +231,7 @@ export class StartScreen {
 
   /** 按键和指针都撒手,之后归游戏管。 */
   private unhook(): void {
+    this.music.stop();
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);
@@ -659,7 +680,7 @@ export class StartScreen {
   };
 
   private readonly onKey = (event: KeyboardEvent): void => {
-    if (this.saves.root.open || this.settings.root.open) return;
+    if (this.title !== null || this.saves.root.open || this.settings.root.open) return;
     if (this.mode === 'garage') {
       if (!event.metaKey && !event.ctrlKey && !event.altKey && this.garage.key(event.code)) event.preventDefault();
       return;

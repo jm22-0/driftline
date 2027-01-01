@@ -4453,3 +4453,23 @@ export const SETUP = {
   /** 撞坏的程度乘几。 */
   damage: { off: 0, reduced: 0.4, full: 1 },
 } as const;
+
+/** 菜单音乐(`audio/menuMusic.ts`)。 */
+export const MENU_MUSIC = {
+  /** 每分钟几拍;四个和弦走几轮算一圈。 */
+  tempo: 96,
+  rounds: 2,
+  seed: 2027,
+  /** 各声部的音量、混响和回声给多少。 */
+  pad: 0.022,
+  bass: 0.2,
+  pluck: 0.1,
+  kick: 0.34,
+  hat: 0.035,
+  hall: 0.5,
+  hallSeconds: 2.6,
+  echo: 0.35,
+  /** 整体音量;进比赛时几秒淡出。 */
+  level: 0.9,
+  fade: 1.6,
+} as const;

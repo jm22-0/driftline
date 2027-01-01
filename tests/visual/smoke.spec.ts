@@ -687,6 +687,10 @@ test('启动界面:地球画得出来,选赛场看得到明细,退得回去', as
 
   // 这条路径就是 Pages 上线后真实用户看到的那条:它挂了页面就是黑屏。
   await page.goto(BASE_URL, { waitUntil: 'load' });
+  // 开场:按任意键进车库。
+  await expect(page.locator('.title h1')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.title')).toHaveCount(0);
   // 先是车库:车画得出来,换车、换号都认,然后才是选赛场。
   await expect(page.locator('.garage-car')).toHaveCount(7);
   await expect(page.locator('.garage-canvas.is-in')).toBeVisible({ timeout: 60_000 });
@@ -741,6 +745,10 @@ test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await stopLoopAfter(page, 2);
   await page.goto(BASE_URL, { waitUntil: 'load' });
+  // 开场:按任意键进车库。
+  await expect(page.locator('.title h1')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.title')).toHaveCount(0);
   // CI 上超时的时候,光看「等不到」分不出是慢还是卡住了,所以把走到哪一步、花了多久印出来。
   await page.evaluate(() => {
     let before = '';
