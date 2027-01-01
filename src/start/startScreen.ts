@@ -3,7 +3,9 @@ import { type CuratedTrack, CURATED_TRACKS } from '../game/curatedTracks';
 import { formatLap } from '../game/hud';
 import { element } from '../game/hudDom';
 import { loadRecord } from '../game/records';
-import { EVENT_NAME, EVENTS, type RaceEvent } from '../game/raceEvent';
+import { LESSONS } from '../game/school';
+import { SCHOOL } from '../game/tuning';
+import { EVENT_NAME, EVENTS, isSolo, type RaceEvent } from '../game/raceEvent';
 import { loadNumber, saveNumber } from '../core/preferences';
 import { pace } from '../game/carBuild';
 import { CAR_MODELS, type CarChoice } from '../game/garage';
@@ -93,6 +95,7 @@ export class StartScreen {
   private readonly heading = element('h2', '');
   private readonly carLine = element('span', 'start-car-name');
   private night = false;
+  private schooling = false;
   private event: RaceEvent = EVENTS[loadNumber('event', 0)] ?? 'race';
   private season: Season | null = loadSeason();
   /** 列表翻在赛季那一页。 */
@@ -333,6 +336,10 @@ export class StartScreen {
     car.type = 'button';
     car.append(element('span', '', 'Your car'), this.carLine, element('span', 'start-car-change', 'Change'));
     car.addEventListener('click', () => this.toGarage());
+    const school = element('button', 'start-career');
+    school.type = 'button';
+    school.append(element('span', '', 'Driving school'), element('span', 'start-car-change', 'Start'));
+    school.addEventListener('click', () => this.toSchool());
     const career = element('button', 'start-career');
     career.type = 'button';
     career.append(element('span', '', 'Career and saves'), element('span', 'start-car-change', 'Open'));
@@ -341,7 +348,7 @@ export class StartScreen {
     settings.type = 'button';
     settings.append(element('span', '', 'Settings'), element('span', 'start-car-change', 'Open'));
     settings.addEventListener('click', () => this.settings.open());
-    this.list.append(items, car, career, settings);
+    this.list.append(items, car, school, career, settings);
   }
 
   /** 现在该跑第几站;没有赛季或者跑完了是 −1。 */
@@ -416,6 +423,7 @@ export class StartScreen {
 
   /** 赛季的一站要记分,没有计时赛。 */
   private get format(): RaceEvent {
+    if (this.schooling) return 'school';
     return this.inSeason && this.event === 'trial' ? 'race' : this.event;
   }
 
@@ -478,7 +486,16 @@ export class StartScreen {
     this.callbacks.onSelect(this.choiceAt(track.seed));
   }
 
+  /** 新手教学:固定一条晴天的赛道,白天。 */
+  private toSchool(): void {
+    this.schooling = true;
+    if (this.night) this.send({ type: 'night', on: false });
+    this.night = false;
+    this.open(CURATED_TRACKS.findIndex(({ seed }) => seed === SCHOOL.seed));
+  }
+
   private back(): void {
+    this.schooling = false;
     this.setMode('browse');
     this.send({ type: 'browse' });
     this.rows[this.index]?.focus({ preventScroll: true });
@@ -517,7 +534,7 @@ export class StartScreen {
     const best = loadRecord(track.seed, pace(this.garage.choice.build))?.bestLapTime ?? null;
     const { laps } = loadSetup();
     stat('Length', info === null ? '–' : `${(info.length / 1000).toFixed(2)} km`);
-    const trial = this.format === 'trial';
+    const trial = isSolo(this.format);
     if (!trial) stat('Race', info === null ? '–' : `${laps} ${laps === 1 ? 'lap' : 'laps'}, ${((info.length * laps) / 1000).toFixed(1)} km`);
     stat('Corners', info === null ? '–' : `${info.corners}, ${info.clockwise ? 'clockwise' : 'anticlockwise'}`);
     stat('Tightest corner', info === null || info.tightest === null ? '–' : `Turn ${info.tightest.number}, ${Math.round(info.tightest.radius)} m`);
@@ -528,7 +545,7 @@ export class StartScreen {
     if (best !== null) stat('Your best', formatLap(best));
 
     const actions = element('div', 'start-actions');
-    this.race = element('button', 'start-race', trial ? 'Start the clock' : this.format === 'weekend' ? 'Go to practice' : 'Race');
+    this.race = element('button', 'start-race', this.schooling ? 'Start lesson 1' : trial ? 'Start the clock' : this.format === 'weekend' ? 'Go to practice' : 'Race');
     this.race.type = 'button';
     this.race.addEventListener('click', () => this.go());
     const step = (delta: number, name: string, glyph: string): HTMLButtonElement => {
@@ -539,10 +556,11 @@ export class StartScreen {
       return button;
     };
     actions.append(this.race);
-    if (this.inSeason) stat('Start', this.night ? 'Night' : 'Day');
+    if (this.schooling) stat('Lessons', String(LESSONS.length));
+    else if (this.inSeason) stat('Start', this.night ? 'Night' : 'Day');
     else actions.append(step(-1, 'Previous circuit', '‹'), step(1, 'Next circuit', '›'));
 
-    card.append(back, where, element('h2', '', track.name), ...(info === null ? [] : [outline(info)]), stats, this.formats(), ...(this.inSeason ? [] : [this.timeOfDay()]), actions);
+    card.append(back, where, element('h2', '', this.schooling ? EVENT_NAME.school : track.name), ...(info === null ? [] : [outline(info)]), stats, ...(this.schooling ? [] : [this.formats()]), ...(this.inSeason || this.schooling ? [] : [this.timeOfDay()]), actions);
     // 每一样依次滑进来。
     [...card.children].forEach((child, k) => (child as HTMLElement).style.setProperty('--i', String(k)));
     const hadFocus = this.detail.contains(document.activeElement);
@@ -603,7 +621,7 @@ export class StartScreen {
   }
 
   private step(delta: number): void {
-    if (this.inSeason) return;
+    if (this.inSeason || this.schooling) return;
     this.open((this.index + delta + CURATED_TRACKS.length) % CURATED_TRACKS.length);
   }
 

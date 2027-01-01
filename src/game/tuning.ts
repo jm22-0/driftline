@@ -4330,7 +4330,24 @@ export const TIMED = {
   /** 对手散开在玩家前面这么长一段里(占一圈)。 */
   spread: 0.8,
   /** 各带几圈的油。排位和计时赛都是轻油;练习能跑一阵,要接着跑就进站。 */
-  fuelLaps: { practice: 6, qualifying: 2, trial: 1 },
+  fuelLaps: { practice: 6, qualifying: 2, trial: 1, school: 6 },
+} as const;
+
+/** 新手教学(`school.ts`)。 */
+export const SCHOOL = {
+  /** 在哪条赛道上教:不下雨、有长直道。 */
+  seed: 110,
+  /** 第一课开到多快(米/秒)。 */
+  launch: 100 / 3.6,
+  /** 刹车、走线各要过几个弯。 */
+  bends: 2,
+  /** 弯里最快的一刻不许超过行车线该有的车速这么多倍(普通难度的对手跑到 1.3 上下,再快就出去了);平均离线几米以内算走在线上。 */
+  overspeed: 1.25,
+  offLine: 2.4,
+  /** 一步里弧长跳过这么多米:倒带或者被拉回来了。 */
+  jump: 12,
+  /** 评语挂几秒。 */
+  remark: 2.6,
 } as const;
 
 /** 难度和辅助(`setup.ts`)。「normal」「full」就是一直以来的那一套。 */

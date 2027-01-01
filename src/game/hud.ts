@@ -9,6 +9,8 @@ import type { LapTimes } from './lapTimes';
 import { SESSION_NAME, type SessionKind } from './raceEvent';
 import { HudBoard, racerName } from './hudBoard';
 import { type ClusterReadings, HudCluster } from './hudCluster';
+import { HudLesson } from './hudLesson';
+import type { School } from './school';
 import { element } from './hudDom';
 import { HudFlag, HudSectors } from './hudControl';
 import { HudCorner } from './hudCorner';
@@ -69,6 +71,7 @@ export interface HudFrame {
   /** 现在是哪一节,和练习、排位的成绩表。 */
   readonly format?: SessionKind;
   readonly times?: LapTimes | null;
+  readonly school?: School | null;
   /** 自己的车在赛道上的位置(弧长,米)。 */
   readonly arc: number;
 }
@@ -96,6 +99,7 @@ export class Hud {
   private readonly cluster = new HudCluster();
   private readonly board: HudBoard;
   private readonly tags = new HudTags();
+  private readonly lesson = new HudLesson();
 
   private readonly currentTime: GlyphText;
   private readonly help: HTMLParagraphElement;
@@ -280,6 +284,7 @@ export class Hud {
       info,
       this.cluster.element,
       this.corner.element,
+      this.lesson.root,
       ...(this.pace === null ? [] : [this.pace.element]),
       ...(this.flag === null ? [] : [this.flag.element]),
       this.deltaBadge,
@@ -317,6 +322,7 @@ export class Hud {
       this.updatePit(frame.pit);
     }
     this.showFormat(frame.format ?? 'race');
+    this.lesson.update(frame.school ?? null);
     if (frame.race !== null) {
       const total = frame.session?.totalLaps ?? 0;
       this.updateTiming(frame.race, Number.isFinite(total) ? total : 0);
