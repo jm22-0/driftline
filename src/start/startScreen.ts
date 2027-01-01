@@ -10,10 +10,11 @@ import { Garage } from './garage';
 import { Globe, type GlobeCommand, type GlobeOptions, type GlobeReport, type Pose } from './globe';
 import type { GlobeWorkerMessage } from './globe.worker';
 import { placeOf } from './places';
-import { RACE_FORMAT } from '../game/tuning';
 import { SECTORS } from '../game/raceControl';
 import { CALENDAR, isOver, loadSeason, newSeason, roundOf, saveSeason, type Season } from '../game/season';
 import { SavePanel } from './savePanel';
+import { SettingsPanel } from './settingsPanel';
+import { loadSetup } from '../game/setup';
 import { SeasonPanel } from './seasonPanel';
 import { type TrackInfo, trackInfo } from './trackInfo';
 import './start.css';
@@ -89,6 +90,7 @@ export class StartScreen {
   /** 列表翻在赛季那一页。 */
   private inSeason = false;
   private readonly saves = new SavePanel();
+  private readonly settings = new SettingsPanel();
   private readonly table = new SeasonPanel({
     onRace: () => this.openRound(),
     onNew: () => this.startSeason(),
@@ -125,7 +127,7 @@ export class StartScreen {
       this.labels.push(label);
       pins.append(label);
     }
-    this.root.append(pins, element('div', 'start-shade'), brand, this.list, this.table.root, this.detail, this.wait, this.garage.root, this.saves.root);
+    this.root.append(pins, element('div', 'start-shade'), brand, this.list, this.table.root, this.detail, this.wait, this.garage.root, this.saves.root, this.settings.root);
     this.turnTo(options.openSeason && this.season !== null);
     this.setMode(options.skipGarage ? 'browse' : 'garage');
     parent.append(this.root);
@@ -325,7 +327,11 @@ export class StartScreen {
     career.type = 'button';
     career.append(element('span', '', 'Career and saves'), element('span', 'start-car-change', 'Open'));
     career.addEventListener('click', () => this.saves.open());
-    this.list.append(items, car, career);
+    const settings = element('button', 'start-career');
+    settings.type = 'button';
+    settings.append(element('span', '', 'Settings'), element('span', 'start-car-change', 'Open'));
+    settings.addEventListener('click', () => this.settings.open());
+    this.list.append(items, car, career, settings);
   }
 
   /** 现在该跑第几站;没有赛季或者跑完了是 −1。 */
@@ -480,8 +486,9 @@ export class StartScreen {
       stats.append(cell);
     };
     const best = loadRecord(track.seed, pace(this.garage.choice.build))?.bestLapTime ?? null;
+    const { laps } = loadSetup();
     stat('Length', info === null ? '–' : `${(info.length / 1000).toFixed(2)} km`);
-    stat('Race', info === null ? '–' : `${RACE_FORMAT.lapCount} laps, ${((info.length * RACE_FORMAT.lapCount) / 1000).toFixed(1)} km`);
+    stat('Race', info === null ? '–' : `${laps} ${laps === 1 ? 'lap' : 'laps'}, ${((info.length * laps) / 1000).toFixed(1)} km`);
     stat('Corners', info === null ? '–' : `${info.corners}, ${info.clockwise ? 'clockwise' : 'anticlockwise'}`);
     stat('Tightest corner', info === null || info.tightest === null ? '–' : `Turn ${info.tightest.number}, ${Math.round(info.tightest.radius)} m`);
     stat('Longest straight', info === null ? '–' : `${Math.round(info.straight / 10) * 10} m`);
@@ -554,7 +561,7 @@ export class StartScreen {
   };
 
   private readonly onKey = (event: KeyboardEvent): void => {
-    if (this.saves.root.open) return;
+    if (this.saves.root.open || this.settings.root.open) return;
     if (this.mode === 'garage') {
       if (!event.metaKey && !event.ctrlKey && !event.altKey && this.garage.key(event.code)) event.preventDefault();
       return;

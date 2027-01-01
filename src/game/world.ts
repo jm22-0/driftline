@@ -77,6 +77,7 @@ import { RaceReplay } from './raceReplay';
 import type { PoseFrame } from './replay';
 import { Rewind } from './rewind';
 import { toss } from './temperament';
+import { DEFAULT_SETUP, rivalPace, type Setup } from './setup';
 import { type ShowKind, filmFinish, filmGrid, filming } from './raceShow';
 import { RayMirror } from '../gfx/rayMirror';
 import { CarReflections } from '../gfx/carReflections';
@@ -90,7 +91,7 @@ import { LapTrace } from './lapTrace';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { CAR, CRAFT, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, SETUP, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { Vehicle } from './vehicle';
 
@@ -239,6 +240,7 @@ export class World {
   private readonly controls: InputFrame[] = [];
   /** 每辆车的漆色,玩家在第 0 个。HUD 用它让排名表、小地图和画面上的车对得上。 */
   readonly liveries: Color[] = [];
+  private readonly setup: Setup;
   /** 玩家在车库里选的车。 */
   readonly car: CarChoice;
   private readonly style: CarStyle;
@@ -327,13 +329,14 @@ export class World {
   constructor(
     rng: Rng,
     kind: CourseKind = 'race',
-    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; replay?: boolean; safety?: boolean; dentSlice?: number } = {},
+    options: { car?: CarChoice; lineup?: readonly number[]; skipCountdown?: boolean; rays?: boolean; rewind?: boolean; replay?: boolean; safety?: boolean; dentSlice?: number; setup?: Setup } = {},
     stage: Stage = new Stage(rng, kind),
   ) {
     if (stage.kind !== kind) {
       throw new Error(`Stage 是 ${stage.kind} 场地,World 要的是 ${kind}`);
     }
     this.lineup = options.lineup ?? FIRST_LINEUP;
+    this.setup = options.setup ?? DEFAULT_SETUP;
     this.skipCountdown = options.skipCountdown === true;
     this.dentSlice = options.dentSlice ?? Infinity;
     this.scene = stage.scene;
@@ -364,6 +367,10 @@ export class World {
     // 共用同一个 Rapier 世界(见 vehicle.ts 的 applyForces()/readState() 拆分、
     // 以及 ghost.ts 类注释里「为什么 Ghost 必须用独立世界」的对照说明)。
     const track = this.track;
+    this.vehicle.abs = this.setup.abs;
+    this.vehicle.traction = this.setup.traction;
+    this.vehicle.condition.damageScale = SETUP.damage[this.setup.damage];
+    const { aggression, spread } = rivalPace(this.setup);
     const rivalCount = track === null ? 0 : RACE_FORMAT.rivalCount;
     // 阵容每场重抽,拿它当这一场的运气:重开同一场,谁状态好、在哪个弯犯错都一样。
     const luck = this.lineup.reduce((sum, d) => sum * 31 + d, 0) % 9973;
@@ -373,8 +380,8 @@ export class World {
       this.rivalPilots.push(
         new RacingPilot(
           track as TrackLayout,
-          RACING_AI.defaultAggression -
-            Math.max(0, i + (toss(luck, i) - 0.5) * RACING_AI.formSwing) * RACING_AI.aggressionSpread,
+          RACING_AI.defaultAggression + aggression -
+            Math.max(0, i + (toss(luck, i) - 0.5) * RACING_AI.formSwing) * RACING_AI.aggressionSpread * spread,
           this.lineup[i] ?? i,
           luck,
         ),
@@ -385,7 +392,7 @@ export class World {
       this.rivalPrevPositions.push(new Vector3());
       this.rivalPrevOrientations.push(new Quaternion());
     }
-    this.session = track === null ? null : new RaceSession();
+    this.session = track === null ? null : new RaceSession(this.setup.laps);
     this.standings =
       track === null ? null : new Standings(racerIds(rivalCount), track.totalLength);
     this.control = track === null ? null : new RaceControl(rivalCount + 1, track.totalLength);
@@ -664,7 +671,7 @@ export class World {
     const startFuel =
       this.track === null
         ? FUEL.startLitres
-        : raceFuelLitres(RACE_FORMAT.lapCount, this.track.totalLength);
+        : raceFuelLitres(this.setup.laps, this.track.totalLength);
     this.vehicle.fuel.reset(startFuel);
     this.pit.reset();
     this.crew?.reset();
@@ -1573,7 +1580,7 @@ export class World {
     serviceFor(
       this.vehicle,
       this.standings?.rowOf('player')?.laps ?? 0,
-      this.session?.totalLaps ?? RACE_FORMAT.lapCount,
+      this.session?.totalLaps ?? this.setup.laps,
       this.track?.totalLength ?? 0,
       this.nextTyre,
     );

@@ -4056,6 +4056,39 @@ export const SEASON = {
   nightRound: 325,
   /** 每站的状态起伏相对本事差距有多大。1 = 一样大:强的人常在前面,但不是回回都赢。 */
   formSpread: 1,
-  /** 最后一站:正赛的领奖台演多少秒,再换成总冠军的。 */
+  /** 最后一站:正赛的前三名拍多少秒,再换成总冠军的。 */
   titleAfter: 11,
+} as const;
+
+/** 手柄。摇杆死区要避开回中时的机械残余,否则车会自己微微打方向。 */
+export const GAMEPAD = {
+  /** 摇杆死区(原始轴值的绝对值)。 */
+  stickDeadZone: 0.12,
+  /** 死区外的响应曲线指数。>1 时小偏转更细,大偏转仍能打满。 */
+  stickCurveExponent: 1.6,
+  /** 扳机死区。很多手柄的扳机静止时不为 0。 */
+  triggerDeadZone: 0.04,
+  /** 震动最短间隔(ms)。更快地发只会叠加成一团噪声,强度更大的除外。 */
+  rumbleMinInterval: 50,
+  /** 菜单里摇杆推到这么远才算一次方向键(防止缓慢推过时连发)。 */
+  navPushThreshold: 0.6,
+  /** 推过之后要回到这个值以内才允许再次触发,形成滞回。 */
+  navReleaseThreshold: 0.35,
+  /** 震动:撞到多快(m/s)算最重;跑到多快路面颠得最厉害;颠簸和侧滑各自最强多少。 */
+  hitFull: 9,
+  roughFull: 30,
+  rough: 0.45,
+  slide: 0.3,
+} as const;
+
+/** 难度和辅助(`setup.ts`)。「normal」「full」就是一直以来的那一套。 */
+export const SETUP = {
+  /** 加在 `RACING_AI.defaultAggression` 上多少、前后车的差距乘几。 */
+  rivals: {
+    easy: { aggression: -0.3, spread: 1 },
+    normal: { aggression: 0, spread: 1 },
+    hard: { aggression: 0.1, spread: 0.45 },
+  },
+  /** 撞坏的程度乘几。 */
+  damage: { off: 0, reduced: 0.4, full: 1 },
 } as const;

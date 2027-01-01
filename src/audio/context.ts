@@ -1,5 +1,7 @@
 import { clamp } from '../core/mathx';
+import { loadSwitch } from '../core/preferences';
 import { browserStorage } from '../core/storage';
+import { PadSpeaker, padSpeakerSupported } from './padSpeaker';
 import { AUDIO, RACE_CALL, REWIND_SOUND } from '../game/tuning';
 
 const STORAGE_KEY = 'driftline:audio';
@@ -7,27 +9,44 @@ const STORAGE_KEY = 'driftline:audio';
 interface StoredAudioSettings {
   volume: number;
   muted: boolean;
+  /** 赛道上的声音和解说各自的音量,乘在总音量上。 */
+  track: number;
+  voice: number;
+}
+
+const DEFAULTS: StoredAudioSettings = { volume: AUDIO.masterVolume, muted: false, track: 1, voice: 1 };
+
+const level = (value: unknown, fallback: number): number => (typeof value === 'number' && value >= 0 && value <= 1 ? value : fallback);
+
+export function loadMix(): StoredAudioSettings {
+  return loadSettings();
+}
+
+/** 启动界面里改的音量:那时候还没有声音设备。 */
+export function saveMix(change: Partial<StoredAudioSettings>): void {
+  saveSettings({ ...loadSettings(), ...change });
 }
 
 function loadSettings(): StoredAudioSettings {
   const storage = browserStorage();
   if (storage === null) {
-    return { volume: AUDIO.masterVolume, muted: false };
+    return DEFAULTS;
   }
   try {
     const raw = storage.getItem(STORAGE_KEY);
     if (raw === null) {
-      return { volume: AUDIO.masterVolume, muted: false };
+      return DEFAULTS;
     }
     // 存成 `silenced`:以前的 `muted` 会被「换场地」误存成静音,那些旧值不能信。
-    const parsed = JSON.parse(raw) as { volume?: unknown; silenced?: unknown };
-    const volume =
-      typeof parsed.volume === 'number' && parsed.volume >= 0 && parsed.volume <= 1
-        ? parsed.volume
-        : AUDIO.masterVolume;
-    return { volume, muted: parsed.silenced === true };
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      volume: level(parsed['volume'], AUDIO.masterVolume),
+      muted: parsed['silenced'] === true,
+      track: level(parsed['track'], 1),
+      voice: level(parsed['voice'], 1),
+    };
   } catch {
-    return { volume: AUDIO.masterVolume, muted: false };
+    return DEFAULTS;
   }
 }
 
@@ -37,7 +56,7 @@ function saveSettings(settings: StoredAudioSettings): void {
     return;
   }
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify({ volume: settings.volume, silenced: settings.muted }));
+    storage.setItem(STORAGE_KEY, JSON.stringify({ volume: settings.volume, silenced: settings.muted, track: settings.track, voice: settings.voice }));
   } catch {
     // 存不下就算了,音量控件本身还能用,只是刷新后回到默认值。
   }
@@ -78,6 +97,8 @@ export class AudioBus {
   /** 解说接这儿:赛道的声音压低时它不变,放大之后的尖峰由限幅器收住。 */
   readonly booth: DynamicsCompressorNode;
 
+  private padLevel: GainNode | null = null;
+  private pad: PadSpeaker | null = null;
   private volume: number;
   private muted: boolean;
   private rewinding = false;
@@ -88,7 +109,9 @@ export class AudioBus {
     this.context = new AudioContext();
     this.master = this.context.createGain();
     this.over = this.context.createGain();
-    this.master.connect(this.over);
+    const track = this.context.createGain();
+    track.gain.value = loadSettings().track;
+    this.master.connect(track).connect(this.over);
     this.over.connect(this.context.destination);
     this.booth = this.context.createDynamicsCompressor();
     this.booth.threshold.value = -9;
@@ -96,9 +119,16 @@ export class AudioBus {
     this.booth.ratio.value = 12;
     this.booth.attack.value = 0.003;
     this.booth.release.value = 0.15;
-    this.booth.connect(this.over);
-
     const settings = loadSettings();
+    const voice = this.context.createGain();
+    voice.gain.value = settings.voice;
+    this.booth.connect(voice).connect(this.over);
+    if (loadSwitch('pad-speaker', false) && padSpeakerSupported()) {
+      this.padLevel = this.context.createGain();
+      this.pad = new PadSpeaker(this.context, voice, this.over, this.padLevel);
+      this.pad.follow();
+    }
+
     this.volume = settings.volume;
     this.muted = settings.muted;
     this.applyGain();
@@ -136,6 +166,8 @@ export class AudioBus {
    */
   resume(): void {
     void this.context.resume().then(() => {
+      // 播放也要等到有了手势才放行。
+      this.pad?.follow();
       // 解锁之后按当前(已经开始走动的)时钟重新锚一次主音量:构造时那次
       // setTargetAtTime 锚在冻结的 currentTime 上,解锁后可能是一条已经过期的
       // 自动化曲线。
@@ -155,7 +187,7 @@ export class AudioBus {
   setVolume(volume: number): void {
     this.volume = clamp(volume, 0, 1);
     this.applyGain();
-    saveSettings({ volume: this.volume, muted: this.muted });
+    saveMix({ volume: this.volume, muted: this.muted });
   }
 
   get isMuted(): boolean {
@@ -165,6 +197,7 @@ export class AudioBus {
   /** 离场时收声。不动玩家自己的静音设置,也不存:整页重来之后还得有声音。 */
   fadeOut(): void {
     this.over.gain.setTargetAtTime(0, this.context.currentTime, 0.12);
+    this.padLevel?.gain.setTargetAtTime(0, this.context.currentTime, 0.12);
   }
 
   fadeIn(): void {
@@ -199,12 +232,14 @@ export class AudioBus {
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.applyGain();
-    saveSettings({ volume: this.volume, muted: this.muted });
+    saveMix({ volume: this.volume, muted: this.muted });
   }
 
   private applyGain(): void {
     // setTargetAtTime 而不是直接赋值:音量滑块拖动时不能有咔哒声。
-    this.over.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.context.currentTime, 0.05);
+    const level = this.muted ? 0 : this.volume;
+    this.over.gain.setTargetAtTime(level, this.context.currentTime, 0.05);
+    this.padLevel?.gain.setTargetAtTime(level, this.context.currentTime, 0.05);
   }
 
   dispose(): void {
@@ -213,6 +248,7 @@ export class AudioBus {
       document.removeEventListener('pointerdown', this.wake);
       document.removeEventListener('keydown', this.wake);
     }
+    this.pad?.dispose();
     void this.context.close();
   }
 }

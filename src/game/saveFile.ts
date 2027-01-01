@@ -7,7 +7,7 @@
 
 const PREFIX = 'driftline:';
 /** 这台机器自己的事,跟着存档搬走就错了:线上同步记到哪一版、画质、音量。 */
-const LOCAL_ONLY: ReadonlySet<string> = new Set(['driftline:sync', 'driftline:quality', 'driftline:rays', 'driftline:audio']);
+const LOCAL_ONLY: ReadonlySet<string> = new Set(['driftline:sync', 'driftline:quality', 'driftline:picture', 'driftline:pad-speaker', 'driftline:rays', 'driftline:audio']);
 const SAVE_APP = 'driftline';
 const SAVE_VERSION = 1;
 

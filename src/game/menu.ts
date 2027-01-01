@@ -41,6 +41,27 @@ const KEYS: readonly (readonly [keys: readonly string[], what: string])[] = [
   [['Esc'], 'Resume'],
 ];
 
+const PAD_KEYS: typeof KEYS = [
+  [['RT'], 'Throttle'],
+  [['LT'], 'Brake, reverse'],
+  [['Left stick'], 'Steer'],
+  [['A'], 'Brake'],
+  [['X'], 'Rewind'],
+  [['Y'], 'Camera'],
+  [['View'], 'Driving line'],
+  [['Menu'], 'Resume'],
+];
+
+function keyList(rows: typeof KEYS): HTMLDivElement {
+  const list = element('div', 'menu-keys');
+  for (const [caps, what] of rows) {
+    const item = element('span', 'menu-key');
+    item.append(...caps.map((cap) => element('kbd', '', cap)), element('span', '', what));
+    list.append(item);
+  }
+  return list;
+}
+
 /** 两选一的开关:两块并排,选中的那块是白的。 */
 class Choice {
   readonly root = element('div', 'menu-setting');
@@ -84,6 +105,9 @@ export class Menu {
   private readonly commentary: Choice;
   private readonly captions: Choice;
   private readonly rays: Choice;
+  private readonly vibration: Choice;
+  private readonly keys = keyList(KEYS);
+  private readonly padKeys = keyList(PAD_KEYS);
   private readonly statusValues = new Map<string, HTMLElement>();
   private readonly statusList = element('dl', 'menu-status');
   private open = false;
@@ -104,6 +128,7 @@ export class Menu {
       onToggleRays: () => void;
       onToggleDrivingLine: () => void;
       onToggleView: () => void;
+      onToggleVibration?: () => void;
     },
     circuit: MenuCircuit | null = null,
   ) {
@@ -143,6 +168,7 @@ export class Menu {
     this.rays = new Choice('Ray tracing', ['Off', 'On'], () => callbacks.onToggleRays());
     this.rays.set(audio.rays === true ? 1 : 0);
     this.rays.root.hidden = typeof audio.rays !== 'boolean';
+    this.vibration = new Choice('Vibration', ['Off', 'On'], () => callbacks.onToggleVibration?.());
     this.view = new Choice('Camera', ['Chase', 'Cockpit'], () => callbacks.onToggleView());
     this.line = new Choice('Driving line', ['Off', 'On'], () => callbacks.onToggleDrivingLine());
 
@@ -175,14 +201,9 @@ export class Menu {
     if (circuit !== null && circuit.map !== null) race.append(circuit.map);
     race.append(this.statusList);
     const settings = element('div', 'menu-settings');
-    settings.append(this.view.root, this.line.root, this.commentary.root, this.captions.root, this.rays.root, volumeRow);
-    const keys = element('div', 'menu-keys');
-    for (const [caps, what] of KEYS) {
-      const item = element('span', 'menu-key');
-      item.append(...caps.map((cap) => element('kbd', '', cap)), element('span', '', what));
-      keys.append(item);
-    }
-    side.append(race, settings, keys);
+    settings.append(this.view.root, this.line.root, this.commentary.root, this.captions.root, this.rays.root, this.vibration.root, volumeRow);
+    this.setPad(false, true);
+    side.append(race, settings, this.keys, this.padKeys);
 
     this.root.append(main, side);
     this.root.addEventListener('keydown', (event) => this.navigate(event));
@@ -190,6 +211,14 @@ export class Menu {
     this.setMuted(audio.muted);
     this.setDrivingLine(true);
     this.setCockpitView(false);
+  }
+
+  /** 插着手柄就改写按键说明,多一项震动。 */
+  setPad(connected: boolean, vibrates: boolean): void {
+    this.vibration.root.hidden = !connected;
+    this.vibration.set(vibrates ? 1 : 0);
+    this.keys.hidden = connected;
+    this.padKeys.hidden = !connected;
   }
 
   show(status: MenuStatus = []): void {

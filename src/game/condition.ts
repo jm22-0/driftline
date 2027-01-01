@@ -186,7 +186,11 @@ export class CarCondition {
     this.hurt(dirForward > 0 ? 'front' : 'rear', amount * CONDITION.hullEndShare, clamp(dirLeft * 1.6, -1, 1));
   }
 
-  private hurt(zone: keyof DamageZones, amount: number, spot: number): void {
+  /** 撞坏的程度乘几,「损伤」设置。 */
+  damageScale = 1;
+
+  private hurt(zone: keyof DamageZones, raw: number, spot: number): void {
+    const amount = raw * this.damageScale;
     const before = this.zones[zone];
     const after = Math.min(1, before + amount);
     if (after === before) return;
