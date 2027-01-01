@@ -27,6 +27,20 @@
 | 坎上的土 | [brown_mud_dry](https://polyhaven.com/a/brown_mud_dry) |
 | 岩壁 | [rock_face_03](https://polyhaven.com/a/rock_face_03) |
 
+## 拉力赛段的村子(`village/`)
+
+同样来自 Poly Haven,CC0。1k JPG 转 webp,颜色、法线各一张:`node tools/stage/village.mjs <下载目录> public/textures/village`。
+
+| 用途 | Poly Haven 资产 |
+|---|---|
+| 灰泥墙(林道) | [white_stucco_02](https://polyhaven.com/a/white_stucco_02) |
+| 土坯墙(荒漠) | [clay_plaster](https://polyhaven.com/a/clay_plaster) |
+| 瓦顶 | [roof_3](https://polyhaven.com/a/roof_3) |
+| 木板 | [old_planks_02](https://polyhaven.com/a/old_planks_02) |
+| 波纹铁皮(火山) | [corrugated_iron_03](https://polyhaven.com/a/corrugated_iron_03) |
+| 石墙、墙脚 | [castle_wall_slates](https://polyhaven.com/a/castle_wall_slates) |
+| 石墙(荒漠、火山) | [rock_wall_10](https://polyhaven.com/a/rock_wall_10) |
+
 ## 天空(背景)
 
 | 文件 | 来源 | 许可 | 处理 |

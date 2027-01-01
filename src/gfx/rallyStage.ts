@@ -34,9 +34,13 @@ import { Banks } from './stageBank';
 import { layStageGround, type StageTones } from './stageGround';
 import { barkTimber, createTimber, planTimber } from './stageTimber';
 import { planObstacles } from './stageObstacles';
+import { soak } from './rainSurface';
 import { layRocks, planCliffs, planRocks, type RockSite, type RockSpot } from './stageRocks';
 import { createSurfaceTextures } from './textures';
 import { rubberLine } from './trackMesh';
+import { createVillage, dressVillage, villageLamps } from './village';
+import { planVillage } from './villagePlan';
+import { inVillage } from '../game/villages';
 import { createVenue, planVenue, venueZones, type VenueItem } from './venue';
 import { WEAR_GLSL } from './wearGlsl';
 
@@ -167,6 +171,7 @@ function createGravelRoad(course: Course, rng: Rng, palette: Palette): Mesh {
   material.customProgramCacheKey = () => `driftline-gravel-${palette.themeName}`;
   const mesh = new Mesh(geometry, material);
   mesh.name = 'track-ribbon';
+  mesh.userData['gravelRoad'] = true;
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -261,7 +266,7 @@ export function planGalleries(course: Course): Gallery[] {
     const b = samples[(row + reach) % n];
     if (a === undefined || b === undefined) continue;
     const cross = a.tangentX * b.tangentZ - a.tangentZ * b.tangentX;
-    if (rowCurvature(course, row) < 1 / 48) continue;
+    if (rowCurvature(course, row) < 1 / 48 || inVillage(course.layout, row) > 0) continue;
     // 条带的正侧是 (−tz, tx):切线往哪边转,内侧就在哪边。
     put(row, cross > 0 ? 1 : -1);
   }
@@ -353,7 +358,9 @@ export function* rallyMeshSteps(course: Course, rng: Rng, palette: Palette): Ste
   const banks = new Banks(course, palette.themeName, galleries);
   course.layVerge(banks);
   group.add(createBanks(course, rng, palette, banks));
-  const rocks = planRocks(course, palette.themeName, banks);
+  const village = planVillage(course, palette.themeName);
+  const outside = (one: { x: number; z: number }): boolean => !village.zones.some((z) => Math.hypot(z.x - one.x, z.z - one.z) < z.r + 1);
+  const rocks = planRocks(course, palette.themeName, banks).filter(outside);
   group.add(createRocks(rocks, palette));
   yield;
   group.add(createGantry(course));
@@ -363,13 +370,14 @@ export function* rallyMeshSteps(course: Course, rng: Rng, palette: Palette): Ste
   const landscape = new Group();
   landscape.name = 'landscape';
   const crowd = planPeople(course, galleries);
+  for (const { x, z, yaw, seed } of village.people) crowd.people.push({ x, z, lift: 0, yaw, tint: plantHash(seed, 1, 417), height: 0.92 + 0.16 * plantHash(seed, 2, 417) });
   landscape.userData['crowdSources'] = galleries.flatMap(({ row, side }) => {
     const s = course.layout.samples[row % course.layout.samples.length];
     const d = side * (course.outerHalfWidth + STAGE_CROWD.people + 2);
     return s === undefined ? [] : [{ x: s.x - s.tangentZ * d, z: s.z + s.tangentX * d, size: 30 }];
   });
   const service = planService(course, crowd.zones);
-  const busy = [...crowd.zones, ...venueZones(service)];
+  const busy = [...crowd.zones, ...venueZones(service), ...village.zones];
   const cliffs = planCliffs(course, palette.themeName, banks, busy);
   // 树不能从崖壁里长出来。
   const taken = [...busy, ...cliffs.map((c) => ({ x: c.x, z: c.z, r: c.kind < 9 ? c.size : 4.5 * c.size }))];
@@ -378,13 +386,14 @@ export function* rallyMeshSteps(course: Course, rng: Rng, palette: Palette): Ste
   landscape.add(createTimber(course, timber));
   const tint = palette.themeName === '荒漠' ? ([1.25, 0.86, 0.66] as const) : palette.themeName === '火山' ? ([0.36, 0.42, 0.5] as const) : ([0.8, 0.82, 0.78] as const);
   group.userData['rocks'] = { rocks, cliffs, tint } satisfies RockSite;
-  landscape.add(createVenue(course, service));
+  group.userData['lamps'] = villageLamps(village);
+  landscape.add(createVenue(course, service), createVillage(village, palette.themeName));
   yield;
   const trees = createTrees(course, palette, { offices: [], sheds: [], trucks: [], paddock: [] }, zones);
   landscape.userData['woodland'] = trees.userData['woodland'];
   landscape.add(trees);
   const planted = trees.userData['woodland'] as { trees: readonly TreeSpot[] } | undefined;
-  course.layObstacles(planObstacles(course, planted?.trees ?? [], [...rocks, ...cliffs], timber, venueZones(service), bales));
+  course.layObstacles(planObstacles(course, planted?.trees ?? [], [...rocks, ...cliffs], timber, venueZones(service), bales).concat(village.solid.map((o, i) => ({ ...o, top: course.groundHeightAt(o.x, o.z) + (village.heights[i] as number) }))));
   yield;
   const turf = turfTone(palette);
   landscape.add(createCrowd(course, crowd, [turf[0] * 0.75, turf[1] * 0.75, turf[2] * 0.75]));
@@ -395,8 +404,10 @@ export function* rallyMeshSteps(course: Course, rng: Rng, palette: Palette): Ste
 }
 
 /** 实拍地面和扫描的石头。只给真显卡用,和林地一个判断。 */
-export async function dressStage(scene: Object3D, course: Course, palette: Palette, baseUrl: string): Promise<void> {
+export async function dressStage(scene: Object3D, course: Course, palette: Palette, baseUrl: string, raining: boolean): Promise<void> {
   const track = scene.getObjectByName('track');
   if (!(track instanceof Group)) return;
-  await Promise.all([layStageGround(track, baseUrl, stageTones(palette), course.halfWidth, TRACK.textureScale), layRocks(track, baseUrl), barkTimber(track, baseUrl)]);
+  await Promise.all([layStageGround(track, baseUrl, stageTones(palette), course.halfWidth, TRACK.textureScale), layRocks(track, baseUrl), barkTimber(track, baseUrl), dressVillage(track, baseUrl)]);
+  // 刚换上来的材质还是干的。
+  if (raining) soak(track);
 }

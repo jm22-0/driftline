@@ -4,7 +4,7 @@ import { type CareerEvent, CAREER_EVENTS, eventById, type Leg, type Tier, TIERS 
 import type { CarSpec } from './carSpec';
 import { drawLineup, DRIVERS } from './drivers';
 import { CAR_MODELS, type CarChoice, type CarId, DEFAULT_CAR, parseCar } from './garage';
-import { getRallyStage } from './rallyStages';
+import { skyOf, stageTargetOf } from './rallyStages';
 import { driverById, PLAYER, type RoundResult, type Tally, tallies } from './season';
 import { CAMPAIGN } from './tuning';
 import type { RaceResult } from './raceSession';
@@ -210,7 +210,7 @@ export interface Settlement {
   readonly target: number;
 }
 
-export const stageTarget = (legs: readonly Leg[]): number => legs.reduce((sum, { seed }) => sum + (getRallyStage(seed)?.target ?? 0), 0);
+export const stageTarget = (legs: readonly Leg[]): number => legs.reduce((sum, { seed, night, rain }) => sum + (stageTargetOf(seed, skyOf(night === true, rain === true)) ?? 0), 0);
 
 /**
  * 记一站。`before` 是进场时那份跑到一半的记录:同一站重开再跑,覆盖的还是同一站。

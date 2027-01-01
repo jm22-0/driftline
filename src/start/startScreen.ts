@@ -20,6 +20,7 @@ import { outline } from './outline';
 import { CareerPanel } from './careerPanel';
 import { type Campaign, bonusText, buyRallyCar, goalText, loadCampaign, money, paceKey, newCampaign, saveCampaign, type Task, taskFor } from '../game/campaign';
 import type { CareerEvent } from '../game/campaignEvents';
+import { type Sky, skyOf } from '../game/rallyStages';
 import { RallyPanel } from './rallyPanel';
 import { SeasonPanel } from './seasonPanel';
 import { openingDue, Title } from './title';
@@ -49,7 +50,7 @@ export interface StartCallbacks {
   /** 从明细退回列表。 */
   readonly onBack: () => void;
   /** 挑了一条拉力赛段。 */
-  readonly onRally: (seed: number, career: string | null) => void;
+  readonly onRally: (seed: number, sky: Sky, career: string | null) => void;
 }
 
 export interface StartOptions {
@@ -125,7 +126,7 @@ export class StartScreen {
     onRallyCar: () => this.keep(buyRallyCar(this.campaign), true),
     onNew: () => this.keep(newCampaign(), true),
   });
-  private readonly rally = new RallyPanel((seed) => this.toRally(seed));
+  private readonly rally = new RallyPanel((seed, sky) => this.toRally(seed, sky));
   private readonly saves = new SavePanel();
   private readonly music = new MenuMusic();
   private readonly settings = new SettingsPanel(() => this.music.refresh());
@@ -467,12 +468,12 @@ export class StartScreen {
     return group;
   }
 
-  private toRally(seed: number): void {
+  private toRally(seed: number, sky: Sky): void {
     if (this.mode !== 'browse') return;
     this.setMode('dive');
     this.unhook();
     this.root.classList.add('is-out');
-    this.callbacks.onRally(seed, this.task?.event.id ?? null);
+    this.callbacks.onRally(seed, sky, this.task?.event.id ?? null);
   }
 
   /** 生涯存档变了。`redraw`:那一页也重画(车库里改的等回来再画)。 */
@@ -491,7 +492,7 @@ export class StartScreen {
     const leg = event.legs[this.task.leg];
     if (leg === undefined) return;
     if (event.kind === 'rally') {
-      this.toRally(leg.seed);
+      this.toRally(leg.seed, skyOf(leg.night === true, leg.rain === true));
       return;
     }
     this.night = leg.night === true;

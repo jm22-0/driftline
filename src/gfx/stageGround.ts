@@ -135,9 +135,14 @@ normal = normalize(stageTbn * vec3(stageNormal.xy, 1.0));
 const MATTE = /* glsl */ `
 #include <lights_physical_fragment>
 // 干土没有镜面:掠射角下不能亮成一条白带。
-material.specularColor *= 0.3;
-material.specularColorBlended *= 0.3;
-material.specularF90 = 0.25;
+#ifdef RAIN_ROAD
+float matte = mix(0.55, 1.0, rainFilm);
+#else
+const float matte = 0.3;
+#endif
+material.specularColor *= matte;
+material.specularColorBlended *= matte;
+material.specularF90 = mix(0.25, 1.0, (matte - 0.3) / 0.7);
 material.diffuseColor *= mix(1.0, stageShade, 0.35);`;
 const HOLLOW = /* glsl */ `
 #include <lights_fragment_end>
@@ -267,6 +272,12 @@ export function roadMaterial(p: StagePhotos, tones: StageTones, half: number, sc
   stageShade = mix(1.0, mix(0.72 + 0.28 * packedT.a, 0.35 + 0.75 * looseT.a, stones), 1.0 - verge) * mix(1.0, 0.45 + 0.6 * soilT.a, verge);
   stageShade = mix(stageShade, 0.85, smoothstep(30.0, 80.0, far));
   stageRough = mix(0.97, 0.88, ruts * (1.0 - verge));
+#ifdef RAIN_ROAD
+  // 湿土发深,车辙和坑里积着泥水,石子尖露在外面。
+  diffuseColor.rgb *= mix(0.5, 0.62, stones);
+  stageRough = mix(0.62, 0.5, stones);
+  rainPool = clamp(0.25 + ruts * 0.6 + hole * 0.9 - stones * 0.45 - loose * 0.3, 0.0, 1.0) * (1.0 - verge);
+#endif
 }`,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = stageRough;')

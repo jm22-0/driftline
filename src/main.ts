@@ -50,9 +50,9 @@ import type { Steps } from './core/steps';
 import { GamepadInput, shake } from './core/gamepad';
 import { steerMenus } from './core/padMenu';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
-import { getRallyStage } from './game/rallyStages';
+import { getRallyStage, type Sky, SKY_NAMES, skyOf } from './game/rallyStages';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, DAMAGE_LOOK, DETAIL, FINISH_SHOW, HUD_TUNING, NIGHT, PERF, POST, RAIN, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SEASON, SKY, STAGE_LOOK, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
+import { AUDIO, CAR, DAMAGE_LOOK, DETAIL, FINISH_SHOW, HUD_TUNING, NIGHT, PERF, POST, RAIN, RALLY_WET, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SEASON, SKY, STAGE_LOOK, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -383,7 +383,7 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
     await breathe();
     await growWoodland(stage.scene, import.meta.env.BASE_URL);
     await growNearTrees(stage.scene, import.meta.env.BASE_URL);
-    if (kind === 'rally' && stage.course !== null) await dressStage(stage.scene, stage.course, stage.palette, import.meta.env.BASE_URL);
+    if (kind === 'rally' && stage.course !== null) await dressStage(stage.scene, stage.course, stage.palette, import.meta.env.BASE_URL, stage.rain > 0);
   }
   if (crowdParam === '1' || (crowdParam !== '0' && wantsRichShadows(renderer))) fillStands(stage.scene, stage.course, stage.pitLane);
   await raiseHills(stage, seed);
@@ -551,7 +551,7 @@ async function openStartScreen(container: HTMLDivElement): Promise<void> {
   let shown = Number.NaN;
   const screen = new StartScreen(container, {
     // 等镜头落稳(切昼夜时等天色转完)再动手:造赛道会占住主线程,按钮在那一下点了没反应。
-    onRally: (seed, career) => window.setTimeout(() => window.location.assign(stageUrl(seed, career)), 650),
+    onRally: (seed, sky, career) => window.setTimeout(() => window.location.assign(stageUrl(seed, sky, career)), 650),
     onSelect: (choice) => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => begin(choice).catch(showFatal), choice.seed === shown ? 2600 : 1000);
@@ -641,7 +641,8 @@ function filmSet(container: HTMLElement, { renderer, stage, post, world }: Prepa
   };
 }
 
-const stageUrl = (seed: number, career: string | null): string => `${window.location.pathname}?course=rally&seed=${seed}${career === null ? '' : `&career=${career}`}`;
+const stageUrl = (seed: number, sky: Sky, career: string | null): string =>
+  `${window.location.pathname}?course=rally&seed=${seed}${sky === 'night' ? '&night=1' : sky === 'rain' ? `&rain=${RALLY_WET.rain}` : ''}${career === null ? '' : `&career=${career}`}`;
 
 /** 网址说这是生涯里的一段:得真的轮到它,不然就当平时的赛段跑。 */
 function rallyTask(seed: number): Task | null {
@@ -649,7 +650,8 @@ function rallyTask(seed: number): Task | null {
   if (event === null) return null;
   const campaign = loadCampaign();
   const task = taskFor(campaign, event, 0);
-  return isOpen(campaign, event) && !lacksCar(campaign, event) && event.legs[task.leg]?.seed === seed ? task : null;
+  const leg = event.legs[task.leg];
+  return isOpen(campaign, event) && !lacksCar(campaign, event) && leg?.seed === seed && skyOf(leg.night === true, leg.rain === true) === skyOf(nightParam, Number(rainParam) > 0) ? task : null;
 }
 
 function leaveFlag(name: string): void {
@@ -786,6 +788,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         },
         season === null ? null : { record: (results) => seasonResults(season, world.lineup, results), next: () => leave(true) },
         event === 'weekend' ? () => advanceWeekend() : null,
+        world.sky,
       );
   if (readout !== null && task !== null) {
     const target = getCuratedTrack(seed)?.targetLapTime ?? 0;
@@ -796,7 +799,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       },
       next: () => {
         const leg = task.event.kind === 'rally' ? task.event.legs[task.leg + 1] : undefined;
-        leave(false, leg === undefined ? null : stageUrl(leg.seed, task.event.id));
+        leave(false, leg === undefined ? null : stageUrl(leg.seed, skyOf(leg.night === true, leg.rain === true), task.event.id));
       },
     };
   }
@@ -1457,7 +1460,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         onToggleDrivingLine: () => setLine(!lineOn),
         onToggleView: () => setView(!cockpitView),
       },
-      stageOf !== null ? { name: stageOf.name, place: stageOf.terrain, flag: '', map: pauseMap?.element ?? null } : curated === null ? null : { name: curated.name, place: curated.place, flag: curated.flag, map: pauseMap?.element ?? null },
+      stageOf !== null ? { name: stageOf.name, place: `${stageOf.terrain}${world.sky === 'day' ? '' : `, ${SKY_NAMES[world.sky].toLowerCase()}`}`, flag: '', map: pauseMap?.element ?? null } : curated === null ? null : { name: curated.name, place: curated.place, flag: curated.flag, map: pauseMap?.element ?? null },
     );
 
     // 教学讲的就是地上那条线,没开也给打开;不动存下来的选择。

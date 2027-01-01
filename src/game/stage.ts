@@ -16,9 +16,10 @@ import { type PitLane, createPitLane } from './pitLane';
 import { type TrackLayout, alignStartAwayFromSun, generateTrack } from './trackLayout';
 import { NIGHT, RAIN, RALLY_ROAD, SKY, TRACK } from './tuning';
 import { clearCarGround } from '../gfx/lightShaping';
-import { FloodMap, nightMark, useNight } from '../gfx/nightLight';
+import { FloodMap, type Lamp, nightMark, useNight } from '../gfx/nightLight';
 import { setRain, soak } from '../gfx/rainSurface';
 import { lightBuildings } from '../gfx/nightBuildings';
+import { lightVillage } from '../gfx/village';
 import { createLampGlow, createMasts, trackLamps } from '../gfx/trackside';
 
 /** `rally` = 砂石赛段:一台车对着钟跑一趟,没有维修道和对手。 */
@@ -122,8 +123,8 @@ export function* stageSteps(rng: Rng, kind: CourseKind, night: boolean, rain: nu
 }
 
 function* partSteps(rng: Rng, kind: CourseKind, dark: boolean, wet: number): Steps<StageParts> {
-  const rain = kind === 'race' ? wet : 0;
-  const night = dark && kind === 'race';
+  const rain = kind === 'flat' ? 0 : wet;
+  const night = dark && kind !== 'flat';
   // 材质第一次画的时候抄走当时的夜间设定,所以造之前先摆成白天。
   useNight(null);
   clearCarGround();
@@ -161,20 +162,24 @@ function* partSteps(rng: Rng, kind: CourseKind, dark: boolean, wet: number): Ste
   course.barren = rain > 0 && palette.themeName === '火山';
   if (!rally) course.layRails((row, side) => steelAt(course, pitLane, palette.themeName, row, side));
   yield;
-  scene.add(createTerrainMesh(course, rng.fork(), palette));
+  const terrain = createTerrainMesh(course, rng.fork(), palette);
+  if (rally) terrain.traverse((part) => (part.userData['soil'] = true));
+  scene.add(terrain);
   yield;
   const trackMesh = yield* (rally ? rallyMeshSteps(course, rng.fork(), palette) : trackMeshSteps(course, rng.fork(), palette, pitLane));
   scene.add(trackMesh);
   yield;
   let flood: FloodMap | null = null;
   if (night) {
-    const lamps = trackLamps(course, pitLane);
+    // 赛段上没有赛道灯:亮着的只有村里的路灯,别处全靠车灯。
+    const lamps = rally ? (trackMesh.userData['lamps'] as Lamp[]) : trackLamps(course, pitLane);
     flood = new FloodMap(lamps, (x, z) => course.groundHeightAt(x, z));
     atmosphere.useLamps(flood);
     yield;
     scene.add(nightMark());
     scene.add(createLampGlow(lamps));
-    scene.add(createMasts(lamps));
+    if (rally) lightVillage(trackMesh);
+    else scene.add(createMasts(lamps));
     lightBuildings(trackMesh);
     yield;
   }
