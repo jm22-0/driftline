@@ -21,7 +21,7 @@ const DEFAULTS: Readonly<Record<DriveAction, string>> = {
 };
 
 /** 已经有用处的键。 */
-const TAKEN: ReadonlySet<string> = new Set([...Object.keys(FIXED), 'KeyR', 'KeyC', 'KeyL', 'KeyT', 'Escape', 'Enter', 'Tab']);
+const TAKEN: ReadonlySet<string> = new Set([...Object.keys(FIXED), 'KeyR', 'KeyC', 'KeyL', 'KeyT', 'KeyH', 'Escape', 'Enter', 'Tab']);
 const KEY = 'driftline:keys';
 
 let chosen: Record<DriveAction, string> = { ...DEFAULTS };

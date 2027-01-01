@@ -1,4 +1,4 @@
-"""五个赛场当地的卫星照片,镜头推到最近时换上。
+"""七个赛场当地的卫星照片,镜头推到最近时换上。
 
     python tools/earth/make_close.py public/earth [种子…]
 
@@ -26,6 +26,9 @@ SCENES = {
     "135": "LC08_L1TP_201038_20131021_20170429_01_T1",
     "325": "LC08_L1TP_039036_20180918_20180928_01_T1",
     "154": "LC08_L1TP_112037_20150505_20170409_01_T1",
+    # 落在两景的接缝上,同一天一前一后拍的,拼起来用。
+    "1595": "LC08_L1TP_042024_20140811_20170304_01_T1 LC08_L1TP_042025_20140811_20170304_01_T1",
+    "1504": "LC08_L1TP_219015_20170710_20170725_01_T1",
 }
 # 灌了水的稻田和火山灰在大气顶反射率里偏紫,那一景少给点饱和度。
 VIVID = {"154": 0.62}
@@ -33,12 +36,15 @@ table = open("src/start/places.ts").read()
 KM = float(re.search(r"CLOSE_KM = ([\d.]+)", table)[1])
 
 
-def band(scene, number, box):
-    path, row = scene[10:13], scene[13:16]
-    out = np.zeros((SIZE, SIZE), np.float32)
-    with rasterio.open(f"{ROOT}/{path}/{row}/{scene}/{scene}_B{number}.TIF") as src:
-        reproject(rasterio.band(src, 1), out, dst_transform=from_bounds(*box, SIZE, SIZE), dst_crs="EPSG:4326", resampling=Resampling.cubic, src_nodata=0)
-    return out
+def band(scenes, number, box):
+    whole = np.zeros((SIZE, SIZE), np.float32)
+    for scene in scenes.split():
+        path, row = scene[10:13], scene[13:16]
+        out = np.zeros((SIZE, SIZE), np.float32)
+        with rasterio.open(f"{ROOT}/{path}/{row}/{scene}/{scene}_B{number}.TIF") as src:
+            reproject(rasterio.band(src, 1), out, dst_transform=from_bounds(*box, SIZE, SIZE), dst_crs="EPSG:4326", resampling=Resampling.cubic, src_nodata=0)
+        whole = np.where(whole == 0, out, whole)
+    return whole
 
 
 for seed, lat, lon in re.findall(r"seed: (\d+), at: \[([-\d.]+), ([-\d.]+)\]", table):

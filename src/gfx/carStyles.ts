@@ -96,6 +96,9 @@ export interface CarStyle {
   readonly splitter: boolean | 'race';
   /** 哪几块换成裸碳:1 机盖,2 再加车顶。 */
   readonly carbon?: 0 | 1 | 2;
+  /** 大灯颜色、玻璃膜是第几档(`EXTRAS`)。没写就是原厂。 */
+  readonly lamps?: number;
+  readonly tint?: number;
   readonly exhaust: { readonly x: readonly number[]; readonly height: number; readonly radius: number; readonly burnt?: boolean };
   readonly wheel: {
     /** 辐条排布,造型在 `carWheels.ts`。 */
@@ -543,7 +546,7 @@ const built = new Map<string, CarStyle>();
 /** 玩家这台车画成什么样。没改过外观就是原来那一份,各处按它存的母版照样能用。 */
 export function styleOf({ car, build }: Pick<CarChoice, 'car' | 'build'>): CarStyle {
   const base = ALL_STYLES[car];
-  const looks = buildKey(build, ['wing', 'front', 'rims', 'finish', 'exhaust', 'brakes', 'weight']);
+  const looks = buildKey(build, ['wing', 'front', 'rims', 'finish', 'exhaust', 'brakes', 'weight', 'lamps', 'tint']);
   if (looks === '') return base;
   const key = `${car}/${looks}`;
   let style = built.get(key);
@@ -561,6 +564,8 @@ export function styleOf({ car, build }: Pick<CarChoice, 'car' | 'build'>): CarSt
       wing: wing ?? base.wing,
       splitter: build.front === 0 ? base.splitter : build.front === 2 ? 'race' : true,
       carbon: build.weight as 0 | 1 | 2,
+      lamps: build.lamps,
+      tint: build.tint,
       exhaust: { ...base.exhaust, radius: base.exhaust.radius * (1 + build.exhaust * 0.13), burnt: build.exhaust === 2 },
       wheel: {
         ...base.wheel,

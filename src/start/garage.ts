@@ -10,6 +10,9 @@ import {
 } from '../game/campaign';
 import { CAMPAIGN } from '../game/tuning';
 import { Showroom } from './showroom';
+import type { ViewName } from './workshop';
+import { closeHornDemo, tryHorn } from '../audio/horn';
+import { loadMix } from '../audio/context';
 
 interface Figure {
   readonly label: string;
@@ -29,24 +32,32 @@ const FIGURES: readonly Figure[] = [
   { label: 'Weight', of: (spec) => spec.mass, show: (v) => `${Math.round(v).toLocaleString('en-US')} kg`, better: -1 },
 ];
 
-const TABS = ['Style', 'Body', 'Performance'] as const;
+const TABS = ['Style', 'Body', 'Tuning', 'Extras'] as const;
 type Tab = (typeof TABS)[number];
 
 const PART_LABELS: readonly (readonly [Tab, PartId, string])[] = [
   ['Body', 'wing', 'Rear wing'],
   ['Body', 'front', 'Front'],
   ['Body', 'rims', 'Wheels'],
-  ['Performance', 'engine', 'Engine'],
-  ['Performance', 'exhaust', 'Exhaust'],
-  ['Performance', 'tyres', 'Tyres'],
-  ['Performance', 'brakes', 'Brakes'],
-  ['Performance', 'suspension', 'Suspension'],
-  ['Performance', 'weight', 'Weight'],
-  ['Performance', 'rivals', 'Rivals'],
+  ['Tuning', 'engine', 'Engine'],
+  ['Tuning', 'exhaust', 'Exhaust'],
+  ['Tuning', 'tyres', 'Tyres'],
+  ['Tuning', 'brakes', 'Brakes'],
+  ['Tuning', 'suspension', 'Suspension'],
+  ['Tuning', 'weight', 'Weight'],
+  ['Tuning', 'rivals', 'Rivals'],
+  ['Extras', 'glow', 'Underglow'],
+  ['Extras', 'lamps', 'Headlights'],
+  ['Extras', 'tint', 'Glass'],
+  ['Extras', 'smoke', 'Tyre smoke'],
+  ['Extras', 'horn', 'Horn'],
 ];
 
-/** 这些件在车尾,换的时候把车尾转过来。 */
-const AT_REAR: readonly PartId[] = ['wing', 'exhaust'];
+/** 换哪个件就走近看哪儿。没写的(对手、喇叭)看整台车。 */
+const LOOK_AT: Partial<Record<PartId, ViewName>> = {
+  wing: 'wing', front: 'front', rims: 'wheel', finish: 'wheel', engine: 'engine', exhaust: 'exhaust', tyres: 'wheel', brakes: 'wheel', suspension: 'wheel',
+  weight: 'cabin', glow: 'side', lamps: 'lamps', tint: 'cabin', smoke: 'tail', horn: 'front',
+};
 
 /** 启动界面的第一步:挑车型、车漆、拉花、车号。 */
 export class Garage {
@@ -272,6 +283,7 @@ export class Garage {
   /** 进比赛了,显存还回去。 */
   dispose(): void {
     this.gone = true;
+    closeHornDemo();
     this.room?.dispose();
     this.room = null;
   }
@@ -306,6 +318,7 @@ export class Garage {
   private turnTo(tab: Tab): void {
     this.tabs.forEach((button, i) => button.setAttribute('aria-pressed', String(TABS[i] === tab)));
     for (const [name, page] of this.pages) page.hidden = name !== tab;
+    this.room?.view(null);
   }
 
   /** 一件一行:左右箭头换档。 */
@@ -332,7 +345,8 @@ export class Garage {
 
   private fit(id: PartId, level: number): void {
     this.pick({ build: { ...this.picked.build, [id]: level } });
-    this.room?.face(AT_REAR.includes(id));
+    this.room?.view(LOOK_AT[id] ?? null, (id === 'glow' || id === 'lamps') && level > 0);
+    if (id === 'horn') tryHorn(level, loadMix().muted ? 0 : loadMix().volume * 0.5);
   }
 
   private pick(change: Partial<CarChoice>): void {

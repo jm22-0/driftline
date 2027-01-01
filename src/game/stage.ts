@@ -158,6 +158,7 @@ function* partSteps(rng: Rng, kind: CourseKind, dark: boolean, wet: number): Ste
   }
   const pitLane = rally ? null : createPitLane(track, track.halfWidth + TRACK.shoulderWidth);
   const course = new Course(track, rng.fork(), pitLane);
+  course.barren = rain > 0 && palette.themeName === '火山';
   if (!rally) course.layRails((row, side) => steelAt(course, pitLane, palette.themeName, row, side));
   yield;
   scene.add(createTerrainMesh(course, rng.fork(), palette));

@@ -140,6 +140,8 @@ export class Course implements GroundQuery {
   private readonly shape: TrackShape;
   /** 整条路都是砂石(拉力赛段)。 */
   readonly gravel: boolean;
+  /** 当地几乎不长大树:又湿又冷的火山地,只有矮桦树丛(冰岛)。 */
+  barren = false;
 
   /** 赛段路外的地:能开上去。环形赛道路外只是布景,是 `null`。 */
   readonly wild: WildGround | null;

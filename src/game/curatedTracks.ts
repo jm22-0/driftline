@@ -12,7 +12,7 @@
  * GP 赛道(4.574 km)的圈速 2:01.9(sport auto 2019 年 4 月的对比测试,经 fastestlaps.com
  * 转录),即 26.65 秒/公里。
  *
- * **五条加起来**等于这个配速 × 总长(25.689 公里);每条各分多少按实测:同一个水平的 AI(难度 1.1)
+ * **七条加起来**等于这个配速 × 总长(36.316 公里);每条各分多少按实测:同一个水平的 AI(难度 1.1)
  * 带着各场自己的天气跑飞驰圈,用时 × 1.282。只按长度分的话弯多的、湿的赛道达不到,直道多的随便破。
  * 2026-12 之前的数是按另一条赛道的长度算的(少走了一次 `fork()`),Aso 差了 8 秒。
  *
@@ -22,6 +22,9 @@
  *
  * 2026-12 赛道从三公里出头加长到五公里左右(人类要求,真实国际赛车场大多 4.5~6 公里),直道占比高了,
  * AI 比配速快得更多,系数从 1.051 涨到这么大。
+ *
+ * 2027-01 加的两条(Three Peaks 弯最多,Hekla 直道最长)按同一个 AI 的干地飞驰圈乘原来五条的平均系数,
+ * 再微调到总和不变。
  *
  * **这不是精确预测**:这台车的加速和尾速都比真 A110 强(原因见 `CAR.driveTorque`),赛道
  * 也不是霍根海姆的复刻。是否合理仍要人类试玩后定。
@@ -53,6 +56,9 @@ export const CURATED_TRACKS: readonly CuratedTrack[] = [
   { seed: 135, name: 'Atlas Circuit', place: 'High Atlas', country: 'Morocco', flag: 'ma', terrain: 'Desert', theme: '荒漠', targetLapTime: 144.57 },
   { seed: 325, name: 'Mojave Speedway', place: 'Mojave Desert', country: 'United States', flag: 'us', terrain: 'Desert', theme: '荒漠', targetLapTime: 114.52 },
   { seed: 154, name: 'Aso Caldera', place: 'Kyushu', country: 'Japan', flag: 'jp', terrain: 'Volcano', theme: '火山', targetLapTime: 109.20 },
+  // 存档里的锦标赛按这个次序认站,新的只能往后加。
+  { seed: 1595, name: 'Three Peaks Park', place: 'Rocky Mountains', country: 'Canada', flag: 'ca', terrain: 'Highland', theme: '高原岩地', targetLapTime: 169.3 },
+  { seed: 1504, name: 'Hekla Raceway', place: 'Mount Hekla', country: 'Iceland', flag: 'is', terrain: 'Volcano', theme: '火山', targetLapTime: 113.9 },
 ];
 
 export function getCuratedTrack(seed: number): CuratedTrack | null {

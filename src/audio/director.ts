@@ -1,3 +1,4 @@
+import { type Horn, hornOn } from './horn';
 import type { PaceNote } from '../game/paceNotes';
 import { CoDriver } from './coDriver';
 import type { InputFrame } from '../core/input';
@@ -80,6 +81,7 @@ export class AudioDirector {
   private readonly alerts = new CabinAlerts((alert) => this.cabin.play(alert));
   private stale = false;
   private readonly rewindSound: RewindSound;
+  private readonly horn: Horn;
   private readonly gravel: GravelSound | null;
   private readonly rain: RainSound;
   private readonly ambience: GainNode;
@@ -119,6 +121,7 @@ export class AudioDirector {
     this.coDriver = options.notes == null ? null : new CoDriver(this.bus.context, this.bus.booth, samples, options.notes);
     this.cabin = new CabinSound(this.bus);
     this.rewindSound = new RewindSound(this.bus, rng.fork());
+    this.horn = hornOn(this.bus);
     this.rain = new RainSound(this.bus, rng.fork());
     this.gravel = options.notes == null ? null : new GravelSound(this.bus, rng.fork());
     this.ambience = this.bus.context.createGain();
@@ -344,6 +347,15 @@ export class AudioDirector {
 
   get muted(): boolean {
     return this.bus.isMuted;
+  }
+
+  /** 按喇叭。`level` 是装的第几种。 */
+  honk(level: number): void {
+    this.horn.press(level);
+  }
+
+  hush(): void {
+    this.horn.release();
   }
 
   fadeOut(): void {

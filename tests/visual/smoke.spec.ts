@@ -686,6 +686,7 @@ test('启动界面:地球画得出来,选赛场看得到明细,退得回去', as
   const problems = watchForProblems(page);
 
   // 这条路径就是 Pages 上线后真实用户看到的那条:它挂了页面就是黑屏。
+  await playedBefore(page);
   await page.goto(BASE_URL, { waitUntil: 'load' });
   // 开场:按任意键进菜单。
   await expect(page.locator('.title h1')).toBeVisible();
@@ -724,7 +725,9 @@ test('启动界面:地球画得出来,选赛场看得到明细,退得回去', as
   await page.locator('.garage-next').click();
   await expect(page.locator('.start-car')).toContainText('Korva RS · 28');
   await expect(page.locator('.garage-canvas')).toHaveCount(0);
-  await expect(page.locator('.start-row')).toHaveCount(5);
+  await expect(page.locator('.start-row')).toHaveCount(7);
+  // 赛道加到七条的时候,顶上那排赛制被挤出过屏幕。
+  expect((await page.locator('.start-list').boundingBox())?.y).toBeGreaterThan(62);
   // 名字要等地球转到正面、亮起来之后才出现:它出现了,就说明后台线程真的在画。
   await expect(page.locator('.start-pin:visible').first()).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('.start.is-flat')).toHaveCount(0);
@@ -756,7 +759,7 @@ test('生涯:没解锁的点不了,买件扣钱,赛事明细写着怎么算过',
   await expect(page.locator('.career-row').nth(1)).toHaveAttribute('aria-pressed', 'true');
 
   await page.locator('.start-car').click();
-  await page.getByRole('button', { name: 'Performance' }).click();
+  await page.getByRole('button', { name: 'Tuning' }).click();
   await page.getByRole('button', { name: 'Next brakes' }).click();
   await expect(page.locator('.garage-purse')).toHaveText('4,200 cr');
   await page.locator('.garage-buy').click();
@@ -771,6 +774,27 @@ test('生涯:没解锁的点不了,买件扣钱,赛事明细写着怎么算过',
   expect(problems).toEqual([]);
 });
 
+/** 玩过的人:开场之后是菜单,不是第一圈。 */
+async function playedBefore(page: Page): Promise<void> {
+  await page.addInitScript(() => window.localStorage.setItem('driftline:first', 'done'));
+}
+
+test('第一次打开:按任意键直接进车里,只跑一圈,菜单不出来', async ({ page }) => {
+  test.setTimeout(240_000);
+  const problems = watchForProblems(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await stopLoopAfter(page, 2);
+  await page.goto(BASE_URL, { waitUntil: 'load' });
+  await expect(page.locator('.title h1')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.hud-root')).toBeVisible({ timeout: 110_000 });
+  await expect(page.locator('.start')).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.locator('.hud-root')).toContainText('1/1');
+  expect(await page.evaluate(() => window.localStorage.getItem('driftline:first'))).toBe('done');
+  await shoot(page, 'smoke-first-drive.png');
+  expect(problems).toEqual([]);
+});
+
 test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page }) => {
   // 选赛场、造赛道、编译着色器、进比赛全在一条里,软件渲染上要一分多钟。
   test.setTimeout(240_000);
@@ -778,6 +802,7 @@ test('启动界面:确认之后一路走到比赛里,HUD 出来', async ({ page 
   // 「减少动态效果」会跳过飞行,这里要的是流程走得通,不是动画。
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await stopLoopAfter(page, 2);
+  await playedBefore(page);
   await page.goto(BASE_URL, { waitUntil: 'load' });
   // 开场:按任意键进菜单。
   await expect(page.locator('.title h1')).toBeVisible();

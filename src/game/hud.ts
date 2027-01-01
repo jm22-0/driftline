@@ -12,6 +12,7 @@ import { HudBoard, racerName } from './hudBoard';
 import { type ClusterReadings, HudCluster } from './hudCluster';
 import { HudLesson } from './hudLesson';
 import type { School } from './school';
+import type { Coach } from './firstDrive';
 import { element } from './hudDom';
 import { HudFlag, HudSectors } from './hudControl';
 import { HudCorner } from './hudCorner';
@@ -124,6 +125,10 @@ export class Hud {
   summary: RoundSummary | null = null;
   /** 生涯里的一场:结算时记账。 */
   career: CareerRace | null = null;
+  /** 第一圈左上角说什么;undefined 是不在第一圈。 */
+  coach: Coach | null | undefined;
+  /** 第一圈跑完,只有一个去处。 */
+  onContinue: (() => void) | null = null;
 
   private readonly flag: HudFlag | null;
   private readonly sectors = new HudSectors();
@@ -325,7 +330,8 @@ export class Hud {
       this.updatePit(frame.pit);
     }
     this.showFormat(frame.format ?? 'race');
-    this.lesson.update(frame.school ?? null);
+    if (this.coach === undefined) this.lesson.update(frame.school ?? null);
+    else this.lesson.say(this.coach);
     if (frame.race !== null) {
       const total = frame.session?.totalLaps ?? 0;
       this.updateTiming(frame.race, Number.isFinite(total) ? total : 0);
@@ -594,6 +600,12 @@ export class Hud {
       }
       if (this.summary !== null) this.offerTable(this.summary);
       if (settled !== null) this.showPurse(settled);
+      if (this.onContinue !== null) {
+        const button = element('button', 'hud-results-replay is-main', 'Continue');
+        button.type = 'button';
+        button.addEventListener('click', () => this.onContinue?.());
+        this.resultsBody.append(button);
+      }
       if (session.open && this.onNext !== null) {
         const button = element('button', 'hud-results-replay is-main', 'Go to the grid');
         button.type = 'button';

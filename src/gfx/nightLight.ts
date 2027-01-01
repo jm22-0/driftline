@@ -1,6 +1,6 @@
 import { DataTexture, HemisphereLight, LinearFilter, type Material, Mesh, MeshStandardMaterial, type Object3D, type Quaternion, RGBAFormat, ShaderChunk, ShaderLib, UnsignedByteType, Vector3, Vector4 } from 'three';
 import { clamp } from '../core/mathx';
-import { NIGHT } from '../game/tuning';
+import { EXTRAS, NIGHT } from '../game/tuning';
 import { SHADED_AT } from './shadowTiles';
 
 /*
@@ -22,6 +22,13 @@ const BEAMS = 8;
 
 /** 每辆车两个 vec4:(灯的位置, 强度)、(朝向, 0)。所有材质引用同一个数组,每帧就地改。 */
 export const nightBeams = new Float32Array(BEAMS * 8);
+
+/** 第一辆车(玩家)大灯的颜色。别的车都是白的。 */
+const ownBeam = new Float32Array(NIGHT.beamColor);
+
+export function setBeamColour(level: number): void {
+  ownBeam.set(EXTRAS.lamps[level] ?? NIGHT.beamColor);
+}
 
 const vec = (c: readonly number[]): string => `vec3( ${c.map((v) => v.toFixed(3)).join(', ')} )`;
 
@@ -53,6 +60,7 @@ const DECLARE = /* glsl */ `
 uniform float nightOn;
 uniform sampler2D nightMap;
 uniform vec4 nightArea;
+uniform vec3 ownBeam;
 ${BEAM_GLSL}`;
 
 const LIGHT = /* glsl */ `
@@ -91,7 +99,7 @@ if ( nightOn > 0.0 ) {
     float power = beamPower( lamp, aim, away, ahead );
     // 大灯放宽放远以后,指数衰减的尾巴铺满车前整个画面:暗到看不出来的就不走整套光照。
     if ( power <= 0.002 ) continue;
-    nightLight.color = beamColour * power;
+    nightLight.color = ( i == 0 ? ownBeam : beamColour ) * power;
     #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
       if ( receiveShadow ) nightLight.color *= beamShade( i, ${SHADED_AT}, ahead );
     #endif
@@ -116,6 +124,7 @@ interface NightUniforms {
   nightMap: { value: DataTexture };
   nightArea: { value: Vector4 };
   nightBeams: { value: Float32Array };
+  ownBeam: { value: Float32Array };
 }
 
 function install(): NightUniforms[] {
@@ -130,6 +139,7 @@ function install(): NightUniforms[] {
       nightMap: { value: blank },
       nightArea: { value: new Vector4(0, 0, 1, 1) },
       nightBeams: { value: nightBeams },
+      ownBeam: { value: ownBeam },
     };
     Object.assign(lib.uniforms, own);
     return own;

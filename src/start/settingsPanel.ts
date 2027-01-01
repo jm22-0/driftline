@@ -1,3 +1,5 @@
+import { markFirstDrive } from '../game/firstDrive';
+import { forgetOpening } from './title';
 import { loadMix, saveMix } from '../audio/context';
 import { findPadSpeaker, padSpeakerSupported } from '../audio/padSpeaker';
 import { type DriveAction, keyName, keyOf, rebind, resetKeys, saveKeys } from '../core/keyBindings';
@@ -89,8 +91,23 @@ export class SettingsPanel {
       element('h3', '', 'Keyboard'),
       ...CONTROLS.map(([action, name]) => this.key(action, name)),
       reset,
+      element('h3', '', 'Opening'),
+      this.openingAgain(),
       ...aboutSection((name, hint) => this.line(name, hint)),
     );
+  }
+
+  private openingAgain(): HTMLElement {
+    const row = this.line('Opening drive', 'The lap you get the first time you start the game');
+    const play = element('button', 'save-button', 'Play again');
+    play.type = 'button';
+    play.addEventListener('click', () => {
+      markFirstDrive('again');
+      forgetOpening();
+      window.location.reload();
+    });
+    row.append(play);
+    return row;
   }
 
   private line(name: string, hint: string): HTMLElement {
