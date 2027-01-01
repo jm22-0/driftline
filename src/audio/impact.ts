@@ -4,7 +4,7 @@ import { AUDIO, CRASH } from '../game/tuning';
 import type { AudioBus } from './context';
 import { toBuffer } from './engine';
 import { createNoiseBuffer } from './noise';
-import { type CrashKind, renderCrash } from './synth';
+import { type CrashKind, renderCrash, renderSnap } from './synth';
 
 interface LastHit {
   time: number;
@@ -34,6 +34,7 @@ export class ImpactPlayer {
   private readonly rng: Rng;
   private readonly noiseBuffer: AudioBuffer;
   private readonly crashes: Record<CrashKind, AudioBuffer[]>;
+  private readonly snaps: readonly AudioBuffer[];
   /** 每种撞击上次放的是第几个变体,免得连着两下一模一样。 */
   private readonly lastVariant: Record<CrashKind, number> = { wall: -1, graze: -1, tires: -1, car: -1 };
   /**
@@ -60,6 +61,7 @@ export class ImpactPlayer {
       tires: render('tires'),
       car: render('car'),
     };
+    this.snaps = Array.from({ length: CRASH.variants }, () => toBuffer(bus.context, renderSnap(CRASH.sampleRate, rng), CRASH.sampleRate));
   }
 
   /**
@@ -78,6 +80,24 @@ export class ImpactPlayer {
     const headOn = normalSpeed / (normalSpeed + tangentSpeed);
     this.voice('wall', s, Math.sqrt(headOn));
     this.voice('graze', s, Math.sqrt(1 - headOn));
+  }
+
+  /** 撞断一棵树。`lost` 是丢了多少速度(m/s):越粗的树丢得越多,声音也越沉。 */
+  playSnap(lost: number): void {
+    const { context } = this.bus;
+    const heavy = Math.min(1, lost / 4);
+    const source = context.createBufferSource();
+    source.buffer = this.snaps[this.rng.int(this.snaps.length)] ?? null;
+    source.playbackRate.value = lerp(1.35, 0.75, heavy) * (1 + this.rng.range(-1, 1) * 0.08);
+    const gain = context.createGain();
+    gain.gain.value = AUDIO.impactGain * lerp(0.35, 0.9, heavy);
+    source.connect(gain);
+    gain.connect(this.bus.master);
+    source.start(context.currentTime);
+    source.addEventListener('ended', () => {
+      source.disconnect();
+      gain.disconnect();
+    });
   }
 
   /** 车撞车。`speed` 是这一下让自己的速度变了多少(m/s)。 */

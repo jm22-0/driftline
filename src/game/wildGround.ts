@@ -129,11 +129,24 @@ export interface Obstacle {
   readonly top: number;
   /** 草捆一类:撞上是软的。 */
   readonly soft?: boolean;
+  /** 撞断它要多少能量(焦)。没有这一项的撞不动。 */
+  readonly snap?: number;
+}
+
+/** 一棵被撞倒的树:什么时候(`ObstacleMap.clock`)、往哪边倒(单位向量)。 */
+export interface Felled {
+  readonly index: number;
+  readonly at: number;
+  readonly dx: number;
+  readonly dz: number;
 }
 
 /** 障碍物按格子分好,每步只看车脚下那一格。 */
 export class ObstacleMap {
   private readonly cells = new Map<number, number[]>();
+  private readonly down = new Map<number, Felled>();
+  /** 画面上的钟(秒),`World` 每步写进来:倒带时才知道哪几棵该重新站起来。 */
+  clock = 0;
 
   constructor(readonly items: readonly Obstacle[]) {
     items.forEach((o, i) => {
@@ -154,6 +167,24 @@ export class ObstacleMap {
   private static readonly CELL = 8;
   private static key(cx: number, cz: number): number {
     return (cx + 4096) * 8192 + cz + 4096;
+  }
+
+  isDown(index: number): boolean {
+    return this.down.has(index);
+  }
+
+  fell(index: number, dx: number, dz: number): void {
+    this.down.set(index, { index, at: this.clock, dx, dz });
+  }
+
+  get felled(): ReadonlyMap<number, Felled> {
+    return this.down;
+  }
+
+  /** 倒带、重开:`clock` 之后倒的都不算。 */
+  standUp(clock: number): void {
+    this.clock = clock;
+    for (const [index, one] of this.down) if (one.at > clock) this.down.delete(index);
   }
 
   near(x: number, z: number): readonly number[] {

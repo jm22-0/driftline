@@ -391,3 +391,32 @@ function addPeak(target: Float32Array, source: Float32Array, peak: number): void
     target[i] = clamp((target[i] ?? 0) + (source[i] ?? 0) * scale, -8, 8);
   }
 }
+
+/**
+ * 树干折断:木纤维一束一束地断,十分之一秒里十几声干裂,一声比一声密,最后一下最响,
+ * 底下垫一记树干撞上保险杠的闷响。木头没有余音。
+ */
+export function renderSnap(sampleRate: number, rng: Rng): Float32Array {
+  const length = Math.round(sampleRate * 0.5);
+  const cracks = new Float32Array(length);
+  const count = 9 + rng.int(6);
+  for (let k = 0; k < count; k++) {
+    const last = k === count - 1;
+    const start = Math.round(sampleRate * 0.13 * Math.sqrt(k / count) * (0.85 + 0.15 * rng.next()));
+    const gain = last ? 1 : 0.2 + 0.5 * rng.next();
+    const span = Math.round(sampleRate * (last ? 0.006 : 0.0015 + 0.002 * rng.next()));
+    for (let i = 0; i < span && start + i < length; i++) cracks[start + i] = (cracks[start + i] ?? 0) + gain * rng.range(-1, 1) * (1 - i / span);
+  }
+  const thump = new Float32Array(length);
+  for (let i = 0; i < sampleRate * 0.008; i++) thump[i] = 1;
+  const out = new Float32Array(length);
+  const pitch = 0.9 + 0.3 * rng.next();
+  resonate(cracks, [
+    { freq: 430 * pitch, decay: 0.022, gain: 1 },
+    { freq: 910 * pitch, decay: 0.014, gain: 1.1 },
+    { freq: 1740 * pitch, decay: 0.008, gain: 1 },
+    { freq: 3150 * pitch, decay: 0.005, gain: 0.8 },
+  ], sampleRate, out);
+  resonate(thump, [{ freq: 74, decay: 0.05, gain: 0.5 }, { freq: 128, decay: 0.03, gain: 0.3 }], sampleRate, out);
+  return squash(out, 1.6);
+}

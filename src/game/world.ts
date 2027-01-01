@@ -22,6 +22,8 @@ import { type Craft, createCraft } from '../gfx/craft';
 import { CarDebris } from '../gfx/carDebris';
 import { BentRails } from '../gfx/bentRails';
 import { LooseTires } from '../gfx/looseTires';
+import { FallenTrees } from '../gfx/fallenTrees';
+import type { ObstacleMap } from './wildGround';
 import { CarEffects, dirtTint, brakeGlow } from '../gfx/carEffects';
 import { CarSmoke } from '../gfx/carSmoke';
 import { FIXED_DT } from '../core/loop';
@@ -121,6 +123,7 @@ const safetyRear = new Vector3();
 const safetyAhead = new Vector3();
 const safetyUp = new Vector3();
 const safetySide = new Vector3();
+const nose = new Vector3();
 const safetyBasis = new Matrix4();
 /** 静止时悬挂的长度,和 `Vehicle.reset()` 同一个算法。 */
 const SAFETY_RIDE = CAR.suspensionRest - Math.min(CAR.suspensionTravel, (CAR.mass * VEHICLE.gravity) / 4 / CAR.suspensionStiffness);
@@ -247,6 +250,9 @@ export class World {
   private effects: CarEffects | null = null;
   private debris: CarDebris | null = null;
   private tires: LooseTires | null = null;
+  /** 赛段路外撞得上的东西和倒下的树。 */
+  private woods: ObstacleMap | null = null;
+  private fallenTrees: FallenTrees | null = null;
   private bentRails: BentRails | null = null;
   /** 钣金变了、光追里还没跟上的车。 */
   private readonly dented = new Set<number>();
@@ -517,6 +523,8 @@ export class World {
     this.scene.add(this.debris.group);
     const tires = this.scene.getObjectByName('tire-walls');
     if (tires instanceof InstancedMesh && this.course !== null) this.tires = new LooseTires(tires, this.course, history > 0);
+    this.woods = this.course?.obstacles ?? null;
+    if (this.woods !== null) this.fallenTrees = new FallenTrees(this.scene, this.woods);
     const rails = this.scene.getObjectByName('steel-barrier');
     if (rails !== undefined && this.course !== null) this.bentRails = new BentRails(rails, this.course);
     this.rewind = history > 0 ? this.createRewind(history) : null;
@@ -736,6 +744,8 @@ export class World {
     for (const smoke of this.smokes) smoke.clear();
     this.debris?.clear();
     this.tires?.clear();
+    // 钟不清零,清成负的才能让每一棵都站起来。
+    this.woods?.standUp(-1);
     this.bentRails?.clear();
     this.lastDamage.length = 0;
     this.effects?.clear();
@@ -1022,6 +1032,7 @@ export class World {
       return;
     }
     this.sceneTime += dt;
+    if (this.woods !== null) this.woods.clock = this.sceneTime;
     if (this.show !== null) {
       this.showTime += dt;
       if (this.show === 'grid' && this.showTime >= GRID_SHOW.cuts[2]) this.endShow();
@@ -1402,6 +1413,7 @@ export class World {
         debris?.load(step);
         debris?.refresh();
         this.tires?.load(step);
+        this.woods?.standUp(this.sceneTime);
         this.bentRails?.load(step);
       },
       resumed: (step) => {
@@ -1766,8 +1778,15 @@ export class World {
     return busy;
   }
 
+  private pressPlants(): void {
+    const { position, quaternion } = this.craft.group;
+    nose.set(0, 0, 1).applyQuaternion(quaternion);
+    SCENE_MOTION.press.value.set(position.x, position.z, nose.x, nose.z);
+  }
+
   /** 八辆车各自挡住车底的天光。 */
   private presentGrounding(): void {
+    this.pressPlants();
     setCarGlow(this.car.build.glow, this.sceneTime, this.night ? EXTRAS.glowNight : 1);
     for (let i = 0; i < this.crafts.length; i++) {
       const craft = this.crafts[i] as Craft;
@@ -1882,6 +1901,7 @@ export class World {
     this.presentRays();
 
     SCENE_MOTION.time.value = this.sceneTime + alpha * FIXED_DT;
+    this.fallenTrees?.present(this.sceneTime + alpha * FIXED_DT);
     SCENE_MOTION.focus.value.copy(centre);
     this.blimp?.update(SCENE_MOTION.time.value);
 
@@ -1942,6 +1962,7 @@ export class World {
       setCarGround(i, craft.group.position, craft.group.quaternion, ride);
     }
     this.presentBeams();
+    this.pressPlants();
     const centre = (replay.frames[focus] as PoseFrame).position;
     this.atmosphere.followShadow(centre.x, centre.y, centre.z);
     this.presentRays();

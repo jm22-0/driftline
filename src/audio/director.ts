@@ -178,6 +178,7 @@ export class AudioDirector {
     if (vehicle.wallNormalSpeed > 0) {
       this.impact.play(vehicle.wallNormalSpeed, vehicle.wallTangentSpeed, vehicle.wallSoft);
     }
+    if (vehicle.snapped > 0) this.impact.playSnap(vehicle.snapped);
     if (vehicle.bumpSpeed > 0) {
       this.impact.playBump(vehicle.bumpSpeed);
     }
