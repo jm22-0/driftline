@@ -109,6 +109,7 @@ export class Postprocess {
   private readonly renderPass: RenderPass;
   private readonly gtao: GTAOPass | null = null;
   private readonly bloom: UnrealBloomPass | null = null;
+  private grade: ShaderPass | null = null;
   private readonly haze: ShaderPass | null = null;
   private readonly motion: ShaderPass | null = null;
   private readonly objectMotion: ShaderPass | null = null;
@@ -259,6 +260,7 @@ export class Postprocess {
       setNumberUniform(vignette, 'saturation', POST.gradeSaturation);
       setNumberUniform(vignette, 'contrast', POST.gradeContrast);
       setNumberUniform(vignette, 'olive', POST.gradeOlive);
+      this.grade = vignette;
       this.composer.addPass(vignette);
       this.effects.push(vignette);
     }
@@ -274,6 +276,11 @@ export class Postprocess {
     if (this.bloom !== null) {
       this.bloom.strength = strength;
     }
+  }
+
+  /** 白天的场景才托暗部;夜里没有灯的地方就该是黑的。 */
+  setDaylight(day: boolean): void {
+    if (this.grade !== null) setNumberUniform(this.grade, 'haze', day ? POST.gradeHaze : 0);
   }
 
   /**

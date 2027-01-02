@@ -18,13 +18,13 @@ export interface CarModel {
 }
 
 export const CAR_MODELS: readonly CarModel[] = [
-  { id: 'MID', name: 'Aurel 110', body: 'Lightweight coupé', note: 'Low nose, four round lamps, ducktail' },
+  { id: 'MID', name: 'Aurel S', body: 'Lightweight coupé', note: 'Low nose, oval twin lamps, ducktail' },
   { id: 'MID_TRACK', name: 'Korva RS', body: 'Track coupé', note: 'Black roof and a swan-neck wing' },
   { id: 'GT', name: 'Tessen GT', body: 'Long-bonnet coupé', note: 'Wide hips and a short tail' },
   { id: 'WEDGE', name: 'Vespro V', body: 'Supercar', note: 'The lowest car on the grid' },
-  { id: 'CLASSIC', name: 'Reiter 9', body: 'Fastback coupé', note: 'Round lamps and a sloping roofline' },
-  { id: 'HATCH', name: 'Lund GTi', body: 'Hot hatch', note: 'Upright cabin with a roof spoiler' },
-  { id: 'SALOON', name: 'Halden M', body: 'Touring saloon', note: 'Square arches from the eighties' },
+  { id: 'CLASSIC', name: 'Reiter S', body: 'Fastback coupé', note: 'Engine in the back, sloping roofline' },
+  { id: 'HATCH', name: 'Lund Sport', body: 'Hot hatch', note: 'Upright cabin with a roof spoiler' },
+  { id: 'SALOON', name: 'Halden T', body: 'Touring saloon', note: 'Square arches from the eighties' },
 ];
 
 export interface Paint {
@@ -37,7 +37,7 @@ export interface Paint {
 
 /** 第一格是原来的那台蓝车。 */
 export const PAINTS: readonly Paint[] = [
-  { name: 'Atlantic Blue', hsl: [0.628, 0.95, 0.23] },
+  { name: 'Atlantic Blue', hsl: [0.615, 0.84, 0.22] },
   { name: 'Signal Red', hsl: [0.998, 0.97, 0.21], solid: true },
   { name: 'Racing Green', hsl: [0.41, 0.8, 0.14] },
   { name: 'Sunburst Yellow', hsl: [0.122, 0.97, 0.37], solid: true },

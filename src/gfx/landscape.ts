@@ -180,6 +180,9 @@ const CROWN_RADIUS = 3.6;
 const TREE_STEP = 7;
 /** 赛道两侧林带多宽(米,从护墙往外)。三四排树,开过去看不穿就够。 */
 const BELT_WIDTH = 34;
+/** 林带再往外的林子密这么多:地平线上一棵棵分开站、中间漏出天的树,看着像插上去的。只给本来就有成片林子的地方。 */
+const FAR_FILL = 0.3;
+const FILL_FROM = 44;
 /** 林子往赛道外铺多远。开车时地平线就在这一圈,太近的话树后面又是空的。 */
 const TREE_MARGIN = 420;
 
@@ -216,6 +219,7 @@ export function planTrees(
     ...zones,
   ];
   const widest = CROWN_RADIUS * flora.scale * 1.3 + TREE_STEP;
+  const farGrove = flora.grove - (flora.grove < 0.35 && !course.gravel ? FAR_FILL : 0);
   const wall = course.outerHalfWidth;
   const trees: TreeSpot[] = [];
   for (let gx = Math.floor((minX - TREE_MARGIN) / TREE_STEP); gx * TREE_STEP < maxX + TREE_MARGIN; gx++) {
@@ -232,12 +236,13 @@ export function planTrees(
         keep = groveNoise(x + 911, z - 377, 38) < 0.24 ? 0.12 : flora.belt;
       } else {
         if (roll > 0.75) continue;
+        const from = d > wall + FILL_FROM ? farGrove : flora.grove;
         // 林子:大尺度噪声决定这片有没有林子,小尺度决定林子边缘的参差。
         // 小尺度最多再添四分之一:添满了也不长树的地方占大半,不用再算它。
         const broad = groveNoise(x, z, 90) * 0.75;
-        if (roll > (broad + 0.25 + 1e-9 - flora.grove) * 3.2) continue;
+        if (roll > (broad + 0.25 + 1e-9 - from) * 3.2) continue;
         const grove = broad + groveNoise(x, z, 23) * 0.25;
-        keep = Math.min(0.75, (grove - flora.grove) * 3.2);
+        keep = Math.min(0.75, (grove - from) * 3.2);
       }
       if (roll > keep) continue;
       const scale = flora.scale * (0.7 + 0.6 * plantHash(gx, gz, 5));

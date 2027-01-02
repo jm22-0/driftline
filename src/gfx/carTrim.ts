@@ -609,7 +609,9 @@ function sill(shape: BodyShape, probes: Probes, bits: Bits): void {
     // 多出来的首尾两排缩回车里,把端头封上。
     const out = i < 0 || i > n ? 0 : 1;
     const at = (dx: number, h: number): Vector3 => new Vector3(x + (dx > 0 ? dx * out : dx), h + GROUND_Y, z);
-    rows.push([at(-0.05, 0.11), at(0.026, 0.112), at(0.034, 0.12), at(0.035, 0.145), at(0.033, 0.168), at(0.022, 0.18), at(0.004, 0.194), at(-0.015, 0.208)]);
+    // 下沿一道薄刃往外探,越往后探得越多;上面贴着车身收平。圆滚滚的一条像绑了根水管。
+    const lip = 0.022 + 0.022 * (1 - Math.min(n, Math.max(0, i)) / n);
+    rows.push([at(-0.05, 0.11), at(lip, 0.11), at(lip + 0.003, 0.115), at(lip, 0.124), at(0.016, 0.13), at(0.013, 0.168), at(0.006, 0.196), at(-0.015, 0.208)]);
   }
   const g = loft(rows, false, new Vector3(1, 0.3, 0));
   // 没装套件的车,门槛是车身色的;黑的那条只有赛道件才有。
@@ -858,7 +860,7 @@ export function addTrim(
   const add = (geometry: BufferGeometry, material: Material, shadow: boolean): void => {
     const mesh = new Mesh(geometry.clone(), material);
     mesh.castShadow = shadow;
-    mesh.receiveShadow = shadow;
+    mesh.receiveShadow = true;
     mesh.userData['damage'] = 'decal';
     parent.add(mesh);
   };

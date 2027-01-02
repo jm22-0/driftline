@@ -58,7 +58,7 @@ export function repaint(base: Palette, [h, s, l]: readonly [number, number, numb
 }
 
 /** 玩家车漆的色相:高原蓝。 */
-const PLAYER_HUE = 0.628;
+const PLAYER_HUE = 0.615;
 
 interface Theme {
   name: string;
@@ -132,7 +132,7 @@ export function createPalette(rng: Rng): Palette {
     // 上一版取 0.34 亮度,配上高强度太阳和 IBL 直接过曝成一片惨白。
     // 电介质车漆下基色直接决定车身颜色,可以给足饱和度。
     // 玩家的车固定是蓝色,和参照的那台 A110 一样;原来跟着地貌换色,换张图就认不出自己的车。
-    craftHull: new Color().setHSL(PLAYER_HUE, 0.95, 0.23),
+    craftHull: new Color().setHSL(PLAYER_HUE, 0.84, 0.22),
   };
 }
 

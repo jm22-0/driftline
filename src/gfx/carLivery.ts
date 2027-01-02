@@ -1,6 +1,8 @@
-import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, type MeshStandardMaterial, Vector4 } from 'three';
+import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, type MeshStandardMaterial, Vector2,
+  Vector4 } from 'three';
 import { type Design, DESIGNS } from '../game/garage';
 import { GROUND_Y } from './carBody';
+import { Part } from './carShell';
 import { type CarStyle, RALLY } from './carStyles';
 import { CAR } from '../game/tuning';
 import { SignCanvas, textWidth } from './signText';
@@ -71,6 +73,7 @@ const HALF = CAR.wheelBase / 2;
 const STICKER_GLSL = /* glsl */ `
 uniform sampler2D sponsorMap;
 uniform vec3 stickerTone;
+uniform vec2 stickerAt;
 vec2 stickAt = vec2(-1.0);
 float stickWide = 1.0;
 float stickId = 0.0;
@@ -100,9 +103,9 @@ const STICKER_PAINT = /* glsl */ `
               stick(plane - vec2(${HALF.toFixed(3)} * sign(vRest.x), 0.775), 0.5, 2.0);
               stick(plane - vec2(-${HALF.toFixed(3)} * sign(vRest.x), 0.735), 0.4, 5.0);
             } else if (tail) {
-              stick(vec2(abs(plane.x) - 0.5, plane.y - 0.68) * vec2(sign(plane.x), 1.0), 0.3, plane.x < 0.0 ? 3.0 : 4.0);
+              stick(vec2(abs(plane.x) - 0.5, plane.y - stickerAt.y) * vec2(sign(plane.x), 1.0), 0.3, plane.x < 0.0 ? 3.0 : 4.0);
             } else if (ln.y > 0.5 && vRest.z > 1.0) {
-              stick(plane - vec2(0.0, -1.94), 0.5, 6.0);
+              stick(plane - vec2(0.0, -stickerAt.x), 0.4, 6.0);
             }
             if (stickAt.x >= 0.0) {
               stickId = mod(stickId + liveryAt.w, 8.0);
@@ -231,6 +234,11 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
     shader.uniforms['liveryStripe'] = { value: stripe };
     shader.uniforms['stickerTone'] = { value: accent };
     shader.uniforms['sponsorMap'] = { value: sponsors };
+    const lamp = Math.min(...style.back.flatMap((g) => (g.part === Part.TailHousing ? g.shape.map(([, h]) => h) : [])));
+    // 灯底下还有一大片格栅的车没有地方贴。
+    const grille = style.back.some((g) => g.part === Part.Grille && g.shape.some(([x]) => x > 0.55) && g.shape.some(([x]) => x < 0.4) && g.shape.some(([, h]) => h > lamp - 0.095 && h < lamp));
+    // 贴在机盖前沿往里一点:骑在缝上会被切成两截,还压住车标。
+    shader.uniforms['stickerAt'] = { value: new Vector2(CAR.bodyLength / 2 - (style.lid?.front ?? 0.16) - 0.11, grille ? -9 : lamp - 0.055) };
     if (rally) shader.uniforms['rallyMap'] = { value: lettering };
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `uniform sampler2D plateMap;\n${rally ? RALLY_GLSL : STICKER_GLSL}uniform vec4 liveryAt;\nuniform vec3 liveryStripe;\nvoid main() {`)

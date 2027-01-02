@@ -401,6 +401,8 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
   // 那时 World 还没造出来。
   const post = new Postprocess(renderer, stage.scene, new PerspectiveCamera(), stages, wantsTemporal(renderer));
   post.setBloomStrength(bloomStrength);
+  // 拉力赛段的曝光本来就按树荫里的路面给，再托就发白。
+  post.setDaylight(!stage.night && kind !== 'rally');
   if (shaftsParam !== '0' && wantsTemporal(renderer) && wantsRichShadows(renderer)) post.useShafts(new LightShafts(stage.atmosphere.sunLight, stage.night, rain));
   if (lensParam !== '0' && wantsTemporal(renderer)) post.useLens(new LensPass(stage.atmosphere.sunLight, stage.night, rain));
   if (handheld) forgetOnUpload(stage.scene);

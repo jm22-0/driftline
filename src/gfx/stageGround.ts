@@ -75,6 +75,18 @@ async function load(baseUrl: string, raining: boolean): Promise<StagePhotos | nu
   }
 }
 
+/** 每条赛段跑过几趟(按全长认)。退回菜单再进同一条也接着烂,关掉网页才算新的一天。 */
+const passes = new Map<number, number>();
+const worn = { value: STAGE_LOOK.wearAtStart as number };
+
+/** 路面有多烂。`passed` 是刚刚又压过了一趟。 */
+export function wearStage(length: number, passed: boolean): number {
+  const count = (passes.get(length) ?? 0) + (passed ? 1 : 0);
+  passes.set(length, count);
+  worn.value = Math.min(1, STAGE_LOOK.wearAtStart + count * STAGE_LOOK.wearPerPass);
+  return worn.value;
+}
+
 type Rgb = readonly [number, number, number];
 export interface StageTones {
   readonly road: Rgb;
@@ -162,6 +174,8 @@ function uniforms(shader: { uniforms: Record<string, { value: unknown }> }, p: S
 
 /** 两道轮辙(跟着走线偏,左右游移)和浮石有多厚。`p` = (横向, 沿路) 米。 */
 const ROAD_SHAPE = (half: number): string => /* glsl */ `
+uniform float uStageWorn;
+float stageWorn = 0.0;
 // 轮辙往哪边游移、第二道辙有多深:只跟沿路走了多远有关,一个像素算一次就够。
 vec2 stageDrift(float arc) {
   return vec2(
@@ -171,11 +185,11 @@ vec2 stageDrift(float arc) {
 float stageRuts(vec2 p, float line, vec2 drift) {
   float wander = drift.x;
   float d = p.x - line - wander;
-  vec2 a = vec2(d - 0.82, d + 0.82) / 0.36;
+  vec2 a = vec2(d - 0.82, d + 0.82) / mix(0.36, 0.23, stageWorn);
   float main = exp(-0.5 * a.x * a.x) + exp(-0.5 * a.y * a.y);
   float d2 = p.x - line * 1.9 + wander * 0.8 + 0.5;
-  vec2 c = vec2(d2 - 0.82, d2 + 0.82) / 0.3;
-  float other = drift.y * (exp(-0.5 * c.x * c.x) + exp(-0.5 * c.y * c.y));
+  vec2 c = vec2(d2 - 0.82, d2 + 0.82) / mix(0.3, 0.2, stageWorn);
+  float other = max(drift.y, stageWorn * 0.8) * (exp(-0.5 * c.x * c.x) + exp(-0.5 * c.y * c.y));
   return clamp(max(main, 0.7 * other), 0.0, 1.0);
 }
 float stageLoose(vec2 p, float ruts) {
@@ -187,8 +201,8 @@ float stageLoose(vec2 p, float ruts) {
 float stageHeap(vec2 p, float line, vec2 drift) {
   float ruts = stageRuts(p, line, drift);
   float side = abs(p.x);
-  // 轮子把碎石甩到辙两边,堆成一道一道的垄;路边那道最高。
-  return -0.055 * ruts + 0.05 * stageLoose(p, ruts) + 0.07 * smoothstep(1.9, 3.0, side) * (0.5 + wearNoise(p * vec2(0.7, 0.35) + 19.0));
+  // 轮子把碎石甩到辙两边,堆成一道一道的垄;路边那道最高。压得越多辙越深、垄越高,辙底也不再是平的。
+  return -0.055 * ruts * (1.0 + 3.0 * stageWorn * (0.6 + 0.8 * wearNoise(p * vec2(0.6, 1.1) + 41.0))) + 0.05 * (1.0 + 1.8 * stageWorn) * stageLoose(p, ruts) + 0.07 * smoothstep(1.9, 3.0, side) * (0.5 + wearNoise(p * vec2(0.7, 0.35) + 19.0));
 }`;
 
 export function roadMaterial(p: StagePhotos, tones: StageTones, half: number, scale: number): MeshStandardMaterial {
@@ -196,6 +210,7 @@ export function roadMaterial(p: StagePhotos, tones: StageTones, half: number, sc
   const material = new MeshStandardMaterial({ roughness: 1, metalness: 0 });
   material.onBeforeCompile = (shader) => {
     uniforms(shader, p);
+    shader.uniforms['uStageWorn'] = worn;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float wheelLine;\nvarying float vWheelLine;\nvarying vec2 vStage;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWheelLine = wheelLine;\nvStage = uv * ${f(scale)};`);
@@ -210,8 +225,11 @@ export function roadMaterial(p: StagePhotos, tones: StageTones, half: number, sc
   float far = length(vViewPosition);
   stageTbn = stageFrame(gp, normalize(vNormal));
   vec2 drift = stageDrift(gp.y);
+  // 弯里和刹车的地方比直道烂得快。
+  stageWorn = uStageWorn * (0.55 + 0.45 * smoothstep(0.25, 1.0, abs(vWheelLine)));
   float ruts = stageRuts(gp, vWheelLine, drift);
-  float loose = stageLoose(gp, ruts);
+  // 辙底的细料刨光以后,底下的石头一片片露出来。
+  float loose = clamp(stageLoose(gp, ruts) + stageWorn * ruts * 1.3 * smoothstep(0.4, 0.65, wearNoise(gp * vec2(1.3, 0.7) + 51.0)), 0.0, 1.0);
   float swap = smoothstep(0.44, 0.56, wearNoise(gp * 0.33 + 2.0));
   float a = ${f(1 / L.packedTile)};
   float b = ${f(1 / L.looseTile)};
@@ -258,8 +276,10 @@ export function roadMaterial(p: StagePhotos, tones: StageTones, half: number, sc
   packedC *= (0.78 + 0.44 * broad) * (1.0 + 0.2 * ruts);
   vec3 looseC = ${v3(tones.loose)} * mix(vec3(1.0), stageTone(looseT, 1), 1.0);
   vec3 ground = mix(packedC, looseC, stones);
-  float hole = smoothstep(0.68, 0.82, wearNoise(gp * vec2(0.55, 0.2) + 33.0)) * (0.5 + 0.5 * ruts);
+  float hole = smoothstep(0.68 - 0.1 * stageWorn, 0.82 - 0.08 * stageWorn, wearNoise(gp * vec2(0.55, 0.2) + 33.0)) * (0.5 + 0.5 * ruts);
   ground *= 1.0 - 0.34 * hole;
+  // 新翻出来的土还潮着,比晒干的路面深。
+  ground *= 1.0 - 0.5 * stageWorn * ruts * (0.5 + broad) * (1.0 - 0.6 * stones);
   // 路肩:碎石里长出草和土,边缘参差。
   float ragged = (wearNoise(gp * vec2(0.9, 0.5)) - 0.5) * 1.1 + (wearNoise(gp * 3.7) - 0.5) * 0.35;
   float c = ${f(1 / L.soilTile)};

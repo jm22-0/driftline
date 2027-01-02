@@ -229,6 +229,7 @@ const cut = (extra: string, boost: number): string => /* glsl */ `
 const GRASS_CUT = cut('', 0.35);
 /** 每帧换一批网点,时域抗锯齿叠起来就是平滑的淡入淡出。 */
 const CUT = cut(`
+    float edge = 1.0;
     #ifndef USE_MAP
     // 粗的那几块阴影一格几厘米到几十厘米,一片片叶子画不出来。
     if ( shadowFine > 0.5 ) {
@@ -247,12 +248,19 @@ const CUT = cut(`
     #endif
     float soft = texture2D( alphaMap, vAlphaMapUv, 1.0 ).g * ( 1.0 + level * 0.1 );
     float ragged = min( soft + ( leaf.r - 0.62 ) * 0.9, leaf.r + 0.16 );
-    if ( mix( ragged, 1.0, woody ) < 0.5 ) discard;
+    edge = mix( ragged, 1.0, woody );
     }
     float grain = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * mod( floor( plantTime * 60.0 + 0.5 ), 32.0 ), vec2( 0.06711056, 0.00583715 ) ) ) );
     // 一进一出的两份要留下不同的网点,不然重叠那一段两边留的是同一批像素,树是半透明的。
     if ( cardShare < 0.5 ? grain <= 1.0 - cardShare : grain > cardShare ) discard;
-    if ( grain <= nearTake ) discard;`, 0.1);
+    if ( grain <= nearTake ) discard;
+    #ifdef USE_MAP
+    // 离远了,一个像素里既有叶子也有天:按占了几成打网点,轮廓才是毛的,一刀切下来像剪纸。
+    edge = clamp( ( edge - 0.5 ) * mix( 12.0, 2.2, clamp( level * 0.6, 0.0, 1.0 ) ) + 0.5, 0.0, 1.0 );
+    if ( edge <= fract( grain * 7.0 + 0.37 ) ) discard;
+    #else
+    if ( edge < 0.5 ) discard;
+    #endif`, 0.1);
 const FRAGMENT = /* glsl */ `
   uniform float plantTime;
   uniform sampler2D leafMap;
