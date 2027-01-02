@@ -23,6 +23,7 @@ import {
 } from './objectMotionBlur';
 import { GradeShader } from './grade';
 import { HeatHazeShader } from './heatHaze';
+import { FocusPass } from './depthOfField';
 import type { LensPass } from './lens';
 import type { LightShafts } from './lightShafts';
 import { TemporalPass } from './temporal';
@@ -116,6 +117,7 @@ export class Postprocess {
   private readonly velocity: VelocityBuffer | null = null;
   private readonly temporal: TemporalPass | null = null;
   private lens: LensPass | null = null;
+  private focus: FocusPass | null = null;
   /** 除 RenderPass / OutputPass 之外的所有 pass,给 `setEffectsEnabled()` 整批开关。 */
   private readonly effects: Pass[] = [];
   private readonly aoScale: number;
@@ -451,6 +453,17 @@ export class Postprocess {
     this.composer.insertPass(lens, this.composer.passes.findIndex((pass) => pass instanceof OutputPass));
     this.effects.push(lens);
     this.lens = lens;
+  }
+
+  /** 对在多远(米),前后虚掉。`null` 关掉。第一次用到才建:大多数人不看录像。 */
+  focusAt(distance: number | null, stop?: number): void {
+    if (this.temporal === null) return;
+    if (distance !== null && this.focus === null) {
+      this.focus = new FocusPass();
+      this.temporal.focus = this.focus;
+      this.composer.insertPass(this.focus, this.composer.passes.findIndex((pass) => pass === this.lens || pass instanceof OutputPass));
+    }
+    this.focus?.aim(distance, stop);
   }
 
   /** 隔了好几步才画下一帧,前面攒的画面不能用了。 */

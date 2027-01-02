@@ -33,7 +33,7 @@ import { repaint, rivalCraftColors } from '../gfx/palette';
 import { Atmosphere } from '../gfx/atmosphere';
 import { setCarGlow, setCarGround } from '../gfx/lightShaping';
 import { createLightPod } from '../gfx/lightPod';
-import { markInside, setBeam, setBeamColour } from '../gfx/nightLight';
+import { findBeamBlocks, markInside, setBeam, setBeamColour } from '../gfx/nightLight';
 import { createNavigator, seatDriver } from '../gfx/carInterior';
 import { BodyShape } from '../gfx/carBody';
 import { createRallyCabin } from '../gfx/rallyCabin';
@@ -1832,6 +1832,7 @@ export class World {
       const craft = this.crafts[i] as Craft;
       setBeam(i, craft.group.position, craft.group.quaternion, craft.headlight, this.lightPod?.visible === true ? 1 : 0);
     }
+    findBeamBlocks(this.crafts.length);
   }
 
   private showDamage(craft: Craft, car: Vehicle, slice = this.dentSlice): Denting {

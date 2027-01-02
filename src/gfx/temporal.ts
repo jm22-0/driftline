@@ -12,6 +12,7 @@ import {
   type WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
+import type { FocusPass } from './depthOfField';
 import type { LensPass } from './lens';
 import type { LightShafts } from './lightShafts';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
@@ -49,6 +50,7 @@ export class TemporalPass extends Pass {
   private shafts: LightShafts | null = null;
   shaftsOn = true;
   private lens: LensPass | null = null;
+  focus: FocusPass | null = null;
   private index = 0;
 
   constructor(private readonly scene: Scene, velocity: Texture) {
@@ -172,7 +174,10 @@ export class TemporalPass extends Pass {
     renderer.autoClear = false;
     const depth = readBuffer.depthTexture;
     const air = this.shafts === null || !this.shaftsOn || depth === null ? null : this.shafts.render(renderer, camera, depth);
-    if (depth !== null) this.lens?.look(renderer, camera, depth);
+    if (depth !== null) {
+      this.lens?.look(renderer, camera, depth);
+      this.focus?.look(renderer, camera, depth);
+    }
     u.tAir.value = air;
     u.air.value = air === null ? 0 : 1;
     renderer.setRenderTarget(this.write);

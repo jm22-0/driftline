@@ -53,7 +53,7 @@ import { steerMenus } from './core/padMenu';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getRallyStage, type Sky, SKY_NAMES, skyOf } from './game/rallyStages';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, DAMAGE_LOOK, DETAIL, FAR_HILLS, FINISH_SHOW, HUD_TUNING, NIGHT, PERF, POST, RAIN, RALLY_WET, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SEASON, SKY, STAGE_LOOK, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
+import { AUDIO, CAR, DAMAGE_LOOK, DETAIL, FAR_HILLS, FINISH_SHOW, HUD_TUNING, NIGHT, PERF, POST, RAIN, RALLY_WET, REFERENCE_TOP_SPEED, FOCUS, REPLAY_TUNING, REWIND, SEASON, SKY, STAGE_LOOK, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -1252,6 +1252,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
   };
 
   const replay = world.replay === null ? null : new ReplayView(container, renderer.domElement, world, {
+    focus: (distance) => post.focusAt(distance),
     draw: () => draw(),
     cut,
     enter: () => {
@@ -1344,6 +1345,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
       {
         draw: () => {
           world.recentreRain();
+          post.focusAt(world.camera.position.distanceTo(world.vehicle.position), FOCUS.photoStop);
           draw();
         },
         enter: (camera) => {
@@ -1357,6 +1359,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         exit: () => {
           lookFreely(true);
           world.lookThrough(null);
+          post.focusAt(null);
           world.recentreRain();
           applySharpness(usualLevel);
           calmBlur(0);

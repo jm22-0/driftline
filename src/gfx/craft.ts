@@ -308,7 +308,7 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     liner,
     mirrorGlass: mirrorGlass(shape),
     setBraking(on: boolean): void {
-      glow.copy(CAR_COLORS.tailLamp).multiplyScalar(on ? CRAFT.brakeLampGain : CRAFT.tailLampGain);
+      glow.copy(CAR_COLORS.tailLamp).multiplyScalar(on ? CRAFT.brakeLampGain : night ? CRAFT.nightTailGain : CRAFT.tailLampGain);
       tailLamp.color.copy(glow);
       tailLampRight.color.copy(glow);
       tailCover.emissive.copy(CAR_COLORS.tailLamp).multiplyScalar(on && !(leftBroken && rightBroken) ? CRAFT.brakeCoverGlow : 0);

@@ -876,7 +876,7 @@ export function addRear(
         m = new MeshPhysicalMaterial({ map: carbonTexture(), roughness: 0.55, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.25, envMapIntensity: 0.55 });
       } else {
         const map = plateTexture(`DRFT ${String(number).padStart(2, '0')}`);
-        m = new MeshStandardMaterial({ map, color: new Color(0.8, 0.8, 0.8), roughness: 0.35, metalness: 0.1 });
+        m = new MeshStandardMaterial({ map, color: new Color(0.55, 0.55, 0.55), roughness: 0.35, metalness: 0.1 });
       }
       made.set(skin, m);
     }
