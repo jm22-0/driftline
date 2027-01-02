@@ -1610,7 +1610,17 @@ export class Vehicle {
 
     // scratch 指向走廊内侧。Course.sample 中 lateral > 0 为右侧,故右墙向内为 (-right)。
     const outward = wall;
-    scratch.set(this.hit.tangentZ * outward, 0, -this.hit.tangentX * outward);
+    const slope = wall > 0 ? this.hit.wallRightSlope : this.hit.wallLeftSlope;
+    let alongX = this.hit.tangentX;
+    let alongZ = this.hit.tangentZ;
+    if (slope !== 0) {
+      // 弯外的墙斜着退开:按墙自己的朝向弹,横向超出多少也折成垂直于墙的距离。
+      const inv = 1 / Math.hypot(1, slope);
+      alongX = (this.hit.tangentX - this.hit.tangentZ * slope) * inv;
+      alongZ = (this.hit.tangentZ + this.hit.tangentX * slope) * inv;
+      overshootRaw *= inv;
+    }
+    scratch.set(alongZ * outward, 0, -alongX * outward);
     this.wallSoft = wall > 0 ? this.hit.softRight : this.hit.softLeft;
     // 轮胎墙先让车陷进去一截,头尾的楔形薄,让得也少。
     const give = this.wallSoft ? TIRE_WALL.travel * this.hit.tires : 0;
@@ -1633,7 +1643,7 @@ export class Vehicle {
     // 两种情况下都要报,所以放在下面那个法向提前返回**之前**;墙沿赛道条带外缘
     // 生成,切向就是赛道切线,点乘直接算,不占临时向量。
     this.wallTangentSpeed = Math.abs(
-      this.velocity.x * this.hit.tangentX + this.velocity.z * this.hit.tangentZ,
+      this.velocity.x * alongX + this.velocity.z * alongZ,
     );
 
     // 陷在胎里还没压到底:胎慢慢顶住车,不是一下子撞停。

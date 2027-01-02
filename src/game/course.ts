@@ -8,7 +8,8 @@ import type { TrackLayout, TrackSample, TrackShape } from './trackLayout';
 import { hillside, type Obstacle, ObstacleMap, type VergeSurface, WildGround, gridHeight, type GroundGrid } from './wildGround';
 import { planTireWalls, tireWallShare } from './tireWalls';
 import { kerbProfile, kerbShare } from './kerb';
-import { KERB, LOOSE_GROUND, RALLY, TIRE_WALL, TRACK } from './tuning';
+import { planRunoff } from './runoff';
+import { KERB, LOOSE_GROUND, RALLY, RUNOFF, TIRE_WALL, TRACK } from './tuning';
 
 const normalScratch = new Float32Array(3);
 
@@ -88,6 +89,9 @@ export class Course implements GroundQuery {
   /** 每一行有没有路肩红白条(0 / 1)。画面读的也是这张表。 */
   readonly kerbs: Float32Array;
 
+  /** 每行两个数,左、右:护墙从条带外缘再往外退多少米(`runoff.ts`)。 */
+  readonly runoff: Float64Array;
+
   private readonly terrain: TerrainNoise;
   private readonly rows: number;
   private readonly columns = LATERAL_DIVISIONS + 1;
@@ -160,6 +164,7 @@ export class Course implements GroundQuery {
     this.rows = layout.samples.length;
     this.rails = new Uint8Array(this.rows * 2);
     this.pit = pit;
+    this.runoff = planRunoff(layout, pit, this.outerHalfWidth);
     this.tireWalls = planTireWalls(layout, pit);
     if (this.gravel) this.tireWalls.fill(0);
     this.kerbs = cornerRowMask(this);
@@ -255,6 +260,26 @@ export class Course implements GroundQuery {
     if (this.verge === null || out >= this.verge.width) return wild.heightAt(x, z);
     const near = this.verge.heightAt(row, t, side, out);
     return out < VERGE_MEETS ? near : Math.max(near, wild.heightAt(x, z));
+  }
+
+  /** `row` 行(可以回绕)`side` 那一侧,护墙离中心线多远。摆墙外的东西都从它量起。 */
+  edgeAt(row: number, side: number): number {
+    const r = ((row % this.rows) + this.rows) % this.rows;
+    return this.outerHalfWidth + (this.runoff[r * 2 + (side < 0 ? 0 : 1)] ?? 0);
+  }
+
+  /** 同上,段内插值。 */
+  edgeBetween(row: number, t: number, side: number): number {
+    const here = this.edgeAt(row, side);
+    const next = this.edgeAt(row + 1, side);
+    return here === next ? here : here + (next - here) * t;
+  }
+
+  /** `row` 行 `side` 那一侧,离中心线 `d` 米处是不是砂石坑。和着色器里 `trap` 画的是同一块。 */
+  inTrap(row: number, side: number, d: number): boolean {
+    const edge = this.edgeAt(row, side);
+    const paved = this.halfWidth + lerp(TRACK.pavedMargin, TRACK.kerbWidth + TRACK.kerbMargin, this.kerbs[row] ?? 0);
+    return edge - this.outerHalfWidth > (RUNOFF.bedFrom + RUNOFF.bedFull) / 2 && d > paved + RUNOFF.bedGap && d < edge - RUNOFF.bedWall;
   }
 
   /** 条带外缘在两行之间 `t` 处的高度。 */
@@ -417,7 +442,7 @@ export class Course implements GroundQuery {
 
     this.fillTrackFields(bestRow, bestT, a, lateral, arc, openToPit, pitOuter, out);
 
-    if (Math.abs(lateral) > this.outerHalfWidth) {
+    if (Math.abs(lateral) > this.edgeBetween(bestRow, bestT, lateral)) {
       const pitRow = pit === null ? -1 : pitRowIndex(pit, bestRow);
       if (pit !== null && pitRow >= 0 && lateral >= pit.lateralMin && lateral <= pitOuter) {
         out.onTrack = true;
@@ -476,8 +501,10 @@ export class Course implements GroundQuery {
     // `tireWallShare()`。没有轮胎墙的行两个比例都是 0。
     const softL = tireWallShare(this.tireWalls, row, t, -1);
     const softR = openToPit ? 0 : tireWallShare(this.tireWalls, row, t, 1);
-    out.wallLeft = -this.outerHalfWidth + softL * TIRE_WALL.depth;
-    out.wallRight = openToPit ? pitOuter : this.outerHalfWidth - softR * TIRE_WALL.depth;
+    out.wallLeft = -this.edgeBetween(row, t, -1) + softL * TIRE_WALL.depth;
+    out.wallRight = openToPit ? pitOuter : this.edgeBetween(row, t, 1) - softR * TIRE_WALL.depth;
+    out.wallLeftSlope = -(this.edgeAt(row + 1, -1) - this.edgeAt(row, -1)) / this.layout.spacing;
+    out.wallRightSlope = openToPit ? 0 : (this.edgeAt(row + 1, 1) - this.edgeAt(row, 1)) / this.layout.spacing;
     // 赛段没有墙,挡住车的是坎、树和石头,见 `Vehicle.resolveScenery()`。
     if (this.gravel) {
       out.wallLeft = Number.NEGATIVE_INFINITY;
@@ -548,17 +575,18 @@ export class Course implements GroundQuery {
       return FAR_FROM_SURFACE;
     }
     const lateral = (x - a.x) * -a.tangentZ + (z - a.z) * a.tangentX;
-    this.surfaceOnTrack = Math.abs(lateral) <= this.outerHalfWidth;
+    const edge = this.edgeBetween(row, this.nearestT, lateral);
+    this.surfaceOnTrack = Math.abs(lateral) <= edge;
     if (lateral < 0) {
-      return -lateral - this.outerHalfWidth;
+      return -lateral - edge;
     }
     const pit = this.pit;
     if (pit === null || pitRowIndex(pit, row) < 0) {
-      return lateral - this.outerHalfWidth;
+      return lateral - edge;
     }
     const pitOuter = this.pitOuterAt(row, this.nearestT);
     this.surfaceOnTrack ||= lateral >= pit.lateralMin && lateral <= pitOuter;
-    return lateral - Math.max(this.outerHalfWidth, pitOuter);
+    return lateral - Math.max(edge, pitOuter);
   }
 
   /** 最近一次 `surfaceEdgeDistance()` 问的那个点:最近的行,`sample()` 会不会说它在路上。 */
@@ -602,7 +630,7 @@ export class Course implements GroundQuery {
 
       // UV:横向按实际米数、纵向按弧长,贴图才不会在弯道里被拉伸。
       // `row` 这里是**不回绕**的行号,见下面循环里 `nextRow` 的注释。
-      uvs[u++] = (-this.outerHalfWidth + col * this.lateralStep) / TRACK.textureScale;
+      uvs[u++] = this.columnAt(row, col) / TRACK.textureScale;
       uvs[u++] = (row * this.layout.spacing) / TRACK.textureScale;
     };
 
@@ -987,6 +1015,13 @@ export class Course implements GroundQuery {
     out.height = ny !== 0 ? ay - (nx * (x - ax) + nz * (z - az)) / ny : ay;
   }
 
+  /** `row` 行第 `col` 列顶点的横向位置。只有最外面那一列跟着护墙退开,里面的不动。 */
+  private columnAt(row: number, col: number): number {
+    if (col === 0) return -this.edgeAt(row, -1);
+    if (col === LATERAL_DIVISIONS) return this.edgeAt(row, 1);
+    return -this.outerHalfWidth + col * this.lateralStep;
+  }
+
   private buildRibbon(): void {
     for (let row = 0; row < this.rows; row++) {
       const sample = this.layout.samples[row];
@@ -999,7 +1034,7 @@ export class Course implements GroundQuery {
       const tanBank = Math.tan(sample.bank);
 
       for (let col = 0; col < this.columns; col++) {
-        const d = -this.outerHalfWidth + col * this.lateralStep;
+        const d = this.columnAt(row, col);
         const px = sample.x + rightX * d;
         const pz = sample.z + rightZ * d;
 
@@ -1035,7 +1070,16 @@ export class Course implements GroundQuery {
     const raw = (lateral + this.outerHalfWidth) / this.lateralStep;
     let col = Math.floor(raw);
     col = col < 0 ? 0 : col > LATERAL_DIVISIONS - 1 ? LATERAL_DIVISIONS - 1 : col;
-    const s = raw - col;
+    let s = raw - col;
+    if (col === 0 || col === LATERAL_DIVISIONS - 1) {
+      // 最外面那一列可能比别的宽得多。
+      const inner = this.outerHalfWidth - this.lateralStep;
+      const edge = this.edgeBetween(row, t, lateral);
+      if (edge !== this.outerHalfWidth) {
+        const out = (Math.abs(lateral) - inner) / (edge - inner);
+        s = col === 0 ? 1 - out : out;
+      }
+    }
 
     const nextRow = (row + 1) % this.rows;
     // 与 buildRibbonTriangles 相同的切分:t + s <= 1 落在含 (row, col) 的那一片。

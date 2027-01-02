@@ -123,13 +123,12 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
     return false;
   };
   const spacing = course.layout.spacing;
-  const edge = course.outerHalfWidth;
   const every = (metres: number): number => Math.max(1, Math.round(metres / spacing));
   // 弯道外侧的大广告牌和看台归 `trackside.ts`。两套都摆的话牌子叠牌子,字被切断。
   const fixed = planTrackside(course, pit);
   const taken = (runs: readonly SideRun[], row: number, side: number): boolean =>
     runs.some((run) => run.side === side && (((row - run.from) % n) + n) % n <= run.to - run.from);
-  const seats: { row: number; count: number; nx: number; nz: number; yaw: number }[] = [];
+  const seats: { row: number; edge: number; count: number; nx: number; nz: number; yaw: number }[] = [];
 
   for (let row = 0; row < n; row++) {
     const s = samples[row];
@@ -150,6 +149,7 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
     const outside = corner ? (k > 0 ? -1 : 1) : segmentSide;
     for (const side of nearStart ? [-1, 1] : [outside]) {
       if (side === 1 && pit !== null && pitRowIndex(pit, row) >= 0) continue;
+      const edge = course.edgeAt(row, side);
       const nx = -s.tangentZ * side;
       const nz = s.tangentX * side;
       const yawToTrack = Math.atan2(-nx, -nz);
@@ -174,7 +174,7 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
       const count = Math.round(
         spacing * CROWD_DEPTH * CROWD_DENSITY * (corner ? Math.min(1.6, Math.abs(k) / CORNER_KAPPA) : 0.7),
       );
-      seats.push({ row, count, nx, nz, yaw: yawToTrack });
+      seats.push({ row, edge, count, nx, nz, yaw: yawToTrack });
       // 观众区后面的帐篷与旗杆。
       if (row % every(54) === 0) {
         const d = edge + CROWD_NEAR + CROWD_DEPTH + 4;
@@ -196,7 +196,7 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
   const wanted = seats.reduce((sum, seat) => sum + seat.count, 0);
   const share = Math.min(1, MAX_PEOPLE / Math.max(1, wanted));
   let owed = 0;
-  for (const { row, count, nx, nz, yaw } of seats) {
+  for (const { row, edge, count, nx, nz, yaw } of seats) {
     const s = samples[row];
     if (s === undefined) continue;
     owed += count * share;
@@ -219,7 +219,7 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
   for (const post of fixed.marshals) {
     const s = samples[post.row];
     if (s === undefined) continue;
-    const d = post.side * (edge + MARSHAL_OFFSET);
+    const d = post.side * (course.edgeAt(post.row, post.side) + MARSHAL_OFFSET);
     const facing = Math.atan2(post.side * s.tangentZ, -post.side * s.tangentX);
     for (let i = 0; i < 2; i++) {
       const along = (i - 0.5) * 0.8;

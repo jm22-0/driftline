@@ -42,6 +42,8 @@ export function bridgeRow(course: Course, pit: PitLane | null): number | null {
   const plan = planTrackside(course, pit);
   const clear = (row: number): boolean => {
     const fromStart = Math.min(row, n - row) * spacing;
+    // 桥塔两边对称:护墙退开的那几行不架。
+    if (course.edgeAt(row, -1) + course.edgeAt(row, 1) > course.outerHalfWidth * 2) return false;
     if (fromStart < KEEP_FROM_START || (pit !== null && pitRowIndex(pit, row) >= 0)) return false;
     return !plan.stands.some((run) => row >= run.from - 2 && row <= run.to + 2);
   };

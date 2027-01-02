@@ -145,9 +145,12 @@ describe('护栏', () => {
       const normal = rail.geometry.getAttribute('normal');
       const index = rail.geometry.getIndex();
       for (let i = 0; i < position.count; i += 7) {
-        const { lateral } = locate(course, position.getX(i), position.getZ(i));
-        expect(Math.abs(lateral)).toBeGreaterThan(course.outerHalfWidth - 0.08);
-        expect(Math.abs(lateral)).toBeLessThan(course.outerHalfWidth + 0.4);
+        // 弯外的护栏跟着缓冲区退开:和那一段自己的墙位比。
+        const { arc, lateral } = locate(course, position.getX(i), position.getZ(i));
+        const at = arc / course.layout.spacing;
+        const edge = course.edgeBetween(Math.floor(at), at - Math.floor(at), lateral);
+        expect(Math.abs(lateral)).toBeGreaterThan(edge - 0.08);
+        expect(Math.abs(lateral)).toBeLessThan(edge + 0.4);
       }
       for (let t = 0; t + 2 < (index?.count ?? 0); t += 33) {
         const [a, b, c] = [0, 1, 2].map((k) => index?.getX(t + k) ?? 0) as [number, number, number];

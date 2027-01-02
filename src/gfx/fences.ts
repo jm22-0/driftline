@@ -104,7 +104,7 @@ export function createFences(course: Course, pit: PitLane | null, themeName: str
       if (s === undefined) return null;
       const outX = -s.tangentZ * side;
       const outZ = s.tangentX * side;
-      const edge = course.outerHalfWidth;
+      const edge = course.edgeAt(row, side);
       const y = course.groundHeightAt(s.x + outX * edge, s.z + outZ * edge);
       const d = edge + (side > 0 && pit !== null && pitRowIndex(pit, ((row % n) + n) % n) >= 0 ? PIT_FENCE_OUT : FENCE_OUT);
       return { foot: [s.x + outX * d, y, s.z + outZ * d], base: onSteel ? BARRIER_HEIGHT - 0.12 : BARRIER_HEIGHT, inX: -outX, inZ: -outZ };

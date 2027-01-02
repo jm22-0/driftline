@@ -108,7 +108,7 @@ export function planStacks(course: Course): TireStack[] {
           columns.push(TIRE_WALL.depth - TIRE_OUTER);
         }
         for (const inset of columns) {
-          const d = side * (course.outerHalfWidth - inset);
+          const d = side * (course.edgeBetween(row, t, side) - inset);
           // `Course` 的横向正方向是 (-tz, tx)。
           stacks.push({ x: cx - (tz / norm) * d, z: cz + (tx / norm) * d, nx: (-tz / norm) * side, nz: (tx / norm) * side, inset, row, along: a.arc + length * t });
         }

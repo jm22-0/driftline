@@ -371,7 +371,7 @@ function roofFrames(course: Course, rows: readonly number[]): BufferGeometry {
 export interface Seating {
   readonly rows: readonly number[];
   readonly side: -1 | 1;
-  readonly base: number;
+  readonly base: number | ((row: number) => number);
   readonly tiers: number;
   readonly front: number;
   /** 第一排从 `base` 再往外多远;高度仍然从 `base` 那儿的地面算。 */

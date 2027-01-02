@@ -171,7 +171,8 @@ export class PitCrew {
     const pulling = state.stage === 'in' ? toBox < PIT_AI.pullIn : toBox > -2;
     // 引道是楔形的:沿着张开的那条边走,没张开的地方贴着赛道右缘。
     const ahead = car.arc + (state.stage === 'in' && toBox > PIT_AI.pullIn * 4 ? Math.max(PIT_AI.lookAhead, speed * PIT_AI.lookAheadTime) : PIT_AI.lookAhead);
-    const width = pitLaneWidthAt(lane, rowAtArc(lane, ahead));
+    // 进来晚了的车是斜着切的:只看瞄点那儿多宽,半路上车头会蹭到还没张开的外墙。
+    const width = Math.min(pitLaneWidthAt(lane, rowAtArc(lane, ahead)), pitLaneWidthAt(lane, rowAtArc(lane, car.arc + PIT_AI.noseAhead)) + PIT_AI.noseSlack);
     // 引道张开之前是赛道外面的松土,别早早开上去。
     const edge = this.layout.halfWidth - 1;
     const open = width > 0 ? clamp(lane.lateralMin + width - 1.5, edge, fast) : edge;

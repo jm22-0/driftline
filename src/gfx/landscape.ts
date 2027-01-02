@@ -29,7 +29,7 @@ import { crowdSources } from './crowdSources';
 import { createFences, planFences } from './fences';
 import { createGrass, createTurf } from './grass';
 import { cardGeometry, photoTrees, treeMaterials, type TreeName } from './photoPlants';
-import { PLANTS, STAGE_CLEARING } from '../game/tuning';
+import { PLANTS, STAGE_CLEARING, RUNOFF } from '../game/tuning';
 import { smoothstep } from '../core/mathx';
 import { createGroundHit } from '../game/groundQuery';
 import { meadowTint } from './groundDetail';
@@ -243,7 +243,7 @@ export function planTrees(
       const scale = flora.scale * (0.7 + 0.6 * plantHash(gx, gz, 5));
       const crown = CROWN_RADIUS * scale;
       // 量的是到路面(含维修道)外缘的距离:维修道比中心线远得多,树冠会伸到上面去。
-      if (d < wall + 40 && course.surfaceEdgeDistance(x, z) < (course.gravel ? stageClearing(course, x, z, crown, plantHash(gx, gz, 7)) : crown + CROWN_CLEARANCE)) continue;
+      if (d < wall + 40 + RUNOFF.most && course.surfaceEdgeDistance(x, z) < (course.gravel ? stageClearing(course, x, z, crown, plantHash(gx, gz, 7)) : crown + CROWN_CLEARANCE)) continue;
       let blocked = false;
       for (const b of near) {
         const reach = b.r + crown;
@@ -637,7 +637,7 @@ export function standZones(course: Course, pit: PitLane | null): { x: number; z:
     const put = (row: number): void => {
       const s = samples[((row % n) + n) % n];
       if (s === undefined) return;
-      const out = side * (course.outerHalfWidth + setback + depth / 2);
+      const out = side * (course.edgeAt(row, side) + setback + depth / 2);
       zones.push({ x: s.x - s.tangentZ * out, z: s.z + s.tangentX * out, r: depth * 0.75 });
     };
     for (let row = from; row < to; row += step) put(row);

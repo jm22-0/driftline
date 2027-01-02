@@ -218,7 +218,7 @@ export class LooseTires {
     this.course.sample(x, z, hit);
     const { lateral, tangentX, tangentZ } = hit;
     // 护墙是混凝土那一道,不是胎面。
-    const limit = this.course.outerHalfWidth - TIRE_OUTER * 0.7;
+    const limit = (Number.isFinite(lateral) ? this.course.edgeAt(hit.segment, lateral) : 0) - TIRE_OUTER * 0.7;
     const over = hit.inPit ? 0 : lateral - clamp(lateral, -limit, limit);
     if (over !== 0 && Number.isFinite(over)) {
       x += tangentZ * over;
