@@ -113,6 +113,8 @@ export interface WheelView {
   readonly loose: number;
   /** 扬不扬土:松的和压实的砂石都算。 */
   readonly dusty: number;
+  /** 压实的砂石路面有几成,草地上是 0。 */
+  readonly packed: number;
   /** 接地点(世界坐标)。腾空时是上一次着地的地方。 */
   readonly contact: Vector3;
 }
@@ -141,6 +143,7 @@ interface Wheel {
   slide: number;
   loose: number;
   dusty: number;
+  packed: number;
   /** 砂石路上轮下那一点的起伏(米),算悬挂被顶起来多快要用上一步的。 */
   bump: number;
   readonly contact: Vector3;
@@ -1064,6 +1067,7 @@ export class Vehicle {
       wheel.slide = Math.hypot(wheel.spin * R - ctx.vLong, ctx.vLeft);
       wheel.loose = ctx.loose;
       wheel.dusty = Math.max(ctx.loose, ctx.packed);
+      wheel.packed = ctx.packed;
       wheel.contact.set(ctx.contactX, ctx.contactY, ctx.contactZ);
       wheel.slipRatio = (wheel.spin * R - ctx.vLong) / ctx.reference;
       wheel.slipAngle = ctx.slipAngle;
@@ -2012,6 +2016,7 @@ function makeWheel(localX: number, localZ: number, steered: boolean, length: num
     slide: 0,
     loose: 0,
     dusty: 0,
+    packed: 0,
     bump: 0,
     contact: new Vector3(),
   };

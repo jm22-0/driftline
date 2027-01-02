@@ -407,7 +407,7 @@ export function* rallyMeshSteps(course: Course, rng: Rng, palette: Palette): Ste
 export async function dressStage(scene: Object3D, course: Course, palette: Palette, baseUrl: string, raining: boolean): Promise<void> {
   const track = scene.getObjectByName('track');
   if (!(track instanceof Group)) return;
-  await Promise.all([layStageGround(track, baseUrl, stageTones(palette), course.halfWidth, TRACK.textureScale), layRocks(track, baseUrl), barkTimber(track, baseUrl), dressVillage(track, baseUrl)]);
+  await Promise.all([layStageGround(track, baseUrl, stageTones(palette), course.halfWidth, TRACK.textureScale, raining), layRocks(track, baseUrl), barkTimber(track, baseUrl), dressVillage(track, baseUrl)]);
   // 刚换上来的材质还是干的。
   if (raining) soak(track);
 }

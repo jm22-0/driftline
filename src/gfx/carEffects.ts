@@ -6,6 +6,7 @@ import type { Vehicle } from '../game/vehicle';
 import { hash } from '../core/hash';
 import { GROUND_Y } from './carShell';
 import { type CarStyle, REAR } from './carStyles';
+import { Clods, puddleAt, type Soil, trackMaterial } from './dirtTrail';
 import { PuffField, SkidMarks, SparkField, createPuff } from './effectParticles';
 
 /** 热浪最多同时画几处。 */
@@ -49,6 +50,14 @@ export class CarEffects {
   readonly marks: SkidMarks;
   /** 砂石路上轮子掀起来的石子。赛道上没有。 */
   readonly stones: SparkField | null;
+  /** 压水坑溅起来的水珠。只有雨里的砂石路有。 */
+  readonly drops: SparkField | null;
+  /** 翻出来的泥块。赛道上没有。 */
+  readonly clods: Clods | null;
+  /** 玩家的轮子这一步压进多深的水坑,0..1。给声音用。 */
+  splash = 0;
+  private readonly gravel: boolean;
+  private readonly slurry: readonly [number, number, number];
   /** 热浪:屏幕上的 x、y(0..1)、半径(画面高的几分之几)、强度。强度 0 = 没有。 */
   readonly haze: readonly Vector4[] = Array.from({ length: HAZE_SPOTS }, () => new Vector4());
 
@@ -65,17 +74,33 @@ export class CarEffects {
     sun: Vector3,
     /** 下着雨,水雾翻几倍。 */
     private spray = 1,
+    /** 画面上有多湿(`setRain` 的那个数):水坑多大跟着它。 */
+    private readonly soaked = 0,
     /** 整条路都是砂石:留的是车辙不是胎印,还往后掀石子。 */
-    private readonly gravel = false,
+    soil: Soil | null = null,
   ) {
+    this.gravel = soil !== null;
+    // 泥浆溅起来是薄薄一片,透着光,比路面亮得多。
+    const [mr, mg, mb] = soil?.road ?? dust;
+    this.slurry = [mr * 3.2, mg * 2.9, mb * 2.3];
+    const raining = soil !== null && damp > CAR_EFFECTS.sprayDamp;
     this.smoke.lightFrom(sun);
     const [r, g, b] = dust;
-    this.marks = new SkidMarks(styles.length * 4, CAR_EFFECTS.marks, gravel ? [r * 0.5, g * 0.48, b * 0.46] : null);
-    this.stones = gravel ? new SparkField(DIRT_EFFECTS.stones, [r * 0.72, g * 0.7, b * 0.68]) : null;
+    this.marks = soil === null
+      ? new SkidMarks(styles.length * 4, CAR_EFFECTS.marks)
+      : new SkidMarks(styles.length * 4, CAR_EFFECTS.marks, trackMaterial(soil, raining), {
+          across: [[-1, 0], [-0.8, 1], [-0.56, 0.05], [0.56, 0.05], [0.8, 1], [1, 0]],
+          height: DIRT_EFFECTS.berm[raining ? 1 : 0],
+        });
+    this.clods = soil === null ? null : new Clods(DIRT_EFFECTS.clods, soil, raining);
+    this.drops = raining ? new SparkField(DIRT_EFFECTS.drops, [mr * 1.5, mg * 1.35, mb * 1.15]) : null;
+    this.stones = this.gravel ? new SparkField(DIRT_EFFECTS.stones, [r * 0.72, g * 0.7, b * 0.68]) : null;
     this.memory = styles.map(() => ({ gear: 0, throttle: 0, flame: 0, rest: 0, impact: 0, budget: new Float32Array(4) }));
     this.group.name = 'car-effects';
     this.group.add(this.marks.mesh, this.smoke.points, this.flames.points, this.sparks.points);
     if (this.stones !== null) this.group.add(this.stones.points);
+    if (this.clods !== null) this.group.add(this.clods.mesh);
+    if (this.drops !== null) this.group.add(this.drops.points);
   }
 
   /** 半路变天:路有多湿、水雾翻几倍。 */
@@ -88,6 +113,7 @@ export class CarEffects {
   update(dt: number, cars: readonly Vehicle[], inputs: readonly Readonly<InputFrame>[]): void {
     const player = cars[0];
     if (player === undefined) return;
+    this.splash = 0;
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i] as Vehicle;
       const memory = this.memory[i];
@@ -108,6 +134,8 @@ export class CarEffects {
     this.flames.step(dt);
     this.sparks.step(dt);
     this.stones?.step(dt);
+    this.clods?.step(dt);
+    this.drops?.step(dt);
   }
 
   private random(k: number): number {
@@ -134,8 +162,12 @@ export class CarEffects {
           ? DIRT_EFFECTS.rut + DIRT_EFFECTS.rutSlide * smoothstep(1, 6, slide)
           : 0
         : paved * smoothstep(markFrom, markFull, slide) * (car.inPit ? 0.4 : 1) * 0.62;
-      this.marks.mark(index * 4 + w, at.x, at.y + 0.012, at.z, sx, sz, this.gravel ? DIRT_EFFECTS.rutHalf : 0.115, ink);
-      if (this.gravel && near && wheel.grounded) this.throwStones(dt, index, car, w, slide);
+      this.marks.mark(index * 4 + w, at.x, at.y + 0.012, at.z, sx, sz, this.gravel ? (this.drops === null ? DIRT_EFFECTS.rutHalf : DIRT_EFFECTS.rutHalfWet) : 0.115, ink, 1 - wheel.packed);
+      if (this.gravel && near && wheel.grounded) {
+        this.throwStones(dt, index, car, w, slide);
+        this.dig(dt, car, w, slide);
+        this.wade(dt, index, car, w);
+      }
       if (!near || !wheel.grounded) continue;
 
       const burn = paved * smoothstep(smokeFrom, smokeFull, slide);
@@ -208,6 +240,106 @@ export class CarEffects {
         this.smoke.emit(puff, this.random(7) * 6.283);
       }
     }
+  }
+
+  /** 刨土:空转或横滑时一片土成扇面甩出去,里面夹着泥块。 */
+  private dig(dt: number, car: Vehicle, w: number, slide: number): void {
+    const wheel = car.wheelViews[w];
+    if (this.clods === null || wheel === undefined) return;
+    const D = DIRT_EFFECTS;
+    const soaked = this.damp > CAR_EFFECTS.sprayDamp;
+    const at = wheel.contact;
+    const over = wheel.spin * CAR.wheelRadius - car.velocity.dot(ahead);
+    const share = smoothstep(D.roostSlide[0], D.roostSlide[1], slide);
+    this.n++;
+    const sheets = this.share(share * D.roostRate * dt, 50 + w);
+    for (let i = 0; i < sheets; i++) {
+      this.n++;
+      const fling = clamp(over, -3, 16) * (0.35 + 0.5 * this.random(51));
+      const vary = 0.75 + 0.5 * this.random(52);
+      puff.ground = at.y;
+      puff.x = at.x - ahead.x * 0.25;
+      puff.y = at.y + 0.08;
+      puff.z = at.z - ahead.z * 0.25;
+      puff.vx = car.velocity.x * 0.62 - ahead.x * fling + (this.random(53) - 0.5) * 2.2;
+      puff.vy = 1.2 + (1.2 + 2.6 * share) * this.random(54);
+      puff.vz = car.velocity.z * 0.62 - ahead.z * fling + (this.random(55) - 0.5) * 2.2;
+      puff.from = 0.22;
+      puff.to = (soaked ? 1.1 : 1.7) * vary;
+      puff.life = (soaked ? 0.42 : 0.6) * vary;
+      puff.alpha = 0.55 + 0.35 * share;
+      const dark = (soaked ? 0.3 : 0.62) * vary;
+      puff.r = this.dust[0] * dark;
+      puff.g = this.dust[1] * dark;
+      puff.b = this.dust[2] * dark;
+      puff.rise = -8;
+      this.smoke.emit(puff, this.random(56) * 6.283);
+    }
+    const moving = Math.min(1, car.groundSpeed / 15);
+    const wanted = Math.min(D.clodsMax, D.clodsRolling * moving + D.clodsPerSlide * Math.max(0, slide - 1)) * (soaked ? D.clodsWet : 1);
+    const lumps = this.share(wanted * dt, 60 + w);
+    for (let i = 0; i < lumps; i++) {
+      this.n++;
+      const fling = (1 + Math.max(0, over) * 0.6) * (0.4 + 0.8 * this.random(61));
+      push.copy(car.velocity).multiplyScalar(0.5 + 0.35 * this.random(62)).addScaledVector(ahead, -fling).addScaledVector(left, (this.random(63) - 0.5) * (1.4 + slide * 0.4));
+      this.clods.emit(
+        at.x - ahead.x * 0.2 + (this.random(64) - 0.5) * 0.18,
+        at.y + 0.06,
+        at.z - ahead.z * 0.2 + (this.random(65) - 0.5) * 0.18,
+        push.x,
+        Math.max(0, car.velocity.y) + 1 + (1.6 + 0.35 * Math.min(8, slide)) * this.random(66),
+        push.z,
+        5 + 5 * this.random(67),
+        D.clodSize[0] + (D.clodSize[1] - D.clodSize[0]) * this.random(68) ** 2.5,
+        at.y,
+      );
+    }
+  }
+
+  /** 压过水坑:两边各掀起一片泥水,外加一把水点。 */
+  private wade(dt: number, index: number, car: Vehicle, w: number): void {
+    const wheel = car.wheelViews[w];
+    if (this.drops === null || wheel === undefined) return;
+    const D = DIRT_EFFECTS;
+    const at = wheel.contact;
+    const fast = smoothstep(3, 22, car.groundSpeed);
+    const deep = puddleAt(at.x, at.z, this.soaked) * fast;
+    if (index === 0) this.splash = Math.max(this.splash, deep);
+    const sheets = this.share(deep * D.splashRate * dt, 70 + w);
+    for (let i = 0; i < sheets; i++) {
+      this.n++;
+      // 左边的轮子主要往左溅。
+      const side = (w % 2 === 0 ? 1 : -1) * (this.random(71) < 0.72 ? 1 : -1);
+      const out = D.splashOut * (0.4 + 0.8 * this.random(72)) * (0.4 + 0.6 * fast);
+      const up = D.splashUp * (0.35 + 0.65 * this.random(73)) * (0.4 + 0.6 * fast);
+      const [x, z] = [at.x + left.x * side * 0.13, at.z + left.z * side * 0.13];
+      puff.ground = at.y;
+      puff.x = x;
+      puff.y = at.y + 0.06;
+      puff.z = z;
+      puff.vx = car.velocity.x * 0.42 + left.x * side * out;
+      puff.vy = up;
+      puff.vz = car.velocity.z * 0.42 + left.z * side * out;
+      puff.from = 0.18;
+      puff.to = 0.95;
+      puff.life = 0.45 + 0.3 * this.random(74);
+      puff.alpha = 0.4 + 0.4 * deep;
+      // 泥水:土色里掺天光。
+      puff.r = this.slurry[0];
+      puff.g = this.slurry[1];
+      puff.b = this.slurry[2];
+      puff.rise = -9;
+      this.smoke.emit(puff, this.random(75) * 6.283);
+      for (let k = 0; k < D.splashDrops; k++) {
+        this.n++;
+        this.drops.emit(x, at.y + 0.05, z, car.velocity.x * 0.5 + left.x * side * out * (0.6 + this.random(76)), up * (0.7 + 0.8 * this.random(77)), car.velocity.z * 0.5 + left.z * side * out * (0.6 + this.random(78)), 0.7, at.y, 0.002 + 0.007 * this.random(79) ** 3);
+      }
+    }
+  }
+
+  /** 平均每步 `wanted` 个,这一步放几个。 */
+  private share(wanted: number, k: number): number {
+    return Math.floor(wanted) + (this.random(k) < wanted % 1 ? 1 : 0);
   }
 
   /** 轮子往后掀石子:空转往正后方抛,横着滑就顺着滑的方向铲出去。 */
@@ -349,6 +481,7 @@ export class CarEffects {
     this.flames.refresh();
     this.sparks.refresh();
     this.stones?.refresh();
+    this.drops?.refresh();
     this.marks.wipe();
   }
 
@@ -358,6 +491,8 @@ export class CarEffects {
     this.flames.present(lead);
     this.sparks.present(lead, eyeVelocity);
     this.stones?.present(lead, eyeVelocity);
+    this.clods?.present(lead);
+    this.drops?.present(lead, eyeVelocity);
   }
 
   /** 排气口后面那团热空气在画面上的位置,给后处理用。要在相机摆好之后调。 */
@@ -393,6 +528,8 @@ export class CarEffects {
     this.flames.clear();
     this.sparks.clear();
     this.stones?.clear();
+    this.clods?.clear();
+    this.drops?.clear();
     this.marks.clear();
     for (const m of this.memory) {
       m.flame = 0;

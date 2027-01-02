@@ -7,13 +7,17 @@ import { HALF_BASE } from './carStyles';
 export interface CarMud {
   /** 0 = 刚洗过,1 = 跑完一整条砂石赛段。 */
   readonly level: { value: number };
+  /** 车轮上的:跑几百米就糊满了。 */
+  readonly wheels: { value: number };
+  /** 雨里的泥是湿的:深、反光。 */
+  readonly wet: boolean;
   /** 糊在车上的细土(干了之后,比路面亮)和没干透的泥点,线性反照率。 */
   readonly dust: Color;
   readonly clod: Color;
 }
 
-export function createMud(road: readonly [number, number, number], loose: readonly [number, number, number]): CarMud {
-  return { level: { value: 0 }, dust: new Color(...loose).multiplyScalar(0.92), clod: new Color(...road).multiplyScalar(0.7) };
+export function createMud(road: readonly [number, number, number], loose: readonly [number, number, number], wet = false): CarMud {
+  return { level: { value: 0 }, wheels: { value: 0 }, wet, dust: wet ? new Color(road[0] * 0.95, road[1] * 0.76, road[2] * 0.52) : new Color(...loose).multiplyScalar(0.92), clod: wet ? new Color(road[0] * 0.62, road[1] * 0.48, road[2] * 0.3) : new Color(...road).multiplyScalar(0.7) };
 }
 
 /*
@@ -37,7 +41,7 @@ const BODY = /* glsl */ `
 `;
 
 const WHEEL = /* glsl */ `
-  float heavy = 0.62 + 0.5 * (scuffNoise(mudAt * 9.0) - 0.5);
+  float heavy = 0.5 + 0.6 * (scuffNoise(mudAt * 9.0) - 0.5);
 `;
 
 const PAINTED = /* glsl */ `
@@ -52,6 +56,17 @@ const PAINTED = /* glsl */ `
   mudCover = max(mudFilm, mudClod);
 `;
 
+/** 雨里的泥是一坨坨甩上来的:厚薄不匀,厚的地方鼓出来,薄的地方透着漆,被水冲出一道道往下淌的印子。 */
+const CAKED = /* glsl */ `
+  float cake = scuffNoise(mudAt * vec3(17.0, 15.0, 14.0) + 5.0) * 0.55 + scuffNoise(mudAt * vec3(43.0, 36.0, 39.0)) * 0.3 + speck * 0.15;
+  float runs = scuffNoise(vec3(mudAt.x * 34.0, mudAt.y * 2.2, mudAt.z * 34.0) + 11.0);
+  float thick = smoothstep(0.62 - 0.34 * heavy, 0.72 - 0.26 * heavy, cake) * smoothstep(0.0, 0.4, uMud);
+  mudFilm *= 0.5 + 0.5 * smoothstep(0.25, 0.6, runs);
+  mudCover = max(mudFilm, thick * 0.97);
+  mudTone = mix(uMudDust * (0.7 + 0.5 * runs), uMudDust * (0.55 + 0.85 * cake), thick);
+  mudHigh = thick * (0.004 + 0.012 * cake) * smoothstep(0.02, 0.3, heavy);
+`;
+
 /**
  * 给一个材质糊上泥。`attribute` 是撞变形之前的坐标,没有这个属性的件(车轮、玻璃)用 `position`。
  * 要在刮痕之后、缝隙和拉花之前调:后加的片段先执行,泥才盖得住贴纸。
@@ -63,7 +78,7 @@ export function addMud(material: MeshStandardMaterial, mud: CarMud, kind: 'body'
   material.onBeforeCompile = (shader, renderer) => {
     const scuffed = kind === 'body';
     base(shader, renderer);
-    shader.uniforms['uMud'] = mud.level;
+    shader.uniforms['uMud'] = kind === 'wheel' ? mud.wheels : mud.level;
     shader.uniforms['uMudDust'] = { value: mud.dust };
     shader.uniforms['uMudClod'] = { value: mud.clod };
     shader.vertexShader = shader.vertexShader
@@ -72,7 +87,7 @@ export function addMud(material: MeshStandardMaterial, mud: CarMud, kind: 'body'
     shader.fragmentShader = shader.fragmentShader
       .replace(
         'void main() {',
-        `${scuffed ? '' : NOISE_GLSL}\nuniform float uMud;\nuniform vec3 uMudDust;\nuniform vec3 uMudClod;\nvarying vec3 vMudAt;\nvoid main() {\nfloat mudFilm = 0.0;\nfloat mudClod = 0.0;\nfloat mudCover = 0.0;`,
+        `${scuffed ? '' : NOISE_GLSL}\nuniform float uMud;\nuniform vec3 uMudDust;\nuniform vec3 uMudClod;\nvarying vec3 vMudAt;\nvoid main() {\nfloat mudFilm = 0.0;\nfloat mudClod = 0.0;\nfloat mudCover = 0.0;\nfloat mudHigh = 0.0;`,
       )
       .replace(
         '#include <color_fragment>',
@@ -80,13 +95,29 @@ export function addMud(material: MeshStandardMaterial, mud: CarMud, kind: 'body'
         if (uMud > 0.0) {
           vec3 mudAt = vMudAt;
           ${kind === 'wheel' ? WHEEL : BODY}
+          ${kind === 'wheel' && mud.wet ? 'heavy += 0.35;' : ''}
           ${kind === 'glass' ? 'heavy *= smoothstep(0.1, -0.35, mudAt.z) * 0.75;' : ''}
           ${PAINTED}
+          ${mud.wet ? CAKED : ''}
           diffuseColor.rgb = mix(diffuseColor.rgb, mudTone, mudCover);
           ${kind === 'glass' ? 'diffuseColor.a = mix(diffuseColor.a, 0.96, mudCover);' : ''}
         }`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.94, mudCover);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, ' + (mud.wet ? '0.46' : '0.94') + ', mudCover);')
+      .replace(
+        '#include <normal_fragment_maps>',
+        mud.wet && kind !== 'glass'
+          ? /* glsl */ `#include <normal_fragment_maps>
+        {
+          vec3 mx = dFdx(-vViewPosition);
+          vec3 my = dFdy(-vViewPosition);
+          vec3 m1 = cross(my, normal);
+          vec3 m2 = cross(normal, mx);
+          float det = dot(mx, m1);
+          normal = normalize(abs(det) * normal - sign(det) * (dFdx(mudHigh) * m1 + dFdy(mudHigh) * m2));
+        }`
+          : '#include <normal_fragment_maps>',
+      )
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - mudCover;')
       // 清漆被土盖住就不反光了,这一步没有的话泥像是画在漆底下。
       .replace(
@@ -94,5 +125,5 @@ export function addMud(material: MeshStandardMaterial, mud: CarMud, kind: 'body'
         '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - min(1.0, mudCover * 1.25);\n#endif',
       );
   };
-  material.customProgramCacheKey = () => `${key()}-mud-${kind}`;
+  material.customProgramCacheKey = () => `${key()}-mud-${kind}${mud.wet ? '-wet' : ''}`;
 }

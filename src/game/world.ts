@@ -448,7 +448,7 @@ export class World {
     const soaked = stage.rain > 0 ? { strength: stage.rain, sky: this.sprayTint(1.3), road: this.sprayTint(0.16) } : null;
     if (rally) {
       const { road, loose } = gravelTones(palette.themeName);
-      this.mud = createMud(road, loose);
+      this.mud = createMud(road, loose, this.rainfall > 0);
     }
     this.craft = createCraft(rng.fork(), palette, this.style, soaked, this.car, this.mud);
     this.liveries.push(palette.craftHull);
@@ -523,7 +523,8 @@ export class World {
       this.weather.damp,
       this.atmosphere.sunDirection,
       this.rainfall > 0 ? RAIN.spray : 1,
-      this.course?.gravel === true,
+      this.rainfall,
+      this.course?.gravel === true ? gravelTones(palette.themeName) : null,
     );
     this.scene.add(this.effects.group);
     this.effects.ownSmoke = this.car.build.smoke;
@@ -1400,10 +1401,12 @@ export class World {
     const coarse = new StateTape(Math.ceil(history / REWIND.particleEvery) + 1);
     const { effects, debris, smokes } = this;
     if (effects !== null) {
-      fine.add(effects, ['group', 'smoke', 'flames', 'sparks', 'stones', 'marks', 'haze', 'styles', 'dust']);
-      fine.add(effects.marks, ['mesh', 'position', 'ink', 'at', 'inkAt', 'drawn']);
+      fine.add(effects, ['group', 'smoke', 'flames', 'sparks', 'stones', 'drops', 'clods', 'marks', 'haze', 'styles', 'dust', 'slurry']);
+      fine.add(effects.marks, ['mesh', 'position', 'ink', 'at', 'inkAt', 'drawn', 'shape', 'faces']);
       for (const field of [effects.smoke, effects.flames, effects.sparks]) coarse.add(field, ['points', 'attributes']);
       if (effects.stones !== null) coarse.add(effects.stones, ['points', 'attributes', 'stone']);
+      if (effects.drops !== null) coarse.add(effects.drops, ['points', 'attributes', 'stone']);
+      if (effects.clods !== null) coarse.add(effects.clods, ['mesh']);
     }
     for (const smoke of smokes) coarse.add(smoke, ['points']);
     if (debris !== null) coarse.add(debris, ['group', 'chunks', 'pieces', 'out', 'chips', 'inner', 'field']);
@@ -1708,10 +1711,15 @@ export class World {
     return groups;
   }
 
+  /** 轮子正压过多深的水坑。给声音用。 */
+  get splash(): number {
+    return this.effects?.splash ?? 0;
+  }
+
   /** 飘在空中、一闪而过的:烟、火花、雨。 */
   get airborne(): readonly Object3D[] {
     const { effects, rain } = this;
-    const all: Object3D[] = effects === null ? [] : [effects.smoke.points, effects.flames.points, effects.sparks.points, ...(effects.stones === null ? [] : [effects.stones.points])];
+    const all: Object3D[] = effects === null ? [] : [effects.smoke.points, effects.flames.points, effects.sparks.points, ...(effects.stones === null ? [] : [effects.stones.points]), ...(effects.drops === null ? [] : [effects.drops.points])];
     if (rain !== null) all.push(rain.group);
     return all;
   }
@@ -1845,6 +1853,7 @@ export class World {
     for (const smoke of this.smokes) smoke.present(drift, FIXED_DT);
     this.effects?.present(drift, FIXED_DT, this.vehicle.velocity);
     // 跟着里程走,不累加:倒带、重开、回放看到的泥都对得上。
+    if (this.mud !== null && this.track !== null) this.mud.wheels.value = lerp(MUD.atStart, 1, Math.min(1, this.stageDone() / MUD.wheelsAt));
     if (this.mud !== null && this.track !== null) this.mud.level.value = lerp(MUD.atStart, 1, Math.min(1, this.stageDone() / (this.rainfall > 0 ? MUD.fullAtWet : MUD.fullAt)));
     this.craft.setBrakeGlow(brakeGlow(this.vehicle));
     // 尾焰要油门和速度都满才到全亮:光有油门(起步)或光有速度(松手滑行)

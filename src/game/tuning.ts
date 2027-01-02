@@ -1924,6 +1924,10 @@ export const GRAVEL_SOUND = {
   stonesPerSecond: 15,
   stoneGain: 0.3,
   stoneKinds: 9,
+  /** 湿泥:碾压声低多少、石子少多少;压过水坑那一下多响。 */
+  wetTone: 0.62,
+  wetStones: 0.45,
+  splashGain: 0.5,
 } as const;
 
 /** 砂石路上轮子掀起来的东西,见 `carEffects.ts` 的 `dirt()`。 */
@@ -1950,7 +1954,28 @@ export const DIRT_EFFECTS = {
   /** 车辙:正常滚过去压出来的深浅,滑起来再加多少。 */
   rut: 0.24,
   rutSlide: 0.55,
-  rutHalf: 0.125,
+  /** 车辙连同两边挤起来的土半宽多少(米):胎宽 21.5 厘米,压出来的槽占里面六成。 */
+  rutHalf: 0.19,
+  /** 雨里:胎在稠泥里陷得更深,挤开的泥更宽;两边的泥垄真凸起来多高(米),干的和湿的。 */
+  rutHalfWet: 0.25,
+  berm: [0.03, 0.13],
+  /** 空转、横滑时成片甩出去的土:滑到多快(m/s)才有 / 最浓,最浓时一个轮子每秒几团。 */
+  roostSlide: [0.9, 5.5],
+  roostRate: 75,
+  /** 泥块:同时最多几块;一个轮子每秒滚起几块、每 1 m/s 滑动多几块、封顶;雨里翻几倍;半径(米)。 */
+  clods: 320,
+  clodsRolling: 0.7,
+  clodsPerSlide: 3.6,
+  clodsMax: 20,
+  clodsWet: 1.8,
+  clodSize: [0.012, 0.045],
+  /** 辙里比别处多积多少水(`puddleAt`);压过去每秒几团水、溅多高多开(m/s)、多少颗水点。 */
+  puddleRut: 0.45,
+  splashRate: 120,
+  splashUp: 4.6,
+  splashOut: 5,
+  splashDrops: 7,
+  drops: 2400,
 } as const;
 
 /** 拉力赛段的画面(`gfx/stageGround.ts`、`stageBank.ts`、`stageRocks.ts`)。 */
@@ -1988,7 +2013,7 @@ export const STAGE_LOOK = {
 export const JUMP = { half: 18, low: 0.75, high: 1.15, every: 380, fromStart: 260, clear: 60, bend: 1 / 130, grade: 0.09 } as const;
 
 /** 车身上的泥(0..1)。出发时就有一点:前面几条赛段带过来的。跑过赛段的 `fullAt` 之后不再变多。 */
-export const MUD = { atStart: 0.12, fullAt: 0.8, fullAtWet: 0.2 } as const;
+export const MUD = { atStart: 0.12, fullAt: 0.8, fullAtWet: 0.2, wheelsAt: 0.04 } as const;
 
 /** 砂石路面(2027-01 人类:「越野车就是类似拉力赛这种」)。 */
 export const RALLY = {
@@ -4612,6 +4637,9 @@ export const GAMEPAD = {
   rough: 0.45,
   /** 压实的砂石路颠得有草地的几成。 */
   gravel: 0.4,
+  /** 砂石上轮子刨土有多震手、滑到多快(m/s)算满。 */
+  dig: 0.5,
+  digFull: 7,
   slide: 0.3,
 } as const;
 

@@ -26,6 +26,8 @@
 | 碎石 | [rocky_trail](https://polyhaven.com/a/rocky_trail) |
 | 坎上的土 | [brown_mud_dry](https://polyhaven.com/a/brown_mud_dry) |
 | 岩壁 | [rock_face_03](https://polyhaven.com/a/rock_face_03) |
+| 雨天的路面 | [muddy_tracks](https://polyhaven.com/a/muddy_tracks) |
+| 雨天路边的稠泥 | [brown_mud_03](https://polyhaven.com/a/brown_mud_03) |
 
 ## 拉力赛段的村子(`village/`)
 

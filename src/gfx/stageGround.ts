@@ -10,6 +10,8 @@ import { WEAR_GLSL } from './wearGlsl';
  */
 
 const LAYERS = ['sandy_gravel_02', 'rocky_trail', 'brown_mud_dry', 'rock_face_03'] as const;
+/** 下雨的时候:压实的土和干泥换成碾烂了的稠泥。 */
+const WET_LAYERS = ['muddy_tracks', 'rocky_trail', 'brown_mud_03', 'rock_face_03'] as const;
 
 export interface StagePhotos {
   readonly color: DataArrayTexture;
@@ -18,26 +20,27 @@ export interface StagePhotos {
   readonly mean: readonly Vector3[];
 }
 
-let photos: Promise<StagePhotos | null> | null = null;
+const photos = new Map<boolean, Promise<StagePhotos | null>>();
 
 const linear = (v: number): number => (v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4);
 
-async function load(baseUrl: string): Promise<StagePhotos | null> {
+async function load(baseUrl: string, raining: boolean): Promise<StagePhotos | null> {
+  const layers = raining ? WET_LAYERS : LAYERS;
   try {
     const kinds = ['color', 'normal', 'height'] as const;
-    const images = await Promise.all(LAYERS.flatMap((name) => kinds.map(async (kind) => {
+    const images = await Promise.all(layers.flatMap((name) => kinds.map(async (kind) => {
       const response = await fetch(`${baseUrl}textures/stage/${name}-${kind}.webp`);
       if (!response.ok) throw new Error(`${name}-${kind}: ${response.status}`);
       return createImageBitmap(await response.blob(), { colorSpaceConversion: 'none' });
     })));
     const side = images[0]?.width ?? 1;
     const size = side * side * 4;
-    const color = new Uint8Array(size * LAYERS.length);
-    const normal = new Uint8Array(size * LAYERS.length);
+    const color = new Uint8Array(size * layers.length);
+    const normal = new Uint8Array(size * layers.length);
     const context = new OffscreenCanvas(side, side).getContext('2d', { willReadFrequently: true });
     if (context === null) return null;
     const mean: Vector3[] = [];
-    LAYERS.forEach((_, layer) => {
+    layers.forEach((_, layer) => {
       const [c, n, h] = [0, 1, 2].map((k) => {
         const image = images[layer * 3 + k] as ImageBitmap;
         context.drawImage(image, 0, 0, side, side);
@@ -53,7 +56,7 @@ async function load(baseUrl: string): Promise<StagePhotos | null> {
       normal.set(n, layer * size);
     });
     const make = (data: Uint8Array, srgb: boolean): DataArrayTexture => {
-      const t = new DataArrayTexture(data, side, side, LAYERS.length);
+      const t = new DataArrayTexture(data, side, side, layers.length);
       t.format = RGBAFormat;
       t.type = UnsignedByteType;
       t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
@@ -136,7 +139,9 @@ const MATTE = /* glsl */ `
 #include <lights_physical_fragment>
 // 干土没有镜面:掠射角下不能亮成一条白带。
 #ifdef RAIN_ROAD
-float matte = mix(0.55, 1.0, rainFilm);
+float matte = mix(0.6, 0.8, rainFilm);
+// 浑的:看不到底,水面底下就是泥浆的颜色。
+material.diffuseColor = mix(material.diffuseColor, material.diffuseColor * 1.9 + vec3(0.02, 0.014, 0.007), rainFilm);
 #else
 const float matte = 0.3;
 #endif
@@ -210,17 +215,24 @@ export function roadMaterial(p: StagePhotos, tones: StageTones, half: number, sc
   float swap = smoothstep(0.44, 0.56, wearNoise(gp * 0.33 + 2.0));
   float a = ${f(1 / L.packedTile)};
   float b = ${f(1 / L.looseTile)};
+#ifdef RAIN_ROAD
+  #define RELIEF_LAYER 0.0
+  #define RELIEF_TILE a
+#else
+  #define RELIEF_LAYER 1.0
+  #define RELIEF_TILE b
+#endif
   // 视差:沿着视线往下找第一个碰到的石头。只在跟前做,远了一个像素就盖住整块石头。
   float deep = (1.0 - smoothstep(${f(L.reliefFrom)}, ${f(L.reliefTo)}, far)) * ${f(L.relief)};
   if (deep > 0.001) {
     vec3 eye = normalize(vViewPosition) * stageTbn;
-    vec2 walk = -eye.xy / max(eye.z, 0.16) * deep * (0.35 + 0.65 * loose);
+    vec2 walk = -eye.xy / max(eye.z, 0.16) * deep * mix(0.35 + 0.65 * loose, 1.5, 1.0 - RELIEF_LAYER);
     float steps = ${f(L.reliefSteps)};
     float level = 1.0;
     float was = 0.0;
     vec2 at = gp;
     for (int i = 0; i < ${L.reliefSteps}; i++) {
-      float h = textureGrad(uStageColor, vec3(at * b, 1.0), dx * b, dy * b).a;
+      float h = textureGrad(uStageColor, vec3(at * RELIEF_TILE, RELIEF_LAYER), dx * RELIEF_TILE, dy * RELIEF_TILE).a;
       if (h >= level) {
         float over = h - level;
         at -= walk / steps * (over / max(over + was, 1e-4));
@@ -232,9 +244,14 @@ export function roadMaterial(p: StagePhotos, tones: StageTones, half: number, sc
     }
     gp = at;
   }
-  vec4 packedT = stageTexel(gp * a, 0, swap, dx * a, dy * a);
+  vec4 packedT = stageTexel(gp * a, 0, RELIEF_LAYER < 0.5 && deep > 0.001 ? 0.0 : swap, dx * a, dy * a);
   vec4 looseT = stageTexel(gp * b, 1, deep > 0.001 ? 0.0 : swap * 0.5, dx * b, dy * b);
+#ifdef RAIN_ROAD
+  // 石子大半陷在泥里,只有路边堆得厚的地方还露着。
+  float stones = smoothstep(0.0, 0.22, looseT.a + loose * 1.2 - 1.3 - 0.35 * packedT.a);
+#else
   float stones = smoothstep(0.0, 0.22, looseT.a + loose * 1.5 - 1.12 - 0.25 * packedT.a);
+#endif
   vec3 packedC = ${v3(tones.road)} * mix(vec3(1.0), stageTone(packedT, 0), 0.9);
   // 大块的深浅:压得实的地方泛白,积过水的地方发深。
   float broad = wearNoise(gp * vec2(0.3, 0.07) + 11.0) * 0.6 + wearNoise(gp * vec2(1.1, 0.4)) * 0.4;
@@ -257,7 +274,7 @@ export function roadMaterial(p: StagePhotos, tones: StageTones, half: number, sc
   vec3 n1 = vec3(0.0, 0.0, 1.0);
   vec3 n2 = n1;
   vec3 n3 = n1;
-  if (stones < 1.0 && verge < 1.0) n1 = stageBump(gp * a, 0, swap, dx * a, dy * a) * vec3(${f(L.packedBump)}, ${f(L.packedBump)}, 1.0);
+  if (stones < 1.0 && verge < 1.0) n1 = stageBump(gp * a, 0, RELIEF_LAYER < 0.5 && deep > 0.001 ? 0.0 : swap, dx * a, dy * a) * vec3(vec2(mix(1.7, ${f(L.packedBump)}, RELIEF_LAYER)), 1.0);
   if (stones > 0.0 && verge < 1.0) n2 = stageBump(gp * b, 1, deep > 0.001 ? 0.0 : swap * 0.5, dx * b, dy * b) * vec3(${f(L.looseBump)}, ${f(L.looseBump)}, 1.0);
   if (verge > 0.0) n3 = stageBump(gp * c, 2, swap, dx * c, dy * c);
   stageNormal = mix(mix(n1, n2, stones), n3, verge);
@@ -267,16 +284,20 @@ export function roadMaterial(p: StagePhotos, tones: StageTones, half: number, sc
     float e = 0.06;
     float h0 = stageHeap(vStage, vWheelLine, drift);
     vec2 slope = vec2(stageHeap(vStage + vec2(e, 0.0), vWheelLine, drift) - h0, stageHeap(vStage + vec2(0.0, e * 3.0), vWheelLine, drift) - h0) / vec2(e, e * 3.0);
+#ifdef RAIN_ROAD
+    slope *= 1.9;
+#endif
     stageNormal.xy -= slope * heaped;
   }
   stageShade = mix(1.0, mix(0.72 + 0.28 * packedT.a, 0.35 + 0.75 * looseT.a, stones), 1.0 - verge) * mix(1.0, 0.45 + 0.6 * soilT.a, verge);
   stageShade = mix(stageShade, 0.85, smoothstep(30.0, 80.0, far));
   stageRough = mix(0.97, 0.88, ruts * (1.0 - verge));
 #ifdef RAIN_ROAD
-  // 湿土发深,车辙和坑里积着泥水,石子尖露在外面。
-  diffuseColor.rgb *= mix(0.5, 0.62, stones);
-  stageRough = mix(0.62, 0.5, stones);
-  rainPool = clamp(0.25 + ruts * 0.6 + hole * 0.9 - stones * 0.45 - loose * 0.3, 0.0, 1.0) * (1.0 - verge);
+  // 稠泥:黄褐色,自己就是湿亮的。水只积在辙底和坑里,顺着泥的高低漫开,泥垄都露在外面。
+  float mud = (1.0 - stones) * (1.0 - verge);
+  diffuseColor.rgb *= mix(vec3(0.55), vec3(0.8, 0.63, 0.42), mud) * mix(1.0, 0.72 + 0.56 * packedT.a, mud);
+  stageRough = mix(0.5, mix(0.42, 0.56, packedT.a), mud);
+  rainPool = (clamp(ruts * 0.95 + hole * 0.8 - loose * 0.5, 0.0, 1.0) - 0.3 - (packedT.a - 0.4) * 1.7 - (broad - 0.5) * 0.9 - stones) * (1.0 - verge);
 #endif
 }`,
       )
@@ -346,10 +367,9 @@ export function bankMaterial(p: StagePhotos, tones: StageTones): MeshStandardMat
 }
 
 /** 把程序化的路面和土坎换成实拍的。 */
-export async function layStageGround(scene: Object3D, baseUrl: string, tones: StageTones, half: number, scale: number): Promise<void> {
-  photos ??= load(baseUrl);
-  const ready = await photos;
-  if (ready === null) return;
+export async function layStageGround(scene: Object3D, baseUrl: string, tones: StageTones, half: number, scale: number, raining: boolean): Promise<void> {
+  const ready = await (photos.get(raining) ?? photos.set(raining, load(baseUrl, raining)).get(raining));
+  if (ready == null) return;
   const bank = bankMaterial(ready, tones);
   scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;
