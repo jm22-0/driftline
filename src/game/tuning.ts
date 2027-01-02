@@ -1252,24 +1252,15 @@ export const NIGHT = {
  */
 export const CRAFT = {
   /*
-   * 尾灯亮度的倍率,乘在 `CAR_COLORS.tailLamp` 上,结果落在**线性 HDR** 空间。
-   *
-   * 关键是这两个值要**跨过 `POST.bloomThreshold`**:滑行时压在阈值以下,
-   * 尾焰只是一块亮色;全油门时冲过去,bloom 自然烧出光晕。速度感就来自这个
-   * 跨越的瞬间,而不是来自某个专门的特效。
-   *
-   * **改 `POST.bloomThreshold` 必须回头核这两个数。** 上一版为了压逆光把阈值
-   * 提到 8,却没同步抬这里(当时满油门只到 6.2),结果尾焰的辉光整个消失 ——
-   * 是人类试玩才发现的。现在满油门约 15,在阈值之上留了余量。
+   * 尾灯亮度的倍率,乘在 `CAR_COLORS.tailLamp` 上,线性 HDR。平时暗红,踩刹车跨过
+   * `POST.bloomThreshold` 烧出光晕;改那个阈值要回头核这里。再亮,色调映射会把红冲成粉。
    */
-  thrusterIdleGain: 2.2,
-  thrusterFullGain: 17,
+  tailLampGain: 1.2,
+  brakeLampGain: 26,
+  /** 踩刹车时灯罩透多红。 */
+  brakeCoverGlow: 1.6,
   /** 夜里日行灯和大灯的倍率(线性 HDR)。 */
   nightLampGain: 13,
-
-  /** 尾焰对速度的敏感度:油门占多少、速度占多少。两者都满才到全亮。 */
-  thrustThrottleWeight: 0.45,
-  thrustSpeedWeight: 0.55,
 } as const;
 
 /**

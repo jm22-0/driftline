@@ -50,6 +50,22 @@ describe('比赛录像', () => {
     expect(portrait(taped)).toEqual(portrait(plain));
   });
 
+  it('刹车灯只认刹车,回放里也一样亮', () => {
+    const world = build({ replay: true });
+    const pedal = (throttle: number, airBrake: number): InputFrame => ({ ...pedals(0), throttle, airBrake });
+    const frame = createPoseFrame();
+    for (let i = 0; i < 90; i++) world.update(pedal(1, 0), FIXED_DT);
+    expect(world.vehicle.braking).toBe(false);
+    for (let i = 0; i < 30; i++) world.update(pedal(0, 1), FIXED_DT);
+    expect(world.vehicle.braking).toBe(true);
+    const tape = world.replay?.tape as PoseTape;
+    const player = new PosePlayer(tape);
+    player.sample(1, 0, frame);
+    expect(frame.throttle).toBeGreaterThan(0.5);
+    player.sample(tape.duration, 0, frame);
+    expect(frame.throttle).toBeLessThan(-0.5);
+  });
+
   it('倒带之后磁带截到倒回的那一刻,接着录的是新的走法', () => {
     const world = build({ replay: true, rewind: true });
     const tape = world.replay?.tape as PoseTape;

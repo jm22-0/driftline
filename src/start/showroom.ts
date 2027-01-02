@@ -125,7 +125,7 @@ export class Showroom {
     const { hsl, solid } = PAINTS[choice.paint] as Paint;
     const palette = repaint(createPalette(new Rng(1)), hsl, solid);
     const craft = createCraft(new Rng(1), palette, styleOf(choice), null, choice);
-    craft.setThrust(0.25);
+    craft.setBraking(false);
     // 原厂按完全伸展摆;换了绞牙避震就低下来那么多。
     const ride = CAR.suspensionRest + rideLength(specOf(choice.build)) - rideLength(STOCK_SPEC);
     for (let i = 0; i < 4; i++) craft.setWheel(i, ride, i < 2 ? 0.32 : 0, 0);

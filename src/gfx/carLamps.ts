@@ -775,6 +775,7 @@ export interface LampMaterials {
   readonly drl: Material;
   readonly tailLeft: Material;
   readonly tailRight: Material;
+  readonly tailCover: Material;
 }
 
 /**
@@ -797,7 +798,7 @@ export function addLamps(parent: Group, style: CarStyle, body: BufferGeometry, m
   add(master.drl, materials.drl);
   add(master.tailLeft, materials.tailLeft);
   add(master.tailRight, materials.tailRight);
-  if (master.tailCover !== null) add(master.tailCover, tailCoverMaterial());
+  if (master.tailCover !== null) add(master.tailCover, materials.tailCover);
   return master.headCover === null ? null : add(master.headCover, headCoverMaterial());
 }
 
@@ -828,7 +829,8 @@ function headCoverMaterial(): MeshPhysicalMaterial {
   });
 }
 
-function tailCoverMaterial(): MeshPhysicalMaterial {
+/** 尾灯罩。由 `craft.ts` 拿着:踩刹车时整块罩子跟着透红。 */
+export function tailCoverMaterial(): MeshPhysicalMaterial {
   return new MeshPhysicalMaterial({
     color: new Color(0.16, 0.004, 0.002),
     roughness: 0.05,

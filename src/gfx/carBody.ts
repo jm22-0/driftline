@@ -700,6 +700,6 @@ export const CAR_COLORS = {
   tire: new Color(0.04, 0.04, 0.045),
   /** 日行灯(线性 HDR):压在 bloom 阈值下,白天读作亮白而不是发光棒。 */
   daytimeLight: new Color(2.2, 2.3, 2.5),
-  /** 尾灯基色(线性),亮度由 `setThrust` 乘上去。真车尾灯是红的。 */
-  tailLamp: new Color(1, 0.04, 0.02),
+  /** 尾灯基色(线性),亮度由 `setBraking` 乘上去。真车尾灯是红的。 */
+  tailLamp: new Color(1, 0.018, 0.012),
 } as const;

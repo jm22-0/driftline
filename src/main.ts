@@ -1085,7 +1085,7 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
         hudCar.speed = car.groundSpeed;
         hudCar.rpm = car.gearbox.rpm;
         hudCar.gear = car.gearbox.gear;
-        hudCar.throttle = frame.throttle;
+        hudCar.throttle = Math.max(0, frame.throttle);
         hudCar.airBrake = world.drivenInput.airBrake;
         hudCar.reverse = world.drivenInput.reverse;
         hudCar.fuel = car.fuel.fraction;

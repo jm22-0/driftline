@@ -518,6 +518,11 @@ export class Vehicle {
   }
 
   /** 水平速度。速度表和 FOV 用它,免得垂直方向的起落污染读数。 */
+  /** 刹车踩着没有:刹车灯认这个。倒车和松油门都不算。 */
+  get braking(): boolean {
+    return this.lastBrakeInput > 0.04;
+  }
+
   get groundSpeed(): number {
     return Math.hypot(this.velocity.x, this.velocity.z);
   }
