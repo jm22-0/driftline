@@ -53,8 +53,11 @@ float beamPower( vec4 lamp, vec4 set, vec3 away, out float ahead ) {
   float l = ( a - near ) / ahead;
   float r = ( a + near ) / ahead;
   float wide = exp( - l * l * 2.6 ) + exp( - r * r * 2.6 );
-  float hot = exp( - l * l * 70.0 ) + exp( - r * r * 70.0 );
-  float shape = cut * ( wide * exp( - e * e * 26.0 ) * 0.5 + hot * ( 1.0 - 0.8 * set.w ) * exp( - ( e + 0.014 ) * ( e + 0.014 ) * 520.0 ) * 1.6 ) + 0.012 * wide;
+  float hot = exp( - l * l * 34.0 ) + exp( - r * r * 34.0 );
+  // 最亮那一团往下要慢慢暗,不能是贴着截止线的一条:给油时车头抬一度,窄的那条就整个跑到
+  // 四五十米外,变成远处一个白圆、车前反而黑着。
+  float below = min( e + 0.01, 0.0 );
+  float shape = cut * ( wide * exp( - e * e * 12.0 ) * 0.72 + hot * ( 1.0 - 0.8 * set.w ) * exp( - below * below * 90.0 ) * 0.38 ) + 0.012 * wide;
   if ( set.w > 0.0 ) {
     // 灯架没有截止线:中间一束打得远,外面一圈宽的照亮树干和坎。
     float s = a / ahead;

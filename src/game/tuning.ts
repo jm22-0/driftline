@@ -1150,7 +1150,7 @@ export const NIGHT = {
   windowGlow: 1.6,
   signGlow: 1.1,
   /** 车灯。 */
-  beamPower: 32000,
+  beamPower: 30000,
   beamColor: [0.9, 0.97, 1.1],
   beamReach: 230,
   /** 拉力车引擎盖上的灯架:照多远(米)、多亮(和大灯同一把尺,但衰减慢得多)、灯面多亮。 */
