@@ -263,8 +263,8 @@ export const RAYS = {
  * 实现见 `gfx/rain.ts`、`gfx/rainSurface.ts`、`gfx/windscreen.ts`、`audio/rain.ts`。
  */
 export const RAIN = {
-  /** 阴雨天压多少:湿路要比干路深。 */
-  exposure: 0.82,
+  /** 雨天的曝光。阴天的场面没有暗部和高光撑着,压低了就是一片灰;和实机雨天画面量过,中间调在三成上下。 */
+  exposure: 1.35,
   /** 湿度从多少起算在下雨;湿透时是满的。再低就只是路面还没干。 */
   fromDamp: 0.4,
   /** 雨点落下的速度、被风带着走的速度(东西、南北),米/秒。 */
@@ -300,13 +300,13 @@ export const RAIN = {
   environmentIntensity: 1.15,
   /** 这片云照在平地上的光(线性)。 */
   skyOnGround: [1.94, 1.94, 1.93],
-  fogColor: 0xc0c7ce,
-  fogDensity: 0.0032,
+  fogColor: 0x9fa6ad,
+  fogDensity: 0.0025,
   /** 车速过了 `creepFrom`(米/秒),风把玻璃上的水珠往上推:每多 1 米/秒每秒推多少米。 */
   creepFrom: 14,
   creep: 0.0011,
-  /** 轮胎扬起的水雾比只是潮湿时多几倍。 */
-  spray: 6,
+  /** 轮胎扬起的水雾比只是潮湿时多几倍。后轮那几团又大又久,多了显卡先吃不消。 */
+  spray: 3,
 } as const;
 
 /** 比赛中途变天(`weather.ts` 的 `WeatherShift`)。时间都是发车之后的秒数。 */
@@ -1166,6 +1166,8 @@ export const LENS = {
   /** 迎面的大灯有多晃眼,多少米以内是满的。 */
   headlight: 3.2,
   headlightReach: 25,
+  /** 白天下雨时的大灯:天亮着,没有夜里晃眼。 */
+  rainHeadlight: 1.5,
   /** 看光源露出几成时,在多大一圈里看(占画面高的几成)。 */
   disc: 0.018,
 } as const;
@@ -4385,6 +4387,8 @@ export const CROWD_DETAIL = {
   near: 52,
   /** 再远就只是一块颜色,一个人二十来个三角形;椅子过了 `near` 也只剩一个盒子。 */
   far: 120,
+  /** 长焦镜头最多按拉近了几倍算。再高一整座看台都是精细模型。 */
+  lens: 4,
   /** 椅子间距(米)、每几把留一条过道、坐了几成。 */
   seatPitch: 0.52,
   aisleEvery: 21,
@@ -4591,6 +4595,9 @@ export const REPLAY_TUNING = {
   chaseClearance: 0.9,
   /** 一格里挪得比这还快(m/s)就是被拎回赛道了,不在两格之间滑过去。 */
   teleportSpeed: 140,
+  /** 水雾和尘土:切过去、跳过去时先补多少秒,落后超过多少秒就算跳(秒)。 */
+  catchUp: 1.3,
+  catchUpLimit: 0.5,
   /** 损伤分区数:前、后、左、右、车顶。与 `DamageZones` 的字段一一对应。 */
   damageZones: 5,
   /** 拍照模式:视场角、俯仰(弧度)、距离、离地、转速。 */

@@ -1264,6 +1264,8 @@ async function boot(container: HTMLDivElement, prepared: Prepared, arrival: Arri
     cut,
     enter: () => {
       loop.stop();
+      // 录像有自己的一份水雾和烟。
+      post.drawLate(world.airborne);
       audio?.hold(true);
       lookFreely(false);
       calmBlur(1);

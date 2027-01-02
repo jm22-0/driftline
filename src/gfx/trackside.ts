@@ -15,6 +15,7 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import { precast } from './precast';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hash, plantHash } from '../core/hash';
 import { smoothstep } from '../core/mathx';
@@ -441,7 +442,7 @@ function createCornerStands(course: Course, palette: Palette, runs: readonly Sid
   if (structure !== null) {
     const mesh = new Mesh(
       structure,
-      new MeshStandardMaterial({ color: palette.wallCap, roughness: 0.85, side: DoubleSide }),
+      precast(new MeshStandardMaterial({ color: palette.wallCap, roughness: 0.85, side: DoubleSide })),
     );
     mesh.name = 'corner-stand-structure';
     mesh.castShadow = true;

@@ -53,7 +53,7 @@ const SKY_OF: Readonly<Record<number, SkyLook>> = {
 };
 
 export function skyLookOf(seed: number): SkyLook {
-  return SKY_OF[seed] ?? ([CUMULUS, CLEAR, WISPS, GOLDEN][Math.abs(seed) % 4] as SkyLook);
+  return SKY_OF[seed] ?? ([CUMULUS, GOLDEN, CLEAR, WISPS][Math.abs(seed) % 4] as SkyLook);
 }
 
 /** 下雨用的阴天(`overcast_soil_puresky`,CC0),同样的做法,比例不同。没有太阳,不用对方位。 */
