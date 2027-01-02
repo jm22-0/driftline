@@ -7,13 +7,17 @@ import { HALF_BASE } from './carStyles';
 export interface CarMud {
   /** 0 = 刚洗过,1 = 跑完一整条砂石赛段。 */
   readonly level: { value: number };
+  /** 车轮上的:跑几百米就糊满了。 */
+  readonly wheels: { value: number };
+  /** 雨里的泥是湿的:深、反光。 */
+  readonly wet: boolean;
   /** 糊在车上的细土(干了之后,比路面亮)和没干透的泥点,线性反照率。 */
   readonly dust: Color;
   readonly clod: Color;
 }
 
-export function createMud(road: readonly [number, number, number], loose: readonly [number, number, number]): CarMud {
-  return { level: { value: 0 }, dust: new Color(...loose).multiplyScalar(0.92), clod: new Color(...road).multiplyScalar(0.7) };
+export function createMud(road: readonly [number, number, number], loose: readonly [number, number, number], wet = false): CarMud {
+  return { level: { value: 0 }, wheels: { value: 0 }, wet, dust: new Color(...loose).multiplyScalar(wet ? 0.5 : 0.92), clod: new Color(...road).multiplyScalar(wet ? 0.4 : 0.7) };
 }
 
 /*
@@ -37,7 +41,7 @@ const BODY = /* glsl */ `
 `;
 
 const WHEEL = /* glsl */ `
-  float heavy = 0.62 + 0.5 * (scuffNoise(mudAt * 9.0) - 0.5);
+  float heavy = 0.5 + 0.6 * (scuffNoise(mudAt * 9.0) - 0.5);
 `;
 
 const PAINTED = /* glsl */ `
@@ -63,7 +67,7 @@ export function addMud(material: MeshStandardMaterial, mud: CarMud, kind: 'body'
   material.onBeforeCompile = (shader, renderer) => {
     const scuffed = kind === 'body';
     base(shader, renderer);
-    shader.uniforms['uMud'] = mud.level;
+    shader.uniforms['uMud'] = kind === 'wheel' ? mud.wheels : mud.level;
     shader.uniforms['uMudDust'] = { value: mud.dust };
     shader.uniforms['uMudClod'] = { value: mud.clod };
     shader.vertexShader = shader.vertexShader
@@ -86,7 +90,7 @@ export function addMud(material: MeshStandardMaterial, mud: CarMud, kind: 'body'
           ${kind === 'glass' ? 'diffuseColor.a = mix(diffuseColor.a, 0.96, mudCover);' : ''}
         }`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.94, mudCover);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, ' + (mud.wet ? '0.46' : '0.94') + ', mudCover);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - mudCover;')
       // 清漆被土盖住就不反光了,这一步没有的话泥像是画在漆底下。
       .replace(
@@ -94,5 +98,5 @@ export function addMud(material: MeshStandardMaterial, mud: CarMud, kind: 'body'
         '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - min(1.0, mudCover * 1.25);\n#endif',
       );
   };
-  material.customProgramCacheKey = () => `${key()}-mud-${kind}`;
+  material.customProgramCacheKey = () => `${key()}-mud-${kind}${mud.wet ? '-wet' : ''}`;
 }

@@ -13,6 +13,10 @@ export interface GravelState {
   readonly slide: number;
   /** 路边浮石里压着几成。 */
   readonly looseShare: number;
+  /** 下着雨。 */
+  readonly wet: boolean;
+  /** 压进多深的水坑,0..1。 */
+  readonly splash: number;
 }
 
 /**
@@ -22,6 +26,8 @@ export interface GravelState {
 export class GravelSound {
   private readonly source: AudioBufferSourceNode;
   private readonly roll: GainNode;
+  private readonly low: BiquadFilterNode;
+  private readonly splash: GainNode;
   private readonly wash: GainNode;
   private readonly washTone: BiquadFilterNode;
   private readonly stones: readonly AudioBuffer[];
@@ -48,8 +54,16 @@ export class GravelSound {
     this.wash.gain.value = 0;
     this.source.connect(low).connect(this.roll).connect(bus.master);
     this.source.connect(this.washTone).connect(this.wash).connect(bus.master);
+    // 水花:比滑动的「哗」高而散。
+    const spray = context.createBiquadFilter();
+    spray.type = 'highpass';
+    spray.frequency.value = 1400;
+    this.splash = context.createGain();
+    this.splash.gain.value = 0;
+    this.source.connect(spray).connect(this.splash).connect(bus.master);
+    this.low = low;
     this.source.start();
-    this.nodes = [this.source, low, this.roll, this.washTone, this.wash];
+    this.nodes = [this.source, low, this.roll, this.washTone, this.wash, spray, this.splash];
     this.stones = Array.from({ length: G.stoneKinds }, () => stone(context, rng));
   }
 
@@ -61,9 +75,12 @@ export class GravelSound {
     const slip = on ? Math.min(1, Math.max(Math.abs(state.lateralSpeed), state.slide * 0.8) / G.fullSlide) : 0;
     this.roll.gain.setTargetAtTime(G.rollGain * Math.sqrt(pace) * (1 + 0.5 * state.looseShare), now, 0.06);
     this.wash.gain.setTargetAtTime(G.washGain * slip * (0.4 + 0.6 * pace), now, 0.05);
-    this.washTone.frequency.setTargetAtTime(G.washFreq[0] + (G.washFreq[1] - G.washFreq[0]) * slip, now, 0.08);
+    const tone = state.wet ? G.wetTone : 1;
+    this.low.frequency.setTargetAtTime(G.rollFreq * tone, now, 0.1);
+    this.washTone.frequency.setTargetAtTime((G.washFreq[0] + (G.washFreq[1] - G.washFreq[0]) * slip) * tone, now, 0.08);
+    this.splash.gain.setTargetAtTime(on ? G.splashGain * state.splash : 0, now, state.splash > 0.05 ? 0.015 : 0.09);
     if (pace < 0.08) return;
-    this.due -= dt * G.stonesPerSecond * pace * (0.35 + slip + state.looseShare);
+    this.due -= dt * G.stonesPerSecond * (state.wet ? G.wetStones : 1) * pace * (0.35 + slip + state.looseShare);
     while (this.due <= 0) {
       // 间隔取指数分布,听着才是「噼里——啪」,不是节拍器。
       this.due += -Math.log(1 - this.rng.next() * 0.98);
@@ -91,6 +108,7 @@ export class GravelSound {
     const now = this.bus.context.currentTime;
     this.roll.gain.setTargetAtTime(0, now, 0.03);
     this.wash.gain.setTargetAtTime(0, now, 0.03);
+    this.splash.gain.setTargetAtTime(0, now, 0.03);
   }
 
   dispose(): void {

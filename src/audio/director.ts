@@ -43,6 +43,8 @@ export interface SoundScene extends Pick<MomentScene, 'wetness' | 'dryLine' | 'd
   readonly timed?: boolean;
   /** 雨有多大(0 不下)、画面上的钟(秒)。 */
   readonly raining: number;
+  /** 砂石路上压进多深的水坑,0..1。 */
+  readonly splash?: number;
   readonly seconds: number;
 }
 
@@ -89,7 +91,7 @@ export class AudioDirector {
   private gone = false;
   private rewinding = false;
   private arrivedAt = 0;
-  private readonly underfoot: { -readonly [K in keyof GravelState]: GravelState[K] } = { onGravel: false, grounded: false, groundSpeed: 0, lateralSpeed: 0, slide: 0, looseShare: 0 };
+  private readonly underfoot: { -readonly [K in keyof GravelState]: GravelState[K] } = { onGravel: false, grounded: false, groundSpeed: 0, lateralSpeed: 0, slide: 0, looseShare: 0, wet: false, splash: 0 };
   private readonly readings: { -readonly [K in keyof CabinReadings]: CabinReadings[K] } = {
     rpm: 0, gear: 0, throttle: 0, fuel: 1, brakeHeat: 0, tyreWear: 0, damage: 0, inPit: false, pitPhase: 'idle', laps: 0, best: false, countdown: 0,
   };
@@ -195,6 +197,8 @@ export class AudioDirector {
       this.underfoot.groundSpeed = vehicle.groundSpeed;
       this.underfoot.lateralSpeed = vehicle.lateralSpeed;
       this.underfoot.looseShare = vehicle.looseShare;
+      this.underfoot.wet = (scene?.raining ?? 0) > 0;
+      this.underfoot.splash = scene?.splash ?? 0;
       this.gravel.update(this.underfoot, FIXED_DT);
     }
     // 出界:压在土石上的滚动噪声,和气流音色刻意分开。
