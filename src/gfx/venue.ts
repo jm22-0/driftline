@@ -90,7 +90,7 @@ export function planVenue(course: Course, buildings: readonly Box[], zones: read
     const size = SIZE[kind];
     const s = samples[((row % n) + n) % n];
     if (s === undefined) return false;
-    const out = side * (course.outerHalfWidth + size.out + extra + size.d / 2);
+    const out = side * (course.edgeAt(row, side) + size.out + extra + size.d / 2);
     const nx = -s.tangentZ * side;
     const nz = s.tangentX * side;
     // 局部 +z 朝外,+x 顺着护墙。

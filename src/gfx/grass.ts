@@ -21,7 +21,7 @@ import {
 import type { Course } from '../game/course';
 import { createGroundHit } from '../game/groundQuery';
 import { pitRowIndex, type PitLane } from '../game/pitLane';
-import { PLANTS, STAGE_LOOK, TRACK } from '../game/tuning';
+import { PLANTS, RUNOFF, STAGE_LOOK, TRACK } from '../game/tuning';
 import { vanish } from './detail';
 import { grassTint, photoGrass, photoGrassMaterial } from './photoPlants';
 import type { Banks } from './stageBank';
@@ -155,7 +155,7 @@ export function planGrass(
   const samples = course.layout.samples;
   const spots: GrassSpot[] = [];
   const perRow = Math.round((PER_SIX_METRES * course.layout.spacing) / 6);
-  const reach = course.outerHalfWidth + BAND_START + BAND_WIDTH + course.layout.spacing;
+  const reach = course.outerHalfWidth + RUNOFF.most + BAND_START + BAND_WIDTH + course.layout.spacing;
   samples.forEach((s, row) => {
     const taken = discs(zones, s.x, s.z, reach);
     for (const side of [-1, 1] as const) {
@@ -167,7 +167,7 @@ export function planGrass(
         if (plantHash(seed, 2, 41) > style.density * (1 - 0.6 * t)) continue;
         const out = BAND_START + t * t * BAND_WIDTH;
         if (out < GRAVEL_WIDTH && plantHash(seed, 9, 41) > WEED_KEEP) continue;
-        const d = side * (course.outerHalfWidth + out);
+        const d = side * (course.edgeAt(row, side) + out);
         const along = (plantHash(seed, 3, 41) - 0.5) * course.layout.spacing;
         const x = s.x - s.tangentZ * d + s.tangentX * along;
         const z = s.z + s.tangentX * d + s.tangentZ * along;
@@ -207,13 +207,13 @@ export function planVerge(course: Course, theme: string, pit: PitLane | null, la
         const patch = plantHash(Math.floor((row * course.layout.spacing) / 24), side, 57);
         if (plantHash(seed, 1, 57) > style.density * (0.25 + 0.75 * patch)) continue;
         const t = plantHash(seed, 2, 57);
-        const d = side * (course.outerHalfWidth - 0.15 - t * t * VERGE_BAND);
+        const d = side * (course.edgeAt(row, side) - 0.15 - t * t * VERGE_BAND);
         const along = (plantHash(seed, 3, 57) - 0.5) * course.layout.spacing;
         const x = s.x - s.tangentZ * d + s.tangentX * along;
         const z = s.z + s.tangentX * d + s.tangentZ * along;
         course.sample(x, z, hit);
         if (!hit.onTrack || hit.inPit || (!course.gravel && (hit.softLeft || hit.softRight))) continue;
-        if (Math.abs(hit.lateral) < course.outerHalfWidth - VERGE_BAND - 0.3) continue;
+        if (Math.abs(hit.lateral) < course.edgeAt(row, side) - VERGE_BAND - 0.8) continue;
         spots.push({ x, z, scale: style.height * (0.35 + 0.45 * plantHash(seed, 4, 57)), seed, y: hit.height });
       }
     }
@@ -239,23 +239,25 @@ export function planMown(course: Course, theme: string, pit: PitLane | null): Gr
   // 干旱的地方不是草皮,是碎石缝里一丛一丛的枯草,从路边就有。
   const arid = from > 3;
   const inner = course.halfWidth + TRACK.pavedMargin + (arid ? 0.5 : from + 0.1);
-  const width = course.outerHalfWidth - 0.2 - inner;
   const perRow = Math.round(PLANTS.mownPerMetre * spacing);
   samples.forEach((s, row) => {
     for (const side of [-1, 1] as const) {
       if (side === 1 && pit !== null && pitRowIndex(pit, row) >= 0) continue;
+      const edge = course.edgeAt(row, side);
+      const width = edge - 0.2 - inner;
       for (let k = 0; k < perRow; k++) {
         const seed = row * 1024 + (side + 1) * 256 + k;
         const t = plantHash(seed, 2, 59);
         if (plantHash(seed, 1, 59) > (arid ? PLANTS.aridVerge * (0.3 + 1.4 * t) * (plantHash(Math.floor((row * spacing) / 5), side, 58) > 0.45 ? 1.5 : 0.35) : style.density)) continue;
         const d = side * (inner + width * t);
+        if (course.inTrap(row, side, Math.abs(d))) continue;
         const along = (plantHash(seed, 3, 59) - 0.5) * spacing;
         const x = s.x - s.tangentZ * d + s.tangentX * along;
         const z = s.z + s.tangentX * d + s.tangentZ * along;
         course.sample(x, z, hit);
         // 剪草机推不到路牙根,那一溜总是高一点。红白条外沿的硬边、轮胎墙底下不长。
         if (!hit.onTrack || hit.inPit || hit.loose < 1) continue;
-        if ((side < 0 ? hit.softLeft : hit.softRight) && course.outerHalfWidth - Math.abs(d) < PLANTS.tireWallClear) continue;
+        if ((side < 0 ? hit.softLeft : hit.softRight) && edge - Math.abs(d) < PLANTS.tireWallClear) continue;
         spots.push({ x, z, scale: style.height * (arid ? 0.3 + 0.4 * plantHash(seed, 4, 59) : (0.19 + 0.15 * plantHash(seed, 4, 59)) * (t * width < 0.45 ? 1.7 : 1)), seed: seed * 8 + 3, y: hit.height, mown: !arid });
       }
     }
@@ -342,7 +344,7 @@ export function createTurf(
   // 最密的地方也长不了这么多:先掷骰子,干旱的赛道上三四成的候选不用再算位置。
   const densest = style.density * 1.2 + 1e-9;
   samples.forEach((s, row) => {
-    const near = discs(zones, s.x, s.z, 70);
+    const near = discs(zones, s.x, s.z, 70 + RUNOFF.most);
     for (const side of [-1, 1] as const) {
       for (let k = 0; k < perRow; k++) {
         const seed = row * 2048 + (side + 1) * 512 + k;
@@ -350,7 +352,7 @@ export function createTurf(
         if (roll > densest) continue;
         const t = plantHash(seed, 1, 67);
         const out = GRAVEL_WIDTH * 0.8 + Math.pow(t, 1.3) * PLANTS.turfWidth;
-        const d = side * (course.outerHalfWidth + out);
+        const d = side * (course.edgeAt(row, side) + out);
         const along = (plantHash(seed, 2, 67) - 0.5) * spacing;
         const x = s.x - s.tangentZ * d + s.tangentX * along;
         const z = s.z + s.tangentX * d + s.tangentZ * along;

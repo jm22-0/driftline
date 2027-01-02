@@ -18,7 +18,7 @@ import { createPitSurface } from './pitSurface';
 import { createSurfaceTextures, layAsphalt } from './textures';
 import { GRAIN_MEAN, grainTexture } from './photoTextures';
 import { clamp, lerp } from '../core/mathx';
-import { RACE_FORMAT, TRACK, WEATHER, WET_ROAD } from '../game/tuning';
+import { RACE_FORMAT, TRACK, WEATHER, WET_ROAD, RUNOFF } from '../game/tuning';
 import { racingLine } from '../game/racingLine';
 import type { RoadWetness, WetRoadField } from '../game/wetRoad';
 import { gridPlacement } from '../game/startGrid';
@@ -245,6 +245,15 @@ function createRibbon(course: Course, rng: Rng, palette: Palette, pit: PitLane |
   }
   geometry.setAttribute('kerb', new BufferAttribute(kerb, 1));
 
+  // 砂石坑多宽,一侧一个数:同一侧的顶点全取同一行的值,横着插值才不会变。
+  const traps = new Float32Array(triangles * 3);
+  for (let i = 0; i < traps.length; i++) {
+    const across = uvs[i * 2] ?? 0;
+    const row = Math.round(((uvs[i * 2 + 1] ?? 0) * TRACK.textureScale) / course.layout.spacing);
+    traps[i] = Math.abs(across) < 0.01 ? 0 : course.edgeAt(row, across) - course.outerHalfWidth;
+  }
+  geometry.setAttribute('trap', new BufferAttribute(traps, 1));
+
   const textures = createSurfaceTextures(rng, palette.roadSurface, 'road');
   layAsphalt(textures);
   const material = new MeshStandardMaterial({
@@ -279,6 +288,7 @@ function createKerbs(course: Course, rubber: { offset: Float32Array; strength: F
   geometry.setAttribute('rubber', new BufferAttribute(rubbers, 2));
   geometry.setAttribute('color', new BufferAttribute(new Float32Array(count * 3).fill(1), 3));
   geometry.setAttribute('marking', new BufferAttribute(new Float32Array(count).fill(1), 1));
+  geometry.setAttribute('trap', new BufferAttribute(new Float32Array(count), 1));
   const mesh = new Mesh(geometry, material);
   // 不打 `roadSurface`:材质就是条带那份,条带湿了它跟着湿;两个都打会被改两遍。
   mesh.name = 'raised-kerbs';
@@ -482,11 +492,13 @@ function applyRoadMarkings(material: MeshStandardMaterial, course: Course, palet
         `#include <common>
 attribute float marking;
 attribute float kerb;
+attribute float trap;
 attribute vec2 rubber;
 varying vec2 vRubber;
 varying vec2 vMarkPos;
 varying float vMarking;
-varying float vKerb;`,
+varying float vKerb;
+varying float vTrap;`,
       )
       .replace(
         '#include <uv_vertex>',
@@ -494,6 +506,7 @@ varying float vKerb;`,
 vMarkPos = uv;
 vMarking = marking;
 vKerb = kerb;
+vTrap = trap;
 vRubber = rubber;`,
       );
 
@@ -530,6 +543,7 @@ uniform sampler2D uSoil;
 varying vec2 vRubber;
 varying vec2 vMarkPos;
 varying float vMarking;
+varying float vTrap;
 varying float vKerb;
 
 // 一段 [lo, hi] 区间的抗锯齿掩码。线在远处会细于一个像素,硬边会闪。
@@ -745,6 +759,21 @@ float puddleMask = 0.0;
     // 一块块晒黄的。
     grass = mix(grass, grass * vec3(1.55, 1.18, 0.9), 0.75 * smoothstep(0.5, 0.8, mown));
     ground = mix(ground, grass, verge * 0.92);
+
+    // 砂石坑:一整片均匀的圆砾石,耙出一道道浅沟。四周留一圈草。
+    float trapEdge = uMarkHalfWidth + ${TRACK.shoulderWidth.toFixed(3)} + vTrap;
+    float bed = smoothstep(${f(RUNOFF.bedFrom)}, ${f(RUNOFF.bedFull)}, vTrap)
+      * smoothstep(-0.12, 0.16, beyond - pavedTo - ${f(RUNOFF.bedGap)} + ragged)
+      * smoothstep(-0.12, 0.16, trapEdge - ${f(RUNOFF.bedWall)} - side + ragged);
+    if (bed > 0.0) {
+      float rakeFade = 1.0 - smoothstep(0.08, 0.3, footprint);
+      float rakeWave = sin((beyond + (wearNoise(gp * vec2(0.3, 0.12) + 71.0) - 0.5) * 1.6) * ${f((Math.PI * 2) / 0.42)});
+      // 铺进去的河砾石,比当地的碎石浅、偏黄,和沥青一眼分得开。
+      vec3 pebbles = vec3(${RUNOFF.bedColor.map(f).join(', ')}) * gravelTone(gp * 0.8) * (0.86 + 0.3 * wearNoise(gp * vec2(0.16, 0.06) + 83.0));
+      ground = mix(ground, pebbles * (1.0 + 0.13 * rakeWave * rakeFade), bed);
+      roadRelief = mix(roadRelief, rakeWave * 0.012 * rakeFade, bed);
+      roadMask = max(roadMask, bed * rakeFade);
+    }
 
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * ground, looseGround);
     // 沥青比旁边的土高出几厘米,边沿底下总有一道阴影,没有它两种材料像印在同一张纸上。

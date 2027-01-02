@@ -53,6 +53,9 @@ export interface GroundHit {
   /** 这一侧的墙是不是波形钢护栏:撞得狠会弯,车陷进去一截(见 `RAIL`)。 */
   railLeft: boolean;
   railRight: boolean;
+  /** 左右两道墙顺着赛道往前走时,横向往右偏多少(米/米)。弯外的墙是斜着退开的。 */
+  wallLeftSlope: number;
+  wallRightSlope: number;
   /** 那道轮胎墙多厚(米)。一行只有一侧有;两侧都不是轮胎墙时没有意义。 */
   tires: number;
 }
@@ -79,6 +82,8 @@ export function createGroundHit(): GroundHit {
     softRight: false,
     railLeft: false,
     railRight: false,
+    wallLeftSlope: 0,
+    wallRightSlope: 0,
     tires: 0,
   };
 }

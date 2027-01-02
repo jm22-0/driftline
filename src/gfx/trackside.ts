@@ -150,7 +150,7 @@ function siteClear(
   if (own === undefined) {
     return false;
   }
-  const d = course.outerHalfWidth + reach;
+  const d = course.edgeAt(r, side) + reach;
   const x = own.x - own.tangentZ * side * d;
   const z = own.z + own.tangentX * side * d;
   // 每一行都要对整圈问一遍,几百万次:两条都够不着的(几乎全部)不必开方。
@@ -367,7 +367,7 @@ function createHoardings(course: Course, runs: readonly SideRun[]): Group {
   const perMetre = 1 / (HOARDING_PANELS.length * HOARDING_PANEL_LENGTH);
   for (const run of runs) {
     const rows = rowRange(run);
-    const baseOut = (): number => course.outerHalfWidth + HOARDING_OFFSET;
+    const baseOut = (row: number): number => course.edgeAt(row, run.side) + HOARDING_OFFSET;
     // 从赛道上看,左侧的牌子 u 朝右走,右侧的朝左走:右侧要把 u 反过来,字才不是镜像的。
     faces.push(sweep(course, rows, run.side, baseOut, face, run.side === -1 ? perMetre : -perMetre));
     backs.push(sweep(course, rows, run.side, baseOut, back, 0, 0.001));
@@ -402,8 +402,8 @@ function createCornerStands(course: Course, palette: Palette, runs: readonly Sid
   group.name = 'corner-stands';
   const crowds: BufferGeometry[] = [];
   const shells: BufferGeometry[] = [];
-  const base = course.outerHalfWidth + CORNER_STAND_SETBACK;
   for (const run of runs) {
+    const base = (row: number): number => course.edgeAt(row, run.side) + CORNER_STAND_SETBACK;
     const count = cornerTiers(run);
     const tiers = tierProfile(0, CORNER_STAND_FRONT_HEIGHT, count);
     const depth = count * STAND_TIER_RUN;
@@ -415,9 +415,9 @@ function createCornerStands(course: Course, palette: Palette, runs: readonly Sid
       { out: depth + 0.04, up: CORNER_STAND_FRONT_HEIGHT + count * STAND_TIER_RISE + CORNER_STAND_RAIL, v: 0 },
     ];
     const rows = rowRange(run);
-    crowds.push(sweep(course, rows, run.side, () => base, tiers, CROWD_U_PER_METRE));
-    shells.push(sweep(course, rows, run.side, () => base, shell, 0));
-    for (const row of [run.from, run.to]) shells.push(standEnd(course, row, run.side, base, tiers));
+    crowds.push(sweep(course, rows, run.side, base, tiers, CROWD_U_PER_METRE));
+    shells.push(sweep(course, rows, run.side, base, shell, 0));
+    for (const row of [run.from, run.to]) shells.push(standEnd(course, row, run.side, base(row), tiers));
   }
   const crowd = merged(crowds);
   if (crowd !== null) {
@@ -430,7 +430,7 @@ function createCornerStands(course: Course, palette: Palette, runs: readonly Sid
       }),
     );
     mesh.name = 'corner-stand-crowd';
-    mesh.userData['seating'] = runs.map((run) => ({ rows: rowRange(run), side: run.side, base, tiers: cornerTiers(run), front: CORNER_STAND_FRONT_HEIGHT })) satisfies Seating[];
+    mesh.userData['seating'] = runs.map((run) => ({ rows: rowRange(run), side: run.side, base: (row: number) => course.edgeAt(row, run.side) + CORNER_STAND_SETBACK, tiers: cornerTiers(run), front: CORNER_STAND_FRONT_HEIGHT })) satisfies Seating[];
     mesh.receiveShadow = true;
     group.add(mesh);
   }
@@ -532,7 +532,7 @@ function createInstances(
     if (sample === undefined) {
       return;
     }
-    const d = site.side * (course.outerHalfWidth + offset);
+    const d = site.side * (course.edgeAt(site.row, site.side) + offset);
     const x = sample.x - sample.tangentZ * d;
     const z = sample.z + sample.tangentX * d;
     position.set(x, course.groundHeightAt(x, z), z);
@@ -573,8 +573,8 @@ export function trackLamps(course: Course, pit: PitLane | null): Lamp[] {
   const posts = planTrackside(course, pit).lamps.flatMap(({ row, side }) => {
     const s = samples[row];
     if (s === undefined) return [];
-    const foot = side * (course.outerHalfWidth + LAMP_OFFSET);
-    const head = side * (course.outerHalfWidth + LAMP_OFFSET - LAMP_ARM + 0.3);
+    const foot = side * (course.edgeAt(row, side) + LAMP_OFFSET);
+    const head = side * (course.edgeAt(row, side) + LAMP_OFFSET - LAMP_ARM + 0.3);
     const y = course.groundHeightAt(s.x - s.tangentZ * foot, s.z + s.tangentX * foot) + LAMP_HEIGHT - 0.27;
     const power = lampShare(course, row);
     return power > 0 ? [{ x: s.x - s.tangentZ * head, y, z: s.z + s.tangentX * head, power }] : [];
@@ -598,7 +598,6 @@ function fillLamps(course: Course, pit: PitLane | null, lamps: Lamp[]): Lamp[] {
   const stands = planTrackside(course, pit).stands;
   const added: Lamp[] = [];
   const every = Math.max(1, Math.round(FILL_EVERY / course.layout.spacing));
-  const outer = course.outerHalfWidth;
   for (let row = 0; row < count; row += every) {
     const s = samples[row];
     if (s === undefined) continue;
@@ -612,6 +611,7 @@ function fillLamps(course: Course, pit: PitLane | null, lamps: Lamp[]): Lamp[] {
     let best: Lamp | null = null;
     let nearest = Infinity;
     for (const side of [-1, 1] as const) {
+      const outer = course.edgeAt(row, side);
       const behind = stands.some((stand) => stand.side === side && wrap(row - stand.from + 2, count) <= stand.to - stand.from + 4);
       const inPit = side === 1 && pit !== null && pitRowIndex(pit, row) >= 0;
       const main = side === -1 && (row * course.layout.spacing <= STAND_AFTER + 4 || (count - row) * course.layout.spacing <= STAND_BEFORE + 4);

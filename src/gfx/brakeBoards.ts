@@ -171,7 +171,7 @@ export function createBrakeBoards(course: Course, pit: PitLane | null): Group {
     if (sample === undefined) {
       return { x: 0, y: 0, z: 0, yaw: 0 };
     }
-    const d = board.side * (course.outerHalfWidth + OUTSIDE_WALL);
+    const d = board.side * (course.edgeAt(board.row, board.side) + OUTSIDE_WALL);
     const x = sample.x - sample.tangentZ * d;
     const z = sample.z + sample.tangentX * d;
     // 牌面(盒子的 +Z 面)朝着来车:法向 = 负的切线方向。

@@ -105,7 +105,7 @@ export function standingFans(course: Course, people: readonly CrowdSpot[]): Fan[
 export function fillSeats(course: Course, seating: Seating, salt: number): { seats: Seat[]; fans: Fan[] } {
   const { samples, spacing } = course.layout;
   const n = samples.length;
-  const { rows, side, base, tiers, front, out = 0 } = seating;
+  const { rows, side, tiers, front, out = 0 } = seating;
   const seats: Seat[] = [];
   const fans: Fan[] = [];
   const across = Math.floor(((rows.length - 1) * spacing - 0.4) / CROWD_DETAIL.seatPitch);
@@ -115,21 +115,25 @@ export function fillSeats(course: Course, seating: Seating, salt: number): { sea
     const t = (0.2 + (k + 0.5) * CROWD_DETAIL.seatPitch) / spacing;
     const i = Math.floor(t);
     const f = t - i;
-    const a = samples[(((rows[i] ?? 0) % n) + n) % n];
-    const b = samples[(((rows[i + 1] ?? 0) % n) + n) % n];
+    const [rowA, rowB] = [rows[i] ?? 0, rows[i + 1] ?? 0];
+    const a = samples[((rowA % n) + n) % n];
+    const b = samples[((rowB % n) + n) % n];
     if (a === undefined || b === undefined) continue;
     // 台阶是在两行采样之间拉直的,椅子也得按同样的直线摆。
-    const point = (d: number): readonly [number, number] => [
-      (a.x - a.tangentZ * d) * (1 - f) + (b.x - b.tangentZ * d) * f,
-      (a.z + a.tangentX * d) * (1 - f) + (b.z + b.tangentX * d) * f,
+    const baseOf = (row: number): number => (typeof seating.base === 'number' ? seating.base : seating.base(row));
+    const [baseA, baseB] = [baseOf(rowA), baseOf(rowB)];
+    // `extra`:从看台的基线再往外多远。基线跟着护墙走,两行可能不一样。
+    const point = (extra: number): readonly [number, number] => [
+      (a.x - a.tangentZ * side * (baseA + extra)) * (1 - f) + (b.x - b.tangentZ * side * (baseB + extra)) * f,
+      (a.z + a.tangentX * side * (baseA + extra)) * (1 - f) + (b.z + b.tangentX * side * (baseB + extra)) * f,
     ];
-    const foot = (s: typeof a): number => course.groundHeightAt(s.x - s.tangentZ * side * base, s.z + s.tangentX * side * base);
-    const ground = foot(a) * (1 - f) + foot(b) * f;
+    const foot = (s: typeof a, base: number): number => course.groundHeightAt(s.x - s.tangentZ * side * base, s.z + s.tangentX * side * base);
+    const ground = foot(a, baseA) * (1 - f) + foot(b, baseB) * f;
     const tx = a.tangentX * (1 - f) + b.tangentX * f;
     const tz = a.tangentZ * (1 - f) + b.tangentZ * f;
     const yaw = Math.atan2(side * tz, -side * tx);
     for (let tier = 0; tier < tiers; tier++) {
-      const [x, z] = point(side * (base + out + (tier + 0.5) * STAND_TIER_RUN));
+      const [x, z] = point(out + (tier + 0.5) * STAND_TIER_RUN);
       const y = ground + front + tier * STAND_TIER_RISE;
       seats.push({ x, y, z, yaw, block: Math.floor(k / CROWD_DETAIL.aisleEvery) });
       if (hash01(k, tier, salt) >= CROWD_DETAIL.taken) continue;

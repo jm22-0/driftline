@@ -3,7 +3,7 @@ import { buildingHash } from '../core/hash';
 import { BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, NoColorSpace } from 'three';
 import type { Course } from '../game/course';
 import type { PitLane } from '../game/pitLane';
-import { PIT_BUILDING } from '../game/tuning';
+import { PIT_BUILDING, RUNOFF } from '../game/tuning';
 import { truckBoxes } from './paddock';
 import { tiledTexture } from './textures';
 
@@ -231,7 +231,7 @@ export function planSurroundings(course: Course, pit: PitLane | null): Surroundi
   const paddock: Box[] = [];
   const clear = (box: Box): boolean => {
     const radius = Math.hypot(box.w, box.d) / 2;
-    if (distanceToTrack(course, box.x, box.z) < course.outerHalfWidth + MIN_SETBACK + radius) {
+    if (distanceToTrack(course, box.x, box.z) < course.outerHalfWidth + RUNOFF.most + MIN_SETBACK + radius) {
       return false;
     }
     for (const other of placed) {
@@ -277,7 +277,7 @@ export function planSurroundings(course: Course, pit: PitLane | null): Surroundi
     const side: -1 | 1 = buildingHash(r, 0, 21) < 0.5 ? -1 : 1;
     if (buildingHash(r, side, 22) < 0.1) continue;
     const industrial = buildingHash(r, side, 23) < 0.55;
-    const out = course.outerHalfWidth + MIN_SETBACK + 20 + 50 * buildingHash(r, side, 24);
+    const out = course.edgeAt(r, side) + MIN_SETBACK + 20 + 50 * buildingHash(r, side, 24);
     const cx = sample.x - sample.tangentZ * side * out;
     const cz = sample.z + sample.tangentX * side * out;
     const yaw = Math.atan2(sample.tangentX, sample.tangentZ) + (buildingHash(r, side, 25) - 0.5) * 0.6;

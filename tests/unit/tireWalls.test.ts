@@ -74,10 +74,16 @@ describe('轮胎墙的位置', () => {
         }
         const side = plan[row];
         if (side === -1) {
-          expect(hit.wallLeft).toBeCloseTo(-course.outerHalfWidth + TIRE_WALL.depth, 6);
+          const edges = [course.edgeAt(row, -1), course.edgeAt(row + 1, -1)];
+          expect(-hit.wallLeft + TIRE_WALL.depth).toBeGreaterThanOrEqual(Math.min(...edges) - 1e-6);
+          expect(-hit.wallLeft + TIRE_WALL.depth).toBeLessThanOrEqual(Math.max(...edges) + 1e-6);
           expect(hit.softLeft).toBe(true);
         } else if (side === 0) {
-          expect(hit.wallLeft).toBe(-course.outerHalfWidth);
+          // 护墙退开的地方在两行之间插值;没退开的地方一位都不能差。
+          const edges = [course.edgeAt(row, -1), course.edgeAt(row + 1, -1)];
+          expect(-hit.wallLeft).toBeGreaterThanOrEqual(Math.min(...edges) - 1e-9);
+          expect(-hit.wallLeft).toBeLessThanOrEqual(Math.max(...edges) + 1e-9);
+          if (Math.max(...edges) === course.outerHalfWidth) expect(hit.wallLeft).toBe(-course.outerHalfWidth);
           expect(hit.softLeft).toBe(false);
           expect(hit.softRight).toBe(false);
         }
@@ -102,7 +108,7 @@ describe('轮胎墙的位置', () => {
         const lateral = hit.lateral;
         // 胎心离碰撞边界不超过一个胎半径:胎在边界外侧,不伸进车能到的走廊。
         expect(lateral < 0 ? lateral - hit.wallLeft : hit.wallRight - lateral).toBeLessThan(0.31);
-        expect(Math.abs(lateral) + 0.3).toBeLessThanOrEqual(course.outerHalfWidth + 0.05);
+        expect(Math.abs(lateral) + 0.3).toBeLessThanOrEqual(Math.max(course.edgeAt(hit.segment, lateral), course.edgeAt(hit.segment + 1, lateral)) + 0.05);
       }
     }
   });
@@ -124,7 +130,7 @@ describe('撞轮胎墙和撞混凝土墙', () => {
       throw new Error('采样点缺失');
     }
     const startRow = (row - 7 + course.layout.samples.length) % course.layout.samples.length;
-    const { x, z } = at(course, startRow, side * (course.outerHalfWidth - TIRE_WALL.depth - 12));
+    const { x, z } = at(course, startRow, side * (course.edgeAt(row, side) - TIRE_WALL.depth - 12));
     const along = Math.atan2(a.tangentX, a.tangentZ);
     // 车头朝 Course 横向 `side` 一侧偏:yaw 加 δ 时车头朝横向负方向转。
     car.reset(x, z, along - side * 0.31);
@@ -180,7 +186,7 @@ describe('撞轮胎墙和撞混凝土墙', () => {
     const row = plan.findIndex((_, r) => [-4, -3, -2, -1, 0, 1, 2, 3, 4].every((k) => plan[(r + k + n) % n] === -1));
     const a = course.layout.samples[row];
     if (a === undefined) throw new Error('没有够长的轮胎墙');
-    const { x, z } = at(course, row, -(course.outerHalfWidth - TIRE_WALL.depth - 3.6));
+    const { x, z } = at(course, row, -(course.edgeAt(row, -1) - TIRE_WALL.depth - 3.6));
     const yaw = Math.atan2(a.tangentX, a.tangentZ) + Math.PI / 2;
     const physics = new Physics();
     const car = new Vehicle(course, physics);
@@ -244,7 +250,7 @@ describe('撞轮胎墙和撞混凝土墙', () => {
       moved++;
       if (shift > 1) thrown++;
       course.sample(x, z, hit);
-      expect(Math.abs(hit.lateral)).toBeLessThan(course.outerHalfWidth);
+      expect(Math.abs(hit.lateral)).toBeLessThan(Math.max(course.edgeAt(hit.segment, hit.lateral), course.edgeAt(hit.segment + 1, hit.lateral)));
       expect(y).toBeGreaterThan(hit.height);
     }
     expect(moved).toBeGreaterThan(12);

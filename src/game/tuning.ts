@@ -412,6 +412,12 @@ export const FAR_HILLS = {
   skyShare: 0.75,
   /** 比前面的山低过这么多(弧度)的就不画。 */
   slack: 0.03,
+  /** 两公里外那圈近山最高多少米、树尖参差多少米,按环境主题。 */
+  ridge: {
+    高原岩地: { height: 270, treetops: 12 },
+    火山: { height: 200, treetops: 5 },
+    荒漠: { height: 150, treetops: 0 },
+  } as Readonly<Record<string, { readonly height: number; readonly treetops: number }>>,
 } as const;
 
 /** 车身倒影,实现见 `gfx/carReflections.ts`。 */
@@ -924,6 +930,35 @@ export const KERB = {
 } as const;
 
 /**
+ * 弯外的缓冲区(`runoff.ts`)。大赛场弯外的砂石坑常有二三十米深,这里的赛道窄、弯和弯挨得近,
+ * 取小一号:够把冲出去的车拖慢,又不至于把看台推到看不见。
+ */
+export const RUNOFF = {
+  /** 缓弯、急弯外面护墙各退开多少米。 */
+  least: 7,
+  most: 17,
+  gentle: 0.006,
+  sharp: 0.02,
+  /** 弯前、弯后各多铺多长(米)。 */
+  before: 6,
+  after: 24,
+  /** 墙斜着退开、收回来各用多长(米)。 */
+  ease: 21,
+  /** 发车直道两头这么长不退:那儿是主看台和维修区。 */
+  startClear: 190,
+  /** 沿赛道隔这么远以上算另一段路,离它至少留这么宽。 */
+  sameStretch: 130,
+  otherClear: 34,
+  /** 砂石坑:离硬路面多远开始、离护墙多远结束;退开不到 `bedFrom` 的地方没有坑。 */
+  bedGap: 2.2,
+  bedWall: 1.8,
+  bedFrom: 4,
+  bedFull: 7,
+  /** 砾石的反照率(线性)。 */
+  bedColor: [0.33, 0.285, 0.215],
+} as const;
+
+/**
  * 护墙外的土坡:正规赛场的看台区多是推出来的草坡,几米高,坡脚退开护墙一段。
  * 坡脚不能再近:地形网格 9 米一格,再近的话坡会从路面边上就开始抬。
  */
@@ -1029,12 +1064,16 @@ export const SKY = {
    * 亮度对齐,否则换了天空整张图的曝光就跟着跳。
    */
   photoSkyIntensity: 1.7,
+  /** 看得见的天从多亮开始往回收、最多再亮多少;比 `skySun` 还亮的是太阳,不收。 */
+  skyKnee: 1.35,
+  skyRange: 2.1,
+  skySun: 13,
   /**
    * 环境光取照片天空的几成,太阳最低和最高时各多少(太阳越低天越暗)。按原来那片计算出来的
    * 天空照在平地上的亮度对齐,换的只是颜色和方向,不动画面的明暗基调。
    */
-  ambientLow: 0.32,
-  ambientHigh: 0.74,
+  ambientLow: 0.5,
+  ambientHigh: 0.84,
   /** 照片天空照在平地上的光(取满时,线性);太阳照得到的地面占几成。算地面反光用。 */
   skyOnGround: [1.54, 1.88, 2.22],
   sunlitShare: 0.7,
@@ -2602,6 +2641,9 @@ export const PIT_AI = {
    */
   lookAheadTime: 0.8,
   steerGain: 2.2,
+  /** 引道外墙按车头前多远处的宽度算,瞄点最多比它再宽这么多(米)。 */
+  noseAhead: 4,
+  noseSlack: 0.9,
   pullIn: 13,
   /** 排在前车后面要留的距离;出车位时后方多远内有车就等。 */
   followGap: 8,

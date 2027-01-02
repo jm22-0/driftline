@@ -1,4 +1,5 @@
-import { EquirectangularReflectionMapping, SRGBColorSpace, type Texture, TextureLoader } from 'three';
+import { EquirectangularReflectionMapping, SRGBColorSpace, ShaderLib, type Texture, TextureLoader } from 'three';
+import { SKY } from '../game/tuning';
 import { capped } from './frugal';
 
 /*
@@ -18,6 +19,24 @@ export const PHOTO_SKY_SUN_U = 0.607;
 
 /** 下雨用的阴天(`overcast_soil_puresky`,CC0),同样的做法,比例不同。没有太阳,不用对方位。 */
 export const RAIN_SKY_SCALE = 6;
+
+/*
+ * 背景里的天往亮处收:太阳那半边照片有十几倍亮,屏幕的白只到两倍半,原样画就是一整片死白,
+ * 再被光晕抹开,逆光时半个画面没有东西。按最亮的那个通道收,云的颜色和层次留得住;太阳本身
+ * (`skySun` 以上)照旧超亮,光晕认的是它。只管看得见的背景,照亮场景的那一份不变。
+ */
+const PLAIN = 'texColor.rgb *= backgroundIntensity;';
+for (const lib of [ShaderLib['background'], ShaderLib['backgroundCube']]) {
+  if (lib === undefined || !lib.fragmentShader.includes(PLAIN)) throw new Error('three 的天空背景着色器变了,亮部收不住');
+  lib.fragmentShader = lib.fragmentShader.replace(
+    PLAIN,
+    `${PLAIN}
+  float skyTop = max( max( texColor.r, texColor.g ), texColor.b );
+  float skyOver = max( skyTop - ${SKY.skyKnee.toFixed(3)}, 0.0 );
+  float skyHeld = min( skyTop, ${SKY.skyKnee.toFixed(3)} ) + ${SKY.skyRange.toFixed(3)} * ( 1.0 - exp( - skyOver / ${SKY.skyRange.toFixed(3)} ) ) + max( skyTop - ${SKY.skySun.toFixed(3)}, 0.0 );
+  texColor.rgb *= skyHeld / max( skyTop, 1e-4 );`,
+  );
+}
 
 export async function loadSkyPhoto(baseUrl: string, name = 'evening_road_01_puresky'): Promise<Texture | null> {
   if (typeof document === 'undefined') return null;

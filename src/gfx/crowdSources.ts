@@ -30,11 +30,11 @@ export function crowdSources(course: Course, pit: PitLane | null, plan: CrowdPla
   const { samples, spacing } = course.layout;
   const n = samples.length;
   const step = Math.max(1, Math.round(C.standStep / spacing));
-  const offset = course.outerHalfWidth + C.standOffset;
   const stand = (from: number, to: number, side: number): void => {
     for (let row = from; row <= to; row += step) {
       const s = samples[((row % n) + n) % n];
       if (s !== undefined) {
+        const offset = course.edgeAt(row, side) + C.standOffset;
         out.push({ x: s.x - s.tangentZ * side * offset, z: s.z + s.tangentX * side * offset, size: 1 });
       }
     }
