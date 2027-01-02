@@ -11,6 +11,7 @@ import { capTextures, forgetOnUpload } from './gfx/frugal';
 import { loadPhotoPlants } from './gfx/photoPlants';
 import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { type WeatherShift, forecastDamp, planShift, rainOf } from './game/weather';
+import { CURATED_TRACKS } from './game/curatedTracks';
 import { createFarHills, loadRelief } from './gfx/farHills';
 import { loadSkyPhoto } from './gfx/skyPhoto';
 import {
@@ -52,7 +53,7 @@ import { steerMenus } from './core/padMenu';
 import { type CarChoice, carKey, DEFAULT_CAR, loadCar, parseCar } from './game/garage';
 import { getRallyStage, type Sky, SKY_NAMES, skyOf } from './game/rallyStages';
 import { getCuratedTrack } from './game/curatedTracks';
-import { AUDIO, CAR, DAMAGE_LOOK, DETAIL, FINISH_SHOW, HUD_TUNING, NIGHT, PERF, POST, RAIN, RALLY_WET, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SEASON, SKY, STAGE_LOOK, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
+import { AUDIO, CAR, DAMAGE_LOOK, DETAIL, FAR_HILLS, FINISH_SHOW, HUD_TUNING, NIGHT, PERF, POST, RAIN, RALLY_WET, REFERENCE_TOP_SPEED, REPLAY_TUNING, REWIND, SEASON, SKY, STAGE_LOOK, TYRE_HEAT, WEATHER_SHIFT } from './game/tuning';
 import { installTestApi } from './core/testApi';
 import {
   readTelemetry as readVehicleTelemetry,
@@ -362,7 +363,9 @@ async function raiseHills({ scene, track, atmosphere }: Stage, seed: number): Pr
   const relief = await loadRelief(seed, import.meta.env.BASE_URL);
   if (relief === null) return;
   const ground = track.samples.reduce((sum, { y }) => sum + y, 0) / track.samples.length;
-  scene.add(createFarHills(relief, atmosphere, placement(track, trackInfo(seed).outline), ground, handheld));
+  const { outline } = trackInfo(seed);
+  const ridge = FAR_HILLS.ridge[CURATED_TRACKS.find((entry) => entry.seed === seed)?.theme ?? ''];
+  scene.add(createFarHills(relief, atmosphere, placement(track, outline), ground, handheld, ridge === undefined ? null : { seed, ...ridge }));
 }
 
 /** 赛道、地形、天空:不需要物理引擎的那一半。 */

@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, FogExp2, Mesh, type Scene, ShaderMaterial } from 'three';
 import { FAR_HILLS, SKY } from '../game/tuning';
+import { plantHash } from '../core/hash';
 import type { Atmosphere } from './atmosphere';
 
 /*
@@ -17,7 +18,27 @@ const RINGS = 56;
 const NEAR = 2600;
 const FAR = 70000;
 /** 里面再接两圈平的,把山脚和赛道地形的边之间填上。 */
-const SKIRT = [500, 1500] as const;
+const SKIRT = [500, 1500, 1800, 2050, 2300] as const;
+/** 近山在 `SKIRT` 那几圈各升到几成高。 */
+const RIDGE = [0, 0.05, 0.35, 0.75, 1] as const;
+
+/** 两公里外那一圈近山。实测高程两百米一格、从两公里半外才有,中间原来是平的:林子背后直接就是天。 */
+export interface Ridge {
+  readonly seed: number;
+  /** 最高多少米。 */
+  readonly height: number;
+  /** 山脊上的树尖参差多少米;光秃的山是 0。 */
+  readonly treetops: number;
+}
+
+/** 近山在第 `k` 个方向多高(0..1):几道宽窄不一的波叠起来,有几处低下去,看得到后面的远山。 */
+function ridgeShape(seed: number, k: number): number {
+  let sum = 0;
+  for (const [i, waves] of [3, 5, 9, 17, 31].entries()) {
+    sum += Math.sin((k / STEPS) * 2 * Math.PI * waves + plantHash(seed, waves, 811) * 2 * Math.PI) / (i + 1.3);
+  }
+  return Math.min(1, Math.max(0.12, 0.52 + 0.34 * sum));
+}
 
 export interface Relief {
   /** 相对赛场的高度(米),一圈一圈由近到远,每圈从正北起顺时针。 */
@@ -41,7 +62,7 @@ export async function loadRelief(seed: number, baseUrl: string): Promise<Relief 
 }
 
 /** @param step 每圈隔几个方向取一个。 */
-export function reliefGeometry({ up, tone }: Relief, turned: number, step: number): BufferGeometry {
+export function reliefGeometry({ up, tone }: Relief, turned: number, step: number, ridge: Ridge | null = null): BufferGeometry {
   const around = STEPS / step;
   const rows = SKIRT.length + RINGS;
   const positions = new Float32Array(around * rows * 3);
@@ -50,7 +71,12 @@ export function reliefGeometry({ up, tone }: Relief, turned: number, step: numbe
   const heightAt = (row: number, k: number): number => {
     const base = up[Math.max(0, row - SKIRT.length) * STEPS + k * step] ?? 0;
     // 赛场这边是平的:山脚从赛道边慢慢接上去,不会凭空立一堵坡。
-    return row === 0 ? Math.min(base, -4) : row === 1 ? Math.min(base, base * 0.3) : base;
+    if (row >= SKIRT.length) return base;
+    const foot = row === 0 ? Math.min(base, -4) : Math.min(base, base * 0.3 ** ((NEAR - away(row)) / (NEAR - SKIRT[1])));
+    const share = RIDGE[row] ?? 0;
+    if (ridge === null || share === 0) return foot;
+    const tips = ridge.treetops * (plantHash(ridge.seed + row, k * step, 812) - 0.5);
+    return Math.max(foot, ridge.height * share * ridgeShape(ridge.seed, k * step) + tips * share);
   };
   for (let row = 0, i = 0; row < rows; row++) {
     const r = away(row);
@@ -162,7 +188,7 @@ void main() {
 }`;
 
 /** @param ground 赛道大概多高(米)。 */
-export function createFarHills(relief: Relief, atmosphere: Atmosphere, where: { readonly x: number; readonly z: number; readonly turned: number }, ground: number, small: boolean): Mesh {
+export function createFarHills(relief: Relief, atmosphere: Atmosphere, where: { readonly x: number; readonly z: number; readonly turned: number }, ground: number, small: boolean, ridge: Ridge | null = null): Mesh {
   const uniforms = {
     sunWay: { value: atmosphere.night ? atmosphere.sunLight.position.clone().normalize() : atmosphere.sunDirection },
     sunShine: { value: new Color().copy(atmosphere.sunLight.color).multiplyScalar(atmosphere.sunLight.intensity / Math.PI) },
@@ -173,7 +199,7 @@ export function createFarHills(relief: Relief, atmosphere: Atmosphere, where: { 
     warm: { value: atmosphere.night || atmosphere.rain > 0 ? 0 : 1 },
   };
   const material = new ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, depthTest: false, depthWrite: false });
-  const mesh = new Mesh(reliefGeometry(relief, where.turned, small ? 2 : 1), material);
+  const mesh = new Mesh(reliefGeometry(relief, where.turned, small ? 2 : 1, ridge), material);
   mesh.name = 'farHills';
   mesh.position.set(where.x, ground, where.z);
   mesh.renderOrder = -900;
