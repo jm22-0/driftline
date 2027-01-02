@@ -2083,7 +2083,7 @@ export const STAGE_LOOK = {
   timberEvery: 240,
   timberOut: 8,
   /** 林道大半在树荫里,镜头按路面曝光,不按天空。 */
-  forestExposure: 1.55,
+  forestExposure: 1.22,
 } as const;
 
 /**
