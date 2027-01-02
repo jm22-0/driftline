@@ -26,6 +26,8 @@ export interface GroundHit {
   loose: number;
   /** 压实的砂石路(拉力赛段),0 或 1。和 `loose` 不同:开得快,只是滑。 */
   packed: number;
+  /** 脚下的路缘抬起多高(米),不算在 `height` 里:条带那张网还是平的。 */
+  kerb: number;
   /** 踩的是不是维修道的路面(维修道也算 `onTrack`)。 */
   inPit: boolean;
   /** 赛道前进方向的水平切线(单位向量)。撞墙时要靠它算墙面朝向。 */
@@ -67,6 +69,7 @@ export function createGroundHit(): GroundHit {
     onTrack: true,
     loose: 0,
     packed: 0,
+    kerb: 0,
     inPit: false,
     tangentX: 0,
     tangentZ: 1,

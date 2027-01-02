@@ -22,6 +22,7 @@ import { ImpactPlayer } from './impact';
 import { type Pedals, type RivalCar, RivalEngines } from './rivals';
 import { ScrapeNoise } from './scrape';
 import { TireSqueal } from './skid';
+import { KerbGrowl } from './kerbGrowl';
 import { SurfaceNoise } from './surface';
 import { playUiClick } from './ui';
 import { WindNoise } from './wind';
@@ -67,6 +68,7 @@ export class AudioDirector {
   private readonly scrape: ScrapeNoise;
   private readonly squeal: TireSqueal;
   private readonly surface: SurfaceNoise;
+  private readonly kerb: KerbGrowl;
   private readonly rivals: RivalEngines;
   private readonly crowd: CrowdSound;
   private readonly mood: CrowdMood;
@@ -104,6 +106,7 @@ export class AudioDirector {
     this.scrape = new ScrapeNoise(this.bus, rng.fork());
     this.squeal = new TireSqueal(this.bus, rng.fork());
     this.surface = new SurfaceNoise(this.bus, rng.fork());
+    this.kerb = new KerbGrowl(this.bus);
     // 新声源的 fork 只能排在后面,前面几个的波形才不变。
     this.rivals = new RivalEngines(this.bus, rng.fork());
     this.crowd = new CrowdSound(this.bus, rng.fork());
@@ -202,6 +205,7 @@ export class AudioDirector {
       this.gravel.update(this.underfoot, FIXED_DT);
     }
     // 出界:压在土石上的滚动噪声,和气流音色刻意分开。
+    this.kerb.update(vehicle.grounded ? vehicle.kerbShare : 0, vehicle.groundSpeed, this.bus.context);
     this.surface.update(vehicle.onTrack ? vehicle.looseShare : 1, speed01, this.bus.context);
 
     // 落地:只在「上一帧腾空、这一帧接地」的那一瞬间放一次。用垂直速度定
@@ -385,6 +389,7 @@ export class AudioDirector {
     this.scrape.dispose();
     this.squeal.dispose();
     this.surface.dispose();
+    this.kerb.dispose();
     this.gravel?.dispose();
     this.rivals.dispose();
     this.crowd.dispose();

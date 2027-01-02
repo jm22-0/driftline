@@ -907,6 +907,44 @@ export const TRACK = {
 } as const;
 
 /**
+ * 路缘(红白条)。尺寸照常见的赛道路缘:朝赛道一面缓缓抬起约 5 厘米,背面落回地面,
+ * 横着一道道棱。压上去车会颠、会抖,但不会把车弹飞。
+ */
+export const KERB = {
+  height: 0.052,
+  /** 离白线外沿多远到顶、顶多宽、背面落到地上(米)。 */
+  top: 0.82,
+  back: 1,
+  foot: 1.2,
+  ribPitch: 0.3,
+  /** 轮胎吃掉大半之后,悬挂还感觉得到的棱高(米)。 */
+  ribFelt: 0.007,
+  /** 悬挂被顶起来的最快速度(m/s)。 */
+  maxRate: 1.1,
+} as const;
+
+/**
+ * 护墙外的土坡:正规赛场的看台区多是推出来的草坡,几米高,坡脚退开护墙一段。
+ * 坡脚不能再近:地形网格 9 米一格,再近的话坡会从路面边上就开始抬。
+ */
+export const EMBANKMENT = {
+  height: 7.5,
+  foot: 9,
+  crest: 31,
+  /** 一段坡大约多长(米);噪声低于 `from` 的地方没有坡,高于 `full` 的地方最高。 */
+  length: 130,
+  from: 0.3,
+  full: 0.62,
+  /** 坡面自己的小起伏(米)。 */
+  lumps: 1.3,
+  /** 楼、看台外面多远开始起坡、多远到全高。 */
+  padClear: 6,
+  padFade: 22,
+  /** 坡高过这个比例的地方不摆帐篷、广告牌这些。 */
+  keepClear: 0.45,
+} as const;
+
+/**
  * 大气与光照。写实感的绝大部分来自这一段,不是来自几何体。
  *
  * 用的是 Preetham 大气散射模型(three 自带的 Sky),而不是渐变色卡:
@@ -1119,7 +1157,7 @@ export const NIGHT = {
   /** 夜里曝光压多少:不压的话没灯的地方也看得一清二楚,车灯就没用了。 */
   exposure: 0.58,
   /** 一盏赛道灯正下方的亮度。真实夜赛路面大约是晴天的五十分之一,这里按「眼睛适应之后」给。 */
-  floodPeak: 13,
+  floodPeak: 7,
   /** 路中间不到这么亮(正下方的几分之几)就在旁边补一根高杆灯。 */
   fillBelow: 0.62,
   floodColor: [0.93, 1, 1.06],
@@ -1150,7 +1188,7 @@ export const NIGHT = {
   windowGlow: 1.6,
   signGlow: 1.1,
   /** 车灯。 */
-  beamPower: 32000,
+  beamPower: 30000,
   beamColor: [0.9, 0.97, 1.1],
   beamReach: 230,
   /** 拉力车引擎盖上的灯架:照多远(米)、多亮(和大灯同一把尺,但衰减慢得多)、灯面多亮。 */
@@ -1159,7 +1197,7 @@ export const NIGHT = {
   podGlow: 30,
   podColor: [0.93, 0.98, 1.05],
   /** 同一处已经照到这么亮时,再来一台车的灯只算一半。 */
-  beamCrowd: 2,
+  beamCrowd: 0.7,
   /** 粗糙路面朝着灯的那一面,折算成来光抬高多少。 */
   beamLift: 0.3,
   /** 灯头本身的亮度(HDR,过泛光阈值)。 */
@@ -3611,6 +3649,9 @@ export const AUDIO = {
    * 不是高频呼啸,两者音色必须分开,否则出界只是「变吵」而不是「变粗糙」。
    */
   surfaceMaxGain: 0.24,
+  /** 压路缘的低吼:最响多少、低通到多少赫兹。 */
+  kerbMaxGain: 0.16,
+  kerbFilterFreq: 620,
   surfaceFilterFreq: 380,
   surfaceQ: 1.2,
   surfaceSmoothing: 0.07,
@@ -4635,6 +4676,8 @@ export const GAMEPAD = {
   /** 推过之后要回到这个值以内才允许再次触发,形成滞回。 */
   navReleaseThreshold: 0.35,
   /** 震动:撞到多快(m/s)算最重;跑到多快路面颠得最厉害;颠簸和侧滑各自最强多少。 */
+  /** 四个轮子都压在路缘上时抖几成。 */
+  kerb: 0.9,
   hitFull: 9,
   roughFull: 30,
   rough: 0.45,
