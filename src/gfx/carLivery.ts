@@ -5,11 +5,14 @@ import { GROUND_Y } from './carBody';
 import { Part } from './carShell';
 import { type CarStyle, RALLY } from './carStyles';
 import { CAR } from '../game/tuning';
+import type { Team } from './teams';
 import { SignCanvas, textWidth } from './signText';
 
 export interface Livery {
   readonly number: number;
   readonly design: Design;
+  /** 车队涂装。有它就不看 `design`。 */
+  readonly team?: Team;
 }
 
 const SIZE = 512;
@@ -96,7 +99,10 @@ const STICKER_PAINT = /* glsl */ `
             if (flank) {
               float mid = -liveryAt.x * sign(vRest.x);
               // Sash 那道斜线正从这里过。
-              if (liveryAt.z != 2.0) {
+              if (liveryAt.z >= 10.0) {
+                // 车队的主赞助商要在看台上就读得出来。
+                stick(plane - vec2(mid, 0.27), 0.92, 0.0);
+              } else if (liveryAt.z != 2.0) {
                 stick(plane - vec2(mid - 0.31, 0.31), 0.54, 0.0);
                 stick(plane - vec2(mid + 0.31, 0.31), 0.54, 1.0);
               }
@@ -105,10 +111,12 @@ const STICKER_PAINT = /* glsl */ `
             } else if (tail) {
               stick(vec2(abs(plane.x) - 0.5, plane.y - stickerAt.y) * vec2(sign(plane.x), 1.0), 0.3, plane.x < 0.0 ? 3.0 : 4.0);
             } else if (ln.y > 0.5 && vRest.z > 1.0) {
-              stick(plane - vec2(0.0, -stickerAt.x), 0.4, 6.0);
+              stick(plane - vec2(0.0, -stickerAt.x + (liveryAt.z >= 10.0 ? 0.1 : 0.0)), liveryAt.z >= 10.0 ? 0.84 : 0.4, liveryAt.z >= 10.0 ? 0.0 : 6.0);
             }
             if (stickAt.x >= 0.0) {
               stickId = mod(stickId + liveryAt.w, 8.0);
+              // 大字不带底框:双数的那几家。
+              if (liveryAt.z >= 10.0 && stickWide > 0.7) stickId = floor(stickId * 0.5) * 2.0;
               vec2 grid = vec2(0.5, 0.25);
               vec2 uv = (vec2(mod(stickId, 2.0), floor(stickId * 0.5)) + stickAt) * grid;
               vec2 scale = grid / vec2(stickWide, stickWide * 0.25);
@@ -167,7 +175,7 @@ const RALLY_PAINT = /* glsl */ `
  * 按车身坐标画,机盖、车顶、侧面连得上。落在换了色的地方,贴纸的字用车身原色。
  */
 const TWO_TONE = /* glsl */ `
-          if (liveryAt.z > 2.5) {
+          if (liveryAt.z > 2.5 && liveryAt.z < 9.0) {
             vec3 body = diffuseColor.rgb;
             float cut = liveryAt.z < 3.5
               ? vRest.z + 0.55 * (high - 0.6) + 0.3
@@ -179,6 +187,79 @@ const TWO_TONE = /* glsl */ `
             liveryInk = mix(liveryStripe, body, second);
             decal = max(decal, max(second, flash));
           }`;
+
+/** 车队涂装的图案编号从这儿起。 */
+const TEAM_DESIGN = 10;
+/** 车库里从这一款起,用的就是车队那四种图案。 */
+const FIRST_TEAM = DESIGNS.indexOf('Chevron');
+
+/*
+ * 车队涂装。四种图案都按车身坐标画,侧面往上翻到机盖、车顶时接得住:`lie` 是侧面的高度,
+ * 到了朝上的面改成离中线多远,越靠外越低。
+ */
+const TEAM_PAINT = /* glsl */ `
+          if (liveryAt.z >= ${TEAM_DESIGN.toFixed(1)}) {
+            float kind = liveryAt.z - ${TEAM_DESIGN.toFixed(1)};
+            float lie = mix(1.25 - 0.45 * abs(vRest.x), high, side);
+            float z = vRest.z;
+            float two = 0.0;
+            float three = 0.0;
+            float aa = max(soft, 1e-4);
+            if (kind < 0.5) {
+              // 三道平行的斜带,往后整个换色;车头一个 V。
+              float cut = z + 0.75 * (lie - 0.6);
+              two = 1.0 - smoothstep(-aa, aa, cut + 0.5);
+              three = bandOf(cut + 0.38, 0.06, aa) + bandOf(cut + 0.2, 0.035, aa) + bandOf(cut + 0.08, 0.016, aa);
+              float nose = z - 1.28 - 0.55 * abs(vRest.x) + 0.35 * (0.6 - high) * side;
+              two = max(two, smoothstep(-aa, aa, nose));
+              three = max(three, bandOf(nose + 0.05, 0.022, aa));
+            } else if (kind < 1.5) {
+              // 腰线底下一道往车尾扬起来的浪,车顶机盖贯通一道宽带。
+              float wave = 0.36 + 0.34 * smoothstep(0.9, -1.7, z) + 0.05 * sin(z * 1.7);
+              float low = high - wave;
+              two = (1.0 - smoothstep(-aa, aa, low)) * side;
+              three = bandOf(low - 0.045, 0.016, aa) * side;
+              float across = abs(vRest.x);
+              two = max(two, (1.0 - smoothstep(-aa, aa, across - 0.24)) * (1.0 - side));
+              three = max(three, bandOf(across - 0.3, 0.018, aa) * (1.0 - side));
+            } else if (kind < 2.5) {
+              // 碎三角:从车尾往车头越来越稀。
+              vec2 q = vec2(z * 2.3 + lie * 1.2, lie * 3.1 - z * 0.9);
+              vec2 cell = floor(q);
+              vec2 in2 = q - cell;
+              float half2 = step(in2.x + in2.y, 1.0);
+              float roll = fract(sin(dot(cell + half2 * 0.37, vec2(12.9898, 78.233))) * 43758.5453);
+              float dense = smoothstep(1.15, -1.25, z);
+              two = step(roll, dense);
+              three = (1.0 - two) * step(roll, dense + 0.13) + two * step(0.9, fract(roll * 17.3)) * step(z, 0.4);
+            } else {
+              // 车头换色,到 A 柱一道大弧收住,后面跟一道亮的;尾巴再收一截深的。
+              float arc = z - 0.72 + 0.5 * (lie - 0.55) * (lie - 0.55) * 3.0 - 0.35 * (lie - 0.55);
+              two = smoothstep(-aa, aa, arc);
+              three = bandOf(arc + 0.07, 0.03, aa);
+              float tailCut = z + 1.45 + 0.5 * (lie - 0.6);
+              two = max(two, 1.0 - smoothstep(-aa, aa, tailCut));
+              three = max(three, bandOf(tailCut - 0.07, 0.03, aa));
+            }
+            if (kind < 0.5 || kind > 1.5) {
+              // 门槛上留一条纯色:大字压在花图案上读不出来。
+              float sill = (1.0 - smoothstep(-aa, aa, high - 0.385 - 0.03 * (0.5 - z))) * side;
+              two = max(two, sill);
+              three *= 1.0 - sill;
+            }
+            three = clamp(three, 0.0, 1.0);
+            diffuseColor.rgb = mix(mix(diffuseColor.rgb, teamSecond, two), stickerTone, three);
+            // 第二种颜色是贴膜,底色是漆:只有贴上去的不带金属颗粒。
+            decal = max(two, three);
+            liveryInk = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) > 0.24 ? vec3(0.014) : vec3(0.66, 0.66, 0.64);
+          }`;
+
+const TEAM_GLSL = /* glsl */ `
+uniform vec3 teamSecond;
+float bandOf(float d, float half1, float aa) {
+  return 1.0 - smoothstep(half1 - aa, half1 + aa, abs(d));
+}
+`;
 
 /** 图案编号:`DESIGNS` 的序号之外,拉力车自己的那一套。 */
 const RALLY_DESIGN = 9;
@@ -204,9 +285,13 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
   const hsl = paint.color.getHSL({ h: 0, s: 0, l: 0 });
   const stripe = hsl.l > 0.36 ? new Color(0.012, 0.013, 0.016) : new Color(0.62, 0.62, 0.6);
   const rally = style === RALLY;
-  const layout = new Vector4(centre, rally ? PLATE_HEIGHT + 0.13 : PLATE_HEIGHT, rally ? RALLY_DESIGN : DESIGNS.indexOf(livery.design), livery.number % SPONSORS.length);
+  const own = DESIGNS.indexOf(livery.design);
+  const pattern = livery.team !== undefined ? TEAM_DESIGN + livery.team.pattern : own < FIRST_TEAM ? own : TEAM_DESIGN + own - FIRST_TEAM;
+  const layout = new Vector4(centre, rally ? PLATE_HEIGHT + 0.13 : PLATE_HEIGHT, rally ? RALLY_DESIGN : pattern, livery.number % SPONSORS.length);
   // 第二种颜色:和车色隔开半个色环,深浅反着来,灰车用橙红。
   const accent = new Color().setHSL(hsl.s < 0.15 ? 0.03 : (hsl.h + 0.48) % 1, 0.85, hsl.l > 0.36 ? 0.16 : 0.42);
+  if (livery.team !== undefined) accent.setHex(livery.team.third);
+  const second = livery.team === undefined ? stripe : new Color(livery.team.second);
   const sponsors = new DataTexture(sponsorPixels(), SIZE * 2, SIZE);
   sponsors.magFilter = LinearFilter;
   sponsors.minFilter = LinearMipmapLinearFilter;
@@ -233,6 +318,7 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
     shader.uniforms['liveryAt'] = { value: layout };
     shader.uniforms['liveryStripe'] = { value: stripe };
     shader.uniforms['stickerTone'] = { value: accent };
+    shader.uniforms['teamSecond'] = { value: second };
     shader.uniforms['sponsorMap'] = { value: sponsors };
     const lamp = Math.min(...style.back.flatMap((g) => (g.part === Part.TailHousing ? g.shape.map(([, h]) => h) : [])));
     // 灯底下还有一大片格栅的车没有地方贴。
@@ -241,7 +327,7 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
     shader.uniforms['stickerAt'] = { value: new Vector2(CAR.bodyLength / 2 - (style.lid?.front ?? 0.16) - 0.11, grille ? -9 : lamp - 0.055) };
     if (rally) shader.uniforms['rallyMap'] = { value: lettering };
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `uniform sampler2D plateMap;\n${rally ? RALLY_GLSL : STICKER_GLSL}uniform vec4 liveryAt;\nuniform vec3 liveryStripe;\nvoid main() {`)
+      .replace('void main() {', `uniform sampler2D plateMap;\n${rally ? RALLY_GLSL : TEAM_GLSL + STICKER_GLSL}uniform vec4 liveryAt;\nuniform vec3 liveryStripe;\nvoid main() {`)
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -264,7 +350,7 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, liveryStripe, decal);
           vec3 liveryInk = liveryStripe;
-          ${rally ? '' : TWO_TONE}
+          ${rally ? '' : TWO_TONE + TEAM_PAINT}
           ${rally ? RALLY_PAINT : STICKER_PAINT}
           vec2 at = vec2((liveryAt.x - vRest.z) * sign(vRest.x), high - liveryAt.y) / ${PLATE.toFixed(2)} + 0.5;
           vec4 plate = texture2D(plateMap, at);

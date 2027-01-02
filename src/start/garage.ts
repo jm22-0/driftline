@@ -76,7 +76,7 @@ export class Garage {
   private readonly stock = element('button', 'garage-stock', 'Back to factory parts');
   private readonly cars: HTMLButtonElement[] = [];
   private readonly paints: HTMLButtonElement[] = [];
-  private readonly designs: HTMLButtonElement[] = [];
+  private readonly designName = element('span', 'garage-design');
   private readonly next = element('button', 'start-race garage-next', 'Choose a circuit');
   /** 生涯里才有:挑中的还没买,按它付钱。 */
   private readonly buy = element('button', 'garage-buy');
@@ -145,16 +145,22 @@ export class Garage {
     });
     style.append(this.field('Paint', this.paintName), paintRow);
 
-    const designRow = element('div', 'start-time garage-designs');
+    // 九款排成一排按钮,720 高的窗口里会把号码挤出去。
+    const designRow = element('div', 'garage-designs');
     designRow.setAttribute('role', 'group');
     designRow.setAttribute('aria-label', 'Livery');
-    for (const design of DESIGNS) {
-      const button = element('button', '', design);
+    const turn = (delta: number, label: string, glyph: string): HTMLButtonElement => {
+      const button = element('button', 'start-step', glyph);
       button.type = 'button';
-      button.addEventListener('click', () => this.pick({ design }));
-      this.designs.push(button);
-      designRow.append(button);
-    }
+      button.setAttribute('aria-label', label);
+      button.addEventListener('click', () => {
+        const at = DESIGNS.indexOf(this.picked.design) + delta + DESIGNS.length;
+        this.pick({ design: DESIGNS[at % DESIGNS.length] as (typeof DESIGNS)[number] });
+      });
+      return button;
+    };
+    this.designName.setAttribute('aria-live', 'polite');
+    designRow.append(turn(-1, 'Previous livery', '‹'), this.designName, turn(1, 'Next livery', '›'));
     style.append(this.field('Livery'), designRow);
 
     const numberRow = element('div', 'garage-numbers');
@@ -446,7 +452,7 @@ export class Garage {
     mark(this.cars, CAR_MODELS.indexOf(model));
     mark(this.paints, paint);
     mark(this.finishes, build.finish);
-    mark(this.designs, DESIGNS.indexOf(design));
+    this.designName.textContent = design;
     this.cars[CAR_MODELS.indexOf(model)]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
