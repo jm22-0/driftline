@@ -4,7 +4,7 @@ import type { Course } from '../game/course';
 import { type PitLane, pitBoxCentre, rowWithin } from '../game/pitLane';
 import { PIT_AI, PIT_BUILDING, TRACK } from '../game/tuning';
 import type { Palette } from './palette';
-import { createSurfaceTextures } from './textures';
+import { createSurfaceTextures, layAsphalt } from './textures';
 import { WEAR_GLSL } from './wearGlsl';
 
 /*
@@ -92,6 +92,7 @@ export function createPitSurface(course: Course, rng: Rng, palette: Palette, pit
   geometry.setAttribute('color', new BufferAttribute(colors, 3));
 
   const textures = createSurfaceTextures(rng, palette.roadSurface, 'road');
+  layAsphalt(textures);
   const material = new MeshStandardMaterial({
     map: textures.map,
     normalMap: textures.normalMap,

@@ -5,7 +5,8 @@
 
 | 用途 | Poly Haven 资产 |
 |---|---|
-| 路面 | asphalt_track |
+| 路面(实物 2 米见方) | asphalt_pit_lane |
+| 路肩的碎石土(1024²,只取颜色) | grass_path_3 |
 | 护墙 | concrete_wall_008 |
 | 地形·荒漠 | dry_ground_rocks |
 | 地形·高原岩地 | aerial_ground_rock |

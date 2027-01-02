@@ -15,7 +15,8 @@ import { finish, type Steps } from '../core/steps';
 import type { Palette } from './palette';
 import { type PitLane, pitRowIndex, pitWallAtRow } from '../game/pitLane';
 import { createPitSurface } from './pitSurface';
-import { createSurfaceTextures } from './textures';
+import { createSurfaceTextures, layAsphalt } from './textures';
+import { GRAIN_MEAN, grainTexture } from './photoTextures';
 import { clamp, lerp } from '../core/mathx';
 import { RACE_FORMAT, TRACK, WEATHER, WET_ROAD } from '../game/tuning';
 import { racingLine } from '../game/racingLine';
@@ -82,13 +83,13 @@ const GRID_SLOTS = RACE_FORMAT.rivalCount + 1;
  * 线该怎么走。
  *
  * - 宽度按高斯算,`RUBBER_HALF_WIDTH` 是 1σ:车宽 1.9 米加上每圈走线的散布,
- *   压出来的带子大约 3 米宽。
+ *   压出来的带子大约 4~5 米宽。
  * - 压暗的比例:直道 `RUBBER_STRAIGHT`,曲率到 `RUBBER_FULL_CURVATURE` 时到
  *   `RUBBER_CORNER`。橡胶本身近乎黑,但只是薄薄一层嵌在颗粒里,不会把沥青盖死。
  */
-const RUBBER_HALF_WIDTH = 1.3;
-const RUBBER_STRAIGHT = 0.1;
-const RUBBER_CORNER = 0.38;
+const RUBBER_HALF_WIDTH = 1.9;
+const RUBBER_STRAIGHT = 0.2;
+const RUBBER_CORNER = 0.48;
 /** 曲率到多大算「重弯」(1/m)。半径 50 米。 */
 const RUBBER_FULL_CURVATURE = 0.02;
 /** 走线沿赛道方向平滑多长(米)。真车切弯是渐进的,不是 AI 瞄点那样一步跳过去。 */
@@ -244,6 +245,7 @@ function createRibbon(course: Course, rng: Rng, palette: Palette, pit: PitLane |
   geometry.setAttribute('kerb', new BufferAttribute(kerb, 1));
 
   const textures = createSurfaceTextures(rng, palette.roadSurface, 'road');
+  layAsphalt(textures);
   const material = new MeshStandardMaterial({
     map: textures.map,
     normalMap: textures.normalMap,
@@ -415,6 +417,8 @@ const roadWetByMaterial = new WeakMap<Material, RoadWetUniforms>();
 
 function applyRoadMarkings(material: MeshStandardMaterial, course: Course, palette: Palette): void {
   const u = roadMarkingUniforms(course, palette);
+  const turf = grainTexture('turf');
+  const soil = grainTexture('soil');
   const wet: RoadWetUniforms = {
     uWetOff: { value: 0 },
     uWetLine: { value: 0 },
@@ -446,6 +450,8 @@ function applyRoadMarkings(material: MeshStandardMaterial, course: Course, palet
       value: new Vector3(u.gridLineWidth, u.gridHalfWidth, u.gridSideLength),
     };
     shader.uniforms['uRubberHalfWidth'] = { value: RUBBER_HALF_WIDTH };
+    shader.uniforms['uTurf'] = { value: turf };
+    shader.uniforms['uSoil'] = { value: soil };
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -496,6 +502,8 @@ uniform vec2 uMarkGrid[${GRID_SLOTS}];
 uniform vec3 uMarkGridBox;
 uniform float uMarkGridReach;
 uniform float uRubberHalfWidth;
+uniform sampler2D uTurf;
+uniform sampler2D uSoil;
 varying vec2 vRubber;
 varying vec2 vMarkPos;
 varying float vMarking;
@@ -531,6 +539,8 @@ float puddleMask = 0.0;
   vec3 grain = sampledDiffuseColor.rgb / max(uMarkAsphalt, vec3(1e-3));
 
   float onRoad = step(side, uMarkHalfWidth);
+  // 白线外那一条硬边也是同一层沥青,调色要一起调,不然白线外面是一圈发蓝的黑边。
+  float onAsphalt = max(onRoad, shoulderEnabled);
 
   /*
    * 大尺度色斑:真实路面是一块块不同年份铺的、被太阳晒得深浅不一,补丁接缝
@@ -538,64 +548,59 @@ float puddleMask = 0.0;
    * 的观感来源之一。
    */
   float patchTone = wearNoise(vec2(lateral * 0.09, arc * 0.025)) * 0.6 + wearNoise(vec2(lateral * 0.4, arc * 0.11)) * 0.4;
-  diffuseColor.rgb *= 0.88 + 0.24 * patchTone;
+  diffuseColor.rgb *= 0.95 + 0.1 * patchTone;
 
   /*
-   * 沥青的粗糙感。照片贴图的颗粒只有几毫米,三五米外就被 mip 平均成一张匀净的
-   * 灰毯。这里补上厘米到分米级的几层起伏,每层在小于一个像素之前淡出 —— 远处
-   * 留下大的、近处才看得到小的,不闪。
+   * 沥青的粗糙感。和实拍的公路全景比过:细颗粒的明暗起伏是均值的 0.12~0.32,十几厘米
+   * 以上的云斑只有 0.03~0.07。原来正好反过来(0.05 和 0.12),读起来是一张糊的图。
+   * 所以颗粒交给照片,噪声只补石子那一级,大尺度的起伏压到看不出云的程度。
+   *
+   * 同一张照片转个角度、放大到两倍多再叠一层:远一点还看得见粗石子,2 米一格的重复也打散了。
    */
   vec2 roadAt = vec2(lateral, arc);
   float footprint = length(vec2(fwidth(lateral), fwidth(arc)));
   float chip = (wearNoise(roadAt * 70.0) - 0.5) * (1.0 - smoothstep(0.006, 0.02, footprint));
   float clump = (wearNoise(roadAt * 13.0 + 3.0) - 0.5) * (1.0 - smoothstep(0.03, 0.1, footprint));
-  float mottle = (wearNoise(roadAt * vec2(3.1, 2.3) + 9.0) - 0.5) * (1.0 - smoothstep(0.15, 0.5, footprint));
-  // 轮子沿着赛道磨,远处还看得出顺着行车方向的深浅条纹。
-  float streak = (wearNoise(vec2(lateral * 2.6, arc * 0.05)) - 0.5) + (wearNoise(vec2(lateral * 7.0, arc * 0.11)) - 0.5) * 0.6;
   roadMask = onRoad;
-  roadRelief = chip * 0.003 + clump * 0.0024 + mottle * 0.003;
-  // 照片放大了看每颗石子颜色都不一样,带紫的、带绿的;路面整体要读成中性灰。
-  vec3 chips = mix(vec3(dot(grain, vec3(0.2126, 0.7152, 0.0722))), grain, 0.25) * vec3(1.03, 1.0, 0.94);
-  vec3 coarse = mix(vec3(1.0), clamp(chips, 0.45, 1.8), 0.42) / max(sampledDiffuseColor.rgb, vec3(1e-3)) * uMarkAsphalt;
+  roadRelief = chip * 0.003 + clump * 0.0012;
+  const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+  float stones = dot(grain, LUMA);
+  float stonesWide = dot(texture2D(map, mat2(0.8, 0.6, -0.6, 0.8) * roadAt / 4.7 + 0.37).rgb, LUMA) / max(dot(uMarkAsphalt, LUMA), 1e-3);
+  float aggregate = clamp(pow(max(stones, 0.02), 1.15) * pow(max(stonesWide, 0.02), 0.9), 0.25, 3.2);
+  // 石子大多是灰的,少数带点褐;路面整体读成偏暖的中性灰。
+  vec3 chips = mix(vec3(1.0), grain / max(stones, 0.05), 0.3) * vec3(1.035, 1.0, 0.95);
   // 晒旧的干沥青比新铺的灰:反照率 0.055 是新沥青,跑了几年的赛道在 0.1 上下,赛车线才显得深。
-  coarse *= 1.85;
-  diffuseColor.rgb *= mix(vec3(1.0), coarse * (1.0 + chip * 0.65 + clump * 0.32 + mottle * 0.26 + streak * 0.34), onRoad);
+  vec3 coarse = chips * aggregate * (1.0 + chip * 0.5 + clump * 0.14) * 1.95;
+  diffuseColor.rgb *= mix(vec3(1.0), coarse / max(sampledDiffuseColor.rgb, vec3(1e-3)) * uMarkAsphalt, onAsphalt);
 
   /*
    * 摊铺留下的痕迹:分幅摊铺的纵向接缝(每幅颜色略有不同)、隔一段一道的横向
-   * 接头、挖开重铺的方形补丁、裂缝和灌缝的沥青胶。位置都由弧长哈希决定。
+   * 接头、挖开重铺的方形补丁。位置都由弧长哈希决定。没有裂缝:能办比赛的路面不许有。
    */
   float laneWidth = uMarkHalfWidth * 2.0 / 3.0;
-  float seamAt = lateral + (wearNoise(vec2(arc * 0.6, 21.0)) - 0.5) * 0.09;
+  float seamAt = lateral + (wearNoise(vec2(arc * 0.6, 21.0)) - 0.5) * 0.04;
   float lane = floor((seamAt + uMarkHalfWidth) / laneWidth);
   float bay = floor(arc / 74.0);
-  diffuseColor.rgb *= mix(1.0, 0.84 + 0.32 * wearHash(vec2(lane, bay)), onRoad);
+  diffuseColor.rgb *= mix(1.0, 0.94 + 0.12 * wearHash(vec2(lane, bay)), onRoad);
   float seamDistance = abs(abs(seamAt) - laneWidth * 0.5);
-  float seam = thinMark(seamDistance, 0.022) * (0.35 + 0.65 * wearNoise(vec2(arc * 0.3, lane)));
+  float seam = thinMark(seamDistance, 0.012) * (0.35 + 0.65 * wearNoise(vec2(arc * 0.3, lane)));
   float jointDistance = (fract(arc / 74.0 + 0.5) - 0.5) * 74.0 + (wearNoise(vec2(lateral * 1.7, 33.0)) - 0.5) * 0.08;
   seam = max(seam, thinMark(jointDistance, 0.03) * 0.8);
 
   float patchCell = floor(arc / 41.0);
   vec2 patchId = vec2(patchCell, 61.0);
   float sealed = 0.0;
-  if (wearHash(patchId) < 0.6) {
+  if (wearHash(patchId) < 0.3) {
     vec2 patchHalf = vec2(0.8 + 1.1 * wearHash(patchId + 3.0), 1.5 + 6.0 * wearHash(patchId + 7.0));
     vec2 patchMid = vec2((wearHash(patchId + 11.0) - 0.5) * 2.0 * (uMarkHalfWidth - 2.6), (0.3 + 0.4 * wearHash(patchId + 13.0)) * 41.0);
     vec2 q = abs(vec2(lateral, arc - patchCell * 41.0) - patchMid) - patchHalf;
     float outside = max(q.x, q.y);
     float inPatch = 1.0 - smoothstep(-0.01, 0.01 + footprint, outside);
-    diffuseColor.rgb *= mix(1.0, 0.66 + 0.24 * wearHash(patchId + 19.0), inPatch * onRoad);
-    sealed = thinMark(outside, 0.035) * 0.9;
+    diffuseColor.rgb *= mix(1.0, 0.78 + 0.16 * wearHash(patchId + 19.0), inPatch * onRoad);
+    sealed = thinMark(outside, 0.02) * 0.9;
   }
 
-  // 噪声的等值线当裂缝:天然弯弯曲曲、会分叉。只在一部分路段出现。
-  float crackField = wearNoise(roadAt * vec2(0.42, 0.2) + 51.0) + (wearNoise(roadAt * 2.1 + 5.0) - 0.5) * 0.16 + (wearNoise(roadAt * 9.0) - 0.5) * 0.03;
-  float crackZone = smoothstep(0.5, 0.62, wearNoise(vec2(lateral * 0.13, arc * 0.018) + 71.0));
-  float crackDistance = (crackField - 0.5) * 2.6;
-  float crack = thinMark(crackDistance, 0.014) * crackZone;
-  float gum = smoothstep(0.5, 0.56, wearNoise(vec2(3.0, arc * 0.03)));
-  sealed = max(sealed, thinMark(crackDistance, 0.05) * crackZone * gum);
-  diffuseColor.rgb *= 1.0 - clamp(max(max(seam * 0.55, crack * 0.75), sealed * 0.7), 0.0, 0.8) * onRoad;
+  diffuseColor.rgb *= 1.0 - clamp(max(seam * 0.4, sealed * 0.6), 0.0, 0.8) * onRoad;
   roadSealed = sealed * onRoad;
 
   /*
@@ -627,20 +632,18 @@ float puddleMask = 0.0;
     float darkRatio = (1.0 - ${f(WEATHER.dampDarken)} * wetLocal) / (1.0 - ${f(WEATHER.dampDarken)} * uWetOff);
     diffuseColor.rgb *= mix(1.0, darkRatio, onRoad) * (1.0 - ${f(WET_ROAD.puddleDarken)} * puddleMask);
   }
-  roadRelief -= (crack + seam) * 0.004 * (1.0 - smoothstep(0.02, 0.06, footprint));
+  roadRelief -= seam * 0.003 * (1.0 - smoothstep(0.02, 0.06, footprint));
 
   /*
-   * 橡胶痕迹:走线上**左右两道轮迹**,而不是一条匀匀的灰带 —— 真车压出来的
-   * 就是两条,中间车底那一条反而浅。沿弧长有疏密变化。乘上颗粒的亮度,让它
-   * 嵌在沥青颗粒里(凸起的石子先被磨黑)。
+   * 橡胶痕迹:几百圈里每辆车压的位置都差一点,叠出来是一条四五米宽、边上散开的深色带,
+   * 里面是许多顺着行车方向的细条,不是两道粗杠。凸起的石子先被磨黑,凹处还是灰的。
    */
   float rd = lateral - vRubber.x;
-  float tracks = exp(-0.5 * pow((rd - 0.78) / 0.42, 2.0)) + exp(-0.5 * pow((rd + 0.78) / 0.42, 2.0));
   float broad = exp(-0.5 * pow(rd / uRubberHalfWidth, 2.0));
-  float rubberBand = (0.75 * tracks + 0.35 * broad) * onRoad;
-  rubberBand *= 0.65 + 0.7 * wearNoise(vec2(arc * 0.04, 7.0));
-  float rubberGrain = clamp(dot(grain, vec3(0.3333)), 0.6, 1.4);
-  diffuseColor.rgb *= 1.0 - clamp(vRubber.y * rubberBand * rubberGrain, 0.0, 0.9);
+  float strands = (wearNoise(vec2(rd * 5.0, arc * 0.021 + 3.0)) * 0.5 + wearNoise(vec2(rd * 13.0, arc * 0.034 + 11.0)) * 0.5);
+  strands = mix(0.5, strands, 1.0 - smoothstep(0.05, 0.25, fwidth(lateral)));
+  float rubberBand = broad * (0.35 + 1.3 * strands) * onRoad * (0.8 + 0.4 * wearNoise(vec2(arc * 0.04, 7.0)));
+  diffuseColor.rgb *= 1.0 - clamp(vRubber.y * rubberBand * clamp(0.7 + 0.3 * aggregate, 0.6, 1.4), 0.0, 0.85);
 
   /*
    * 刹车/甩尾留下的黑色胎痕:按 18 米一格,每格最多两组,弯里(橡胶强)出现得多。
@@ -662,9 +665,11 @@ float puddleMask = 0.0;
     float lat0 = vRubber.x + (wearHash(id + 5.0) - 0.5) * 3.0 + (h2 - 0.5) * 1.6 * t * t;
     float fade = smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.55, 1.0, t));
     float d = lateral - lat0;
-    skid = max(skid, (thinMark(d - 0.78, 0.11) + thinMark(d + 0.78, 0.11)) * fade * (0.5 + 0.4 * h1));
+    skid = max(skid, (thinMark(d - 0.78, 0.085) + thinMark(d + 0.78, 0.085)) * fade * (0.3 + 0.35 * h1));
   }
-  diffuseColor.rgb *= 1.0 - clamp(skid * onRoad, 0.0, 0.75);
+  // 胶只蹭在凸起的石子上,还带着胎纹的细条。
+  skid *= clamp(0.55 + 0.45 * aggregate, 0.5, 1.3) * (0.65 + 0.7 * wearNoise(vec2(lateral * 38.0, arc * 0.4)));
+  diffuseColor.rgb *= 1.0 - clamp(skid * onRoad, 0.0, 0.65);
 
   /*
    * 路缘积尘:车很少压到的边上 2~3 米,风吹来的沙土薄薄盖一层,斑驳不连续。
@@ -685,16 +690,21 @@ float puddleMask = 0.0;
   if (beyond > 0.0 && shoulderEnabled > 0.5) {
     vec2 gp = vec2(lateral, arc);
     float sideId = lateral > 0.0 ? 11.0 : 29.0;
-    float ragged = (wearNoise(gp * vec2(0.9, 0.45)) - 0.5) * 0.8 + (wearNoise(gp * 4.3) - 0.5) * 0.35;
+    float ragged = (wearNoise(gp * vec2(0.9, 0.45)) - 0.5) * 0.4 + (wearNoise(gp * 4.3) - 0.5) * 0.22 + (wearNoise(gp * 17.0) - 0.5) * 0.08;
     // 有红白条的地方,沥青基座一直铺到红白条外沿。
     float pavedTo = mix(${TRACK.pavedMargin.toFixed(3)}, uMarkKerbWidth + ${TRACK.kerbMargin.toFixed(3)}, kerbOn);
     looseGround = smoothstep(-0.08, 0.14, beyond - pavedTo + ragged);
 
     float broadTone = wearNoise(gp * vec2(0.5, 0.17));
-    vec3 dirt = uMarkShoulder * mix(vec3(1.0), grain, 0.45) * (0.78 + 0.44 * broadTone);
-    vec3 stones = mix(uMarkShoulder, uMarkGravel, 0.65) * gravelTone(gp);
+    // 实拍的碎石土和草皮:各取两个尺度,免得一格一格看得出重复。
+    vec3 soilPhoto = texture2D(uSoil, gp / 1.3).rgb * 0.6 + texture2D(uSoil, mat2(0.8, 0.6, -0.6, 0.8) * gp / 3.7).rgb * 0.4;
+    vec3 turfPhoto = texture2D(uTurf, gp / 1.7).rgb * 0.6 + texture2D(uTurf, mat2(0.6, 0.8, -0.8, 0.6) * gp / 4.9).rgb * 0.4;
+    soilPhoto /= ${f(GRAIN_MEAN)};
+    turfPhoto /= ${f(GRAIN_MEAN)};
+    vec3 dirt = uMarkShoulder * soilPhoto * (0.85 + 0.3 * broadTone);
+    vec3 rubble = mix(uMarkShoulder, uMarkGravel, 0.65) * gravelTone(gp) * mix(vec3(1.0), soilPhoto, 0.5);
     float stoneAmount = 1.0 - smoothstep(1.2, 4.6, beyond + (wearNoise(gp * vec2(0.35, 0.12) + 5.0) - 0.5) * 3.0);
-    vec3 ground = mix(dirt, stones, 0.25 + 0.75 * stoneAmount);
+    vec3 ground = mix(dirt, rubble, 0.15 + 0.7 * stoneAmount);
 
     // 跑出去的车压出来的两道辙:石子被拨开,露出压实的暗土。断断续续,左右游移。
     float rutAt = 2.2 + (wearNoise(vec2(arc * 0.021, sideId)) - 0.5) * 2.4;
@@ -708,12 +718,14 @@ float puddleMask = 0.0;
     float near = 1.0 - smoothstep(0.01, 0.05, footprint);
     float blades = (wearNoise(gp * vec2(46.0, 38.0)) - 0.5) * near + (wearNoise(gp * vec2(17.0, 13.0) + 4.0) - 0.5) * (1.0 - smoothstep(0.04, 0.16, footprint));
     float mown = wearNoise(gp * vec2(1.3, 0.5) + 61.0);
-    vec3 grass = uMarkVerge * (1.0 + 0.7 * blades) * (0.78 + 0.44 * wearNoise(gp * vec2(2.4, 1.6) + 27.0));
+    vec3 grass = uMarkVerge * turfPhoto * (1.0 + 0.4 * blades) * (0.78 + 0.44 * wearNoise(gp * vec2(2.4, 1.6) + 27.0));
     // 一块块晒黄的。
     grass = mix(grass, grass * vec3(1.55, 1.18, 0.9), 0.75 * smoothstep(0.5, 0.8, mown));
     ground = mix(ground, grass, verge * 0.92);
 
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * ground, looseGround);
+    // 沥青比旁边的土高出几厘米,边沿底下总有一道阴影,没有它两种材料像印在同一张纸上。
+    diffuseColor.rgb *= 1.0 - 0.5 * thinMark(beyond - pavedTo + ragged - 0.05, 0.035);
   }
 
   vec3 paintGrain = mix(vec3(1.0), grain, 0.35);
@@ -732,6 +744,18 @@ float puddleMask = 0.0;
   kerbColor = mix(kerbColor, vec3(0.2, 0.195, 0.185), 0.6 * kerbBare);
   kerbColor = mix(kerbColor, uMarkShoulder, 0.22 * smoothstep(0.4, 0.8, wearNoise(vec2(arc * 0.6, side * 3.0) + 9.0)));
   kerbColor *= 1.0 - 0.55 * kerbBlack;
+  /*
+   * 红白条是一块块混凝土,往外翘、横着一道道棱。几何上是平的(抬起来要动物理),
+   * 所以棱和坡只做进法线;块和块、块和路面之间的缝是黑的。
+   */
+  float ribFade = 1.0 - smoothstep(0.06, 0.2, footprint);
+  float kerbOnly = kerbBand * kerbOn;
+  float rib = 0.5 + 0.5 * cos(arc * ${f((Math.PI * 2) / 0.3)});
+  roadRelief = mix(roadRelief, kerbAcross * 0.05 + rib * 0.012 * ribFade + chip * 0.002, kerbOnly);
+  roadMask = max(roadMask, kerbOnly);
+  kerbColor *= mix(1.0, 0.8 + 0.28 * rib, ribFade);
+  float blockGap = abs(fract(arc / uMarkKerbStripe + 0.5) - 0.5) * uMarkKerbStripe;
+  kerbColor *= 1.0 - 0.6 * max(thinMark(blockGap, 0.012), thinMark(side - uMarkHalfWidth, 0.018));
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * kerbColor * paintGrain, kerbBand * kerbOn);
 
   // 红白条外面的绿漆带:刷在硬边上,靠外的一侧被带上来的碎石盖掉一些。

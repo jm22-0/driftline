@@ -123,6 +123,8 @@ export interface GrassSpot {
   y?: number;
   /** 没割过的。 */
   wild?: boolean;
+  /** 剪草机推过的:矮,往横里长。 */
+  mown?: boolean;
 }
 
 /**
@@ -221,7 +223,7 @@ export function planVerge(course: Course, theme: string, pit: PitLane | null, la
 
 /** 护墙内侧的草皮从硬路面外多远开始(米):湿润的赛道一直长到路边,沙漠里只有墙根那一点。 */
 export function grassFrom(theme: string): number {
-  return theme === '荒漠' ? 4.6 : theme === '火山' ? 1.9 : 0.9;
+  return theme === '荒漠' ? 4.6 : theme === '火山' ? 1.9 : 0.3;
 }
 
 /**
@@ -232,10 +234,11 @@ export function planMown(course: Course, theme: string, pit: PitLane | null): Gr
   const from = grassFrom(theme);
   const style = styleFor(theme);
   const spots: GrassSpot[] = [];
-  if (from > 3) return spots;
   const hit = createGroundHit();
   const { samples, spacing } = course.layout;
-  const inner = course.halfWidth + TRACK.pavedMargin + from + 0.5;
+  // 干旱的地方不是草皮,是碎石缝里一丛一丛的枯草,从路边就有。
+  const arid = from > 3;
+  const inner = course.halfWidth + TRACK.pavedMargin + (arid ? 0.5 : from + 0.1);
   const width = course.outerHalfWidth - 0.2 - inner;
   const perRow = Math.round(PLANTS.mownPerMetre * spacing);
   samples.forEach((s, row) => {
@@ -243,15 +246,17 @@ export function planMown(course: Course, theme: string, pit: PitLane | null): Gr
       if (side === 1 && pit !== null && pitRowIndex(pit, row) >= 0) continue;
       for (let k = 0; k < perRow; k++) {
         const seed = row * 1024 + (side + 1) * 256 + k;
-        if (plantHash(seed, 1, 59) > style.density) continue;
-        const d = side * (inner + width * plantHash(seed, 2, 59));
+        const t = plantHash(seed, 2, 59);
+        if (plantHash(seed, 1, 59) > (arid ? PLANTS.aridVerge * (0.3 + 1.4 * t) * (plantHash(Math.floor((row * spacing) / 5), side, 58) > 0.45 ? 1.5 : 0.35) : style.density)) continue;
+        const d = side * (inner + width * t);
         const along = (plantHash(seed, 3, 59) - 0.5) * spacing;
         const x = s.x - s.tangentZ * d + s.tangentX * along;
         const z = s.z + s.tangentX * d + s.tangentZ * along;
         course.sample(x, z, hit);
-        // 红白条外沿的硬边、轮胎墙底下不长。
-        if (!hit.onTrack || hit.inPit || (!course.gravel && (hit.softLeft || hit.softRight)) || hit.loose < 1) continue;
-        spots.push({ x, z, scale: style.height * (0.26 + 0.22 * plantHash(seed, 4, 59)), seed: seed * 8 + 3, y: hit.height });
+        // 剪草机推不到路牙根,那一溜总是高一点。红白条外沿的硬边、轮胎墙底下不长。
+        if (!hit.onTrack || hit.inPit || hit.loose < 1) continue;
+        if ((side < 0 ? hit.softLeft : hit.softRight) && course.outerHalfWidth - Math.abs(d) < PLANTS.tireWallClear) continue;
+        spots.push({ x, z, scale: style.height * (arid ? 0.3 + 0.4 * plantHash(seed, 4, 59) : (0.19 + 0.15 * plantHash(seed, 4, 59)) * (t * width < 0.45 ? 1.7 : 1)), seed: seed * 8 + 3, y: hit.height, mown: !arid });
       }
     }
   });
@@ -390,12 +395,12 @@ export function createTurf(
     const shape = tuftGeometry();
     const tile = new Float32Array(count);
     const mesh = new InstancedMesh(shape, material, count);
-    list.forEach(({ x, z, y, seed, scale, wild }, i) => {
+    list.forEach(({ x, z, y, seed, scale, wild, mown }, i) => {
       const which = tuftOf(style, seed);
       tile[i] = which;
       const h = scale * (which < 3 ? 1.1 : which < 5 ? 1.25 : 1);
       // 矮草往横里长,才盖得住地。
-      const w = h * (which < 3 ? 1 : 1.5);
+      const w = h * (mown === true ? 2.8 : which < 3 ? 1 : 1.5);
       matrix.compose(pos.set(x, (y ?? course.groundHeightAt(x, z)) - 0.03, z), q.setFromAxisAngle(up, plantHash(seed, 5, 67) * Math.PI * 2), scl.set(w, h, w));
       mesh.setMatrixAt(i, matrix);
       // 割过的只剩草根那一截,没有发亮的叶尖;不压暗的话在墙的影子里一坨一坨发白。
