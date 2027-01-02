@@ -1,6 +1,7 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, RepeatWrapping, SRGBColorSpace, UnsignedByteType } from 'three';
 import type { Rng } from '../core/rng';
 import { type PhotoKey, photoSurface } from './photoTextures';
+import { TRACK } from '../game/tuning';
 
 /**
  * 运行时程序化生成 PBR 贴图。**零素材文件。**
@@ -34,6 +35,18 @@ export interface SurfaceTextures {
 }
 
 const SIZE = 256;
+
+/** 沥青照片的实物是 2 米见方。照原尺寸铺,石子才是几毫米到一厘米多。 */
+const ASPHALT_TILE = 2;
+
+/** 路面条带的 UV 是 `TRACK.textureScale` 一格,标线按它算米数,所以改贴图的重复,不改 UV。 */
+export function layAsphalt(textures: SurfaceTextures): void {
+  for (const map of [textures.map, textures.normalMap, textures.roughnessMap]) {
+    map.repeat.setScalar(TRACK.textureScale / ASPHALT_TILE);
+    // 路面总是掠着看的,各向异性不够的话十米外的石子就糊成一片。
+    map.anisotropy = 16;
+  }
+}
 
 export function createSurfaceTextures(rng: Rng, options: SurfaceOptions, photo?: PhotoKey): SurfaceTextures {
   // 格点照样取:随机数的消耗顺序不能因为有没有照片而变,否则同 seed 的世界会不同。

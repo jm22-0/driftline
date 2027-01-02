@@ -558,7 +558,8 @@ describe('路面标线', () => {
     expect(shader.fragmentShader).toContain('diffuse * uMarkStart * paintGrain, start');
     // 19 → 23:雨后赛线与积水新增的四个 uniform(uWetOff/uWetLine/uPuddleFill/uPuddles),见 game/wetRoad.ts。
     // 23 → 24:护墙内侧草皮从多远开始(uMarkVergeFrom),各地不同。
-    expect(Object.keys(shader.uniforms).length).toBe(24);
+    // 24 → 26:路肩的草皮和碎石土两张实拍照片(uTurf、uSoil)。
+    expect(Object.keys(shader.uniforms).length).toBe(26);
     expect(shader.fragmentShader).toContain('looseGround = smoothstep(');
     expect(shader.fragmentShader).toContain('mix(1.0, roughness, 0.4), looseGround)');
     expect(shader.vertexShader).toContain('vRubber = rubber;');

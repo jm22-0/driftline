@@ -17,7 +17,7 @@ import type { SurfaceOptions, SurfaceTextures } from './textures';
 export type PhotoKey = 'road' | 'wall' | '荒漠' | '高原岩地' | '火山';
 
 const SOURCES: Readonly<Record<PhotoKey, string>> = {
-  road: 'asphalt_track',
+  road: 'asphalt_pit_lane',
   wall: 'concrete_wall_008',
   荒漠: 'dry_ground_rocks',
   高原岩地: 'aerial_ground_rock',
@@ -32,6 +32,22 @@ interface RawPhoto {
 }
 
 const loaded = new Map<PhotoKey, RawPhoto>();
+
+/** 只取颜色起伏的地表照片:草皮、带碎石的土。 */
+export type GrainKey = 'turf' | 'soil';
+const GRAINS: Readonly<Record<GrainKey, string>> = { turf: 'forrest_ground_01', soil: 'grass_path_3' };
+const grains = new Map<GrainKey, Pixels>();
+
+/** 起伏图的均值(线性)。着色器里除以它,平均就是 1,整体颜色仍由色板决定。 */
+export const GRAIN_MEAN = 0.2;
+
+/** 地表颜色的起伏,均值是 `GRAIN_MEAN`。没加载到就是一块匀净的灰,等于没有这层细节。 */
+export function grainTexture(key: GrainKey): DataTexture {
+  const flat = Math.round(toSrgb(GRAIN_MEAN) * 255);
+  const t = texture(grains.get(key) ?? pixels(new Uint8Array([flat, flat, flat, 255]), 1), true);
+  t.anisotropy = 16;
+  return t;
+}
 
 async function readPixels(url: string): Promise<{ size: number; data: Uint8ClampedArray }> {
   const response = await fetch(url);
@@ -49,8 +65,17 @@ async function readPixels(url: string): Promise<{ size: number; data: Uint8Clamp
 /** 加载全部实拍贴图。失败不抛:缺哪张就退回程序化那张。 */
 export async function loadPhotoSurfaces(baseUrl: string): Promise<void> {
   if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return;
-  await Promise.all(
-    (Object.keys(SOURCES) as PhotoKey[]).map(async (key) => {
+  const grainLoads = (Object.keys(GRAINS) as GrainKey[]).map(async (key) => {
+    try {
+      const { size, data } = await readPixels(`${baseUrl}textures/${GRAINS[key]}_diff.jpg`);
+      grains.set(key, pixels(levelled(data, size * size, [GRAIN_MEAN, GRAIN_MEAN, GRAIN_MEAN]), size));
+    } catch (error) {
+      console.warn('实拍贴图加载失败,退回程序化:', GRAINS[key], error);
+    }
+  });
+  await Promise.all([
+    ...grainLoads,
+    ...(Object.keys(SOURCES) as PhotoKey[]).map(async (key) => {
       const name = SOURCES[key];
       try {
         const [diff, normal, rough] = await Promise.all(
@@ -62,7 +87,7 @@ export async function loadPhotoSurfaces(baseUrl: string): Promise<void> {
         console.warn('实拍贴图加载失败,退回程序化:', name, error);
       }
     }),
-  );
+  ]);
 }
 
 const toLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
@@ -130,23 +155,27 @@ export function photoSurface(key: PhotoKey, options: SurfaceOptions): SurfaceTex
   };
 }
 
-function calibrate(raw: RawPhoto, options: SurfaceOptions): Calibrated {
-  const n = raw.size * raw.size;
-
-  // 反照率:逐通道线性均值 → 缩放到色板基色。
+/** 反照率:逐通道线性均值 → 缩放到给定的基色。 */
+function levelled(diff: Uint8ClampedArray, n: number, base: readonly number[]): Uint8Array {
   const mean = [0, 0, 0];
   for (let i = 0; i < n; i++) {
-    for (let c = 0; c < 3; c++) mean[c] = (mean[c] ?? 0) + toLinear((raw.diff[i * 4 + c] ?? 0) / 255);
+    for (let c = 0; c < 3; c++) mean[c] = (mean[c] ?? 0) + toLinear((diff[i * 4 + c] ?? 0) / 255);
   }
-  const gain = [0, 1, 2].map((c) => (options.base[c] ?? 0) / Math.max(1e-4, (mean[c] ?? 0) / n));
+  const gain = [0, 1, 2].map((c) => (base[c] ?? 0) / Math.max(1e-4, (mean[c] ?? 0) / n));
   const albedo = new Uint8Array(n * 4);
   for (let i = 0; i < n; i++) {
     for (let c = 0; c < 3; c++) {
-      const v = toLinear((raw.diff[i * 4 + c] ?? 0) / 255) * (gain[c] ?? 1);
+      const v = toLinear((diff[i * 4 + c] ?? 0) / 255) * (gain[c] ?? 1);
       albedo[i * 4 + c] = Math.round(Math.min(1, toSrgb(v)) * 255);
     }
     albedo[i * 4 + 3] = 255;
   }
+  return albedo;
+}
+
+function calibrate(raw: RawPhoto, options: SurfaceOptions): Calibrated {
+  const n = raw.size * raw.size;
+  const albedo = levelled(raw.diff, n, options.base);
 
   // 粗糙度:均值缩放到色板值(three 读 G 通道)。
   let roughMean = 0;

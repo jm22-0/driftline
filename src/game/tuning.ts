@@ -1423,7 +1423,7 @@ export const POST = {
   vignetteOffset: 0.6,
   vignetteDarkness: 1,
   /** 调色(和暗角同一级,显示空间)。暗部偏冷、亮部偏暖各多少,饱和度、反差。 */
-  gradeSplit: 0.022,
+  gradeSplit: 0.011,
   gradeSaturation: 1,
   gradeContrast: 0.06,
 
@@ -4166,10 +4166,13 @@ export const PLANTS = {
   grassThrough: [0.7, 0.75, 0.1],
   /** 真显卡上的草地:护墙外铺多宽(米)、赛道每米每侧几丛、离镜头多远收掉(米)。 */
   turfWidth: 38,
-  turfPerMetre: 56,
+  turfPerMetre: 44,
   turfReach: 130,
   /** 护墙内侧割过的草,赛道每米每侧几丛。 */
-  mownPerMetre: 22,
+  mownPerMetre: 60,
+  /** 干旱的赛道上路边枯草的疏密(0..1),和轮胎墙前面留多宽不长草(米)。 */
+  aridVerge: 0.14,
+  tireWallClear: 1.7,
   /** 割过的草比高草暗多少倍。 */
   mownShade: 0.8,
   /** 墙根那一条再叠几层。 */
