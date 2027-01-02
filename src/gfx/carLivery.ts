@@ -46,8 +46,11 @@ export function rallyPixels(): Uint8Array {
 const SPONSORS = ['APEX', 'GRIDLINE', 'SLIPSTREAM', 'HAIRPIN', 'TRACTION', 'CHICANE', 'GRIP', 'DRIFTLINE'] as const;
 const STICKER_ROWS = 4;
 
-/** 赞助贴纸,两列四行,每格 4:1。R 是字,G 是底色块;单数的有底,双数的只有字。 */
+let stickers: Uint8Array | null = null;
+
+/** 赞助贴纸,两列四行,每格 4:1。R 是字,G 是底色块;单数的有底,双数的只有字。每台车都一样,只画一次。 */
 export function sponsorPixels(): Uint8Array {
+  if (stickers !== null) return stickers;
   const [w, h] = [SIZE, SIZE / STICKER_ROWS];
   const data = new Uint8Array(w * 2 * h * STICKER_ROWS * 4);
   SPONSORS.forEach((text, i) => {
@@ -58,6 +61,7 @@ export function sponsorPixels(): Uint8Array {
     const size = Math.min(h * (boxed ? 0.56 : 0.7), ((w - 72) / textWidth(text, 100)) * 100);
     canvas.text(text, (w - textWidth(text, size)) / 2, (h - size) / 2, size, 0.2, [255, boxed ? 255 : 0, 0]);
   });
+  stickers = data;
   return data;
 }
 

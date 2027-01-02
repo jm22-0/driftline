@@ -24,11 +24,19 @@ describe('比赛设置', () => {
     return world;
   };
 
-  it('不改设置就和以前逐位相同;关掉 ABS 刹车时轮子会抱死', () => {
-    const plain = drive();
+  // 两条都要拿它比,只开一次。
+  let base: World | null = null;
+  const plainDrive = (): World => (base ??= drive());
+
+  it('不改设置就和以前逐位相同', () => {
+    const plain = plainDrive();
     const same = drive(DEFAULT_SETUP);
     expect(same.vehicle.position.toArray()).toEqual(plain.vehicle.position.toArray());
     expect(same.rivals.map((r) => r.position.toArray())).toEqual(plain.rivals.map((r) => r.position.toArray()));
+  }, 30_000);
+
+  it('关掉 ABS 刹车时轮子会抱死', () => {
+    const plain = plainDrive();
     const locked = drive({ ...DEFAULT_SETUP, abs: false, laps: 1, damage: 'off' });
     expect(locked.vehicle.absActive).toBe(false);
     expect(plain.vehicle.position.distanceTo(locked.vehicle.position)).toBeGreaterThan(0.5);
