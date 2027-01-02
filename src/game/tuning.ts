@@ -479,7 +479,10 @@ export const COCKPIT = {
   wheelRatio: 9,
   wheelMax: 1.9,
   /** 座舱反射图的亮度。眼睛会适应车里的暗,按实际亮度画会黑成一片。 */
-  envLight: 7,
+  envLight: 4.2,
+  /** 皮纹和绒面一张图铺多宽(米)。真皮的颗粒一两毫米,铺大了像大象皮。 */
+  leatherTile: 0.16,
+  suedeTile: 0.12,
   occlusion: 0.7,
   /** 车内镜的位置,同建模脚本;镜面吃掉一点光。 */
   mirrorHeight: 0.634,

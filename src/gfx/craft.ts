@@ -159,6 +159,8 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     color: new Color(tintR, tintG, tintB),
     roughness: 0.03,
     metalness: 0,
+    // 反射只由清漆那一层给:两层都反,天空叠两遍,深色玻璃看着发灰。
+    specularIntensity: 0.15,
     clearcoat: 1,
     clearcoatRoughness: 0.02,
     transparent: true,

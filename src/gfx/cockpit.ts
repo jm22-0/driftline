@@ -112,8 +112,8 @@ export async function loadCockpit(baseUrl: string): Promise<CockpitModel | null>
     const [gltf, occlusion, leather, suede] = await Promise.all([
       loader.loadAsync(`${baseUrl}models/cockpit.glb`),
       new TextureLoader().loadAsync(`${baseUrl}models/cockpit-ao.webp`),
-      loadScan(baseUrl, 'brown_leather', 0.4),
-      loadScan(baseUrl, 'scuba_suede', 0.28),
+      loadScan(baseUrl, 'brown_leather', COCKPIT.leatherTile),
+      loadScan(baseUrl, 'scuba_suede', COCKPIT.suedeTile),
     ]);
     occlusion.flipY = false;
     occlusion.channel = 1;
@@ -202,7 +202,7 @@ export function carbonWeave(): { readonly map: DataTexture; readonly normal: Dat
 }
 
 /** 盒式投影的 uv,单位是米:模型里只带遮蔽贴图那套 uv。 */
-export function detailUv(g: BufferGeometry): void {
+export function detailUv(g: BufferGeometry, scale = 1): void {
   const p = g.getAttribute('position');
   const n = g.getAttribute('normal');
   const uv = new Float32Array(p.count * 2);
@@ -212,12 +212,55 @@ export function detailUv(g: BufferGeometry): void {
     const az = Math.abs(n.getZ(i));
     const sideways = ax > ay && ax > az;
     const upward = !sideways && ay > az;
-    uv[i * 2] = sideways ? p.getZ(i) : p.getX(i);
-    uv[i * 2 + 1] = upward ? p.getZ(i) : p.getY(i);
+    uv[i * 2] = (sideways ? p.getZ(i) : p.getX(i)) * scale;
+    uv[i * 2 + 1] = (upward ? p.getZ(i) : p.getY(i)) * scale;
   }
   const baked = g.getAttribute('uv');
   if (baked !== undefined) g.setAttribute('uv1', baked);
   g.setAttribute('uv', new BufferAttribute(uv, 2));
+}
+
+/** 手套上每个点在方向盘坐标里的位置(米)。模型里的坐标是压缩过的,要乘回来。 */
+function gloveAt(g: BufferGeometry, mesh: Mesh): void {
+  const p = g.getAttribute('position');
+  const at = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    at[i * 3] = Math.abs(p.getX(i) * mesh.scale.x + mesh.position.x);
+    at[i * 3 + 1] = p.getY(i) * mesh.scale.y + mesh.position.y;
+    at[i * 3 + 2] = p.getZ(i) * mesh.scale.z + mesh.position.z;
+  }
+  g.setAttribute('gloveAt', new BufferAttribute(at, 3));
+}
+
+/** 手套的拼块:手背一块跟车色走,白包边,边上一圈明线;指节处一道道压缝。 */
+function panelGlove(material: MeshPhysicalMaterial, paint: Color): void {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms['panelTone'] = { value: paint };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 gloveAt;\nvarying vec3 vGlove;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlove = gloveAt;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform vec3 panelTone;\nvarying vec3 vGlove;\nvoid main() {')
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+        {
+          // 沿手背从腕到指根,往里是手心。
+          float along = vGlove.z + 0.35 * (vGlove.y + 0.02);
+          float back = vGlove.x - 0.218;
+          float edge = min(min(along + 0.074, -0.014 - along), back);
+          float aa = max(fwidth(edge), 1e-5);
+          float panel = smoothstep(-aa, aa, edge);
+          float piping = panel * (1.0 - smoothstep(0.0016 - aa, 0.0016 + aa, edge));
+          float thread = panel * (1.0 - smoothstep(0.0004, 0.0004 + aa, abs(edge - 0.0038))) * step(0.35, fract((vGlove.y + vGlove.z + vGlove.x) * 260.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, panelTone * 0.5, panel);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2), max(piping, thread * 0.7));
+          float crease = 1.0 - smoothstep(0.0005, 0.0014, abs(fract((vGlove.z + 0.004) / 0.011) - 0.5) * 0.011);
+          diffuseColor.rgb *= 1.0 - 0.6 * crease * step(-0.008, vGlove.z);
+        }`,
+      );
+  };
+  material.customProgramCacheKey = () => 'glove-panel';
 }
 
 /** 一根手臂:布料模拟出来的静止形状,加上每个顶点归前臂多少。 */
@@ -671,7 +714,10 @@ export class Cockpit {
         // 绒面擦边的地方泛一层亮,这一层没有就是塑料。
         material.sheen = 1;
         material.sheenRoughness = 0.55;
-        material.sheenColor.copy(material.color).lerp(new Color(1, 1, 1), 0.12);
+        // 比赛服和手套是黑的:一整块蓝的手在黑方向盘上像充气玩具。
+        if (name === 'glove' || name === 'suit') material.color.setRGB(0.014, 0.0145, 0.017);
+        material.sheenColor.copy(material.color).lerp(new Color(1, 1, 1), name === 'glove' ? 0.03 : 0.07);
+        if (name === 'glove') panelGlove(material, paint);
       } else if (name === 'carbon') {
         material.map = repeated(weave.map, 1 / 70);
         material.color.setScalar(0.07);
@@ -693,7 +739,8 @@ export class Cockpit {
       const geometry = child.geometry as BufferGeometry;
       if (!seen.has(geometry)) {
         seen.add(geometry);
-        detailUv(geometry);
+        detailUv(geometry, child.scale.x);
+        if ((child.material as Material).name === 'glove') gloveAt(geometry, child);
       }
       child.material = finish(child.material as MeshStandardMaterial);
       child.receiveShadow = true;
