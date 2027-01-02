@@ -1247,8 +1247,10 @@ export const NIGHT = {
   podPower: 3.3,
   podGlow: 30,
   podColor: [0.93, 0.98, 1.05],
-  /** 同一处已经照到这么亮时,再来一台车的灯只算一半。 */
-  beamCrowd: 0.7,
+  /** 几台车的灯照在同一处:最亮的那盏全算,其余的加上几成。 */
+  beamCrowd: 0.3,
+  /** 跟得很近时,正对着灯的面(前车车尾)压暗几成:眼睛和镜头都会跟着收光。 */
+  beamGlareCut: 0.72,
   /** 粗糙路面朝着灯的那一面,折算成来光抬高多少。 */
   beamLift: 0.3,
   /** 灯头本身的亮度(HDR,过泛光阈值)。 */
@@ -1268,6 +1270,8 @@ export const CRAFT = {
   brakeLampGain: 26,
   /** 踩刹车时灯罩透多红。 */
   brakeCoverGlow: 1.6,
+  /** 开着大灯时尾灯是常亮的:远处先看见的就是它。踩刹车还要再亮好几倍。 */
+  nightTailGain: 6,
   /** 夜里日行灯和大灯的倍率(线性 HDR)。 */
   nightLampGain: 13,
 } as const;
@@ -2088,7 +2092,7 @@ export const STAGE_LOOK = {
   timberOut: 8,
   /** 林道大半在树荫里,镜头按路面曝光,不按天空。 */
   forestExposure: 1.22,
-  /** 路面烂到什么程度(0..1):出发时前面的车已经压过几趟,自己每多跑一趟再加多少。只管画面,不动抓地。 */
+  /** 路面烂到什么程度(0..1):出发时前面的车已经压过几趟,自己每多跑一趟再加多少。手感那一份见 `STAGE_RUTS`。 */
   wearAtStart: 0.3,
   wearPerPass: 0.175,
   /** 跑过全程的几分之几才算一趟。 */
@@ -2157,6 +2161,26 @@ export const RALLY_ROAD_SURFACE = {
   tyreSoaks: 0.3,
   /** 悬挂被路面顶起来的最快速度(m/s)。 */
   maxRate: 1.6,
+} as const;
+
+/**
+ * 赛段跑烂以后的轮辙给手感的那一份,见 `stageRuts.ts`。往轻里给(2027-01 人类:「不要太明显」):
+ * 烂到头时车被带着往辙底去的横向力最多约 0.06 g,随手就能开出来;抓地一点不动。
+ */
+export const STAGE_RUTS = {
+  /** 两道辙离它们中间多远(米),和画面里的一致;正好是半个轮距。 */
+  half: 0.82,
+  /** 一道辙从辙底到辙沿多宽(米)。 */
+  width: 0.55,
+  /** 烂到头时多深(米)。画面里看着更深,轮胎宽,够不到辙底。 */
+  depth: 0.018,
+  /** 辙底深浅差几成、多长一段。 */
+  rough: 0.45,
+  roughLength: 2.4,
+  /** 辙壁的坡有几成变成推车的横向力。 */
+  pull: 1.2,
+  /** 轮胎已经用掉这么多成抓地以后,辙壁就不再多给。 */
+  gripShare: 0.5,
 } as const;
 
 /**
@@ -4485,6 +4509,32 @@ export const MARSHAL_LIGHTS = {
   /** HDR 亮度:白天太阳底下也要看得出亮着,夜里靠泛光带出光晕。 */
   glow: 5,
 } as const;
+
+/**
+ * 回放转播的镜头单,见 `broadcast.ts`。景别照赛车转播:路边长焦为主,贴地机位压着路面拍,
+ * 车上的都拧在车身上,直升机 45 米高、慢慢绕。车身坐标:前 +z,原点在车身中心。
+ */
+export const BROADCAST = {
+  seconds: { trackside: 5.5, mounted: 4.5 },
+  trackside: { height: 3.2, frame: 7.5 },
+  low: { height: 0.75, frame: 4.6 },
+  tower: { height: 7, frame: 13 },
+  /** 手持的浮动占距离的几成。 */
+  handheld: 0.0012,
+  ride: {
+    bumper: { x: 0, y: 0.02, z: 2.3, look: 10, drop: 0.25, fov: 68 },
+    roof: { x: 0, y: 0.95, z: 0.15, look: 10, drop: 0.9, fov: 62 },
+    rear: { x: 0, y: 0.45, z: -2.5, look: -10, drop: 0.5, fov: 60 },
+  },
+  lead: { x: 2.1, y: 0.45, z: 6.6, look: 0.4, fov: 34, drift: 0.8, sway: 0.03 },
+  side: { x: 3.6, y: 0.25, z: 2.6, look: 0.3, fov: 46, drift: 1.1, sway: 0.03 },
+  heli: { radius: 46, height: 45, turn: 0.035, frame: 24, lead: 8, sway: 0.25 },
+  /** 这么近(米)有别的车,跟拍车就不进去。 */
+  crowd: 9,
+} as const;
+
+/** 回放和拍照的景深(`gfx/depthOfField.ts`)。光圈照体育长焦镜头给;`most` 是最多虚到画面高度的几成。 */
+export const FOCUS = { stop: 2.8, photoStop: 4, most: 0.014, taps: 44 } as const;
 
 /*
  * 回放、电视机位、拍照模式的数字。放在一块里,和手感数字分开:这些只影响看片,

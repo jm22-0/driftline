@@ -1,7 +1,7 @@
 import { type DepthTexture, type DirectionalLight, HalfFloatType, LinearFilter, Matrix4, type PerspectiveCamera, ShaderMaterial, type Texture, Vector2, Vector3, type WebGLRenderer, WebGLRenderTarget } from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { SHAFTS } from '../game/tuning';
-import { BEAM_GLSL, nightBeams } from './nightLight';
+import { BEAM_GLSL, beamBlocks, nightBeams } from './nightLight';
 import { TILE_UNIFORMS, tileUniforms } from './shadowTiles';
 
 /*
@@ -41,6 +41,7 @@ export class LightShafts {
         haze: { value: haze },
         frame: { value: 0 },
         nightBeams: { value: nightBeams },
+        beamBlocks: { value: beamBlocks },
         ...tileUniforms,
       },
       vertexShader: VERTEX,
@@ -173,7 +174,7 @@ const FRAGMENT = /* glsl */ `
           float power = beamPower(lamp, nightBeams[i * 2 + 1], away, ahead);
           if (power < 0.0005) continue;
           int tile = int(beamTiles[i]);
-          if (tile >= 0) power *= abs(lit(tile, at));
+          power *= tile >= 0 ? abs(lit(tile, at)) : beamLeft(i, at);
           // 迎着灯看最亮,顺着灯看也有一点。
           float c = dot(dir, normalize(away));
           light += beamColour * power * (0.25 + 1.4 * pow(max(-c, 0.0), 6.0) + 0.35 * max(c, 0.0));

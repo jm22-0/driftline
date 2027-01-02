@@ -19,9 +19,16 @@ import { SHADED_AT } from './shadowTiles';
  */
 
 const BEAMS = 8;
+/** 灯在车身中心前面、上面多少米。 */
+const LAMP_AHEAD = 1.95;
+const LAMP_UP = 0.22;
 
 /** 每辆车两个 vec4:(灯的位置, 强度)、(朝向, 0)。所有材质引用同一个数组,每帧就地改。 */
 export const nightBeams = new Float32Array(BEAMS * 8);
+
+/** 每盏灯前面最近的三辆车(−1 是没有)。 */
+const BLOCKS = 3;
+export const beamBlocks = new Float32Array(BEAMS * 4).fill(-1);
 
 /** 第一辆车(玩家)大灯的颜色。别的车都是白的。 */
 const ownBeam = new Float32Array(NIGHT.beamColor);
@@ -35,6 +42,7 @@ const vec = (c: readonly number[]): string => `vec3( ${c.map((v) => v.toFixed(3)
 /** 一辆车的大灯在离灯 `away` 的地方有多亮。路面和空气里的光柱用同一份。 */
 export const BEAM_GLSL = /* glsl */ `
 uniform vec4 nightBeams[ ${BEAMS * 2} ];
+uniform vec4 beamBlocks[ ${BEAMS} ];
 const vec3 beamColour = ${vec(NIGHT.beamColor)};
 float beamPower( vec4 lamp, vec4 set, vec3 away, out float ahead ) {
   vec3 aim = set.xyz;
@@ -68,6 +76,30 @@ float beamPower( vec4 lamp, vec4 set, vec3 away, out float ahead ) {
     shape += set.w * ( d2 + 900.0 ) / ( d2 + 9000.0 ) * ${NIGHT.podPower.toFixed(2)} * ( exp( - s * s * 75.0 - high ) + exp( - s * s * 5.0 - e * e * ( e < 0.0 ? 90.0 : 12.0 ) ) * 0.24 );
   }
   return lamp.w * shape / ( dot( away, away ) + 900.0 ) * ( 1.0 - smoothstep( most * 0.6, most, ahead ) );
+}
+// 第 i 辆车的灯照到 at 还剩几成:中间那几辆车当成盒子挡。八辆车各画一张阴影图太贵,
+// 而不挡的话灯会穿过前车,一群车挤在一起时地上没有一道车影。
+float beamLeft( int i, vec3 at ) {
+  vec3 from = nightBeams[ i * 2 ].xyz;
+  vec3 to = at - from;
+  float left = 1.0;
+  for ( int k = 0; k < ${BLOCKS}; k ++ ) {
+    int j = int( beamBlocks[ i ][ k ] );
+    if ( j < 0 ) break;
+    vec3 f = nightBeams[ j * 2 + 1 ].xyz;
+    vec3 c = nightBeams[ j * 2 ].xyz - f * ${LAMP_AHEAD.toFixed(2)} - vec3( 0.0, ${LAMP_UP.toFixed(2)}, 0.0 );
+    // 光线离那辆车中心最近的一点。超过 1 就是这一点在车的前面(被照的车尾、车和灯之间的路)。
+    float s = dot( c - from, to ) / dot( to, to );
+    if ( s >= 1.0 || s <= 0.0 ) continue;
+    vec3 q = from + to * s - c;
+    vec3 side = normalize( cross( vec3( 0.0, 1.0, 0.0 ), f ) );
+    vec3 d = abs( vec3( dot( q, side ), q.y - 0.1, dot( q, f ) ) ) - vec3( 0.86, 0.5, 2.0 );
+    float outside = length( max( d, 0.0 ) ) + min( max( d.x, max( d.y, d.z ) ), 0.0 );
+    // 两个灯隔着一米多:离那辆车越远的地方,影子的边越虚。
+    float soft = 0.06 + 0.9 * ( 1.0 - s );
+    left *= 1.0 - 0.97 * ( 1.0 - smoothstep( - 0.5 * soft, soft, outside ) ) * ( 1.0 - smoothstep( 0.95, 1.0, s ) );
+  }
+  return left;
 }
 `;
 
@@ -106,7 +138,15 @@ if ( nightOn > 0.0 ) {
     RE_Direct( nightLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   }
   #ifndef NIGHT_INSIDE
-  float crowd = 0.0;
+  // 前面一群车的灯叠在同一片路上,照实加起来远处白成一团。最亮的那盏全算,其余的只加一部分。
+  // 比的是照在这个面上的结果,不是灯有多强:按灯强打折的话,多开一盏斜着蹭过去的灯,
+  // 会把正对着照过来的那盏也压下去,路上凭空黑一条。
+  vec3 diffuseBefore = reflectedLight.directDiffuse;
+  vec3 specularBefore = reflectedLight.directSpecular;
+  vec3 diffuseSum = vec3( 0.0 );
+  vec3 specularSum = vec3( 0.0 );
+  vec3 diffuseMost = vec3( 0.0 );
+  vec3 specularMost = vec3( 0.0 );
   for ( int i = 0; i < ${BEAMS}; i ++ ) {
     vec4 lamp = nightBeams[ i * 2 ];
     vec4 aim = nightBeams[ i * 2 + 1 ];
@@ -115,18 +155,29 @@ if ( nightOn > 0.0 ) {
     float power = beamPower( lamp, aim, away, ahead );
     // 大灯放宽放远以后,指数衰减的尾巴铺满车前整个画面:暗到看不出来的就不走整套光照。
     if ( power <= 0.002 ) continue;
-    // 前面一群车的灯叠在同一片路上,照实加起来远处白成一团:后来的按已经有多亮打折。
-    float share = 1.0 / ( 1.0 + crowd * ${(1 / NIGHT.beamCrowd).toFixed(4)} );
-    crowd += power;
-    power *= share;
-    nightLight.color = ( i == 0 ? ownBeam : beamColour ) * power;
     #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
-      if ( receiveShadow ) nightLight.color *= beamShade( i, ${SHADED_AT}, ahead );
+      if ( receiveShadow && beamTiles[ i ] >= 0.0 ) power *= beamShade( i, ${SHADED_AT}, ahead );
+      else power *= beamLeft( i, nightPos );
+    #else
+      power *= beamLeft( i, nightPos );
     #endif
+    if ( power <= 0.002 ) continue;
+    nightLight.color = ( i == 0 ? ownBeam : beamColour ) * power;
     // 大灯几乎贴着地面射,按平面算路面接不到光;真沥青的石子有朝着灯的一面,所以把来光抬高一点。
     nightLight.direction = normalize( ( viewMatrix * vec4( normalize( - away ) + vec3( 0.0, ${NIGHT.beamLift.toFixed(2)}, 0.0 ), 0.0 ) ).xyz );
+    // 路面是斜着接光,前车的车尾是正对着:按同一个亮度算,跟得近时车牌和后杠一片死白。
+    float facing = max( dot( normal, nightLight.direction ), 0.0 );
+    nightLight.color *= 1.0 - ${NIGHT.beamGlareCut.toFixed(2)} * facing * facing * ( 1.0 - smoothstep( 6.0, 40.0, ahead ) );
+    reflectedLight.directDiffuse = vec3( 0.0 );
+    reflectedLight.directSpecular = vec3( 0.0 );
     RE_Direct( nightLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+    diffuseSum += reflectedLight.directDiffuse;
+    specularSum += reflectedLight.directSpecular;
+    diffuseMost = max( diffuseMost, reflectedLight.directDiffuse );
+    specularMost = max( specularMost, reflectedLight.directSpecular );
   }
+  reflectedLight.directDiffuse = diffuseBefore + mix( diffuseMost, diffuseSum, ${NIGHT.beamCrowd.toFixed(2)} );
+  reflectedLight.directSpecular = specularBefore + mix( specularMost, specularSum, ${NIGHT.beamCrowd.toFixed(2)} );
   #endif
 }
 #endif
@@ -144,6 +195,7 @@ interface NightUniforms {
   nightMap: { value: DataTexture };
   nightArea: { value: Vector4 };
   nightBeams: { value: Float32Array };
+  beamBlocks: { value: Float32Array };
   ownBeam: { value: Float32Array };
 }
 
@@ -159,6 +211,7 @@ function install(): NightUniforms[] {
       nightMap: { value: blank },
       nightArea: { value: new Vector4(0, 0, 1, 1) },
       nightBeams: { value: nightBeams },
+      beamBlocks: { value: beamBlocks },
       ownBeam: { value: ownBeam },
     };
     Object.assign(lib.uniforms, own);
@@ -201,6 +254,7 @@ export function useNight(map: FloodMap | null): void {
     if (map !== null) lib.nightArea.value.copy(map.area);
   }
   nightBeams.fill(0);
+  beamBlocks.fill(-1);
 }
 
 export interface Lamp {
@@ -317,18 +371,53 @@ export function markInside(root: Object3D): void {
 }
 
 const forward = new Vector3();
+/** 再远的车挡掉的那一点光看不出来。 */
+const BLOCK_REACH = 80;
+const near = new Float32Array(BLOCKS);
 
 /** 第 `i` 辆车的大灯。`strength` 0 是灭的(撞碎了)。 */
 export function setBeam(i: number, position: Vector3, orientation: Quaternion, strength: number, pod = 0): void {
   if (i >= BEAMS) return;
   const o = i * 8;
   forward.set(0, 0, 1).applyQuaternion(orientation);
-  nightBeams[o] = position.x + forward.x * 1.95;
-  nightBeams[o + 1] = position.y + forward.y * 1.95 + 0.22;
-  nightBeams[o + 2] = position.z + forward.z * 1.95;
+  nightBeams[o] = position.x + forward.x * LAMP_AHEAD;
+  nightBeams[o + 1] = position.y + forward.y * LAMP_AHEAD + LAMP_UP;
+  nightBeams[o + 2] = position.z + forward.z * LAMP_AHEAD;
   nightBeams[o + 3] = strength * NIGHT.beamPower;
   // 近光灯往下打一点点。
   forward.y -= 0.012;
   forward.normalize().toArray(nightBeams, o + 4);
   nightBeams[o + 7] = pod;
+}
+
+/** 每盏灯前面挡着哪几辆车。所有车的 `setBeam()` 之后调一次。 */
+export function findBeamBlocks(cars: number): void {
+  const count = Math.min(cars, BEAMS);
+  for (let i = 0; i < count; i++) {
+    const o = i * 8;
+    const b = i * 4;
+    beamBlocks.fill(-1, b, b + 4);
+    near.fill(Infinity);
+    for (let j = 0; j < count; j++) {
+      if (j === i) continue;
+      const x = (nightBeams[j * 8] as number) - (nightBeams[o] as number);
+      const z = (nightBeams[j * 8 + 2] as number) - (nightBeams[o + 2] as number);
+      const ax = nightBeams[o + 4] as number;
+      const az = nightBeams[o + 6] as number;
+      const ahead = x * ax + z * az;
+      // 并排的车只要车头探出去一点就会挡住旁边那盏灯往外照的光。
+      if (ahead < 0.3 || ahead > BLOCK_REACH || Math.abs(x * az - z * ax) > 3 + ahead) continue;
+      let index = j;
+      let distance = ahead;
+      for (let k = 0; k < BLOCKS; k++) {
+        const held = near[k] as number;
+        if (distance >= held) continue;
+        const other = beamBlocks[b + k] as number;
+        near[k] = distance;
+        beamBlocks[b + k] = index;
+        distance = held;
+        index = other;
+      }
+    }
+  }
 }

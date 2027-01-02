@@ -25,6 +25,10 @@ export interface TvShot {
 
 export type GroundHeight = (x: number, z: number) => number;
 
+const TALL = { height: REPLAY_TUNING.tvHeight, frame: REPLAY_TUNING.tvFrame };
+/** 贴地机位也不许比这更低(米),不然镜头钻进草里。 */
+const MIN_HEIGHT = 0.6;
+
 export class TvDirector {
   private current = -1;
   private nextCut = 0;
@@ -51,7 +55,7 @@ export class TvDirector {
    * 每 `cutSeconds` 切一次,或者车已经离当前机位太远(看不清了)就立刻切。
    * 切的时候挑离车最近的机位,但不挑刚用过的那个,免得镜头老是钉在同一处。
    */
-  update(time: number, car: Vector3, shot: TvShot, ahead: Vector3 = car): void {
+  update(time: number, car: Vector3, shot: TvShot, ahead: Vector3 = car, style: { readonly height: number; readonly frame: number } = TALL): void {
     if (this.spots.length === 0) {
       shot.position.set(car.x, car.y + REPLAY_TUNING.tvHeight, car.z);
       shot.target.copy(car);
@@ -67,12 +71,12 @@ export class TvDirector {
     const spot = this.spots[this.current] as TvSpot;
     const floor = this.ground(spot.x, spot.z);
     // 机位高度是离地的高度,不是海拔;再兜一层保证不会落到路面以下。
-    const y = Math.max(floor + REPLAY_TUNING.tvHeight, floor + REPLAY_TUNING.tvClearance);
+    const y = floor + Math.max(style.height, MIN_HEIGHT);
     shot.position.set(spot.x, y, spot.z);
-    shot.target.set(car.x, car.y + 1, car.z);
+    shot.target.set(car.x, car.y + style.frame * 0.07, car.z);
 
     const away = Math.max(1, shot.position.distanceTo(shot.target));
-    shot.fov = clamp((Math.atan(REPLAY_TUNING.tvFrame / 2 / away) * 360) / Math.PI, REPLAY_TUNING.tvFovTight, REPLAY_TUNING.tvFovWide);
+    shot.fov = clamp((Math.atan(style.frame / 2 / away) * 360) / Math.PI, REPLAY_TUNING.tvFovTight, REPLAY_TUNING.tvFovWide);
   }
 
   /** 车迎着来的那个机位;它还拍不到车就退而挑离车最近的,不然下一帧又得切走。 */

@@ -37,7 +37,7 @@ import { planObstacles } from './stageObstacles';
 import { soak } from './rainSurface';
 import { layRocks, planCliffs, planRocks, type RockSite, type RockSpot } from './stageRocks';
 import { createSurfaceTextures } from './textures';
-import { rubberLine } from './trackMesh';
+import { stageLine } from '../game/stageRuts';
 import { createVillage, dressVillage, villageLamps } from './village';
 import { planVillage } from './villagePlan';
 import { inVillage } from '../game/villages';
@@ -85,14 +85,13 @@ function createGravelRoad(course: Course, rng: Rng, palette: Palette): Mesh {
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new BufferAttribute(normals, 3));
   geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
-  const line = rubberLine(course);
+  const line = stageLine(course);
   const count = positions.length / 3;
   const rows = course.layout.samples.length;
   const at = new Float32Array(count);
   for (let i = 0; i < count; i++) {
     const row = Math.round(((uvs[i * 2 + 1] ?? 0) * TRACK.textureScale) / course.layout.spacing);
-    // 赛段上车走得比赛道散,轮辙只跟着走线偏一半。
-    at[i] = (line.offset[row % rows] ?? 0) * 0.5;
+    at[i] = line[row % rows] ?? 0;
   }
   geometry.setAttribute('wheelLine', new BufferAttribute(at, 1));
 
