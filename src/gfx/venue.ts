@@ -314,7 +314,7 @@ function raise(piles: Piles, item: VenueItem, pipe: BufferGeometry, wheel: Buffe
         const c: Tint = [at, h - 0.05, 0];
         cloth.quad(x > 0 ? [b, a, c, c] : [a, b, c, c], WHITE, [0, 0, 1, 1]);
       }
-      const design = Math.floor(roll(3) * 8);
+      const design = Math.floor(roll(3) * BOARD_DESIGNS.length);
       for (const x of [-w / 4, w / 4]) signs.panel([x + 3.2, eaves - 0.55, -mid - 0.37], [-6.4, 0, 0], [0, 1, 0], [1, 1, 1], boardUvOf(design));
       break;
     }
@@ -335,8 +335,8 @@ function raise(piles: Piles, item: VenueItem, pipe: BufferGeometry, wheel: Buffe
       }
       const top = front + tiers * rise;
       cloth.box(-w / 2, w / 2, 0.2, front, z0 - 0.03, z0, pickOf(CLOTHS.slice(2), roll(3)));
-      signs.panel([w / 2 - 3, 0.5, z0 - 0.05], [-6.4, 0, 0], [0, 1, 0], [1, 1, 1], boardUvOf(Math.floor(roll(4) * 8)));
-      signs.panel([-w / 2 + 9.4, 0.5, z0 - 0.05], [-6.4, 0, 0], [0, 1, 0], [1, 1, 1], boardUvOf(Math.floor(roll(5) * 8)));
+      signs.panel([w / 2 - 3, 0.5, z0 - 0.05], [-6.4, 0, 0], [0, 1, 0], [1, 1, 1], boardUvOf(Math.floor(roll(4) * BOARD_DESIGNS.length)));
+      signs.panel([-w / 2 + 9.4, 0.5, z0 - 0.05], [-6.4, 0, 0], [0, 1, 0], [1, 1, 1], boardUvOf(Math.floor(roll(5) * BOARD_DESIGNS.length)));
       const back = z0 + tiers * run;
       const roofed = roll(6) < 0.55;
       const eaves = top + 2.7;
@@ -374,8 +374,8 @@ function raise(piles: Piles, item: VenueItem, pipe: BufferGeometry, wheel: Buffe
       for (const x of [-w / 3, w / 3]) metal.box(x - 0.2, x + 0.2, -1.5, h - 0.3, 0.15, 0.55, STEEL);
       paint.box(-w / 2 - 0.12, w / 2 + 0.12, h - 6.25, h + 0.12, 0, 0.14, DARK);
       // 图集一行六比一:三行叠起来是一块十三米乘六米的大牌子,上下两行同一家。
-      const main = Math.floor(roll(1) * 8);
-      for (let i = 0; i < 3; i++) signs.panel([w / 2, h - 6.1 + i * 2.03, -0.01], [-w, 0, 0], [0, 2.03, 0], [1, 1, 1], boardUvOf(i === 1 ? (main + 3) % 8 : main));
+      const main = Math.floor(roll(1) * BOARD_DESIGNS.length);
+      for (let i = 0; i < 3; i++) signs.panel([w / 2, h - 6.1 + i * 2.03, -0.01], [-w, 0, 0], [0, 2.03, 0], [1, 1, 1], boardUvOf(i === 1 ? (main + 3) % BOARD_DESIGNS.length : main));
       metal.box(-w / 2, w / 2, h - 6.45, h - 6.38, -0.8, 0, STEEL);
       break;
     }
@@ -389,8 +389,17 @@ function raise(piles: Piles, item: VenueItem, pipe: BufferGeometry, wheel: Buffe
       }
       cloth.box(-1.85, 1.85, deck + 3.1, deck + 3.16, -1.85, 1.85, WHITE);
       // 架子外面绷一圈防风布,不然远看平台像悬在空中。
-      const scrim = pickOf(CLOTHS.slice(2), roll(1));
-      cloth.box(-1.34, 1.34, 0.4, deck - 0.5, -1.34, 1.34, scrim, FACE.front | FACE.left | FACE.right);
+      // 布上印着赞助商,上下各露一截脚手架。
+      const sponsor = Math.floor(roll(1) * BOARD_DESIGNS.length);
+      const [r, g, b] = (BOARD_DESIGNS[sponsor] ?? BOARD_DESIGNS[0]!).background;
+      const scrim: Tint = [(r / 255) ** 2.2, (g / 255) ** 2.2, (b / 255) ** 2.2];
+      const [low, high] = [1.3, deck - 1];
+      cloth.box(-1.34, 1.34, low, high, -1.34, 1.34, scrim, FACE.front | FACE.left | FACE.right);
+      for (let y = low + 0.3; y < high - 0.5; y += 0.95) {
+        signs.panel([1.34, y, -1.35], [-2.68, 0, 0], [0, 0.42, 0], [1, 1, 1], boardUvOf(sponsor));
+        signs.panel([-1.35, y, -1.34], [0, 0, 2.68], [0, 0.42, 0], [1, 1, 1], boardUvOf(sponsor));
+        signs.panel([1.35, y, 1.34], [0, 0, -2.68], [0, 0.42, 0], [1, 1, 1], boardUvOf(sponsor));
+      }
       cloth.box(-1.68, 1.68, deck + 0.14, deck + 1.05, -1.7, -1.68, [0.05, 0.06, 0.09]);
       // 摄像机:云台、机身、长镜头、遮光罩。
       metal.add(pipe, rod([0, deck, -0.7], [0, deck + 1.45, -0.7], 0.07), DARK);

@@ -351,7 +351,7 @@ export function createFans(groups: readonly { readonly fans: readonly Fan[]; rea
       here.forEach((fan, i) => {
         const girth = 0.94 + 0.16 * hash01(Math.floor(fan.who * 1e6), 1, 78);
         p.set(fan.x, fan.y, fan.z).sub(centre);
-        m.compose(p, q.setFromAxisAngle(up, fan.yaw), size.set(girth, fan.height, girth));
+        m.compose(p, q.setFromAxisAngle(up, fan.yaw + (hash01(Math.floor(fan.who * 1e6), 3, 80) - 0.5) * 0.7), size.set(girth, fan.height, girth));
         mesh.setMatrixAt(i, m);
         const c = fan.colour ?? pick<readonly [number, number, number]>(CROWD_DETAIL.shirts, fan.shirt);
         const fade = fan.colour === undefined ? 0.8 + 0.35 * hash01(Math.floor(fan.who * 1e6), 2, 79) : 1;

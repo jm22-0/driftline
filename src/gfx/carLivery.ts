@@ -96,7 +96,7 @@ const STICKER_PAINT = /* glsl */ `
               stick(plane - vec2(${HALF.toFixed(3)} * sign(vRest.x), 0.775), 0.5, 2.0);
               stick(plane - vec2(-${HALF.toFixed(3)} * sign(vRest.x), 0.735), 0.4, 5.0);
             } else if (tail) {
-              stick(vec2(abs(plane.x) - 0.56, plane.y - 0.53) * vec2(sign(plane.x), 1.0), 0.3, plane.x < 0.0 ? 3.0 : 4.0);
+              stick(vec2(abs(plane.x) - 0.5, plane.y - 0.68) * vec2(sign(plane.x), 1.0), 0.3, plane.x < 0.0 ? 3.0 : 4.0);
             } else if (ln.y > 0.5 && vRest.z > 1.0) {
               stick(plane - vec2(0.0, -1.66), 0.52, 6.0);
             }
@@ -164,7 +164,7 @@ const TWO_TONE = /* glsl */ `
             vec3 body = diffuseColor.rgb;
             float cut = liveryAt.z < 3.5
               ? vRest.z + 0.55 * (high - 0.6) + 0.3
-              : (high - 0.43 + 0.1 * vRest.z) * 1.4 + (1.0 - side) * step(0.0, ln.y);
+              : high - 0.43 + 0.1 * vRest.z;
             float aa = max(fwidth(cut), 1e-4);
             float second = smoothstep(aa, -aa, cut);
             float flash = smoothstep(aa, -aa, cut - 0.07) * (1.0 - smoothstep(aa, -aa, cut - 0.012));
