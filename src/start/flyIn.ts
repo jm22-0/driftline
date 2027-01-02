@@ -19,6 +19,9 @@ const FOG_DEPTH = 0.33;
 
 /** 太阳低,从正上方看地面比刚才的地球暗一截:高处把曝光抬这么多倍,落下来时还回去。 */
 const HIGH_EXPOSURE = 1.9;
+/** 大白天曝光本来就开得大(超过 `BRIGHT`),太阳也高,只要再抬一点。 */
+const BRIGHT = 0.5;
+const NOON_EXPOSURE = 1.2;
 
 /** 真赛道和地球上画的那条怎么对应。 */
 export interface Placement {
@@ -96,6 +99,7 @@ export function flyIn({ renderer, scene, goal, car, where, from, region, draw, g
   const fog = scene.fog instanceof FogExp2 ? scene.fog : null;
   const density = fog?.density ?? 0;
   const exposure = renderer.toneMappingExposure;
+  const lift = exposure > BRIGHT ? NOON_EXPOSURE : HIGH_EXPOSURE;
   const basis = new Matrix4();
   const [side, up, out, focus] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
   const aim = new Quaternion();
@@ -134,7 +138,7 @@ export function flyIn({ renderer, scene, goal, car, where, from, region, draw, g
     camera.updateMatrixWorld();
     if (fog !== null) fog.density = Math.min(density, FOG_DEPTH / r);
 
-    renderer.toneMappingExposure = exposure * lerp(HIGH_EXPOSURE, 1, smoothstep(0.35, 0.95, near));
+    renderer.toneMappingExposure = exposure * lerp(lift, 1, smoothstep(0.35, 0.95, near));
 
     const opacity = region === null ? smoothstep(Math.log(BARE_TO), Math.log(BARE_FROM), l) : smoothstep(Math.log(FADE_TO), Math.log(FADE_FROM), l);
     // 中心往车那边挪了多少,地球上也跟着挪:换成画面上的偏移最省事。

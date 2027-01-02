@@ -13,11 +13,12 @@ import { loadPhotoSurfaces } from './gfx/photoTextures';
 import { type WeatherShift, forecastDamp, planShift, rainOf } from './game/weather';
 import { CURATED_TRACKS } from './game/curatedTracks';
 import { createFarHills, loadRelief } from './gfx/farHills';
-import { loadSkyPhoto } from './gfx/skyPhoto';
+import { loadSkyPhoto, skyLookOf } from './gfx/skyPhoto';
 import {
   CustomToneMapping,
   type BufferGeometry,
   type Color,
+  FogExp2,
   HalfFloatType,
   type Material,
   Mesh,
@@ -246,7 +247,7 @@ const careerParam = params.get('career');
 /** `?tour=intro|rally|national|international`:打开就放那一段介绍镜头。 */
 const tourParam: TourId | null = (Object.keys(TOURS) as TourId[]).find((id) => id === params.get('tour')) ?? null;
 let carKit: Promise<void> | null = null;
-let assets: Promise<[Texture | null, void, void, void, void]> | null = null;
+let assets: Promise<[void, void, void, void]> | null = null;
 
 // 物理引擎的 wasm、贴图、场景,哪一步失败都直接把错误糊到屏幕上,比留一块黑屏好排查。
 (direct ? openDirectly(mount) : openStartScreen(mount)).catch((error: unknown) => {
@@ -343,10 +344,10 @@ function loadCarKit(): Promise<void> {
 }
 
 /** 造场景要用的图和模型。换赛道不用重新下载。 */
-function loadAssets(): Promise<[Texture | null, void, void, void, void]> {
+function loadAssets(): Promise<[void, void, void, void]> {
   if (handheld) capTextures(PERF.handheldTexture);
   const base = import.meta.env.BASE_URL;
-  assets ??= Promise.all([loadSkyPhoto(base), loadPhotoSurfaces(base), loadCarKit(), loadPhotoPlants(base), loadFigures(base)]);
+  assets ??= Promise.all([loadPhotoSurfaces(base), loadCarKit(), loadPhotoPlants(base), loadFigures(base)]);
   return assets;
 }
 
@@ -374,11 +375,17 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
   // 计时赛从头到尾一个天气,不然成绩没法比。
   const shift = rainParam !== null || kind === 'rally' || isSolo(event) ? null : pickShift(natural);
   const rain = rainParam === null ? rainOf(shift?.peak ?? natural) : clamp(Number(rainParam) || 0, 0, 1);
-  const [skyPhoto] = await loadAssets();
+  await loadAssets();
+  const look = skyLookOf(seed);
   const clouds = rain > 0 && !night ? await loadSkyPhoto(import.meta.env.BASE_URL, 'overcast_soil_puresky') : null;
+  const skyPhoto = night || clouds !== null ? null : await loadSkyPhoto(import.meta.env.BASE_URL, look.file);
   // 半路没人要了就丢下:还没画过,显存里什么都没有,不用收拾。
   const stage = await inTurns(stageSteps(rng, kind, night, rain, shift), alive);
   if (stage === null) return null;
+  if (skyPhoto !== null) {
+    stage.atmosphere.setSky(look);
+    if (look.elevation !== null && stage.scene.fog instanceof FogExp2) stage.scene.fog.density *= SKY.dayFog;
+  }
   stage.atmosphere.useShadows(renderer, wantsRichShadows(renderer), handheld, kind === 'rally');
   if (woodsParam === '1' || (woodsParam !== '0' && wantsRichShadows(renderer))) {
     await breathe();

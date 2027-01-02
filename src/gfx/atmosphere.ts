@@ -21,7 +21,7 @@ import type { Rng } from '../core/rng';
 import { NIGHT, RAIN, SKY } from '../game/tuning';
 import { type FloodMap, nightBeams } from './nightLight';
 import { ShadowTiles, installShadowTiles, useShadowTiles } from './shadowTiles';
-import { PHOTO_SKY_SCALE, PHOTO_SKY_SUN_U, RAIN_SKY_SCALE } from './skyPhoto';
+import { EVENING, RAIN_SKY_SCALE, type SkyLook } from './skyPhoto';
 import { setSunHaze } from './lightShaping';
 import { buildNightEnvironment, createNightSky } from './nightSky';
 
@@ -44,6 +44,7 @@ export function sunColor(elevation: number): Color {
 export class Atmosphere {
   readonly sky: Mesh;
   readonly sunDirection = new Vector3();
+  private look: SkyLook = EVENING;
   /**
    * 太阳仰角(度)。给 `game/weather.ts` 推路面温度用 —— 低角度的太阳单位
    * 面积得到的能量少,清晨/黄昏的路面就是凉的。暴露出来是为了让画面里
@@ -120,6 +121,30 @@ export class Atmosphere {
     this.sunLight.shadow.bias = -0.0004;
   }
 
+  /**
+   * 换一片天,太阳跟着照片走。只换画面:`sunElevation` 照旧,路温和手感不变。
+   * 要在造远山、烘环境光之前调。夜里和下雨没有太阳,不换。
+   */
+  setSky(look: SkyLook): void {
+    if (this.night || this.rain > 0) return;
+    this.look = look;
+    if (look.elevation === null) return;
+    const lift = (look.elevation * Math.PI) / 180;
+    const flat = Math.cos(lift) / Math.hypot(this.sunDirection.x, this.sunDirection.z);
+    this.sunDirection.set(this.sunDirection.x * flat, Math.sin(lift), this.sunDirection.z * flat);
+    this.sunLight.color.copy(this.sunlight);
+    this.sunLight.position.copy(this.sunDirection).multiplyScalar(600);
+  }
+
+  private get sunlight(): Color {
+    return this.look.sun === null ? sunColor(this.look.elevation ?? this.sunElevation) : new Color(...this.look.sun);
+  }
+
+  /** 太阳多高:0 最低,1 大白天。 */
+  private get height(): number {
+    return clamp(((this.look.elevation ?? this.sunElevation) - SKY.elevationMin) / (SKY.elevationMax - SKY.elevationMin), 0, 1);
+  }
+
   /** `rich`:近、中、远分块画,夜里大灯也有影子;否则只有车周围一块。 */
   useShadows(renderer: WebGLRenderer, rich: boolean, small = false, alone = false): void {
     installShadowTiles(renderer);
@@ -139,12 +164,12 @@ export class Atmosphere {
 
   /** 太阳越低曝光开得越大。 */
   get exposureLift(): number {
-    return lerp(SKY.lowSunExposure, 1, clamp((this.sunElevation - SKY.elevationMin) / (SKY.elevationMax - SKY.elevationMin), 0, 1));
+    return this.look.elevation === null ? lerp(SKY.lowSunExposure, 1, this.height) : this.look.exposure;
   }
 
   /** 朝太阳那边的雾带暖色;夜里没有。着色器全局共用一份,见 `Stage.activate`。 */
   applyHaze(): void {
-    setSunHaze(this.sunDirection, this.night || this.rain > 0 ? 0 : 1);
+    setSunHaze(this.sunDirection, this.night || this.rain > 0 ? 0 : this.look.haze);
   }
 
   /**
@@ -165,7 +190,7 @@ export class Atmosphere {
     // 单独用一个只装天空的场景,免得把赛道和车也烘进反射里。
     const scene = new Scene();
     const wet = this.rain > 0;
-    const share = lerp(SKY.ambientLow, SKY.ambientHigh, clamp((this.sunElevation - SKY.elevationMin) / (SKY.elevationMax - SKY.elevationMin), 0, 1));
+    const share = lerp(SKY.ambientLow, SKY.ambientHigh, this.height);
     // three 里一个对象只能有一个父节点,`add` 会把天空从世界场景里摘走,烘完必须放回去,否则天上一片纯黑。
     const home = this.sky.parent;
     const wasVisible = this.sky.visible;
@@ -178,12 +203,12 @@ export class Atmosphere {
         scene.backgroundIntensity = RAIN_SKY_SCALE * RAIN.skyIntensity;
       } else {
         this.aim(scene);
-        scene.backgroundIntensity = PHOTO_SKY_SCALE * SKY.photoSkyIntensity * share;
+        scene.backgroundIntensity = this.look.scale * this.look.gain * share;
       }
     }
     const lit = wet
       ? new Color(...RAIN.skyOnGround)
-      : new Color(...SKY.skyOnGround).multiplyScalar(share).add(sunColor(this.sunElevation).multiplyScalar((SKY.sunIntensity * SKY.sunlitShare * this.sunDirection.y) / Math.PI));
+      : new Color(...this.look.ground).multiplyScalar(share).add(this.sunlight.multiplyScalar((SKY.sunIntensity * SKY.sunlitShare * this.sunDirection.y) / Math.PI));
     // 场景里的 `environmentIntensity` 最后还要乘一遍,这里先除掉。
     const ground = new Mesh(
       new CircleGeometry(90, 24).rotateX(-Math.PI / 2).translate(0, -0.5, 0),
@@ -192,7 +217,7 @@ export class Atmosphere {
     scene.add(ground);
     const around = new Mesh(
       new SphereGeometry(80, 16, 8),
-      new MeshBasicMaterial({ color: new Color(...SKY.aroundFill).multiplyScalar(share), side: BackSide, blending: AdditiveBlending, depthWrite: false, toneMapped: false }),
+      new MeshBasicMaterial({ color: new Color(...SKY.aroundFill).multiplyScalar((share * this.look.ground[1]) / SKY.skyOnGround[1]), side: BackSide, blending: AdditiveBlending, depthWrite: false, toneMapped: false }),
     );
     around.visible = !wet && photo !== null;
     scene.add(around);
@@ -216,14 +241,14 @@ export class Atmosphere {
   private aim(scene: Scene): void {
     // three 的等距柱面采样:u = atan2(z, x) / 2π + 0.5;`backgroundRotation` 转的是采样方向,所以是照片减太阳。
     const sun = Math.atan2(this.sunDirection.z, this.sunDirection.x);
-    scene.backgroundRotation.set(0, (PHOTO_SKY_SUN_U - 0.5) * 2 * Math.PI - sun, 0);
+    scene.backgroundRotation.set(0, (this.look.sunU - 0.5) * 2 * Math.PI - sun, 0);
   }
 
   /** 换成实拍天空背景。Preetham 天空只是隐藏。 */
   useSkyPhoto(scene: Scene, texture: Texture): void {
     scene.background = texture;
     this.aim(scene);
-    scene.backgroundIntensity = PHOTO_SKY_SCALE * SKY.photoSkyIntensity;
+    scene.backgroundIntensity = this.look.scale * this.look.gain;
     this.sky.visible = false;
   }
 

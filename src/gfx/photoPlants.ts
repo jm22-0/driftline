@@ -319,7 +319,9 @@ export function treeMaterials(tree: PhotoTree, needles: boolean): { look: Materi
         {
           float through = max( dot( - normal, directionalLights[ 0 ].direction ), 0.0 );
           float glow = pow( max( dot( - normalize( vViewPosition ), directionalLights[ 0 ].direction ), 0.0 ), 4.0 );
-          reflectedLight.directDiffuse += directionalLights[ 0 ].color * material.diffuseColor * vec3( 1.15, 1.05, 0.55 ) * ( through * ${PLANTS.through.toFixed(3)} + glow * ${PLANTS.glow.toFixed(3)} );
+          // 里层的叶子被外层挡着,只有晒得到的那些是亮的;全都亮的话整棵树像一片发光的纸板。
+          vec3 lit = directLight.color * 0.85 + directionalLights[ 0 ].color * 0.1;
+          reflectedLight.directDiffuse += lit * material.diffuseColor * vec3( 1.15, 1.05, 0.55 ) * ( through * ${PLANTS.through.toFixed(3)} + glow * ${PLANTS.glow.toFixed(3)} );
         }
         #endif
         reflectedLight.indirectDiffuse *= ${PLANTS.fill.toFixed(2)};`,
@@ -339,7 +341,11 @@ const GRASS_MEAN: readonly (readonly [number, number, number])[] = [
 /** 第 `tile` 丛草要乘上多少才是 `color` 那种草。留一部分照片自己的颜色,几种草之间才有差别。 */
 export function grassTint(tile: number, color: readonly [number, number, number], bright: number): [number, number, number] {
   const mean = GRASS_MEAN[tile] ?? [0.1, 0.1, 0.1];
-  return [0, 1, 2].map((c) => bright * Math.pow(((color[c] ?? 0) * PLANTS.grassBright) / (mean[c] ?? 1), 0.8)) as [number, number, number];
+  const grey = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
+  // 枯草是灰黄的。色板上的黄是整片地的颜色,直接拿来染草就成了柠檬黄。
+  const straw = color[0] > color[1];
+  const dull = straw ? PLANTS.strawGrey : 0;
+  return [0, 1, 2].map((c) => bright * (straw ? PLANTS.strawDim : 1) * Math.pow((((color[c] ?? 0) * (1 - dull) + grey * dull) * PLANTS.grassBright) / (mean[c] ?? 1), 0.8)) as [number, number, number];
 }
 
 /** 实拍草丛:图集四列两行,`grassTile` 说是第几格。`fade`:离镜头多远缩没,0 是不缩。 */
@@ -376,6 +382,8 @@ export function photoGrassMaterial(photo: PhotoGrass, fade: number): MeshStandar
         // 法线都朝上,太阳一低就成了一整面擦边反光,逆光的草地白得像雪。真草朝哪边的叶子都有,没有这一层。
         reflectedLight.directSpecular *= ${PLANTS.grassGloss.toFixed(3)};
         reflectedLight.indirectSpecular *= ${PLANTS.grassGloss.toFixed(3)};
+        // 法线朝上是为了不闪,可草叶是立着的:太阳再高,一丛草也接不到平地那么多光。
+        reflectedLight.directDiffuse *= ${PLANTS.grassUpright.toFixed(3)} / max( sunHaze.y, ${PLANTS.grassUpright.toFixed(3)} );
         // 逆光的草是透亮的黄绿色。
         float through = max( dot( - normalize( vViewPosition ) * mat3( viewMatrix ), sunHaze.xyz ), 0.0 );
         reflectedLight.directDiffuse *= 1.0 + sunHaze.w * through * through * vec3( ${PLANTS.grassThrough.map((v) => v.toFixed(3)).join(', ')} );`,

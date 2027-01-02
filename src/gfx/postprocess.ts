@@ -282,7 +282,9 @@ export class Postprocess {
 
   /** 白天的场景才托暗部;夜里没有灯的地方就该是黑的。 */
   setDaylight(day: boolean): void {
-    if (this.grade !== null) setNumberUniform(this.grade, 'haze', day ? POST.gradeHaze : 0);
+    if (this.grade === null) return;
+    setNumberUniform(this.grade, 'haze', day ? POST.gradeHaze : 0);
+    setNumberUniform(this.grade, 'depth', day ? POST.gradeDepth : 0);
   }
 
   /**
