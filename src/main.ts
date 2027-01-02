@@ -393,7 +393,7 @@ async function buildStage(renderer: WebGLRenderer, seed: number, rng: Rng, night
   // 环境贴图要用渲染器把天空烘出来,所以只能等到这里。烘一次,天空是静态的。
   stage.scene.environment = stage.atmosphere.buildEnvironment(renderer, stage.palette.bounce, clouds ?? skyPhoto);
   stage.scene.environmentIntensity = stage.night ? NIGHT.environmentIntensity : clouds !== null ? RAIN.environmentIntensity : SKY.environmentIntensity;
-  renderer.toneMappingExposure = exposure * (stage.night ? NIGHT.exposure : clouds !== null ? RAIN.exposure : kind === 'rally' && stage.palette.themeName === '高原岩地' ? STAGE_LOOK.forestExposure : 1);
+  renderer.toneMappingExposure = exposure * (stage.night ? NIGHT.exposure : clouds !== null ? RAIN.exposure : kind === 'rally' && stage.palette.themeName === '高原岩地' ? STAGE_LOOK.forestExposure : stage.atmosphere.exposureLift);
   if (clouds !== null) stage.atmosphere.useClouds(stage.scene, clouds);
   else if (skyPhoto !== null && !stage.night) stage.atmosphere.useSkyPhoto(stage.scene, skyPhoto);
 

@@ -5,7 +5,7 @@ import { bankShare } from './embankments';
 import type { Course } from '../game/course';
 import { BOARD_DESIGNS, boardPixels } from './crowd';
 import { FACE, Pile, rod, type Tint } from './pile';
-import { CROWD_TEX_HEIGHT, CROWD_TEX_WIDTH, CROWD_U_PER_METRE, crowdPixels } from './startFacilities';
+import { CROWD_TEX_HEIGHT, CROWD_TEX_WIDTH, CROWD_U_PER_METRE, STAND_TIER_RISE, STAND_TIER_RUN, crowdPixels } from './startFacilities';
 import { SignCanvas, textWidth } from './signText';
 import type { Box } from './surroundings';
 import { tiledTexture } from './textures';
@@ -154,6 +154,21 @@ interface Piles {
   readonly signs: Pile;
   readonly screen: Pile;
   readonly seats: Pile;
+}
+
+/** 临时看台几排、第一排多高(米)。 */
+const BLEACHERS = { tiers: 9, front: 1.9 } as const;
+
+/** 一座独立的看台:中心、朝向、地面高度、第一排离中心多远。给精细版观众排座位用。 */
+export interface Bleacher {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly w: number;
+  readonly half: number;
+  readonly tiers: number;
+  readonly front: number;
 }
 
 const SCREEN = { width: 384, height: 216 } as const;
@@ -320,10 +335,9 @@ function raise(piles: Piles, item: VenueItem, pipe: BufferGeometry, wheel: Buffe
     }
     case 'bleachers': {
       // 脚手架搭的临时看台:踏面和踢面合起来占人群贴图里的一排,和主看台同一个比例。
-      const tiers = 9;
-      const run = 0.85;
-      const rise = 0.5;
-      const front = 1.9;
+      const { tiers, front } = BLEACHERS;
+      const run = STAND_TIER_RUN;
+      const rise = STAND_TIER_RISE;
       const z0 = -d / 2;
       const u0 = Math.floor(roll(1) * 32) / 32;
       const u1 = u0 + w * CROWD_U_PER_METRE;
@@ -515,6 +529,9 @@ export function createVenue(course: Course, items: readonly VenueItem[]): Group 
       group.add(mesh);
     }
   }
+  group.userData['bleachers'] = items
+    .filter((item) => item.kind === 'bleachers')
+    .map((item) => ({ x: item.x, y: course.groundHeightAt(item.x, item.z), z: item.z, yaw: item.yaw, w: item.w, half: item.d / 2, ...BLEACHERS })) satisfies Bleacher[];
   return group;
 }
 

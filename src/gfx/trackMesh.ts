@@ -603,11 +603,11 @@ float puddleMask = 0.0;
   const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
   float stones = dot(grain, LUMA);
   float stonesWide = dot(texture2D(map, mat2(0.8, 0.6, -0.6, 0.8) * roadAt / 4.7 + 0.37).rgb, LUMA) / max(dot(uMarkAsphalt, LUMA), 1e-3);
-  float aggregate = clamp(pow(max(stones, 0.02), 1.15) * pow(max(stonesWide, 0.02), 0.9), 0.25, 3.2);
+  float aggregate = clamp(pow(max(stones, 0.02), 0.72) * pow(max(stonesWide, 0.02), 0.5), 0.35, 2.4);
   // 石子大多是灰的,少数带点褐;路面整体读成偏暖的中性灰。
-  vec3 chips = mix(vec3(1.0), grain / max(stones, 0.05), 0.3) * vec3(1.035, 1.0, 0.95);
+  vec3 chips = mix(vec3(1.0), grain / max(stones, 0.05), 0.3) * vec3(1.015, 1.0, 0.975);
   // 晒旧的干沥青比新铺的灰:反照率 0.055 是新沥青,跑了几年的赛道在 0.1 上下,赛车线才显得深。
-  vec3 coarse = chips * aggregate * (1.0 + chip * 0.5 + clump * 0.14) * 1.95;
+  vec3 coarse = chips * aggregate * (1.0 + chip * 0.3 + clump * 0.1) * 1.95;
   diffuseColor.rgb *= mix(vec3(1.0), coarse / max(sampledDiffuseColor.rgb, vec3(1e-3)) * uMarkAsphalt, onAsphalt);
 
   /*
@@ -770,7 +770,7 @@ float puddleMask = 0.0;
       float rakeWave = sin((beyond + (wearNoise(gp * vec2(0.3, 0.12) + 71.0) - 0.5) * 1.6) * ${f((Math.PI * 2) / 0.42)});
       // 铺进去的河砾石,比当地的碎石浅、偏黄,和沥青一眼分得开。
       vec3 pebbles = vec3(${RUNOFF.bedColor.map(f).join(', ')}) * gravelTone(gp * 0.8) * (0.86 + 0.3 * wearNoise(gp * vec2(0.16, 0.06) + 83.0));
-      ground = mix(ground, pebbles * (1.0 + 0.13 * rakeWave * rakeFade), bed);
+      ground = mix(ground, pebbles * (1.0 + 0.07 * rakeWave * rakeFade), bed);
       roadRelief = mix(roadRelief, rakeWave * 0.012 * rakeFade, bed);
       roadMask = max(roadMask, bed * rakeFade);
     }

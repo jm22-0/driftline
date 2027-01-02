@@ -98,7 +98,7 @@ const STICKER_PAINT = /* glsl */ `
             } else if (tail) {
               stick(vec2(abs(plane.x) - 0.5, plane.y - 0.68) * vec2(sign(plane.x), 1.0), 0.3, plane.x < 0.0 ? 3.0 : 4.0);
             } else if (ln.y > 0.5 && vRest.z > 1.0) {
-              stick(plane - vec2(0.0, -1.66), 0.52, 6.0);
+              stick(plane - vec2(0.0, -1.94), 0.5, 6.0);
             }
             if (stickAt.x >= 0.0) {
               stickId = mod(stickId + liveryAt.w, 8.0);

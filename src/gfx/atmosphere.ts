@@ -1,4 +1,6 @@
 import {
+  AdditiveBlending,
+  BackSide,
   CircleGeometry,
   Color,
   DirectionalLight,
@@ -7,6 +9,7 @@ import {
   MeshBasicMaterial,
   PMREMGenerator,
   Scene,
+  SphereGeometry,
   type Texture,
   Vector3,
   type WebGLRenderer,
@@ -134,6 +137,11 @@ export class Atmosphere {
     return new Vector3(this.sunDirection.x, 0.42, this.sunDirection.z).normalize();
   }
 
+  /** 太阳越低曝光开得越大。 */
+  get exposureLift(): number {
+    return lerp(SKY.lowSunExposure, 1, clamp((this.sunElevation - SKY.elevationMin) / (SKY.elevationMax - SKY.elevationMin), 0, 1));
+  }
+
   /** 朝太阳那边的雾带暖色;夜里没有。着色器全局共用一份,见 `Stage.activate`。 */
   applyHaze(): void {
     setSunHaze(this.sunDirection, this.night || this.rain > 0 ? 0 : 1);
@@ -182,12 +190,20 @@ export class Atmosphere {
       new MeshBasicMaterial({ color: lit.multiply(bounce).multiplyScalar(1 / (wet ? RAIN.environmentIntensity : SKY.environmentIntensity)), toneMapped: false }),
     );
     scene.add(ground);
+    const around = new Mesh(
+      new SphereGeometry(80, 16, 8),
+      new MeshBasicMaterial({ color: new Color(...SKY.aroundFill).multiplyScalar(share), side: BackSide, blending: AdditiveBlending, depthWrite: false, toneMapped: false }),
+    );
+    around.visible = !wet && photo !== null;
+    scene.add(around);
 
     const generator = new PMREMGenerator(renderer);
     this.environment = generator.fromScene(scene);
     generator.dispose();
     ground.geometry.dispose();
     ground.material.dispose();
+    around.geometry.dispose();
+    around.material.dispose();
     if (photo === null) {
       if (home !== null) home.add(this.sky);
       else scene.remove(this.sky);

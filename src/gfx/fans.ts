@@ -23,6 +23,7 @@ import { CROWD_DETAIL } from '../game/tuning';
 import { castWith } from './detail';
 import { type CrowdSpot, hash01, limb, personGeometry, pick, zoned } from './crowd';
 import { type FigureName, figure } from './figures';
+import type { Bleacher } from './venue';
 import { movingShadow, SCENE_MOTION } from './sceneMotion';
 import { pitCrew } from './pitCrew';
 import { type Seating, STAND_TIER_RISE, STAND_TIER_RUN } from './startFacilities';
@@ -101,6 +102,47 @@ export function standingFans(course: Course, people: readonly CrowdSpot[]): Fan[
   }));
 }
 
+/** 这个座位上有没有人、是什么样的人。 */
+function sitDown(fans: Fan[], x: number, y: number, z: number, yaw: number, k: number, tier: number, salt: number): void {
+  if (hash01(k, tier, salt) >= CROWD_DETAIL.taken) return;
+  const pose = draw(CROWD_DETAIL.seated, hash01(k, tier, salt + 1));
+  // 站起来的人在椅子前面,不能站在椅子里。
+  const step = POSES[pose].seated ? 0 : 0.2;
+  fans.push({
+    x: x + Math.sin(yaw) * step,
+    y,
+    z: z + Math.cos(yaw) * step,
+    yaw: yaw + (hash01(k, tier, salt + 2) - 0.5) * 0.3,
+    height: 0.93 + 0.13 * hash01(k, tier, salt + 3),
+    pose,
+    shirt: hash01(k, tier, salt + 4),
+    who: hash01(k, tier, salt + 5),
+  });
+}
+
+/** 弯外独立的临时看台:不跟着赛道拐,一整座是直的。 */
+export function fillBleacher(stand: Bleacher, salt: number): { seats: Seat[]; fans: Fan[] } {
+  const seats: Seat[] = [];
+  const fans: Fan[] = [];
+  const c = Math.cos(stand.yaw);
+  const s = Math.sin(stand.yaw);
+  const yaw = stand.yaw + Math.PI;
+  const across = Math.floor((stand.w - 0.4) / CROWD_DETAIL.seatPitch);
+  for (let k = 0; k < across; k++) {
+    if (k % CROWD_DETAIL.aisleEvery === CROWD_DETAIL.aisleEvery - 1) continue;
+    const lx = (k + 0.5 - across / 2) * CROWD_DETAIL.seatPitch;
+    for (let tier = 0; tier < stand.tiers; tier++) {
+      const lz = -stand.half + (tier + 0.5) * STAND_TIER_RUN;
+      const x = stand.x + lx * c + lz * s;
+      const y = stand.y + stand.front + tier * STAND_TIER_RISE;
+      const z = stand.z - lx * s + lz * c;
+      seats.push({ x, y, z, yaw, block: salt + Math.floor(k / CROWD_DETAIL.aisleEvery) });
+      sitDown(fans, x, y, z, yaw, k, tier, salt);
+    }
+  }
+  return { seats, fans };
+}
+
 /** 一段看台的椅子,和坐在上面的人。 */
 export function fillSeats(course: Course, seating: Seating, salt: number): { seats: Seat[]; fans: Fan[] } {
   const { samples, spacing } = course.layout;
@@ -136,20 +178,7 @@ export function fillSeats(course: Course, seating: Seating, salt: number): { sea
       const [x, z] = point(out + (tier + 0.5) * STAND_TIER_RUN);
       const y = ground + front + tier * STAND_TIER_RISE;
       seats.push({ x, y, z, yaw, block: Math.floor(k / CROWD_DETAIL.aisleEvery) });
-      if (hash01(k, tier, salt) >= CROWD_DETAIL.taken) continue;
-      const pose = draw(CROWD_DETAIL.seated, hash01(k, tier, salt + 1));
-      // 站起来的人在椅子前面,不能站在椅子里。
-      const step = POSES[pose].seated ? 0 : 0.2;
-      fans.push({
-        x: x + Math.sin(yaw) * step,
-        y,
-        z: z + Math.cos(yaw) * step,
-        yaw: yaw + (hash01(k, tier, salt + 2) - 0.5) * 0.3,
-        height: 0.93 + 0.13 * hash01(k, tier, salt + 3),
-        pose,
-        shirt: hash01(k, tier, salt + 4),
-        who: hash01(k, tier, salt + 5),
-      });
+      sitDown(fans, x, y, z, yaw, k, tier, salt);
     }
   }
   return { seats, fans };
@@ -436,9 +465,11 @@ export function fillStands(scene: Object3D, course: Course | null, pit: PitLane 
     if (plain !== undefined) plain.visible = false;
   }
   scene.traverse((child) => {
+    const bleachers = child.userData['bleachers'] as readonly Bleacher[] | undefined;
+    for (const stand of bleachers ?? []) groups.push(fillBleacher(stand, 400 + 10 * groups.length));
     const seating = child.userData['seating'] as readonly Seating[] | undefined;
-    if (seating === undefined || !(child instanceof Mesh)) return;
-    for (const stand of seating) groups.push(fillSeats(course, stand, 400 + 10 * groups.length));
+    if (!(child instanceof Mesh) || (seating === undefined && child.name !== 'venue-seats')) return;
+    for (const stand of seating ?? []) groups.push(fillSeats(course, stand, 400 + 10 * groups.length));
     // 台阶露出来了:贴图换成素水泥。
     const steps = child.material as MeshStandardMaterial;
     steps.map?.dispose();
