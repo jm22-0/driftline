@@ -858,7 +858,7 @@ export function addTrim(
   const add = (geometry: BufferGeometry, material: Material, shadow: boolean): void => {
     const mesh = new Mesh(geometry.clone(), material);
     mesh.castShadow = shadow;
-    mesh.receiveShadow = shadow;
+    mesh.receiveShadow = true;
     mesh.userData['damage'] = 'decal';
     parent.add(mesh);
   };

@@ -882,11 +882,9 @@ export function addRear(
   };
   for (const piece of list) {
     const mesh = new Mesh(piece.geometry.clone(), material(piece.skin));
-    if (piece.shadow === true) {
-      mesh.castShadow = true;
-      // 车漆件里有贴在坑口的薄斜壁,接自阴影会出黑色的条纹。
-      mesh.receiveShadow = piece.skin !== 'paint';
-    }
+    mesh.castShadow = piece.shadow === true;
+    // 不投影的小件也得接影子:太阳在车头那边时,牌照框和扩散器隔着整台车还被照得死白。
+    mesh.receiveShadow = true;
     if (piece.decal === true) mesh.userData['damage'] = 'decal';
     parent.add(mesh);
   }

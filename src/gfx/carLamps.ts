@@ -789,6 +789,7 @@ export function addLamps(parent: Group, style: CarStyle, body: BufferGeometry, m
   }
   const add = (geometry: BufferGeometry, material: Material): Mesh => {
     const mesh = new Mesh(geometry.clone(), material);
+    mesh.receiveShadow = true;
     parent.add(mesh);
     return mesh;
   };

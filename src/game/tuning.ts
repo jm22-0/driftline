@@ -429,7 +429,7 @@ export const FAR_HILLS = {
  */
 export const PAINT = {
   /** `gain` 补金属底少掉的那份漫反射。`edge` 是侧光处还剩多亮。 */
-  metallic: { metalness: 0.95, roughness: 0.42, gain: 1.4, flake: 0.09 },
+  metallic: { metalness: 0.78, roughness: 0.52, gain: 1.2, flake: 0.09 },
   solid: { metalness: 0, roughness: 0.5, gain: 1, flake: 0 },
   edge: 0.5,
   /** 车身下沿的路灰最浓处盖住多少漆。 */
@@ -993,11 +993,11 @@ export const SKY = {
   /**
    * 远景大气透视(指数平方雾)。真实照片里几百米外的山和树会褪向天空色,
    * 没有这层衰减,远处和近处一样锐利饱和,整片场景读起来像桌上的模型。
-   * 指数平方让近处几乎不受影响(100 米 ≈0.6%),1 公里 ≈47%,2 公里 ≈92%。
+   * 指数平方让近处几乎不受影响:100 米 ≈3%,300 米 ≈23%,500 米 ≈51%,1 公里 ≈94%。
    * 颜色取地平线附近的天空色;Sky 着色器本身不吃雾,所以天空不会被染。
    */
   fogColor: 0xc4ced8,
-  fogDensity: 0.0008,
+  fogDensity: 0.0017,
   /** 大气浑浊度。低 = 干净通透,高 = 雾霾感、地平线发白。 */
   turbidity: 3.4,
   /** 瑞利散射强度,决定天空的蓝有多深。 */
@@ -1042,7 +1042,7 @@ export const SKY = {
    */
   exposure: 0.38,
   /** 太阳最低的那几场多曝光几倍:阳光弱,长影子又盖住大半条路,拍照的人会开大光圈。 */
-  lowSunExposure: 1.28,
+  lowSunExposure: 1.45,
   /** 曝光再乘多少喂给色调曲线(`gt7ToneMap.ts`):它的中灰定在 0.45,ACES 定在 0.18 附近。 */
   toneGain: 2.75,
 
@@ -1077,8 +1077,8 @@ export const SKY = {
    * 环境光取照片天空的几成,太阳最低和最高时各多少(太阳越低天越暗)。按原来那片计算出来的
    * 天空照在平地上的亮度对齐,换的只是颜色和方向,不动画面的明暗基调。
    */
-  ambientLow: 0.8,
-  ambientHigh: 0.95,
+  ambientLow: 1,
+  ambientHigh: 1,
   /**
    * 四周的树、土坡、看台反过来的光(取满时,线性)。赛道不是摆在空旷的平地上:只有天光的话,
    * 背阴的路面蓝光是红光的一倍半,实机画面里两者差不多。

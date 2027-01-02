@@ -583,7 +583,7 @@ function mergeSmallParts(group: Group): void {
     }
     const geometry = child.geometry as BufferGeometry;
     const attributes = Object.keys(geometry.attributes).sort().join();
-    const key = `${material.uuid}|${String(child.userData['damage'])}|${attributes}|${geometry.index !== null}`;
+    const key = `${material.uuid}|${String(child.userData['damage'])}|${child.receiveShadow}|${attributes}|${geometry.index !== null}`;
     const batch = batches.get(key);
     if (batch === undefined) batches.set(key, [child]);
     else batch.push(child);
@@ -596,6 +596,7 @@ function mergeSmallParts(group: Group): void {
     for (const part of baked) part.dispose();
     if (geometry === null) continue;
     const merged = new Mesh(geometry, first.material);
+    merged.receiveShadow = first.receiveShadow;
     merged.userData['damage'] = first.userData['damage'];
     for (const mesh of batch) {
       mesh.geometry.dispose();

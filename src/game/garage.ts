@@ -37,7 +37,7 @@ export interface Paint {
 
 /** 第一格是原来的那台蓝车。 */
 export const PAINTS: readonly Paint[] = [
-  { name: 'Atlantic Blue', hsl: [0.628, 0.95, 0.23] },
+  { name: 'Atlantic Blue', hsl: [0.615, 0.84, 0.22] },
   { name: 'Signal Red', hsl: [0.998, 0.97, 0.21], solid: true },
   { name: 'Racing Green', hsl: [0.41, 0.8, 0.14] },
   { name: 'Sunburst Yellow', hsl: [0.122, 0.97, 0.37], solid: true },
