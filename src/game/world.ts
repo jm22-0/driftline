@@ -47,7 +47,7 @@ import type { RigidBody } from '@dimforge/rapier3d-compat';
 import { findStartLamps, setStartLamps, startLampsLit } from '../gfx/startFacilities';
 import { lampShare } from '../gfx/trackside';
 import type { MeshStandardMaterial } from 'three';
-import { lerp, normalize01 } from '../core/mathx';
+import { lerp } from '../core/mathx';
 import { raceFuelLitres } from './fuel';
 import type { Duel } from '../audio/raceMoments';
 import { DuelWatch } from './duelWatch';
@@ -102,7 +102,7 @@ import { type Sky, skyKey, skyOf } from './rallyStages';
 import { encodeBytes, saveRecord } from './records';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
-import { MUD, PART_BREAK, RALLY_WET, CAR, TIMED, CRAFT, EXTRAS, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, SETUP, WEATHER_SHIFT, WET_ROAD, WIPERS, REFERENCE_TOP_SPEED, VEHICLE } from './tuning';
+import { MUD, PART_BREAK, RALLY_WET, CAR, TIMED, EXTRAS, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, SETUP, WEATHER_SHIFT, WET_ROAD, WIPERS, VEHICLE } from './tuning';
 import { applyDraft } from './draft';
 import { LapTimes } from './lapTimes';
 import { nextSession, type RaceEvent, firstSession, rollingArc, rollingPose, type SessionKind, timedLaps } from './raceEvent';
@@ -1322,7 +1322,7 @@ export class World {
     craft.group.position.copy(safetyPosition);
     craft.group.quaternion.copy(safetyTurn);
     for (let i = 0; i < 4; i++) craft.setWheel(i, SAFETY_RIDE, i < 2 ? steer : 0, gone / CAR.wheelRadius);
-    craft.setThrust(0.35);
+    craft.setBraking(false);
     safetyModel.setLights(safety.flashing, this.sceneTime);
     setCarGround(this.crafts.length, craft.group.position, craft.group.quaternion, SAFETY_RIDE);
   }
@@ -1856,12 +1856,7 @@ export class World {
     if (this.mud !== null && this.track !== null) this.mud.wheels.value = lerp(MUD.atStart, 1, Math.min(1, this.stageDone() / MUD.wheelsAt));
     if (this.mud !== null && this.track !== null) this.mud.level.value = lerp(MUD.atStart, 1, Math.min(1, this.stageDone() / (this.rainfall > 0 ? MUD.fullAtWet : MUD.fullAt)));
     this.craft.setBrakeGlow(brakeGlow(this.vehicle));
-    // 尾焰要油门和速度都满才到全亮:光有油门(起步)或光有速度(松手滑行)
-    // 都只是半亮,踩着油门冲刺才烧起来。
-    this.craft.setThrust(
-      this.input.throttle * CRAFT.thrustThrottleWeight +
-        normalize01(this.vehicle.groundSpeed, 0, REFERENCE_TOP_SPEED) * CRAFT.thrustSpeedWeight,
-    );
+    this.craft.setBraking(this.vehicle.braking);
     const wheels = this.vehicle.wheelViews;
     for (let i = 0; i < wheels.length; i++) {
       const wheel = wheels[i];
@@ -1897,10 +1892,7 @@ export class World {
       craft.group.quaternion.copy(rivalShownOrientation);
       if (!busy) busy = this.showDamage(craft, rival) !== 'idle';
       craft.setBrakeGlow(brakeGlow(rival));
-      craft.setThrust(
-        input.throttle * CRAFT.thrustThrottleWeight +
-          normalize01(rival.groundSpeed, 0, REFERENCE_TOP_SPEED) * CRAFT.thrustSpeedWeight,
-      );
+      craft.setBraking(rival.braking);
       const wheels = rival.wheelViews;
       for (let w = 0; w < wheels.length; w++) {
         const wheel = wheels[w];
@@ -1972,7 +1964,7 @@ export class World {
       if (!busy) busy = craft.setDamage(replay.zones[i] as DamageZones, this.cars[i]?.condition.spots, this.dentSlice) !== 'idle';
       craft.fallen.length = 0;
       craft.setBrakeGlow(pose.brake);
-      craft.setThrust(pose.throttle * CRAFT.thrustThrottleWeight + normalize01(pose.speed, 0, REFERENCE_TOP_SPEED) * CRAFT.thrustSpeedWeight);
+      craft.setBraking(pose.throttle < -0.5);
       const wheels = (this.cars[i] as Vehicle).wheelViews;
       let ride = 0;
       for (let w = 0; w < wheels.length; w++) {

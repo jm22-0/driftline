@@ -49,7 +49,7 @@ export const PAINTS: readonly Paint[] = [
   { name: 'Deep Violet', hsl: [0.76, 0.7, 0.2] },
 ];
 
-export const DESIGNS = ['Plain', 'Stripes', 'Sash'] as const;
+export const DESIGNS = ['Plain', 'Stripes', 'Sash', 'Works', 'Split'] as const;
 export type Design = (typeof DESIGNS)[number];
 
 export interface CarChoice {

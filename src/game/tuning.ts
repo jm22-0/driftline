@@ -479,7 +479,10 @@ export const COCKPIT = {
   wheelRatio: 9,
   wheelMax: 1.9,
   /** 座舱反射图的亮度。眼睛会适应车里的暗,按实际亮度画会黑成一片。 */
-  envLight: 7,
+  envLight: 4.2,
+  /** 皮纹和绒面一张图铺多宽(米)。真皮的颗粒一两毫米,铺大了像大象皮。 */
+  leatherTile: 0.16,
+  suedeTile: 0.12,
   occlusion: 0.7,
   /** 车内镜的位置,同建模脚本;镜面吃掉一点光。 */
   mirrorHeight: 0.634,
@@ -1038,6 +1041,8 @@ export const SKY = {
    * 那两个只打光晕,不动整幅画面的基调。
    */
   exposure: 0.38,
+  /** 太阳最低的那几场多曝光几倍:阳光弱,长影子又盖住大半条路,拍照的人会开大光圈。 */
+  lowSunExposure: 1.28,
   /** 曝光再乘多少喂给色调曲线(`gt7ToneMap.ts`):它的中灰定在 0.45,ACES 定在 0.18 附近。 */
   toneGain: 2.75,
 
@@ -1072,8 +1077,13 @@ export const SKY = {
    * 环境光取照片天空的几成,太阳最低和最高时各多少(太阳越低天越暗)。按原来那片计算出来的
    * 天空照在平地上的亮度对齐,换的只是颜色和方向,不动画面的明暗基调。
    */
-  ambientLow: 0.5,
-  ambientHigh: 0.84,
+  ambientLow: 0.8,
+  ambientHigh: 0.95,
+  /**
+   * 四周的树、土坡、看台反过来的光(取满时,线性)。赛道不是摆在空旷的平地上:只有天光的话,
+   * 背阴的路面蓝光是红光的一倍半,实机画面里两者差不多。
+   */
+  aroundFill: [0.62, 0.42, 0.1],
   /** 照片天空照在平地上的光(取满时,线性);太阳照得到的地面占几成。算地面反光用。 */
   skyOnGround: [1.54, 1.88, 2.22],
   sunlitShare: 0.7,
@@ -1249,24 +1259,15 @@ export const NIGHT = {
  */
 export const CRAFT = {
   /*
-   * 尾灯亮度的倍率,乘在 `CAR_COLORS.tailLamp` 上,结果落在**线性 HDR** 空间。
-   *
-   * 关键是这两个值要**跨过 `POST.bloomThreshold`**:滑行时压在阈值以下,
-   * 尾焰只是一块亮色;全油门时冲过去,bloom 自然烧出光晕。速度感就来自这个
-   * 跨越的瞬间,而不是来自某个专门的特效。
-   *
-   * **改 `POST.bloomThreshold` 必须回头核这两个数。** 上一版为了压逆光把阈值
-   * 提到 8,却没同步抬这里(当时满油门只到 6.2),结果尾焰的辉光整个消失 ——
-   * 是人类试玩才发现的。现在满油门约 15,在阈值之上留了余量。
+   * 尾灯亮度的倍率,乘在 `CAR_COLORS.tailLamp` 上,线性 HDR。平时暗红,踩刹车跨过
+   * `POST.bloomThreshold` 烧出光晕;改那个阈值要回头核这里。再亮,色调映射会把红冲成粉。
    */
-  thrusterIdleGain: 2.2,
-  thrusterFullGain: 17,
+  tailLampGain: 1.2,
+  brakeLampGain: 26,
+  /** 踩刹车时灯罩透多红。 */
+  brakeCoverGlow: 1.6,
   /** 夜里日行灯和大灯的倍率(线性 HDR)。 */
   nightLampGain: 13,
-
-  /** 尾焰对速度的敏感度:油门占多少、速度占多少。两者都满才到全亮。 */
-  thrustThrottleWeight: 0.45,
-  thrustSpeedWeight: 0.55,
 } as const;
 
 /**
@@ -1503,6 +1504,8 @@ export const POST = {
   gradeSplit: 0.011,
   gradeSaturation: 1,
   gradeContrast: 0.06,
+  /** 绿色往橄榄色收多少。实机画面里草和树的红绿比在 0.88 上下,照片贴图出来只有 0.82,发荧光。 */
+  gradeOlive: 0.3,
 
   /*
    * ── 径向动态模糊(速度感)────────────────────────────────────────────────
@@ -2080,7 +2083,7 @@ export const STAGE_LOOK = {
   timberEvery: 240,
   timberOut: 8,
   /** 林道大半在树荫里,镜头按路面曝光,不按天空。 */
-  forestExposure: 1.55,
+  forestExposure: 1.22,
 } as const;
 
 /**
@@ -4265,7 +4268,7 @@ export const PLANTS = {
   /** 叶子细节图多大一格(米)。 */
   leafTile: 3.4,
   /** 整棵树再压暗多少:真实的针叶林比草地暗一大截。 */
-  leafShade: 0.74,
+  leafShade: 0.92,
 };
 
 /** 近处立体的树(`gfx/nearTrees.ts`)。 */

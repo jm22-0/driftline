@@ -16,7 +16,7 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { plantHash } from '../core/hash';
+import { hash, plantHash } from '../core/hash';
 import { smoothstep } from '../core/mathx';
 import type { Course } from '../game/course';
 import { createMarshalLights } from './marshalLights';
@@ -331,6 +331,9 @@ export function hoardingPixels(): Uint8Array {
         );
       }
     }
+    // 一整块是几张板拼的,有接缝;底下溅着灰,往上淡掉。
+    for (let k = 1; k < 4; k++) canvas.fill([30, 31, 34], (x) => 0.55 * (1.6 - Math.abs(x - (k * w) / 4)), { x0: (k * w) / 4 - 3, x1: (k * w) / 4 + 3 });
+    canvas.fill([112, 100, 84], (x, y) => (0.2 + 0.4 * hash(Math.floor(x / 11), index + 71)) * Math.max(0, 1 - y / 40), { y1: 41 });
     canvas.fill(HOARDING_BORDER, (x, y) => HOARDING_BORDER_PIXELS - Math.min(x, y, w - x, h - y) + 0.5);
   });
   return data;

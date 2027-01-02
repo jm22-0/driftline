@@ -771,9 +771,16 @@ function rearPieces(shape: BodyShape): Piece[] {
   return combine(pieces);
 }
 
-function plateTexture(text: string): DataTexture {
-  const w = 512;
-  const h = 128;
+/** 画过的牌照。八台车大多挂同一块,一局里也就十来种。 */
+const plates = new Map<string, Uint8Array>();
+const PLATE_TEX_W = 512;
+const PLATE_TEX_H = 128;
+
+function platePixels(text: string): Uint8Array {
+  const done = plates.get(text);
+  if (done !== undefined) return done;
+  const w = PLATE_TEX_W;
+  const h = PLATE_TEX_H;
   const data = new Uint8Array(w * h * 4);
   const canvas = new SignCanvas(data, w, 0, 0, w, h);
   // 压印的圆角外框。
@@ -786,7 +793,12 @@ function plateTexture(text: string): DataTexture {
   canvas.text('DL', 21, 24, 22, 0.17, [225, 225, 225], 0);
   const size = 66;
   canvas.text(text, 62 + (w - 76 - textWidth(text, size, 0)) / 2, (h - size) / 2, size, 0.15, [20, 20, 22], 0);
-  const t = new DataTexture(data, w, h);
+  plates.set(text, data);
+  return data;
+}
+
+function plateTexture(text: string): DataTexture {
+  const t = new DataTexture(platePixels(text), PLATE_TEX_W, PLATE_TEX_H);
   t.colorSpace = SRGBColorSpace;
   t.magFilter = LinearFilter;
   t.minFilter = LinearMipmapLinearFilter;

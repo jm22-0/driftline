@@ -258,6 +258,7 @@ export class Postprocess {
       setNumberUniform(vignette, 'split', POST.gradeSplit);
       setNumberUniform(vignette, 'saturation', POST.gradeSaturation);
       setNumberUniform(vignette, 'contrast', POST.gradeContrast);
+      setNumberUniform(vignette, 'olive', POST.gradeOlive);
       this.composer.addPass(vignette);
       this.effects.push(vignette);
     }

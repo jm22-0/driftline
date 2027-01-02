@@ -13,6 +13,7 @@ export const GradeShader = {
     split: { value: 0 },
     saturation: { value: 1 },
     contrast: { value: 0 },
+    olive: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -27,12 +28,16 @@ export const GradeShader = {
     uniform float split;
     uniform float saturation;
     uniform float contrast;
+    uniform float olive;
     varying vec2 vUv;
     void main() {
       vec4 texel = texture2D(tDiffuse, vUv);
       vec3 c = texel.rgb;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = max(mix(vec3(l), c, saturation), 0.0);
+      // 只动比红、蓝都高出来的那份绿,别的颜色不受影响。
+      float leaf = max(c.g - max(c.r, c.b), 0.0) * olive;
+      c += leaf * vec3(1.0, -0.2, 0.6);
       // S 形曲线,黑和白两头不动。
       c = mix(c, c * c * (3.0 - 2.0 * c), contrast);
       // 纯黑、纯白不染色,只染中间。

@@ -31,7 +31,7 @@ import {
 import { createArchBacks, createArchLiners, createWheels } from './carWheels';
 import { Part } from './carShell';
 import { addInterior } from './carInterior';
-import { addLamps } from './carLamps';
+import { addLamps, tailCoverMaterial } from './carLamps';
 import { addRear } from './carRear';
 import { addAero } from './carAero';
 import { addAeroKit } from './carKit';
@@ -66,7 +66,8 @@ export interface Craft {
    * 只改亮度、不改几何:尾灯是车尾的局部坐标,拿 scale 拉长会把它拽向原点、
    * 穿进车身里。
    */
-  setThrust(level: number): void;
+  /** 刹车灯。 */
+  setBraking(on: boolean): void;
   /**
    * 按分区损伤变形、刮漆、碎灯碎玻璃、掉零件。每帧调用即可,变化够大才重算;归零完全复原。
    * `spots` 是每个区撞在哪儿,不给就当正中间。`slice` 是一次最多重算几个顶点,见 `CarDamageRig.update()`。
@@ -159,6 +160,8 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     color: new Color(tintR, tintG, tintB),
     roughness: 0.03,
     metalness: 0,
+    // 反射只由清漆那一层给:两层都反,天空叠两遍,深色玻璃看着发灰。
+    specularIntensity: 0.15,
     clearcoat: 1,
     clearcoatRoughness: 0.02,
     transparent: true,
@@ -212,12 +215,14 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
 
   const [bodyShell, cabinShell] = shells(shape) as [BufferGeometry, BufferGeometry];
   // 灯具要照着变形前的车壳摆,所以赶在损伤装置切细它之前。
+  const tailCover = tailCoverMaterial();
   const headCover = addLamps(group, style, bodyShell, {
     chrome: reflector,
     trim,
     drl,
     tailLeft: tailLamp,
     tailRight: tailLampRight,
+    tailCover,
   });
   const [shellRest, shellBumper] = splitShell(style, bodyShell);
   const panels = [shellRest, cabinShell, shellBumper].map((geometry) => {
@@ -302,12 +307,11 @@ export function createCraft(_rng: Rng, palette: Palette, style: CarStyle = PLAYE
     interior,
     liner,
     mirrorGlass: mirrorGlass(shape),
-    setThrust(level: number): void {
-      const eased = Math.min(1, Math.max(0, level));
-      const gain = CRAFT.thrusterIdleGain + (CRAFT.thrusterFullGain - CRAFT.thrusterIdleGain) * eased;
-      glow.copy(CAR_COLORS.tailLamp).multiplyScalar(gain);
+    setBraking(on: boolean): void {
+      glow.copy(CAR_COLORS.tailLamp).multiplyScalar(on ? CRAFT.brakeLampGain : CRAFT.tailLampGain);
       tailLamp.color.copy(glow);
       tailLampRight.color.copy(glow);
+      tailCover.emissive.copy(CAR_COLORS.tailLamp).multiplyScalar(on && !(leftBroken && rightBroken) ? CRAFT.brakeCoverGlow : 0);
       // 碎掉的那半边只剩一点红塑料的底色。
       if (leftBroken) tailLamp.color.copy(CAR_COLORS.tailLamp).multiplyScalar(0.03);
       if (rightBroken) tailLampRight.color.copy(CAR_COLORS.tailLamp).multiplyScalar(0.03);

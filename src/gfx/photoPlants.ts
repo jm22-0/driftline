@@ -173,6 +173,7 @@ const PICK = /* glsl */ `
   uniform float plantTime;
   uniform float nearReach;
   varying float cardShare;
+  varying float nearTake;
   varying vec3 cardRight;
   varying vec3 cardUp;
   varying vec3 cardOut;
@@ -197,9 +198,11 @@ const PLACE = /* glsl */ `
     }
     #ifdef USE_MAP
       // 影子不跟着退场:近处的影子也由这一种投。
-      if ( nearReach > 0.0 ) cardShare *= smoothstep( nearReach - ${NEAR_TREES.blend.toFixed(1)}, nearReach, distance( cameraPosition.xz, middle.xz ) );
+      nearTake = nearReach > 0.0 ? 1.0 - smoothstep( nearReach - ${NEAR_TREES.blend.toFixed(1)}, nearReach, distance( cameraPosition.xz, middle.xz ) ) : 0.0;
+    #else
+      nearTake = 0.0;
     #endif
-    if ( cardShare <= 0.0 ) transformed = vec3( 0.0 );
+    if ( cardShare <= 0.0 || nearTake >= 1.0 ) transformed = vec3( 0.0 );
     vec3 n = normal;
     vec3 r = cardGroup > 2.5 ? vec3( 1.0, 0.0, 0.0 ) : vec3( n.z, 0.0, -n.x );
     vec3 u = cardGroup > 2.5 ? vec3( 0.0, 0.0, -1.0 ) : vec3( 0.0, 1.0, 0.0 );
@@ -247,12 +250,15 @@ const CUT = cut(`
     if ( mix( ragged, 1.0, woody ) < 0.5 ) discard;
     }
     float grain = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * mod( floor( plantTime * 60.0 + 0.5 ), 32.0 ), vec2( 0.06711056, 0.00583715 ) ) ) );
-    if ( cardShare < grain ) discard;`, 0.1);
+    // 一进一出的两份要留下不同的网点,不然重叠那一段两边留的是同一批像素,树是半透明的。
+    if ( cardShare < 0.5 ? grain <= 1.0 - cardShare : grain > cardShare ) discard;
+    if ( grain <= nearTake ) discard;`, 0.1);
 const FRAGMENT = /* glsl */ `
   uniform float plantTime;
   uniform sampler2D leafMap;
   uniform float leafScale;
   varying float cardShare;
+  varying float nearTake;
   varying vec3 cardRight;
   varying vec3 cardUp;
   varying vec3 cardOut;

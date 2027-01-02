@@ -161,7 +161,11 @@ export function planCrowd(course: Course, pit: PitLane | null, buildings: Surrou
         const bx = s.x + nx * (edge + BOARD_OUT);
         const bz = s.z + nz * (edge + BOARD_OUT);
         const by = course.groundHeightAt(s.x + nx * edge, s.z + nz * edge) + WALL_TOP + 0.05 + BOARD_HEIGHT / 2;
-        plan.boards.push({ x: bx, y: by, z: bz, yaw: yawToTrack, design: Math.floor(hash01(row, side, 7) * 8) });
+        // 真赛场是一家包下连着的一段,不是一块一家地轮。包多长不一样,偶尔夹一块别家的。
+        const slot = Math.floor(row / boardEvery);
+        const lease = Math.floor((slot + 3 * hash01(Math.floor(slot / 9), side, 11)) / 5);
+        const odd = hash01(slot, side, 12) < 0.12;
+        plan.boards.push({ x: bx, y: by, z: bz, yaw: yawToTrack, design: Math.floor(hash01(odd ? row : lease, side, odd ? 7 : 13) * BOARD_DESIGNS.length) });
       }
 
       // 观众:沿弧长 spacing、深 CROWD_DEPTH 的一条带里随机撒点。
@@ -381,7 +385,7 @@ const BOARD_TEX_WIDTH = 512;
 const BOARD_TEX_ROW = 80;
 
 /**
- * 8 种围挡。**名字全是编的**(赛车通用词),不放任何真实品牌 —— 商标不是我们的。
+ * 十二种围挡。**名字全是编的**(赛车通用词),不放任何真实品牌 —— 商标不是我们的。
  * 颜色压过饱和度:户外喷绘会晒褪色,纯色在 bloom 下还会发光。
  */
 export const BOARD_DESIGNS: readonly {
@@ -398,6 +402,10 @@ export const BOARD_DESIGNS: readonly {
   { text: 'CHICANE', background: [34, 124, 164], ink: [234, 234, 230], accent: [18, 52, 84] },
   { text: 'PIT STOP', background: [104, 28, 82], ink: [234, 232, 228], accent: [220, 120, 40] },
   { text: 'GRIDLINE', background: [218, 217, 210], ink: [176, 34, 28], accent: [30, 32, 38] },
+  { text: 'REDLINE', background: [30, 31, 34], ink: [214, 44, 34], accent: [214, 44, 34] },
+  { text: 'PADDOCK', background: [38, 84, 58], ink: [230, 226, 206], accent: [206, 176, 92] },
+  { text: 'FULL TANK', background: [226, 112, 34], ink: [240, 238, 232], accent: [60, 24, 12] },
+  { text: 'OUTLAP', background: [224, 224, 220], ink: [28, 44, 96], accent: [60, 148, 190] },
 ];
 
 /** 围挡图集:每行一种,字 + 标志 + 速度斜条。导出给单测。 */
@@ -540,6 +548,41 @@ function terraceRail(length: number): BufferGeometry {
   return mergeGeometries(parts) ?? new BufferGeometry();
 }
 
+/**
+ * 赛场边的尖顶帐篷:顶往里收成弧,檐口垂一圈带色边的布,背着赛道那面有围布,里面一张长桌。
+ * 原来是一个四棱锥架在四根棍上,离近了像纸折的。
+ */
+function tentParts(): BufferGeometry[] {
+  const half = 1.7;
+  const eave = 2.25;
+  const roof = new ConeGeometry(half * Math.SQRT2, 1, 4, 7, true).toNonIndexed();
+  roof.rotateY(Math.PI / 4);
+  const at = roof.getAttribute('position');
+  for (let i = 0; i < at.count; i++) {
+    const up01 = at.getY(i) + 0.5;
+    at.setY(i, eave + 1.25 * (0.45 * up01 + 0.55 * up01 ** 3));
+  }
+  roof.computeVertexNormals();
+  const parts = [paint(roof, [1, 1, 1])];
+  for (let k = 0; k < 4; k++) {
+    const turn = (g: BufferGeometry): BufferGeometry => g.rotateY((k * Math.PI) / 2);
+    parts.push(paint(turn(new PlaneGeometry(half * 2, 0.24).toNonIndexed().translate(0, eave - 0.12, half)), [0.94, 0.94, 0.94]));
+    parts.push(paint(turn(new PlaneGeometry(half * 2, 0.05).toNonIndexed().translate(0, eave - 0.265, half)), [0.16, 0.17, 0.2]));
+    parts.push(paint(new CylinderGeometry(0.035, 0.035, eave, 6).toNonIndexed().translate(k < 2 ? half : -half, eave / 2, k % 2 === 0 ? half : -half), [0.5, 0.5, 0.52]));
+    // 脚上压的配重。
+    parts.push(paint(new BoxGeometry(0.34, 0.16, 0.34).toNonIndexed().translate(k < 2 ? half : -half, 0.08, k % 2 === 0 ? half : -half), [0.05, 0.05, 0.055]));
+  }
+  // 局部 +Z 朝赛道,围布在背面,带几道垂褶。
+  const wall = new PlaneGeometry(half * 2, eave - 0.1, 24, 1).toNonIndexed();
+  const w = wall.getAttribute('position');
+  for (let i = 0; i < w.count; i++) w.setZ(i, 0.035 * Math.sin(w.getX(i) * 11));
+  wall.computeVertexNormals();
+  parts.push(paint(wall.translate(0, eave / 2, -half + 0.03), [0.86, 0.86, 0.86]));
+  parts.push(paint(new BoxGeometry(2.3, 0.72, 0.6).toNonIndexed().translate(0, 0.38, 0.5), [0.1, 0.11, 0.14]));
+  parts.push(paint(new BoxGeometry(2.4, 0.03, 0.7).toNonIndexed().translate(0, 0.755, 0.5), [0.7, 0.7, 0.7]));
+  return parts;
+}
+
 export function createCrowd(course: Course, plan: CrowdPlan, turf: readonly [number, number, number] = [0.06, 0.075, 0.03]): Group {
   const group = new Group();
   group.name = 'crowd';
@@ -679,22 +722,7 @@ export function createCrowd(course: Course, plan: CrowdPlan, turf: readonly [num
   }
 
   if (plan.tents.length > 0) {
-    // 折叠帐篷:四根细腿 + 四棱锥顶。
-    const roof = new ConeGeometry(2.4, 1.1, 4, 1, true);
-    roof.rotateY(Math.PI / 4);
-    roof.translate(0, 2.75, 0);
-    const legs: BufferGeometry[] = [];
-    for (const [lx, lz] of [
-      [-1.6, -1.6],
-      [1.6, -1.6],
-      [1.6, 1.6],
-      [-1.6, 1.6],
-    ] as const) {
-      const leg = new CylinderGeometry(0.035, 0.035, 2.2, 5);
-      leg.translate(lx, 1.1, lz);
-      legs.push(paint(leg, [0.6, 0.6, 0.62]));
-    }
-    const tentGeo = mergeGeometries([paint(roof, [1, 1, 1]), ...legs]) ?? new BufferGeometry();
+    const tentGeo = mergeGeometries(tentParts()) ?? new BufferGeometry();
     const tents = new InstancedMesh(
       tentGeo,
       new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, side: DoubleSide }),

@@ -22,39 +22,40 @@ describe('弯外的缓冲区', () => {
     await initPhysics();
   });
 
-  it('每条赛道的弯外都有;维修区和发车直道不退;墙斜得不陡,也不碰到另一段路', () => {
-    for (const { seed } of CURATED_TRACKS) {
-      const course = build(seed);
-      const { samples, spacing } = course.layout;
-      const n = samples.length;
-      const outside = cornerOutsideSide(course);
-      let widened = 0;
-      let corners = 0;
-      for (let row = 0; row < n; row++) {
-        for (const side of [-1, 1] as const) {
-          const extra = course.edgeAt(row, side) - course.outerHalfWidth;
-          if (outside[row] === side) {
-            corners++;
-            if (extra > 2) widened++;
-          }
-          expect(Math.abs(course.edgeAt(row + 1, side) - course.edgeAt(row, side)) / spacing).toBeLessThan(0.4);
-          if (extra === 0) continue;
-          expect(extra).toBeLessThanOrEqual(RUNOFF.most);
-          expect(Math.min(row, n - row) * spacing).toBeGreaterThan(100);
-          if (side === 1 && course.pit !== null) expect(pitRowIndex(course.pit, row)).toBeLessThan(0);
-          const s = samples[row]!;
-          const d = side * course.edgeAt(row, side);
-          const x = s.x - s.tangentZ * d;
-          const z = s.z + s.tangentX * d;
-          for (let j = 0; j < n; j += 3) {
-            const apart = Math.abs(j - row);
-            if (Math.min(apart, n - apart) * spacing < RUNOFF.sameStretch) continue;
-            expect(Math.hypot(samples[j]!.x - x, samples[j]!.z - z)).toBeGreaterThan(course.outerHalfWidth + 8);
-          }
+  it.each(CURATED_TRACKS.map(({ seed }) => seed))('赛道 %i 的弯外都有;维修区和发车直道不退;墙斜得不陡,也不碰到另一段路', (seed) => {
+    const course = build(seed);
+    const { samples, spacing } = course.layout;
+    const n = samples.length;
+    const outside = cornerOutsideSide(course);
+    let widened = 0;
+    let corners = 0;
+    for (let row = 0; row < n; row++) {
+      for (const side of [-1, 1] as const) {
+        const extra = course.edgeAt(row, side) - course.outerHalfWidth;
+        if (outside[row] === side) {
+          corners++;
+          if (extra > 2) widened++;
         }
+        expect(Math.abs(course.edgeAt(row + 1, side) - course.edgeAt(row, side)) / spacing).toBeLessThan(0.4);
+        if (extra === 0) continue;
+        expect(extra).toBeLessThanOrEqual(RUNOFF.most);
+        expect(Math.min(row, n - row) * spacing).toBeGreaterThan(100);
+        if (side === 1 && course.pit !== null) expect(pitRowIndex(course.pit, row)).toBeLessThan(0);
+        const s = samples[row]!;
+        const d = side * course.edgeAt(row, side);
+        const x = s.x - s.tangentZ * d;
+        const z = s.z + s.tangentX * d;
+        // 几百万对距离,一对断言一次光断言就要半分钟。
+        let nearest = Infinity;
+        for (let j = 0; j < n; j += 3) {
+          const apart = Math.abs(j - row);
+          if (Math.min(apart, n - apart) * spacing < RUNOFF.sameStretch) continue;
+          nearest = Math.min(nearest, Math.hypot(samples[j]!.x - x, samples[j]!.z - z));
+        }
+        expect(nearest).toBeGreaterThan(course.outerHalfWidth + 8);
       }
-      expect(widened / corners, String(seed)).toBeGreaterThan(0.5);
     }
+    expect(widened / corners).toBeGreaterThan(0.5);
   });
 
   it('顶到边上都踩得着地,和画出来的是同一块面', () => {

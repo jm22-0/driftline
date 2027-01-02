@@ -5,14 +5,13 @@ import { type InputFrame, RecordedInput, createInputFrame } from '../core/input'
 import type { Rng } from '../core/rng';
 import { type Craft, createCraft } from '../gfx/craft';
 import type { Palette } from '../gfx/palette';
-import { normalize01 } from '../core/mathx';
 import type { GroundQuery } from './groundQuery';
 import { Physics } from './physics';
 import { readTrace } from './lapTrace';
 import { Race } from './race';
 import { gridPose } from './startGrid';
 import type { TrackLayout } from './trackLayout';
-import { CAR, CRAFT, GHOST, RACE_FORMAT, REFERENCE_TOP_SPEED } from './tuning';
+import { CAR, GHOST, RACE_FORMAT } from './tuning';
 import { rollAt } from './wheelView';
 import { Vehicle } from './vehicle';
 
@@ -176,10 +175,7 @@ export class Ghost {
 
     this.craft.group.position.copy(position);
     this.craft.group.quaternion.copy(orientation);
-    this.craft.setThrust(
-      this.frame.throttle * CRAFT.thrustThrottleWeight +
-        normalize01(this.vehicle.groundSpeed, 0, REFERENCE_TOP_SPEED) * CRAFT.thrustSpeedWeight,
-    );
+    this.craft.setBraking(this.vehicle.braking);
 
     const wheels = this.vehicle.wheelViews;
     for (let i = 0; i < wheels.length; i++) {
@@ -202,7 +198,7 @@ export class Ghost {
     if (moved < GHOST.traceJump) this.rolled += moved / CAR.wheelRadius;
     group.position.copy(shownPosition);
     group.quaternion.copy(shownOrientation);
-    this.craft.setThrust(CRAFT.thrustSpeedWeight);
+    this.craft.setBraking(false);
     const wheels = this.vehicle.wheelViews;
     for (let i = 0; i < wheels.length; i++) {
       const wheel = wheels[i];

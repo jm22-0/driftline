@@ -37,8 +37,9 @@ class CarSource implements PoseSource {
   refresh(): void {
     const { car, damage } = this;
     this.steer = car.steerAngle;
-    this.throttle = this.input.throttle;
-    // 画面上和刹车有关的只有烧红的刹车盘,直接录它有多红。
+    // 踩着刹车记成 -1,回放靠它亮刹车灯:两个踏板不会同时有用,不必多占一格。
+    this.throttle = car.braking ? -1 : this.input.throttle;
+    // 这一格是刹车盘烧得多红。
     this.brake = brakeGlow(car);
     const wheels = car.wheelViews;
     for (let i = 0; i < wheels.length; i++) {

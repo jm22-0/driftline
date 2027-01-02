@@ -742,7 +742,7 @@ export function createWheels(parent: Group, style: WheelStyle, mud: CarMud | nul
    * (这个坑踩过三次)。真铝合金轮毂有涂层,漫反射占大头。
    */
   const rim = new MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.72 });
-  const disc = new MeshStandardMaterial({ color: new Color(0.42, 0.41, 0.4), map: discTex, roughness: 0.42, metalness: 0.75 });
+  const disc = new MeshStandardMaterial({ color: new Color(0.72, 0.7, 0.68), map: discTex, roughness: 0.38, metalness: 0.6 });
   // 碳陶盘是暗灰的,也没有铸铁那么亮。
   if (style.ceramic === true) {
     disc.color.multiplyScalar(0.3);

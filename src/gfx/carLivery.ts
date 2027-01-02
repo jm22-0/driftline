@@ -1,7 +1,8 @@
-import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, type MeshStandardMaterial, Vector3 } from 'three';
+import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, type MeshStandardMaterial, Vector4 } from 'three';
 import { type Design, DESIGNS } from '../game/garage';
 import { GROUND_Y } from './carBody';
 import { type CarStyle, RALLY } from './carStyles';
+import { CAR } from '../game/tuning';
 import { SignCanvas, textWidth } from './signText';
 
 export interface Livery {
@@ -40,6 +41,82 @@ export function rallyPixels(): Uint8Array {
   put(small, 'RALLY TEAM', 120, 0.19);
   return data;
 }
+
+/** 贴纸上的名字,和围挡、广告牌是同一批编出来的赞助商。真车队和赞助商的名字、标志一个都不用。 */
+const SPONSORS = ['APEX', 'GRIDLINE', 'SLIPSTREAM', 'HAIRPIN', 'TRACTION', 'CHICANE', 'GRIP', 'DRIFTLINE'] as const;
+const STICKER_ROWS = 4;
+
+let stickers: Uint8Array | null = null;
+
+/** 赞助贴纸,两列四行,每格 4:1。R 是字,G 是底色块;单数的有底,双数的只有字。每台车都一样,只画一次。 */
+export function sponsorPixels(): Uint8Array {
+  if (stickers !== null) return stickers;
+  const [w, h] = [SIZE, SIZE / STICKER_ROWS];
+  const data = new Uint8Array(w * 2 * h * STICKER_ROWS * 4);
+  SPONSORS.forEach((text, i) => {
+    const canvas = new SignCanvas(data, w * 2, (i % 2) * w, Math.floor(i / 2) * h, w, h);
+    const boxed = i % 2 === 1;
+    if (boxed) canvas.fill([0, 255, 0], (x, y) => 14 - Math.hypot(Math.max(0, Math.abs(x - w / 2) - (w / 2 - 22)), Math.max(0, Math.abs(y - h / 2) - (h / 2 - 22))));
+    // 字多的按宽度收,字少的按高度收。
+    const size = Math.min(h * (boxed ? 0.56 : 0.7), ((w - 72) / textWidth(text, 100)) * 100);
+    canvas.text(text, (w - textWidth(text, size)) / 2, (h - size) / 2, size, 0.2, [255, boxed ? 255 : 0, 0]);
+  });
+  stickers = data;
+  return data;
+}
+
+const HALF = CAR.wheelBase / 2;
+
+/** 贴哪儿:中心、宽(米)、第几家。侧面在门槛上方、后轮拱上方,车尾在牌照两边,机盖靠前一条。 */
+const STICKER_GLSL = /* glsl */ `
+uniform sampler2D sponsorMap;
+uniform vec3 stickerTone;
+vec2 stickAt = vec2(-1.0);
+float stickWide = 1.0;
+float stickId = 0.0;
+void stick(vec2 from, float wide, float id) {
+  if (abs(from.x) < wide * 0.5 && abs(from.y) < wide * 0.125) {
+    stickAt = from / vec2(wide, wide * 0.25) + 0.5;
+    stickWide = wide;
+    stickId = id;
+  }
+}
+`;
+
+const STICKER_PAINT = /* glsl */ `
+          {
+            bool flank = side > 0.5 && abs(vRest.x) > 0.6;
+            bool tail = ln.z < -0.6;
+            vec2 plane = flank ? vec2(-vRest.z * sign(vRest.x), high) : tail ? vec2(-vRest.x, high) : vec2(vRest.x, -vRest.z);
+            vec2 gx = dFdx(plane);
+            vec2 gy = dFdy(plane);
+            if (flank) {
+              float mid = -liveryAt.x * sign(vRest.x);
+              // Sash 那道斜线正从这里过。
+              if (liveryAt.z != 2.0) {
+                stick(plane - vec2(mid - 0.31, 0.31), 0.54, 0.0);
+                stick(plane - vec2(mid + 0.31, 0.31), 0.54, 1.0);
+              }
+              stick(plane - vec2(${HALF.toFixed(3)} * sign(vRest.x), 0.775), 0.5, 2.0);
+              stick(plane - vec2(-${HALF.toFixed(3)} * sign(vRest.x), 0.735), 0.4, 5.0);
+            } else if (tail) {
+              stick(vec2(abs(plane.x) - 0.5, plane.y - 0.68) * vec2(sign(plane.x), 1.0), 0.3, plane.x < 0.0 ? 3.0 : 4.0);
+            } else if (ln.y > 0.5 && vRest.z > 1.0) {
+              stick(plane - vec2(0.0, -1.94), 0.5, 6.0);
+            }
+            if (stickAt.x >= 0.0) {
+              stickId = mod(stickId + liveryAt.w, 8.0);
+              vec2 grid = vec2(0.5, 0.25);
+              vec2 uv = (vec2(mod(stickId, 2.0), floor(stickId * 0.5)) + stickAt) * grid;
+              vec2 scale = grid / vec2(stickWide, stickWide * 0.25);
+              vec2 mark = textureGrad(sponsorMap, uv, gx * scale, gy * scale).rg;
+              float boxed = mod(stickId, 2.0);
+              vec3 tone = boxed > 0.5 ? mix(stickerTone, dot(stickerTone, vec3(0.2126, 0.7152, 0.0722)) > 0.12 ? vec3(0.014) : vec3(0.7, 0.7, 0.68), mark.r) : liveryInk;
+              float cover = boxed > 0.5 ? mark.g : mark.r;
+              diffuseColor.rgb = mix(diffuseColor.rgb, tone, cover);
+              decal = max(decal, cover);
+            }
+          }`;
 
 /*
  * 拉力涂装:车身原色在前,车门往后一道斜切的白、一道细的橙红,再到车尾是深色;大字压在侧裙上方。
@@ -82,6 +159,24 @@ const RALLY_PAINT = /* glsl */ `
             decal = max(decal, max(word, max(bonnet, boot)));
           }`;
 
+/*
+ * 整车涂装:`Works` 是车门往后斜切成第二种颜色、中间夹一道亮色;`Split` 是下半截换色,往车尾抬高。
+ * 按车身坐标画,机盖、车顶、侧面连得上。落在换了色的地方,贴纸的字用车身原色。
+ */
+const TWO_TONE = /* glsl */ `
+          if (liveryAt.z > 2.5) {
+            vec3 body = diffuseColor.rgb;
+            float cut = liveryAt.z < 3.5
+              ? vRest.z + 0.55 * (high - 0.6) + 0.3
+              : high - 0.43 + 0.1 * vRest.z;
+            float aa = max(fwidth(cut), 1e-4);
+            float second = smoothstep(aa, -aa, cut);
+            float flash = smoothstep(aa, -aa, cut - 0.07) * (1.0 - smoothstep(aa, -aa, cut - 0.012));
+            diffuseColor.rgb = mix(mix(body, liveryStripe, second), stickerTone, flash);
+            liveryInk = mix(liveryStripe, body, second);
+            decal = max(decal, max(second, flash));
+          }`;
+
 /** 图案编号:`DESIGNS` 的序号之外,拉力车自己的那一套。 */
 const RALLY_DESIGN = 9;
 
@@ -106,7 +201,16 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
   const hsl = paint.color.getHSL({ h: 0, s: 0, l: 0 });
   const stripe = hsl.l > 0.36 ? new Color(0.012, 0.013, 0.016) : new Color(0.62, 0.62, 0.6);
   const rally = style === RALLY;
-  const layout = new Vector3(centre, rally ? PLATE_HEIGHT + 0.13 : PLATE_HEIGHT, rally ? RALLY_DESIGN : DESIGNS.indexOf(livery.design));
+  const layout = new Vector4(centre, rally ? PLATE_HEIGHT + 0.13 : PLATE_HEIGHT, rally ? RALLY_DESIGN : DESIGNS.indexOf(livery.design), livery.number % SPONSORS.length);
+  // 第二种颜色:和车色隔开半个色环,深浅反着来,灰车用橙红。
+  const accent = new Color().setHSL(hsl.s < 0.15 ? 0.03 : (hsl.h + 0.48) % 1, 0.85, hsl.l > 0.36 ? 0.16 : 0.42);
+  const sponsors = new DataTexture(sponsorPixels(), SIZE * 2, SIZE);
+  sponsors.magFilter = LinearFilter;
+  sponsors.minFilter = LinearMipmapLinearFilter;
+  sponsors.generateMipmaps = true;
+  sponsors.anisotropy = 8;
+  sponsors.needsUpdate = true;
+  paint.addEventListener('dispose', () => sponsors.dispose());
   let lettering: DataTexture | null = null;
   if (rally) {
     lettering = new DataTexture(rallyPixels(), SIZE * 2, SIZE);
@@ -125,9 +229,11 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
     shader.uniforms['plateMap'] = { value: plate };
     shader.uniforms['liveryAt'] = { value: layout };
     shader.uniforms['liveryStripe'] = { value: stripe };
+    shader.uniforms['stickerTone'] = { value: accent };
+    shader.uniforms['sponsorMap'] = { value: sponsors };
     if (rally) shader.uniforms['rallyMap'] = { value: lettering };
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `uniform sampler2D plateMap;\n${rally ? RALLY_GLSL : ''}uniform vec3 liveryAt;\nuniform vec3 liveryStripe;\nvoid main() {`)
+      .replace('void main() {', `uniform sampler2D plateMap;\n${rally ? RALLY_GLSL : STICKER_GLSL}uniform vec4 liveryAt;\nuniform vec3 liveryStripe;\nvoid main() {`)
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -149,7 +255,9 @@ export function addLivery(paint: MeshStandardMaterial, style: CarStyle, livery: 
             decal = max(wide, thin) * side;
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, liveryStripe, decal);
-          ${rally ? RALLY_PAINT : ''}
+          vec3 liveryInk = liveryStripe;
+          ${rally ? '' : TWO_TONE}
+          ${rally ? RALLY_PAINT : STICKER_PAINT}
           vec2 at = vec2((liveryAt.x - vRest.z) * sign(vRest.x), high - liveryAt.y) / ${PLATE.toFixed(2)} + 0.5;
           vec4 plate = texture2D(plateMap, at);
           vec2 within = step(abs(at - 0.5), vec2(0.5));
