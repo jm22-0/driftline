@@ -1,3 +1,4 @@
+import type { TvUniforms } from './trackTv';
 import { BufferGeometry, CylinderGeometry, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import { buildingHash } from '../core/hash';
 import { EMBANKMENT } from '../game/tuning';
@@ -194,7 +195,7 @@ export function venueScreenPixels(): Uint8Array {
   c.fill([66, 67, 70], () => 1, { x0, y0: 8, y1: 88 });
   c.fill([176, 40, 32], (x, y) => 1 - Math.hypot((x - 282) / 44, (y - 54) / 17), { x0: 230, x1: 334, y0: 30, y1: 80 });
   c.fill([18, 20, 24], (x, y) => (1 - Math.hypot((x - 282) / 26, (y - 68) / 10)) * 4, { x0: 250, x1: 314, y0: 58, y1: 80 });
-  c.text('LIVE', w - 20 - textWidth('LIVE', 12), h - 62, 12, 0.2, [226, 226, 222]);
+  c.text('LIVE', w - 16 - textWidth('LIVE', 14), h - 24, 14, 0.2, [226, 226, 222]);
   return data;
 }
 
@@ -369,17 +370,26 @@ function raise(piles: Piles, item: VenueItem, pipe: BufferGeometry, wheel: Buffe
       break;
     }
     case 'flags': {
-      const tint = pickOf(CLOTHS.slice(1), roll(1));
-      const other = pickOf(CLOTHS, roll(2));
+      const main = Math.floor(roll(1) * BOARD_DESIGNS.length);
+      const second = (main + 3 + Math.floor(roll(2) * 4)) % BOARD_DESIGNS.length;
       for (let i = 0; i < 6; i++) {
         stand(-w / 2 + 1 + i * 4.8, 0);
         metal.add(pipe, rod([0, -1, 0], [0, h, 0], 0.045), [0.55, 0.55, 0.55]);
-        // 竖长的刀旗,风把外沿吹弯。
-        const tone = i % 2 === 0 ? tint : other;
-        for (let k = 0; k < 5; k++) {
-          const y0 = h - 0.15 - k * 0.95;
-          const sway = (q: number): number => 0.22 * Math.sin(q * 1.3 + roll(10 + i) * 6);
-          cloth.quad([[1.15, y0 - 0.95, sway(k + 1)], [0.05, y0 - 0.95, 0], [0.05, y0, 0], [1.15, y0, sway(k)]], tone, [0, 0, 1, 1]);
+        // 刀旗:上端收成一道弧,赞助商的字竖着印,背面透过来是反的。
+        const [u0, v0, u1, v1] = boardUvOf(i % 2 === 0 ? main : second);
+        const [foot, tall, wide, steps] = [h - 6.3, 6.15, 1.12, 14];
+        const width = (t: number): number => wide * Math.sqrt(Math.max(0, 1 - Math.max(0, (t - 0.78) / 0.22) ** 2));
+        const sway = (t: number): number => 0.16 * Math.sin(t * 7 + roll(10 + i) * 6) + 0.12 * t;
+        for (let k = 0; k < steps; k++) {
+          const [a, b] = [k / steps, (k + 1) / steps];
+          const [wa, wb] = [width(a), width(b)];
+          const u = (t: number): number => u0 + (u1 - u0) * t;
+          const edge = v0 + ((v1 - v0) * (wa + wb)) / 2 / wide;
+          const [ya, yb] = [foot + tall * a, foot + tall * b];
+          const near: [Tint, Tint] = [[0.05, ya, 0], [0.05, yb, 0]];
+          const far: [Tint, Tint] = [[0.05 + wa, ya, sway(a)], [0.05 + wb, yb, sway(b)]];
+          signs.quad([near[0], near[1], far[1], far[0]], [1, 1, 1], [u(a), v0, u(b), edge]);
+          signs.quad([far[0], far[1], near[1], near[0]], [1, 1, 1], [u(a), edge, u(b), v0]);
         }
       }
       break;
@@ -426,7 +436,11 @@ function raise(piles: Piles, item: VenueItem, pipe: BufferGeometry, wheel: Buffe
       metal.box(-w / 2, w / 2, h - 0.5, h, 0.8, 1.2, STEEL);
       paint.box(-6.6, 6.6, h - 8.1, h - 0.5, 0.1, 0.7, DARK);
       screen.panel([6.4, h - 7.9, 0.08], [-12.8, 0, 0], [0, 7.2, 0], [1, 1, 1], [0, 0, 1, 1]);
-      paint.box(-3, 3, -1, 2.3, 0.2, 2.2, [0.12, 0.12, 0.125]);
+      // 底下是压重的水箱和发电机,外面围一圈印了赞助商的布。
+      const sponsor = Math.floor(roll(1) * BOARD_DESIGNS.length);
+      const [r, g, b] = (BOARD_DESIGNS[sponsor] ?? BOARD_DESIGNS[0]!).background;
+      cloth.box(-6.5, 6.5, -1, 2.3, 0.2, 2.2, [(r / 255) ** 2.2, (g / 255) ** 2.2, (b / 255) ** 2.2]);
+      for (const x of [0.15, 6.45]) signs.panel([x, 0.8, 0.18], [-6.3, 0, 0], [0, 0.98, 0], [1, 1, 1], boardUvOf(sponsor));
       break;
     }
     case 'camp': {
@@ -487,6 +501,30 @@ function raise(piles: Piles, item: VenueItem, pipe: BufferGeometry, wheel: Buffe
   }
 }
 
+/** 左边是画好的名次塔,右边换成 `trackTv.ts` 拍的实时画面;还没拍到时露出画的那一版。 */
+function screenMaterial(): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({ map: tiledTexture(venueScreenPixels(), SCREEN.width, SCREEN.height) });
+  const tv: TvUniforms = { tvShot: { value: null }, tvOn: { value: 0 } };
+  material.userData['tv'] = tv;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, tv);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform sampler2D tvShot;\nuniform float tvOn;\nvoid main() {')
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `#include <map_fragment>
+        {
+          vec2 shot = (vMapUv - vec2(0.42, 0.04)) / vec2(0.565, 0.79);
+          vec2 inside = step(abs(shot - 0.5), vec2(0.5));
+          vec3 live = min(texture2D(tvShot, vec2(0.5 + (shot.x - 0.5) * 0.72, shot.y)).rgb, vec3(3.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, live, inside.x * inside.y * tvOn);
+        }`,
+      );
+  };
+  material.customProgramCacheKey = () => 'driftline-track-screen';
+  return material;
+}
+
 /** 一块多大(米)。分块是为了转过头去的那些不画:整圈合成一个网格的话每帧全要过一遍。 */
 const CHUNK = 450;
 
@@ -501,7 +539,7 @@ export function createVenue(course: Course, items: readonly VenueItem[]): Group 
     cloth: new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: DoubleSide }),
     metal: new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.4 }),
     signs: new MeshStandardMaterial({ map: tiledTexture(boardPixels(), 512, 80 * BOARD_DESIGNS.length), roughness: 0.6 }),
-    screen: new MeshBasicMaterial({ map: tiledTexture(venueScreenPixels(), SCREEN.width, SCREEN.height) }),
+    screen: screenMaterial(),
     seats: new MeshStandardMaterial({ map: tiledTexture(crowdPixels(), CROWD_TEX_WIDTH, CROWD_TEX_HEIGHT), roughness: 0.9, side: DoubleSide }),
   };
   const chunks = new Map<string, Piles>();
@@ -532,6 +570,9 @@ export function createVenue(course: Course, items: readonly VenueItem[]): Group 
   group.userData['bleachers'] = items
     .filter((item) => item.kind === 'bleachers')
     .map((item) => ({ x: item.x, y: course.groundHeightAt(item.x, item.z), z: item.z, yaw: item.yaw, w: item.w, half: item.d / 2, ...BLEACHERS })) satisfies Bleacher[];
+  group.userData['screens'] = items
+    .filter((item) => item.kind === 'screen')
+    .map((item) => new Vector3(item.x, course.groundHeightAt(item.x, item.z) + item.h - 4.3, item.z));
   return group;
 }
 

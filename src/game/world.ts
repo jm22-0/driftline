@@ -29,7 +29,9 @@ import { CarEffects, dirtTint, brakeGlow } from '../gfx/carEffects';
 import { CarSmoke } from '../gfx/carSmoke';
 import { FIXED_DT } from '../core/loop';
 import type { BufferGeometry, Group, Object3D } from 'three';
-import { repaint, rivalCraftColors } from '../gfx/palette';
+import { repaint } from '../gfx/palette';
+import { teamOf } from '../gfx/teams';
+import { TrackTv } from '../gfx/trackTv';
 import { Atmosphere } from '../gfx/atmosphere';
 import { setCarGlow, setCarGround } from '../gfx/lightShaping';
 import { createLightPod } from '../gfx/lightPod';
@@ -73,7 +75,7 @@ import { carNumber, FIRST_LINEUP } from './drivers';
 import { specOf, STOCK_BUILD } from './carBuild';
 import { careerSpec, classed, paceKey, type Task } from './campaign';
 import { RALLY_SPEC } from './carSpec';
-import { type CarChoice, DEFAULT_CAR, type Design, DESIGNS, type Paint, PAINTS } from './garage';
+import { type CarChoice, DEFAULT_CAR, type Paint, PAINTS } from './garage';
 import { Ghost } from './ghost';
 import type { PitStatus } from './hud';
 import type { DamageZones } from './condition';
@@ -271,6 +273,8 @@ export class World {
   private readonly controls: InputFrame[] = [];
   /** 每辆车的漆色,玩家在第 0 个。HUD 用它让排名表、小地图和画面上的车对得上。 */
   readonly liveries: Color[] = [];
+  /** 赛道边大屏幕的画面;第一次渲染时才建。 */
+  private tv: TrackTv | null = null;
   private readonly setup: Setup;
   /** 成绩按哪一套车分开记。 */
   readonly paceKey: string;
@@ -464,10 +468,12 @@ export class World {
     }
     this.scene.add(this.craft.group);
     for (let i = 0; i < this.rivals.length; i++) {
-      const colors = rivalCraftColors(palette, i, this.rivals.length);
+      const team = teamOf(i, palette.craftHull);
+      const colors = { ...palette, craftHull: new Color(team.base), craftSolid: team.solid };
       const craft = createCraft(rng.fork(), colors, rivalStyle(i, this.style), soaked, {
         number: carNumber(this.lineup[i] ?? i, this.car.number),
-        design: DESIGNS[i % DESIGNS.length] as Design,
+        design: 'Plain',
+        team,
       });
       this.liveries.push(colors.craftHull);
       this.rivalCrafts.push(craft);
@@ -1505,6 +1511,7 @@ export class World {
   dispose(): void {
     this.bentRails?.clear();
     this.reflections.dispose();
+    this.tv?.dispose();
     // 不看录像时它不挂在场景上,遍历收不到。
     this.replayEffects?.effects.group.traverse((node) => {
       const { geometry, material } = node as Partial<Mesh>;
@@ -1527,6 +1534,10 @@ export class World {
   /** 重拍车身倒影。`whole` 给测试用:一次拍齐,画面才和帧数无关。 */
   renderReflections(renderer: WebGLRenderer, whole: boolean): void {
     this.reflections.update(renderer, this.scene, this.craft.group.position, whole);
+    this.tv ??= new TrackTv(this.scene);
+    const first = this.standings?.order.find((row) => row.id !== 'player');
+    const star = first === undefined ? this.craft : (this.rivalCrafts[(this.standings?.rows.indexOf(first) ?? 1) - 1] ?? this.craft);
+    this.tv.update(renderer, this.scene, this.camera, star.group, this.rays, whole);
   }
 
   get rayTracing(): boolean | null {

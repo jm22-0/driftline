@@ -455,6 +455,20 @@ export const REFLECTIONS = {
   stillWithin: 6,
 } as const;
 
+/** 赛道边大屏幕上的实时画面,见 `gfx/trackTv.ts`。机位按被拍那台车的车体坐标(米)。 */
+export const TRACK_TV = {
+  width: 384,
+  height: 216,
+  fov: 30,
+  ahead: 11,
+  side: 4.2,
+  up: 1.7,
+  /** 隔几帧拍一张。转播信号看着就是这个节奏,主画面省下一半多。 */
+  every: 3,
+  /** 屏幕离镜头多远以内才拍(米)。 */
+  within: 170,
+} as const;
+
 /** 第一人称视角。实现见 `cockpitCamera.ts` 和 `gfx/cockpit.ts`。 */
 export const COCKPIT = {
   /** 驾驶员眼睛,车体坐标(米):左舵,比头枕靠前 20 厘米(人类要求再往前坐一点),车顶下 16 厘米;高和视野 2026-12 又按人类要求放宽过一次。 */

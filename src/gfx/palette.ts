@@ -136,42 +136,6 @@ export function createPalette(rng: Rng): Palette {
   };
 }
 
-/**
- * 每个发车位的漆色 [饱和度, 明度]。只换色相的话 7 台车是同一种灰扑扑的调子,
- * 排在一起像一个车队;实车赛场上白车、黑车、亮色车是混着的。
- */
-const RIVAL_TONES: readonly (readonly [number, number])[] = [
-  [0.85, 0.17],
-  [0.04, 0.5],
-  [0.8, 0.2],
-  [0.75, 0.24],
-  [0.9, 0.3],
-  [0.12, 0.03],
-  [0.85, 0.24],
-];
-
-/**
- * 从一份基础配色派生「和玩家明显不同」的车身配色,给 M7 的对手车用。
- *
- * 不重新挑主题 —— 地形/路面/护墙必须和玩家共享同一个环境,只有车身颜色
- * 需要区分。直接把色相转半圈:不管原来是三套主题里哪一套选出来的色相,
- * 转完之后都离得够远,一眼分得清谁是谁(人类看过并排出现在同一屏的截图,
- * 反馈"对手车不能和玩家长一样",见 docs/HANDOFF.md 第三十六节)。
- */
-export function rivalCraftColors(base: Palette, index = 0, count = 1): Palette {
-  const hsl = { h: 0, s: 0, l: 0 };
-  base.craftHull.getHSL(hsl);
-  /*
-   * 多辆对手时把色相在**除玩家之外**的色环上均分,而不是每辆都转半圈——
-   * 转半圈只在一对一时管用,两辆以上会撞成同一个颜色。玩家占 0 号位,
-   * 对手从半圈处开始按 (index+1)/(count+1) 铺开,谁都不会和玩家撞色。
-   */
-  const spread = (index + 1) / (count + 1);
-  const rivalHue = (hsl.h + spread) % 1;
-  const [s, l] = RIVAL_TONES[index % RIVAL_TONES.length] ?? [0.55, 0.16];
-  return { ...base, craftHull: new Color().setHSL(rivalHue, s, l), craftSolid: index % 3 === 1 };
-}
-
 /** 直接指定线性空间的值。写实反照率是查表来的,不该再过一遍 sRGB 转换。 */
 function linear(r: number, g: number, b: number): Color {
   return new Color().setRGB(r, g, b);
