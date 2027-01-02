@@ -270,12 +270,13 @@ function diffuser(shape: BodyShape): Piece[] {
   // 通道两侧的高度(中间给排气让位的台阶不算)。
   const top = Math.min(...cavity.shape.map((p) => p[1]).filter((h) => h > 0.3));
   const shadow = shape.style.wing === 'gt';
+  const { fins } = shape.style;
   const pieces: Piece[] = [];
   const add = (geometry: BufferGeometry, skin: Skin = 'carbon'): void =>
     void pieces.push({ geometry, skin, shadow: skin === 'carbon' && shadow });
   const fin = (x: number, thickness: number, low: number): void => {
-    const end = shape.rearAt(x, H(0.27)) - 0.028;
-    const crest = Math.min(0.33, top - 0.04);
+    const end = shape.rearAt(x, H(0.27)) + (fins === 'race' ? -0.028 : 0.05);
+    const crest = Math.min(fins === 'race' ? 0.33 : 0.29, top - 0.04);
     add(
       prism(
         [
@@ -294,9 +295,10 @@ function diffuser(shape: BodyShape): Piece[] {
     );
   };
   for (const s of [-1, 1]) {
-    fin(s * half * 0.32, 0.018, 0.145);
-    fin(s * half * 0.68, 0.018, 0.145);
-    fin(s * (half + 0.012), 0.032, 0.165);
+    if (fins === 'none') break;
+    fin(s * half * 0.32, 0.018, fins === 'race' ? 0.145 : 0.185);
+    fin(s * half * 0.68, 0.018, fins === 'race' ? 0.145 : 0.185);
+    if (fins === 'race') fin(s * (half + 0.012), 0.032, 0.165);
   }
   add(
     sweep(span(-half + 0.02, half - 0.02, 20), (x) => {

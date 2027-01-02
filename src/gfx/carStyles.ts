@@ -43,7 +43,7 @@ export interface CarStyle {
   /** 门槛处收腰到多宽(半宽)。 */
   readonly waist: number;
   /** 侧面:最宽处离地多高、肩线比最宽处往里收多少。方正的老车收得少。 */
-  readonly side: { readonly bulge: number; readonly tuck: number; /** 腰线棱有多硬,不写是 1。 */ readonly crease?: number };
+  readonly side: { readonly bulge: number; readonly tuck: number; /** 腰线棱有多硬,不写是 1。 */ readonly crease?: number; /** 门板下半那道折线:前端、后端离地多高,收进去多深。 */ readonly swage?: readonly [number, number, number] };
   /** 车头/车尾端面的侧视轮廓:[离地高度, 往车里退多少]。 */
   readonly nose: Line;
   /** 独立圆灯罩:圆心(正视图)、半径、到几倍半径处化回车身。 */
@@ -94,6 +94,8 @@ export interface CarStyle {
   readonly wing: 'none' | 'gt' | 'deck' | 'roof' | 'rally';
   /** 前唇、侧裙这类赛道套件。`race` 再加翼片、拉杆和加深的侧裙。 */
   readonly splitter: boolean | 'race';
+  /** 车尾底下的导流鳍:`race` 伸到保险杠外沿,`road` 短短几片藏在里面,`none` 没有。 */
+  readonly fins: 'race' | 'road' | 'none';
   /** 哪几块换成裸碳:1 机盖,2 再加车顶。 */
   readonly carbon?: 0 | 1 | 2;
   /** 大灯颜色、玻璃膜是第几档(`EXTRAS`)。没写就是原厂。 */
@@ -126,12 +128,6 @@ const YELLOW = [0.8, 0.45, 0.01] as const;
 const GRAPHITE = [0.09, 0.09, 0.095] as const;
 
 const box = (x0: number, x1: number, y0: number, y1: number): Line => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-/** 圆灯:一个小方块外扩 `r`。 */
-const disc = (x: number, y: number, r: number): Pick<Graphic, 'shape' | 'round'> => ({
-  shape: [[x - 0.002, y - 0.002], [x + 0.002, y - 0.002], [x + 0.002, y + 0.002], [x - 0.002, y + 0.002]],
-  round: r,
-});
-
 /** 正视图里的椭圆:灯躺在斜面上,正面看就比实际矮。 */
 const ellipse = (x: number, y: number, rx: number, ry: number): Line =>
   Array.from({ length: 28 }, (_, i) => {
@@ -145,12 +141,9 @@ const MID: CarStyle = {
   crown: [[-2.1, 0.93], [-1.75, 0.93], [-1.2, 0.95], [0.6, 0.9], [1.05, 0.86], [1.5, 0.755], [1.85, 0.64], [2.1, 0.54]],
   shoulder: [[-2.1, 0.9], [-1.8, 0.93], [-1.3, 0.955], [-0.8, 0.915], [-0.1, 0.87], [0.7, 0.855], [1.25, 0.835], [1.5, 0.8], [1.7, 0.74], [1.9, 0.655], [2.1, 0.56]],
   waist: 0.86,
-  side: { bulge: 0.6, tuck: 0.075, crease: 0.5 },
+  side: { bulge: 0.6, tuck: 0.075, crease: 0.5, swage: [0.34, 0.5, 0.016] },
   upright: [0.36, 0.66, 0.5],
-  pods: [
-    { x: 0.675, h: 0.655, r: 0.086, blend: 1.75 },
-    { x: 0.475, h: 0.595, r: 0.056, blend: 1.5 },
-  ],
+  pods: [{ x: 0.635, h: 0.645, r: 0.132, tall: 0.082, blend: 1.55 }],
   nose: [[0.12, 0.09], [0.17, 0.04], [0.22, 0.045], [0.36, 0.036], [0.41, 0.002], [0.46, 0.014], [0.52, 0.06], [0.6, 0.175], [0.7, 0.37], [0.8, 0.58]],
   lid: { front: 0.22, half: [0.28, 0.36, 0.5] },
   tail: [[0.2, 0.16], [0.34, 0.06], [0.48, 0.012], [0.545, 0], [0.585, 0.034], [0.73, 0.05], [0.76, 0.03], [0.84, 0.045], [0.93, 0.03], [1.0, 0.03]],
@@ -164,8 +157,7 @@ const MID: CarStyle = {
   seat: 0,
   upholstery: [0.2, 0.075, 0.03],
   face: [
-    { part: Part.Lamp, ...disc(0.675, 0.655, 0.082), recess: 0.09, detail: 0.018 },
-    { part: Part.Lamp, ...disc(0.475, 0.595, 0.052), recess: 0.09, detail: 0.018 },
+    { part: Part.Lamp, shape: ellipse(0.635, 0.645, 0.126, 0.076), recess: 0.09, detail: 0.018 },
     { part: Part.Grille, shape: [[0, 0.2], [0.5, 0.2], [0.555, 0.29], [0.47, 0.36], [0, 0.375]], round: 0.015, recess: 0.09 },
     { part: Part.Grille, shape: [[0.645, 0.215], [0.765, 0.245], [0.785, 0.43], [0.7, 0.4]], round: 0.015, recess: 0.064 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.165) },
@@ -185,6 +177,7 @@ const MID: CarStyle = {
   aero: 'all',
   wing: 'none',
   splitter: true,
+  fins: 'race',
   exhaust: { x: [0], height: 0.37, radius: 0.055 },
   wheel: { kind: 'fork', color: BLACK, face: [0.045, 0.045, 0.05], caliper: BLUE },
 };
@@ -195,7 +188,7 @@ const MID_TRACK: CarStyle = {
   crown: [[-2.1, 0.9], [-1.8, 0.93], [-1.3, 0.96], [0.6, 0.91], [1.05, 0.87], [1.3, 0.83], [1.5, 0.765], [1.85, 0.645], [2.1, 0.57]],
   shoulder: [[-2.1, 0.88], [-1.8, 0.93], [-1.3, 0.965], [-0.8, 0.93], [-0.1, 0.885], [0.7, 0.87], [1.25, 0.86], [1.6, 0.79], [1.9, 0.67], [2.1, 0.58]],
   waist: 0.85,
-  side: { bulge: 0.58, tuck: 0.09, crease: 0.4 },
+  side: { bulge: 0.58, tuck: 0.09, crease: 0.4, swage: [0.36, 0.54, 0.018] },
   nose: [[0.12, 0.05], [0.16, 0.012], [0.21, 0.03], [0.37, 0.03], [0.42, 0.0], [0.47, 0.01], [0.53, 0.055], [0.6, 0.13], [0.7, 0.3], [0.85, 0.56]],
   lid: { front: 0.16, half: [0.3, 0.47, 0.55] },
   tail: [[0.2, 0.14], [0.34, 0.04], [0.46, 0.002], [0.49, 0], [0.53, 0.036], [0.68, 0.05], [0.71, 0.05], [0.8, 0.13], [0.9, 0.2], [1.0, 0.2]],
@@ -224,6 +217,7 @@ const MID_TRACK: CarStyle = {
   vents: [{ part: Part.Grille, shape: [[-0.6, 0.88], [-0.76, 0.86], [-0.84, 0.66], [-0.66, 0.6]], round: 0.012, recess: 0.08 }],
   wing: 'gt',
   splitter: true,
+  fins: 'race',
   exhaust: { x: [-0.075, 0.075], height: 0.333, radius: 0.052 },
   wheel: { kind: 'twin', color: BLACK, face: GRAPHITE, caliper: RED },
 };
@@ -234,7 +228,7 @@ const GT: CarStyle = {
   crown: [[-2.1, 0.98], [-1.8, 0.99], [-1.3, 1.0], [0.3, 0.95], [0.75, 0.925], [1.3, 0.86], [1.75, 0.76], [2.1, 0.64]],
   shoulder: [[-2.1, 0.95], [-1.85, 0.99], [-1.35, 1.01], [-0.8, 0.95], [-0.2, 0.9], [0.7, 0.88], [1.25, 0.87], [1.65, 0.79], [1.95, 0.69], [2.1, 0.62]],
   waist: 0.84,
-  side: { bulge: 0.62, tuck: 0.095, crease: 0.7 },
+  side: { bulge: 0.62, tuck: 0.095, crease: 0.7, swage: [0.4, 0.46, 0.018] },
   nose: [[0.12, 0.05], [0.17, 0.014], [0.23, 0.034], [0.45, 0.034], [0.505, 0], [0.56, 0.008], [0.62, 0.045], [0.68, 0.12], [0.76, 0.28], [0.9, 0.55]],
   lid: { front: 0.16, half: [0.3, 0.45, 0.58] },
   tail: [[0.2, 0.18], [0.34, 0.07], [0.5, 0.008], [0.55, 0], [0.59, 0.036], [0.73, 0.052], [0.77, 0.034], [0.86, 0.05], [0.95, 0.0], [1.05, 0.0]],
@@ -264,19 +258,19 @@ const GT: CarStyle = {
   vents: [{ part: Part.Grille, shape: [[0.86, 0.72], [0.62, 0.66], [0.64, 0.62], [0.88, 0.58]], round: 0.008, recess: 0.06 }],
   wing: 'none',
   splitter: false,
+  fins: 'road',
   exhaust: { x: [-0.56, 0.56], height: 0.31, radius: 0.052 },
   wheel: { kind: 'ten', color: GUNMETAL, face: MACHINED, caliper: RED },
 };
 
-/** 后置发动机溜背:Porsche 911(992),高 1.298 m。圆灯立在翼子板上,机盖陷在中间。 */
+/** 后置发动机溜背,比例量自 Porsche 911(992),高 1.298 m。脸和尾灯是自己的:细长横灯、左右各三道尾灯。 */
 const CLASSIC: CarStyle = {
   reference: { car: 'Porsche 911 Carrera (992)', height: 1.298 },
-  crown: [[-2.1, 0.88], [-1.9, 0.92], [-1.4, 0.97], [0.3, 0.95], [0.7, 0.925], [0.94, 0.9], [1.2, 0.855], [1.5, 0.785], [1.7, 0.715], [1.9, 0.62], [2.02, 0.55], [2.1, 0.49]],
-  shoulder: [[-2.1, 0.85], [-1.8, 0.92], [-1.35, 0.955], [-0.8, 0.915], [-0.1, 0.88], [0.6, 0.885], [1.0, 0.905], [1.37, 0.877], [1.6, 0.82], [1.83, 0.735], [2.0, 0.635], [2.1, 0.55]],
+  crown: [[-2.1, 0.88], [-1.9, 0.92], [-1.4, 0.97], [0.3, 0.95], [0.7, 0.925], [0.94, 0.9], [1.2, 0.855], [1.5, 0.795], [1.7, 0.735], [1.9, 0.655], [2.02, 0.58], [2.1, 0.51]],
+  shoulder: [[-2.1, 0.85], [-1.8, 0.92], [-1.35, 0.955], [-0.8, 0.915], [-0.1, 0.88], [0.6, 0.885], [1.0, 0.905], [1.37, 0.877], [1.6, 0.805], [1.83, 0.71], [2.0, 0.6], [2.1, 0.52]],
   waist: 0.84,
-  side: { bulge: 0.6, tuck: 0.1, crease: 0.35 },
+  side: { bulge: 0.6, tuck: 0.1, crease: 0.35, swage: [0.32, 0.4, 0.014] },
   upright: [0.5, 0.8],
-  pods: [{ x: 0.65, h: 0.65, r: 0.12, tall: 0.098, blend: 2 }],
   lid: { front: 0.1, half: [0.22, 0.4, 0.5] },
   nose: [[0.12, 0.06], [0.165, 0.015], [0.22, 0.02], [0.34, 0.006], [0.42, 0], [0.48, 0.014], [0.54, 0.05], [0.6, 0.13], [0.66, 0.24], [0.72, 0.36], [0.8, 0.53], [0.9, 0.75]],
   tail: [[0.2, 0.14], [0.34, 0.04], [0.45, 0.002], [0.48, 0], [0.52, 0.034], [0.66, 0.05], [0.69, 0.04], [0.76, 0.1], [0.84, 0.19], [0.92, 0.3]],
@@ -290,13 +284,13 @@ const CLASSIC: CarStyle = {
   seat: -0.1,
   upholstery: [0.3, 0.27, 0.23],
   face: [
-    { part: Part.Lamp, shape: ellipse(0.65, 0.65, 0.115, 0.093), recess: 0.1, detail: 0.02 },
+    { part: Part.Lamp, shape: [[0.49, 0.62], [0.66, 0.61], [0.8, 0.645], [0.835, 0.735], [0.8, 0.75], [0.64, 0.7], [0.5, 0.67]], round: 0.014, recess: 0.1, detail: 0.02 },
     { part: Part.Grille, shape: [[0, 0.2], [0.34, 0.2], [0.38, 0.29], [0, 0.3]], round: 0.016, recess: 0.08 },
     { part: Part.Grille, shape: [[0.5, 0.2], [0.72, 0.215], [0.76, 0.33], [0.53, 0.31]], round: 0.018, recess: 0.08 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.16) },
   ],
   back: [
-    { part: Part.TailHousing, shape: [[0, 0.715], [0.6, 0.71], [0.82, 0.69], [0.84, 0.76], [0.62, 0.765], [0, 0.76]], round: 0.004, recess: 0.065, detail: 0.03 },
+    { part: Part.TailHousing, shape: [[0.43, 0.69], [0.82, 0.67], [0.84, 0.755], [0.45, 0.765]], round: 0.008, recess: 0.065, detail: 0.03 },
     { part: Part.Grille, shape: [[0, 0.785], [0.5, 0.785], [0.46, 0.84], [0, 0.84]], round: 0.006, recess: 0.02 },
     { part: Part.Trim, shape: [[0, 0], [1, 0], [1, 0.3], [0.7, 0.32], [0.6, 0.42], [0, 0.42]] },
     { part: Part.Paint, shape: [[0, 0.507], [0.26, 0.507], [0.27, 0.647], [0, 0.647]], round: 0.01, recess: 0.042, detail: 0.025 },
@@ -306,6 +300,7 @@ const CLASSIC: CarStyle = {
   vents: [],
   wing: 'none',
   splitter: false,
+  fins: 'road',
   exhaust: { x: [-0.46, 0.46], height: 0.32, radius: 0.055 },
   wheel: { kind: 'five', color: SILVER, face: MACHINED, caliper: GRAPHITE, centerLock: true },
 };
@@ -316,7 +311,7 @@ const WEDGE: CarStyle = {
   crown: [[-2.1, 0.92], [-1.8, 0.93], [-1.2, 0.93], [0.6, 0.85], [1.2, 0.8], [1.44, 0.735], [1.65, 0.655], [1.9, 0.55], [2.1, 0.47]],
   shoulder: [[-2.1, 0.88], [-1.85, 0.93], [-1.3, 0.95], [-0.8, 0.9], [-0.2, 0.82], [0.6, 0.79], [1.2, 0.795], [1.5, 0.75], [1.75, 0.655], [1.95, 0.55], [2.1, 0.48]],
   waist: 0.83,
-  side: { bulge: 0.55, tuck: 0.1, crease: 0.7 },
+  side: { bulge: 0.55, tuck: 0.1, crease: 0.7, swage: [0.3, 0.56, 0.022] },
   nose: [[0.1, 0.08], [0.15, 0.012], [0.2, 0.026], [0.34, 0.026], [0.395, 0], [0.43, 0.03], [0.5, 0.14], [0.58, 0.3], [0.7, 0.5]],
   lid: { front: 0.16, half: [0.2, 0.44, 0.56] },
   tail: [[0.2, 0.22], [0.34, 0.07], [0.45, 0.004], [0.475, 0], [0.51, 0.04], [0.63, 0.045], [0.68, 0.036], [0.8, 0.05], [0.9, 0.0], [1.0, 0.0]],
@@ -347,6 +342,7 @@ const WEDGE: CarStyle = {
   ],
   wing: 'none',
   splitter: true,
+  fins: 'race',
   exhaust: { x: [-0.36, -0.25, 0.25, 0.36], height: 0.405, radius: 0.044 },
   wheel: { kind: 'y', color: BRONZE, face: BRONZE, caliper: YELLOW },
 };
@@ -357,7 +353,7 @@ const HATCH: CarStyle = {
   crown: [[-2.1, 0.98], [-1.8, 1.0], [-1.2, 1.0], [0.5, 1.0], [1.0, 0.985], [1.4, 0.92], [1.8, 0.81], [2.1, 0.69]],
   shoulder: [[-2.1, 0.96], [-1.8, 0.985], [-1.2, 0.985], [-0.4, 0.96], [0.6, 0.945], [1.2, 0.925], [1.6, 0.85], [1.9, 0.745], [2.1, 0.66]],
   waist: 0.89,
-  side: { bulge: 0.64, tuck: 0.075, crease: 0.7 },
+  side: { bulge: 0.64, tuck: 0.075, crease: 0.7, swage: [0.38, 0.42, 0.016] },
   nose: [[0.14, 0.06], [0.2, 0.014], [0.26, 0.032], [0.43, 0.03], [0.485, 0], [0.56, 0.014], [0.62, 0.055], [0.74, 0.115], [0.8, 0.21], [0.9, 0.47], [1.0, 0.7]],
   lid: { front: 0.12, half: [0.44, 0.58, 0.66] },
   upright: [0.5, 0.86, 0.5],
@@ -375,14 +371,13 @@ const HATCH: CarStyle = {
   seat: 0.05,
   upholstery: [0.28, 0.02, 0.025],
   face: [
-    { part: Part.Trim, shape: [[0, 0.655], [0.52, 0.655], [0.52, 0.735], [0, 0.735]], round: 0.004 },
     { part: Part.Lamp, shape: [[0.5, 0.65], [0.72, 0.655], [0.82, 0.69], [0.82, 0.8], [0.7, 0.775], [0.5, 0.74]], round: 0.01, recess: 0.11, detail: 0.028 },
-    { part: Part.Grille, shape: [[0, 0.24], [0.46, 0.24], [0.54, 0.42], [0, 0.42]], round: 0.014, recess: 0.08 },
+    { part: Part.Grille, shape: [[0, 0.24], [0.44, 0.24], [0.56, 0.36], [0.47, 0.53], [0, 0.55]], round: 0.014, recess: 0.08 },
     { part: Part.Grille, shape: [[0.62, 0.26], [0.78, 0.28], [0.8, 0.46], [0.66, 0.42]], round: 0.012, recess: 0.03 },
     { part: Part.Trim, shape: box(-1, 1, 0, 0.19) },
   ],
   back: [
-    { part: Part.TailHousing, shape: [[0.46, 0.77], [0.82, 0.75], [0.84, 0.92], [0.5, 0.91]], round: 0.012, recess: 0.065, detail: 0.03 },
+    { part: Part.TailHousing, shape: [[0.67, 0.7], [0.84, 0.69], [0.85, 0.96], [0.74, 0.96]], round: 0.012, recess: 0.065, detail: 0.03 },
     { part: Part.Trim, shape: [[0, 0], [1, 0], [1, 0.24], [0.76, 0.26], [0.66, 0.37], [0, 0.37]] },
     { part: Part.Paint, shape: [[0, 0.622], [0.26, 0.622], [0.27, 0.762], [0, 0.762]], round: 0.01, recess: 0.042, detail: 0.025 },
     { part: Part.Trim, shape: [[0, 0.375], [0.4, 0.375], [0.46, 0.2], [0, 0.2]], recess: 0.23, on: [Part.Paint, Part.Trim], detail: 0.03 },
@@ -391,6 +386,7 @@ const HATCH: CarStyle = {
   vents: [],
   wing: 'roof',
   splitter: false,
+  fins: 'road',
   exhaust: { x: [-0.58, 0.58], height: 0.3, radius: 0.045 },
   wheel: { kind: 'austin', color: GUNMETAL, face: MACHINED, caliper: RED },
 };
@@ -439,11 +435,12 @@ export const RALLY: CarStyle = {
   ],
   wing: 'rally',
   splitter: false,
+  fins: 'race',
   exhaust: { x: [0.42], height: 0.31, radius: 0.055, burnt: true },
   wheel: { kind: 'gravel', color: [0.6, 0.6, 0.58], face: [0.62, 0.62, 0.6], caliper: GRAPHITE },
 };
 
-/** 三厢房车赛车:BMW M3(E30),高 1.37 m。方头方尾,三段分明,四只圆灯,尾箱上一片翼。 */
+/** 三厢房车赛车,比例量自 BMW M3(E30),高 1.37 m。方头方尾,三段分明,方灯,尾箱上一片翼。 */
 const SALOON: CarStyle = {
   reference: { car: 'BMW M3 (E30)', height: 1.37 },
   crown: [[-2.1, 0.955], [-1.8, 0.985], [-1.3, 0.985], [0.4, 0.95], [0.85, 0.935], [1.4, 0.89], [1.85, 0.835], [2.1, 0.8]],
@@ -463,9 +460,8 @@ const SALOON: CarStyle = {
   seat: -0.12,
   upholstery: [0.24, 0.13, 0.05],
   face: [
-    { part: Part.Trim, shape: [[0, 0.59], [0.74, 0.59], [0.74, 0.77], [0, 0.77]], round: 0.008 },
-    { part: Part.Lamp, ...disc(0.64, 0.68, 0.072), on: [Part.Trim], recess: 0.065, detail: 0.014 },
-    { part: Part.Lamp, ...disc(0.465, 0.68, 0.066), on: [Part.Trim], recess: 0.065, detail: 0.014 },
+    { part: Part.Trim, shape: [[0, 0.6], [0.76, 0.6], [0.76, 0.765], [0, 0.765]], round: 0.008 },
+    { part: Part.Lamp, shape: box(0.425, 0.735, 0.618, 0.748), on: [Part.Trim], round: 0.004, recess: 0.065, detail: 0.014 },
     { part: Part.Grille, shape: [[0, 0.61], [0.36, 0.61], [0.36, 0.75], [0, 0.75]], on: [Part.Trim], recess: 0.03 },
     // 原车中间那对双格栅是注册商标,游戏要上架,不能照着做:换成一根横贯的镀铬条。
     { part: Part.Reflector, shape: [[0, 0.676], [0.35, 0.676], [0.35, 0.686], [0, 0.686]], on: [Part.Grille, Part.Trim], detail: 0.012 },
@@ -481,6 +477,7 @@ const SALOON: CarStyle = {
   vents: [],
   wing: 'deck',
   splitter: true,
+  fins: 'none',
   exhaust: { x: [0.45, 0.54], height: 0.265, radius: 0.038 },
   wheel: { kind: 'mesh', color: SILVER, face: MACHINED, caliper: GRAPHITE },
 };

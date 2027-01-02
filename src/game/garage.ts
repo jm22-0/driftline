@@ -18,13 +18,13 @@ export interface CarModel {
 }
 
 export const CAR_MODELS: readonly CarModel[] = [
-  { id: 'MID', name: 'Aurel 110', body: 'Lightweight coupé', note: 'Low nose, four round lamps, ducktail' },
+  { id: 'MID', name: 'Aurel S', body: 'Lightweight coupé', note: 'Low nose, oval twin lamps, ducktail' },
   { id: 'MID_TRACK', name: 'Korva RS', body: 'Track coupé', note: 'Black roof and a swan-neck wing' },
   { id: 'GT', name: 'Tessen GT', body: 'Long-bonnet coupé', note: 'Wide hips and a short tail' },
   { id: 'WEDGE', name: 'Vespro V', body: 'Supercar', note: 'The lowest car on the grid' },
-  { id: 'CLASSIC', name: 'Reiter 9', body: 'Fastback coupé', note: 'Round lamps and a sloping roofline' },
-  { id: 'HATCH', name: 'Lund GTi', body: 'Hot hatch', note: 'Upright cabin with a roof spoiler' },
-  { id: 'SALOON', name: 'Halden M', body: 'Touring saloon', note: 'Square arches from the eighties' },
+  { id: 'CLASSIC', name: 'Reiter S', body: 'Fastback coupé', note: 'Engine in the back, sloping roofline' },
+  { id: 'HATCH', name: 'Lund Sport', body: 'Hot hatch', note: 'Upright cabin with a roof spoiler' },
+  { id: 'SALOON', name: 'Halden T', body: 'Touring saloon', note: 'Square arches from the eighties' },
 ];
 
 export interface Paint {

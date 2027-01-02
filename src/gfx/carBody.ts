@@ -181,7 +181,10 @@ function smoothPolyline(ctrl: readonly Vector2[], per: number): Vector2[] {
   return out;
 }
 
-const SECTION_PER = 4;
+const SECTION_PER = 5;
+/** 轮拱唇边翻出多少,门板折线前后到离车中心多远(米)。 */
+const ARCH_LIP = 0.014;
+const SWAGE_REACH = 0.95;
 
 /** 下车身在 z 处的半截面(+X 一侧),从底部中线到顶部中线。 */
 export function bodyHalfSection(shape: BodyShape, z: number): Vector2[] {
@@ -203,7 +206,7 @@ export function bodyHalfSection(shape: BodyShape, z: number): Vector2[] {
   // 独立圆灯的车,翼子板前段是一根包着灯筒的圆管,内侧也得有肉。
   const tube = shape.style.pods === undefined ? 0 : smooth(1.15, 1.6, z);
   const inner = w - tuck - 0.2 - 0.03 * tube;
-  return smoothPolyline(
+  const half = smoothPolyline(
     [
       new Vector2(0, floor),
       new Vector2(w - 0.2, floor),
@@ -223,6 +226,23 @@ export function bodyHalfSection(shape: BodyShape, z: number): Vector2[] {
     ],
     SECTION_PER,
   );
+  const [ahead, astern, deep] = shape.style.side.swage ?? [0, 0, 0];
+  const along = 0.5 - z / (2 * SWAGE_REACH);
+  const swage = ahead + (astern - ahead) * along + GROUND_Y;
+  const held = deep * (1 - smooth(0.78, 1, Math.abs(z) / SWAGE_REACH));
+  const wheel = Math.abs(z) - HALF_BASE;
+  // 空力套件的翼片是贴着没有唇边的后保险杠建的。
+  const lip = ARCH_LIP * (shape.style.aero === undefined ? 1 : 1 - smooth(0.1, 0.25, -z - HALF_BASE));
+  for (const p of half) {
+    const flank = smooth(w - 0.16, w - 0.11, p.x);
+    if (flank === 0) continue;
+    // 门板下半的折线:线上是一道受光的棱,往下收进去再慢慢平回来。
+    if (held > 0 && p.y < swage + 0.03) p.x -= held * flank * smooth(swage + 0.03, swage - 0.02, p.y) * (1 - 0.75 * smooth(0.02, 0.2, swage - p.y));
+    // 轮拱外翻的唇边:没有它,轮拱就像在平板上剪出来的洞。
+    const off = Math.max(0, Math.hypot(wheel, p.y - WHEEL_Y) - ARCH_R) / 0.055;
+    p.x += lip * flank * Math.exp(-off * off);
+  }
+  return half;
 }
 
 /** 半截面 → 整圈(镜像),去掉中线上重复的两个点。 */
