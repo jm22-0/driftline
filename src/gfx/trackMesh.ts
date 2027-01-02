@@ -603,11 +603,12 @@ float puddleMask = 0.0;
   const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
   float stones = dot(grain, LUMA);
   float stonesWide = dot(texture2D(map, mat2(0.8, 0.6, -0.6, 0.8) * roadAt / 4.7 + 0.37).rgb, LUMA) / max(dot(uMarkAsphalt, LUMA), 1e-3);
-  float aggregate = clamp(pow(max(stones, 0.02), 0.72) * pow(max(stonesWide, 0.02), 0.5), 0.35, 2.4);
+  // 指数就是颗粒的反差。和实机画面量过:再大,车速下的路面是一片雪花点。
+  float aggregate = clamp(pow(max(stones, 0.02), 0.48) * pow(max(stonesWide, 0.02), 0.34), 0.35, 2.4);
   // 石子大多是灰的,少数带点褐;路面整体读成偏暖的中性灰。
   vec3 chips = mix(vec3(1.0), grain / max(stones, 0.05), 0.3) * vec3(1.015, 1.0, 0.975);
   // 晒旧的干沥青比新铺的灰:反照率 0.055 是新沥青,跑了几年的赛道在 0.1 上下,赛车线才显得深。
-  vec3 coarse = chips * aggregate * (1.0 + chip * 0.3 + clump * 0.1) * 1.95;
+  vec3 coarse = chips * aggregate * (1.0 + chip * 0.2 + clump * 0.1) * 1.9;
   diffuseColor.rgb *= mix(vec3(1.0), coarse / max(sampledDiffuseColor.rgb, vec3(1e-3)) * uMarkAsphalt, onAsphalt);
 
   /*

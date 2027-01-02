@@ -1,5 +1,5 @@
 import { type Material, Mesh, MeshStandardMaterial, type Object3D, ShaderChunk, ShaderLib } from 'three';
-import { RAIN } from '../game/tuning';
+import { NIGHT, RAIN } from '../game/tuning';
 
 /*
  * 雨落在东西上的样子。接法和 `lightShaping.ts` 一样:改公用的着色器片段,材质上打一个 define 就生效,
@@ -64,7 +64,7 @@ ShaderChunk.clearcoat_normal_fragment_maps += /* glsl */ `
     // 草地和林地吸水,远看不反光。
     roughnessFactor = max( roughnessFactor, 0.85 );
     #else
-    roughnessFactor = mix( roughnessFactor, min( roughnessFactor, ${RAIN.soakRoughness.toFixed(2)} ), soak );
+    roughnessFactor = mix( roughnessFactor, min( roughnessFactor, max( ${RAIN.soakRoughness.toFixed(2)}, nightOn * ${NIGHT.glossFloor.toFixed(2)} ) ), soak );
     #endif
   #endif
   #ifdef RAIN_ROAD
@@ -88,7 +88,8 @@ ShaderChunk.clearcoat_normal_fragment_maps += /* glsl */ `
       float film = smoothstep( 0.62 - 0.36 * rainState.z, 0.88 - 0.4 * rainState.z, pool ) * min( 1.0, rainState.z * 3.0 );
       rainFilm = film;
       normal = normalize( mix( normal, nonPerturbedNormal, film * 0.9 ) + rainRipple * ( 0.35 + 0.65 * film ) );
-      roughnessFactor = mix( roughnessFactor, 0.06, film );
+      // 夜里的反射图上有一圈绕着镜头的灯具,是给车漆当高光的:积水太像镜子,就会映出一块跟着车走的死白。
+      roughnessFactor = mix( roughnessFactor, max( 0.06, nightOn * ${NIGHT.glossFloor.toFixed(2)} ), film );
       diffuseColor.rgb *= 1.0 - 0.45 * film;
     }
   #endif

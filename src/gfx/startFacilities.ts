@@ -116,15 +116,15 @@ export function crowdPixels(): Uint8Array {
   const rowHeight = CROWD_TEX_HEIGHT / CROWD_ROWS;
   for (let row = 0; row < CROWD_ROWS; row++) {
     for (let seat = 0; seat < CROWD_SEATS; seat++) {
-      const occupied = buildingHash(seat, row, 1) < 0.82;
+      const occupied = buildingHash(seat, row, 1) < 0.88;
       const tone = buildingHash(seat, row, 2);
-      const light = 0.62 + buildingHash(seat, row, 4) * 0.45;
+      const light = 0.8 + buildingHash(seat, row, 4) * 0.5;
       const shirt = CROWD_SHIRTS[Math.floor(buildingHash(seat, row, 3) * CROWD_SHIRTS.length)] ?? [120, 120, 120];
       const dark = buildingHash(seat, row, 5);
       const capped = buildingHash(seat, row, 6) < 0.25;
       // 坐姿各不相同:左右歪一点、高矮差一点。
-      const lean = (buildingHash(seat, row, 7) - 0.5) * 0.16;
-      const tall = (buildingHash(seat, row, 8) - 0.5) * 0.06;
+      const lean = (buildingHash(seat, row, 7) - 0.5) * 0.3;
+      const tall = (buildingHash(seat, row, 8) - 0.5) * 0.09;
       for (let py = 0; py < rowHeight; py++) {
         for (let px = 0; px < seatWidth; px++) {
           const fx = (px + 0.5) / seatWidth - 0.5;
@@ -220,8 +220,6 @@ export function sweep(
   for (let i = 0; i + 1 < rows.length; i++) {
     const a = ring(rows[i] ?? 0);
     const b = ring(rows[i + 1] ?? 0);
-    const u0 = uPerMetre === 0 ? uConstant : i * course.layout.spacing * uPerMetre;
-    const u1 = uPerMetre === 0 ? uConstant : (i + 1) * course.layout.spacing * uPerMetre;
     for (let j = 0; j + 1 < profile.length; j++) {
       const p00 = a[j];
       const p01 = a[j + 1];
@@ -229,6 +227,10 @@ export function sweep(
       const p11 = b[j + 1];
       const v0 = profile[j]?.v ?? 0;
       const v1 = profile[j + 1]?.v ?? 0;
+      // 每一排错开一截,不然前后几排的人头对成一列列的点阵。踏面和踢面是同一个人,错开的量要一样。
+      const shift = buildingHash(Math.floor((v0 + v1) * 0.5 * CROWD_ROWS + 1e-4), 0, 9);
+      const u0 = uPerMetre === 0 ? uConstant : i * course.layout.spacing * uPerMetre + shift;
+      const u1 = uPerMetre === 0 ? uConstant : (i + 1) * course.layout.spacing * uPerMetre + shift;
       if (p00 === undefined || p01 === undefined || p10 === undefined || p11 === undefined) {
         continue;
       }

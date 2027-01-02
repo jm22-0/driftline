@@ -19,9 +19,10 @@ import { SignCanvas, textWidth } from './signText';
  * 天上那艘转播飞艇。转播画面里几乎每场都有;对画面的作用是让天空里有一样在动的东西,
  * 又远又慢,不抢路。
  */
-const LENGTH = 46;
-const RADIUS = 6.2;
-const ALTITUDE = 80;
+// 长和粗照真的转播飞艇(75 米长、14 米粗);真的飞三百米高,那样车里看不见,飞低一半。
+const LENGTH = 75;
+const RADIUS = 7.1;
+const ALTITUDE = 150;
 /** 绕着起跑线前方的一点兜圈:圈心在前方多远、圈半径(米)、一圈多少秒。 */
 const CENTRE_AHEAD = 330;
 const ORBIT = 110;

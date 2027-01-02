@@ -129,7 +129,8 @@ function twigMaterial(color: Texture, mask: Texture, normal: Texture, pull: Colo
           vec3 n = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
           vec3 out3 = normalize( cross( cardRight, cardUp ) );
           vec3 own = cardRight * n.x + cardUp * n.y + out3 * n.z * ( dot( out3, vViewPosition ) < 0.0 ? - 1.0 : 1.0 );
-          normal = normalize( own * 0.55 + normalize( vNormal ) * 0.9 );
+          // 卡片自己的朝向只占小头:占多了,一张一张明暗不同,看着就是贴上去的片。
+          normal = normalize( own * 0.34 + normalize( vNormal ) );
         }`,
       )
       .replace(
