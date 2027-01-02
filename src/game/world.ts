@@ -101,6 +101,7 @@ import { SCENE_MOTION } from '../gfx/sceneMotion';
 import { LapTrace } from './lapTrace';
 import { type Sky, skyKey, skyOf } from './rallyStages';
 import { encodeBytes, saveRecord } from './records';
+import { StageRuts, stageLine } from './stageRuts';
 import type { TrackLayout } from './trackLayout';
 import { type CourseKind, Stage } from './stage';
 import { MUD, PART_BREAK, RALLY_WET, CAR, TIMED, EXTRAS, FORMATION, FUEL, GRID_SHOW, PIT, PIT_AI, FINISH_SHOW, RACECRAFT, RACE_CALL, RACE_FORMAT, RACING_AI, RAIN, RAYS, REWIND, ROLLOVER, SETUP, WEATHER_SHIFT, WET_ROAD, WIPERS, VEHICLE, STAGE_LOOK } from './tuning';
@@ -751,7 +752,11 @@ export class World {
   /** 把载具放到起跑线,车头朝赛道前进方向。平地场景就是原点朝 +Z。 */
   spawnAtStart(formation = false, warmed = false): void {
     const { timed, track } = this;
-    if (track !== null && this.kind === 'rally') wearStage(track.totalLength, this.vehicle.arc > track.totalLength * STAGE_LOOK.wearPassShare);
+    if (track !== null && this.course !== null && this.kind === 'rally') {
+      const wear = wearStage(track.totalLength, this.vehicle.arc > track.totalLength * STAGE_LOOK.wearPassShare);
+      this.vehicle.ruts ??= new StageRuts(stageLine(this.course), track.spacing);
+      this.vehicle.ruts.setWear(wear);
+    }
     const rollFrom = timed && track !== null ? rollingArc(track.totalLength, 0, this.rivals.length + 1) : null;
     this.endShow();
     for (const smoke of this.smokes) smoke.clear();

@@ -3,6 +3,7 @@ import type { InputFrame } from '../core/input';
 import { FIXED_DT } from '../core/loop';
 import { clamp, damp, lerp, normalize01, smoothstep } from '../core/mathx';
 import { gravelBump, gravelEdge } from './gravelBump';
+import type { StageRuts } from './stageRuts';
 import { kerbRib } from './kerb';
 import { type GroundHit, type GroundQuery, createGroundHit } from './groundQuery';
 import type { Hull } from './carContact';
@@ -27,6 +28,7 @@ import {
   RALLY_ROAD,
   KERB,
   RALLY_ROAD_SURFACE,
+  STAGE_RUTS,
   SCENERY,
   RAIL,
   ROLLOVER,
@@ -166,6 +168,8 @@ interface WheelContext {
   packed: number;
   /** 砂石路上离轮辙多远,0..1。 */
   edge: number;
+  /** 辙壁往辙底推的坡度,沿轮子的左侧为正。 */
+  rut: number;
   contactX: number;
   contactY: number;
   contactZ: number;
@@ -194,6 +198,7 @@ function createWheelContext(): WheelContext {
     loose: 0,
     packed: 0,
     edge: 0,
+    rut: 0,
     contactX: 0,
     contactY: 0,
     contactZ: 0,
@@ -370,6 +375,8 @@ export class Vehicle {
   dragScale = 1;
 
   private readonly field: GroundQuery;
+  /** 拉力赛段跑烂以后的轮辙。没有就是别的路面。 */
+  ruts: StageRuts | null = null;
   private readonly physics: Physics;
   private readonly body: ReturnType<Physics['createChassis']>;
   /** 别的车撞过来的结果。 */
@@ -708,9 +715,15 @@ export class Vehicle {
       // 砂石路面:比路网细的坑洼。柏油上整段跳过,`distance` 一位不变。
       let bumpRate = 0;
       let edge = 0;
+      let rut = 0;
       if (this.hit.packed > 0) {
         edge = gravelEdge(this.hit.lateral, RALLY_ROAD.halfWidth);
-        const bump = gravelBump(this.hit.arc, this.hit.lateral, edge) * (1 - RALLY_ROAD_SURFACE.tyreSoaks);
+        let bump = gravelBump(this.hit.arc, this.hit.lateral, edge) * (1 - RALLY_ROAD_SURFACE.tyreSoaks);
+        if (this.ruts !== null && this.ruts.level > 0) {
+          this.ruts.probe(this.hit.arc, this.hit.lateral);
+          bump -= this.ruts.depth * (1 - RALLY_ROAD_SURFACE.tyreSoaks);
+          rut = this.ruts.pull * STAGE_RUTS.pull;
+        }
         distance -= bump;
         bumpRate = clamp((bump - wheel.bump) / dt, -RALLY_ROAD_SURFACE.maxRate, RALLY_ROAD_SURFACE.maxRate);
         wheel.bump = bump;
@@ -742,6 +755,7 @@ export class Vehicle {
         ctx.loose = 0;
         ctx.packed = 0;
         ctx.edge = 0;
+        ctx.rut = 0;
         ctx.normalX = normal.x;
         ctx.normalY = normal.y;
         ctx.normalZ = normal.z;
@@ -846,6 +860,8 @@ export class Vehicle {
       ctx.wlX = wheelLeft.x;
       ctx.wlY = wheelLeft.y;
       ctx.wlZ = wheelLeft.z;
+      // 赛道右手边是 (-tz, 0, tx)。
+      ctx.rut = rut === 0 ? 0 : rut * (ctx.wlZ * this.hit.tangentX - ctx.wlX * this.hit.tangentZ);
       ctx.vLong = vLong;
       ctx.vLeft = vLeft;
       ctx.reference = reference;
@@ -1117,6 +1133,11 @@ export class Vehicle {
         const { share, edge, from, full } = RALLY.plough;
         const sideways = smoothstep(from, full, Math.abs(ctx.vLeft));
         fy -= Math.sign(ctx.vLeft) * ctx.load * (share + edge * ctx.edge) * sideways;
+        // 辙壁的推力和轮胎的力共用一份抓地:单独加上去就成了弯里白送的抓地。
+        if (ctx.rut !== 0) {
+          const most = Math.max(Math.abs(fy), ctx.load * this.mu * ctx.friction * STAGE_RUTS.gripShare);
+          fy = clamp(fy + ctx.load * ctx.rut * (1 - sideways), -most, most);
+        }
         // 刹到抓地用满、轮子还在往前走:前面堆起一道土。
         if (ctx.vLong > 2) heap = -ctx.load * RALLY.wedge * normalize01(-wheel.slipRatio, TIRE.peakSlipRatio * 0.5, TIRE.peakSlipRatio);
       }
