@@ -15,6 +15,7 @@ export const GradeShader = {
     contrast: { value: 0 },
     olive: { value: 0 },
     haze: { value: 0 },
+    depth: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -31,6 +32,7 @@ export const GradeShader = {
     uniform float contrast;
     uniform float olive;
     uniform float haze;
+    uniform float depth;
     varying vec2 vUv;
     void main() {
       vec4 texel = texture2D(tDiffuse, vUv);
@@ -45,6 +47,11 @@ export const GradeShader = {
       // 镜头里的散光把最暗的地方托起来一点,亮的地方不动。
       vec3 dim = 1.0 - clamp(c, 0.0, 1.0);
       c += haze * dim * dim * dim * dim;
+      // 白天的反差:中间调往下收,暗的更沉,亮的几乎不动。按亮度整体缩放,颜色不会跟着变艳。
+      float y = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.001, 1.0);
+      float deep = pow(y, 1.12);
+      deep += (deep < 0.4 ? 1.4 : 0.5) * (deep - 0.4) * deep * (1.0 - deep);
+      c *= mix(1.0, deep / y, depth);
       // 纯黑、纯白不染色,只染中间。
       float tint = split * 4.0 * l * (1.0 - l);
       c += tint * mix(vec3(-0.7, 0.05, 1.0), vec3(1.0, 0.25, -0.9), smoothstep(0.2, 0.7, l));

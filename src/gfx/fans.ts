@@ -7,7 +7,11 @@ import {
   BufferAttribute,
   InstancedBufferAttribute,
   InstancedMesh,
+  LatheGeometry,
   LOD,
+  type Camera,
+  PerspectiveCamera,
+  Vector2,
   Matrix4,
   Mesh,
   MeshStandardMaterial,
@@ -19,7 +23,8 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course } from '../game/course';
 import type { PitLane } from '../game/pitLane';
-import { CROWD_DETAIL } from '../game/tuning';
+import { clamp } from '../core/mathx';
+import { CAMERA, CROWD_DETAIL } from '../game/tuning';
 import { castWith } from './detail';
 import { type CrowdSpot, hash01, limb, personGeometry, pick, zoned } from './crowd';
 import { type FigureName, figure } from './figures';
@@ -317,19 +322,38 @@ function seatGeometry(): BufferGeometry {
   return mergeGeometries([pan, back, post]) ?? new BufferGeometry();
 }
 
-/** 百米外的人:肩、腿、头三个盒子。顶点色是肤色和裤子,衣服交给实例颜色。 */
+/**
+ * 百米外的人:削了肩的身子、圆头、腿。原来是三个方盒子,一片观众像打翻的积木。
+ * 顶点色是肤色、头发和裤子,衣服交给实例颜色。
+ */
 function speckGeometry(): BufferGeometry {
-  const body = new BoxGeometry(0.42, 0.56, 0.24).translate(0, 0.74, -0.13);
-  const legs = new BoxGeometry(0.36, 0.42, 0.44).translate(0, 0.28, 0.06);
-  const head = new BoxGeometry(0.17, 0.22, 0.18).translate(0, 1.16, -0.12);
-  const parts = [[body, 1, 1, 1], [legs, 0.06, 0.065, 0.08], [head, 0.36, 0.24, 0.18]] as const;
-  for (const [g, r, green, b] of parts) {
-    const n = g.getAttribute('position').count;
-    const colours = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) colours.set([r, green, b], i * 3);
+  const body = new LatheGeometry([new Vector2(0.15, 0.44), new Vector2(0.155, 0.6), new Vector2(0.215, 0.92), new Vector2(0.17, 1.02), new Vector2(0.05, 1.07)], 6).scale(1, 1, 0.62).translate(0, 0, -0.13);
+  const parts: [BufferGeometry, (y: number) => readonly [number, number, number]][] = [[body, () => [1, 1, 1]]];
+  for (const s of [-1, 1]) {
+    parts.push([limb([s * 0.22, 0.95, -0.12], [s * 0.24, 0.6, 0.04], 0.05, 0.04), () => [0.9, 0.9, 0.9]]);
+    parts.push([limb([s * 0.09, 0.47, -0.12], [s * 0.12, 0.46, 0.26], 0.075, 0.06), () => [0.06, 0.065, 0.08]]);
+    parts.push([limb([s * 0.12, 0.46, 0.25], [s * 0.12, 0.05, 0.2], 0.055, 0.05), () => [0.05, 0.055, 0.07]]);
+  }
+  const head = new SphereGeometry(0.105, 6, 5).scale(0.9, 1.15, 1).translate(0, 1.18, -0.12);
+  parts.push([head, (y) => (y > 1.2 ? [0.05, 0.035, 0.025] : [0.36, 0.24, 0.18])]);
+  for (const [g, colour] of parts) {
+    const at = g.getAttribute('position');
+    const colours = new Float32Array(at.count * 3);
+    for (let i = 0; i < at.count; i++) colours.set(colour(at.getY(i)), i * 3);
     g.setAttribute('color', new BufferAttribute(colours, 3));
   }
   return mergeGeometries(parts.map(([g]) => g)) ?? new BufferGeometry();
+}
+
+/** 按画面上有多大换模型,不是按离多远:长焦镜头里两百米外的人也有半个巴掌高。 */
+class LensLod extends LOD {
+  override update(camera: Camera): void {
+    if (!(camera instanceof PerspectiveCamera)) return super.update(camera);
+    const zoom = camera.zoom;
+    camera.zoom = zoom * clamp(Math.tan((CAMERA.fovBase * Math.PI) / 360) / Math.tan((camera.fov * Math.PI) / 360), 1, CROWD_DETAIL.lens);
+    super.update(camera);
+    camera.zoom = zoom;
+  }
 }
 
 const m = new Matrix4();
@@ -421,7 +445,7 @@ export function createFans(groups: readonly { readonly fans: readonly Fan[]; rea
       const centre = new Vector3();
       for (const fan of part) centre.add(p.set(fan.x, fan.y, fan.z));
       centre.divideScalar(part.length);
-      const lod = new LOD();
+      const lod = new LensLod();
       lod.position.copy(centre);
       lod.addLevel(crew(part, centre, true), 0);
       lod.addLevel(crew(part, centre, false), CROWD_DETAIL.near, 0.08);
@@ -432,7 +456,7 @@ export function createFans(groups: readonly { readonly fans: readonly Fan[]; rea
       const centre = new Vector3();
       for (const seat of part) centre.add(p.set(seat.x, seat.y, seat.z));
       centre.divideScalar(part.length);
-      const lod = new LOD();
+      const lod = new LensLod();
       lod.position.copy(centre);
       for (const [shape, from] of [[bench, 0], [block, CROWD_DETAIL.near]] as const) {
         const mesh = new InstancedMesh(shape, plastic, part.length);

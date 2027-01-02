@@ -106,8 +106,8 @@ export class ReplayView {
     this.jumped = true;
     this.hint.hidden = false;
     this.parent.classList.add('is-replay');
-    this.hooks.enter();
     this.world.beginReplay(this.camera);
+    this.hooks.enter();
     window.addEventListener('keydown', this.onKeyDown);
     this.last = performance.now();
     this.frame = requestAnimationFrame(this.tick);

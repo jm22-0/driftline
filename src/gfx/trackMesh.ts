@@ -648,6 +648,8 @@ float puddleMask = 0.0;
   float pool = wearNoise(roadAt * vec2(0.5, 0.12) + 87.0) * 0.6 + wearNoise(roadAt * vec2(1.7, 0.7) + 14.0) * 0.4;
   roadWet = smoothstep(0.4, 0.95, pool + 0.12 * smoothstep(0.4, 1.0, side / uMarkHalfWidth) - 0.3 * exp(-0.5 * pow((lateral - vRubber.x) / 1.5, 2.0)));
   roadWet *= 1.0 - 0.6 * smoothstep(-0.3, 0.4, chip + clump * 0.4);
+  // 雨下大了整条路都盖着一层水,只剩深浅;还按一滩一滩算的话,远处的路面是一片迷彩。
+  roadWet = mix(roadWet, 0.72 + 0.28 * roadWet, smoothstep(0.45, 0.85, uWetOff));
   // 压干的地方颜色也要跟着变回干沥青,不然是一条没有反光的黑路。
   diffuseColor.rgb *= mix(vec3(1.0), 1.0 / max(diffuse, vec3(0.3)), 0.8 * (1.0 - roadWet) * onRoad);
   /*
@@ -732,6 +734,7 @@ float puddleMask = 0.0;
     // 有红白条的地方,沥青基座一直铺到红白条外沿。
     float pavedTo = mix(${TRACK.pavedMargin.toFixed(3)}, uMarkKerbWidth + ${TRACK.kerbMargin.toFixed(3)}, kerbOn);
     looseGround = smoothstep(-0.08, 0.14, beyond - pavedTo + ragged);
+    rainDrains = looseGround;
 
     float broadTone = wearNoise(gp * vec2(0.5, 0.17));
     // 实拍的碎石土和草皮:各取两个尺度,免得一格一格看得出重复。

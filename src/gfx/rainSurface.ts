@@ -33,6 +33,14 @@ vec3 rainRipple = vec3( 0.0 );
 // 砂石路:哪儿容易积水(车辙、坑)由路面自己填,算出来的水膜多厚再交回去。
 float rainPool = 0.0;
 float rainFilm = 0.0;
+// 渗水的地方(路边的土和草)积不住水膜,路面自己填。
+float rainDrains = 0.0;
+// 雨大了整条沥青都盖着水,低洼处只是厚一些。只按一滩一滩算的话,远处的路面是一片迷彩。
+// facing:正对着看是 1。看得越斜,露出水面的石子越藏在水膜后头,远处就连成一整片反光。
+float rainCover( float film, float wet, float facing ) {
+  float least = mix( 0.68, 0.94, 1.0 - smoothstep( 0.06, 0.4, facing ) );
+  return mix( film, least + ( 1.0 - least ) * film, smoothstep( 0.05, 0.45, wet ) ) * ( 1.0 - 0.8 * rainDrains );
+}
 #ifdef RAIN_ROAD
 // 每个格子里隔一阵落一滴,荡开一圈就没了。返回水面的坡度。
 vec2 rainRings( vec2 p, float seed ) {
@@ -86,6 +94,9 @@ ShaderChunk.clearcoat_normal_fragment_maps += /* glsl */ `
       pool = pool * 0.5 + 0.5 * rainPool;
       #endif
       float film = smoothstep( 0.62 - 0.36 * rainState.z, 0.88 - 0.4 * rainState.z, pool ) * min( 1.0, rainState.z * 3.0 );
+      #ifndef RAIN_RUTS
+      film = rainCover( film, rainState.z, dot( nonPerturbedNormal, normalize( vViewPosition ) ) );
+      #endif
       rainFilm = film;
       normal = normalize( mix( normal, nonPerturbedNormal, film * 0.9 ) + rainRipple * ( 0.35 + 0.65 * film ) );
       // 夜里的反射图上有一圈绕着镜头的灯具,是给车漆当高光的:积水太像镜子,就会映出一块跟着车走的死白。

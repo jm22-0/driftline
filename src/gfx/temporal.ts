@@ -102,7 +102,7 @@ export class TemporalPass extends Pass {
   drawLate(roots: readonly Object3D[]): void {
     for (const root of roots) {
       root.traverse((child) => child.layers.enable(LATE_LAYER));
-      this.late.push(root);
+      if (!this.late.includes(root)) this.late.push(root);
     }
   }
 

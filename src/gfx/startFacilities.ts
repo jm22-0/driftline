@@ -14,6 +14,7 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import { precast } from './precast';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Lamp } from './nightLight';
 import type { Course } from '../game/course';
@@ -467,7 +468,7 @@ function createGrandstand(course: Course, palette: Palette): Group {
   ]);
   const structure = new Mesh(
     walls ?? new BufferGeometry(),
-    new MeshStandardMaterial({ color: palette.wallCap, roughness: 0.85, side: DoubleSide }),
+    precast(new MeshStandardMaterial({ color: palette.wallCap, roughness: 0.85, side: DoubleSide })),
   );
   structure.name = 'grandstand-structure';
   structure.castShadow = true;

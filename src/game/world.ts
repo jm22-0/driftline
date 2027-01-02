@@ -83,6 +83,7 @@ import { Race } from './race';
 import { Blimp } from '../gfx/blimp';
 import { StateTape } from '../core/stateTape';
 import { Rain } from '../gfx/rain';
+import { ReplayEffects } from '../gfx/replayEffects';
 import { RaceReplay } from './raceReplay';
 import type { PoseFrame } from './replay';
 import { Rewind } from './rewind';
@@ -336,6 +337,9 @@ export class World {
   private readonly roadWet: RoadWetness = { lineDamp: 0, offDamp: 0, fill: 0 };
   /** 没有积水时水雾的倍数;积水打滑时在它上面再加。 */
   private sprayBase = 1;
+  /** 看录像用的那份水雾和尘土。几万个顶点的缓冲,点开录像才建。 */
+  private replayEffects: ReplayEffects | null = null;
+  private readonly brewReplay: () => CarEffects;
   private readonly blimp: Blimp | null;
 
   /** 倒带。null:这一局不录(测试默认如此,磁带要几十兆内存)。 */
@@ -518,7 +522,7 @@ export class World {
     this.detail.addStill(this.scene);
     this.controls.push(this.input, ...this.rivalInputs);
     const [r, g, b] = palette.terrainSurface.base;
-    this.effects = new CarEffects(
+    const brew = (): CarEffects => new CarEffects(
       [this.style, ...this.rivals.map((_, i) => rivalStyle(i, this.style))],
       // 扬在空中的是最细最干的那层土,比地面亮。
       this.course?.gravel === true ? dirtTint(palette.themeName) : [r * 0.8 + 0.16, g * 0.8 + 0.14, b * 0.8 + 0.11],
@@ -528,6 +532,7 @@ export class World {
       this.rainfall,
       this.course?.gravel === true ? gravelTones(palette.themeName) : null,
     );
+    this.effects = brew();
     this.scene.add(this.effects.group);
     this.effects.ownSmoke = this.car.build.smoke;
     setBeamColour(this.car.build.lamps);
@@ -542,6 +547,7 @@ export class World {
     if (rails !== undefined && this.course !== null) this.bentRails = new BentRails(rails, this.course);
     this.rewind = history > 0 ? this.createRewind(history) : null;
     this.replay = options.replay === true && this.track !== null ? new RaceReplay(this.cars, this.controls) : null;
+    this.brewReplay = brew;
     if (this.rainfall > 0) {
       this.rain = new Rain(this.rainfall, this.field, this.sprayTint(1));
       this.scene.add(this.rain.group);
@@ -1499,6 +1505,12 @@ export class World {
   dispose(): void {
     this.bentRails?.clear();
     this.reflections.dispose();
+    // 不看录像时它不挂在场景上,遍历收不到。
+    this.replayEffects?.effects.group.traverse((node) => {
+      const { geometry, material } = node as Partial<Mesh>;
+      geometry?.dispose();
+      for (const one of [material ?? []].flat()) one.dispose();
+    });
   }
 
   /** 第一人称时重画后视镜;别的机位什么也不做。 */
@@ -1725,8 +1737,10 @@ export class World {
 
   /** 飘在空中、一闪而过的:烟、火花、雨。 */
   get airborne(): readonly Object3D[] {
-    const { effects, rain } = this;
-    const all: Object3D[] = effects === null ? [] : [effects.smoke.points, effects.flames.points, effects.sparks.points, ...(effects.stones === null ? [] : [effects.stones.points]), ...(effects.drops === null ? [] : [effects.drops.points])];
+    const { rain } = this;
+    const all: Object3D[] = [this.effects, this.replayCamera === null ? null : (this.replayEffects?.effects ?? null)].flatMap((effects) =>
+      effects === null ? [] : [effects.smoke.points, effects.flames.points, effects.sparks.points, ...(effects.stones === null ? [] : [effects.stones.points]), ...(effects.drops === null ? [] : [effects.drops.points])],
+    );
     if (rain !== null) all.push(rain.group);
     return all;
   }
@@ -1825,14 +1839,14 @@ export class World {
 
   /** 八辆车的大灯照到路上。 */
   private presentBeams(): void {
-    if (!this.night) return;
+    if (!this.night && this.rainfall <= 0) return;
     // 车头撞烂了,灯架也掉了。
     if (this.lightPod !== null) this.lightPod.visible = this.vehicle.condition.zones.front < PART_BREAK.bumper.at;
     for (let i = 0; i < this.crafts.length; i++) {
       const craft = this.crafts[i] as Craft;
       setBeam(i, craft.group.position, craft.group.quaternion, craft.headlight, this.lightPod?.visible === true ? 1 : 0);
     }
-    findBeamBlocks(this.crafts.length);
+    if (this.night) findBeamBlocks(this.crafts.length);
   }
 
   private showDamage(craft: Craft, car: Vehicle, slice = this.dentSlice): Denting {
@@ -1942,6 +1956,16 @@ export class World {
   /** 开始看录像。烟、胎印、碎片、领奖台都是比赛末尾的样子,和录像对不上,先收起来。 */
   beginReplay(camera: PerspectiveCamera): void {
     this.replayCamera = camera;
+    if (this.replay !== null && this.replayEffects === null) {
+      const { replay, field } = this;
+      const effects = this.brewReplay();
+      effects.ownSmoke = this.car.build.smoke;
+      this.replayEffects = new ReplayEffects(effects, this.cars.length, (time, car, out) => replay.peek(time, car, out), (x, z, hit) => field.sample(x, z, hit));
+    }
+    if (this.replayEffects !== null) {
+      this.replayEffects.effects.setWet(this.weather.damp, this.sprayBase);
+      this.scene.add(this.replayEffects.effects.group);
+    }
     this.cockpit?.show(false);
     const stage = [this.effects?.group, this.debris?.group, this.drivingLine?.mesh, this.safetyModel?.craft.group, this.ghost?.craft.group, ...this.smokes.map((smoke) => smoke.points)];
     for (const node of stage) if (node !== undefined) this.stow(node, false);
@@ -1982,6 +2006,7 @@ export class World {
       }
       setCarGround(i, craft.group.position, craft.group.quaternion, ride);
     }
+    if (this.replayCamera !== null) this.replayEffects?.show(time, this.replayCamera.position);
     this.presentBeams();
     this.pressPlants();
     const centre = (replay.frames[focus] as PoseFrame).position;
@@ -1998,6 +2023,7 @@ export class World {
     if (this.replayCamera === null) return;
     this.replayCamera = null;
     this.replayTime = null;
+    if (this.replayEffects !== null) this.scene.remove(this.replayEffects.effects.group);
     for (const [node, visible] of this.replayed) node.visible = visible;
     this.replayed.length = 0;
     this.crafts.forEach((craft, i) => {

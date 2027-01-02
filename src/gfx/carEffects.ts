@@ -2,7 +2,7 @@ import { Group, type PerspectiveCamera, Vector3, Vector4 } from 'three';
 import { clamp, smoothstep } from '../core/mathx';
 import type { InputFrame } from '../core/input';
 import { CAR, CAR_EFFECTS, DIRT_EFFECTS, EXTRAS, GEARBOX, REFERENCE_TOP_SPEED } from '../game/tuning';
-import type { Vehicle } from '../game/vehicle';
+import type { Vehicle, WheelView } from '../game/vehicle';
 import { hash } from '../core/hash';
 import { GROUND_Y } from './carShell';
 import { type CarStyle, REAR } from './carStyles';
@@ -23,6 +23,13 @@ const seen = new Vector3();
 export function dirtTint(theme: string): readonly [number, number, number] {
   const { desert, volcanic, forest } = DIRT_EFFECTS.tint;
   return theme === '荒漠' ? desert : theme === '火山' ? volcanic : forest;
+}
+
+/** 特效只看车的这几样。真车之外,看录像时还有一份由姿态推出来的。 */
+export interface EffectCar
+  extends Pick<Vehicle, 'position' | 'orientation' | 'velocity' | 'groundSpeed' | 'inPit' | 'clearance' | 'hullSlide' | 'looseShare' | 'bumpSpeed' | 'railGive' | 'wallSoft' | 'wallFromLeft' | 'wallFromForward' | 'wallNormalSpeed' | 'wallTangentSpeed'> {
+  readonly gearbox: { readonly gear: number; readonly rpm: number };
+  readonly wheelViews: readonly Pick<WheelView, 'contact' | 'dusty' | 'grounded' | 'packed' | 'slide' | 'spin'>[];
 }
 
 /** 一辆车上一步的状态,看变化才知道什么时候升挡、收油。 */
@@ -109,19 +116,18 @@ export class CarEffects {
     this.spray = spray;
   }
 
-  /** 第 0 辆是玩家,`cars`、`inputs` 和构造时的 `styles` 同序。 */
-  update(dt: number, cars: readonly Vehicle[], inputs: readonly Readonly<InputFrame>[]): void {
-    const player = cars[0];
-    if (player === undefined) return;
+  /** 第 0 辆是玩家,`cars`、`inputs` 和构造时的 `styles` 同序。离 `eye` 太远的车不算。 */
+  update(dt: number, cars: readonly EffectCar[], inputs: readonly Readonly<InputFrame>[], eye = cars[0]?.position): void {
+    if (eye === undefined) return;
     this.splash = 0;
     for (let i = 0; i < cars.length; i++) {
-      const car = cars[i] as Vehicle;
+      const car = cars[i] as EffectCar;
       const memory = this.memory[i];
       const input = inputs[i];
       if (memory === undefined || input === undefined) continue;
       ahead.set(0, 0, 1).applyQuaternion(car.orientation);
       left.set(1, 0, 0).applyQuaternion(car.orientation);
-      const near = car.position.distanceTo(player.position) < CAR_EFFECTS.range;
+      const near = car.position.distanceTo(eye) < CAR_EFFECTS.range;
       this.tyres(dt, i, car, memory, near);
       if (near) {
         this.scrape(dt, car, memory);
@@ -142,7 +148,7 @@ export class CarEffects {
     return hash(this.n, k);
   }
 
-  private tyres(dt: number, index: number, car: Vehicle, memory: Memory, near: boolean): void {
+  private tyres(dt: number, index: number, car: EffectCar, memory: Memory, near: boolean): void {
     const speed = car.groundSpeed;
     const [smokeFrom, smokeFull] = CAR_EFFECTS.smokeSlide;
     const [markFrom, markFull] = CAR_EFFECTS.markSlide;
@@ -236,6 +242,17 @@ export class CarEffects {
             puff.alpha *= 1.3;
           }
           puff.rise = -1.2;
+          if (!this.gravel && w >= 2) {
+            // 后轮的水甩进车尾的乱流,悬成一道比车还高的雾墙,拖出去几十米;前轮的大半打在轮拱里。
+            puff.vx = car.velocity.x * 0.42 + (this.random(3) - 0.5) * 2.4;
+            puff.vz = car.velocity.z * 0.42 + (this.random(5) - 0.5) * 2.4;
+            puff.vy = 0.7 + 2.3 * this.random(4);
+            puff.from = 0.45;
+            puff.to = 4.2 * vary;
+            puff.life = 1.5 * vary;
+            puff.alpha = 0.16 + 0.2 * this.damp;
+            puff.rise = -0.25;
+          }
         }
         this.smoke.emit(puff, this.random(7) * 6.283);
       }
@@ -243,7 +260,7 @@ export class CarEffects {
   }
 
   /** 刨土:空转或横滑时一片土成扇面甩出去,里面夹着泥块。 */
-  private dig(dt: number, car: Vehicle, w: number, slide: number): void {
+  private dig(dt: number, car: EffectCar, w: number, slide: number): void {
     const wheel = car.wheelViews[w];
     if (this.clods === null || wheel === undefined) return;
     const D = DIRT_EFFECTS;
@@ -297,7 +314,7 @@ export class CarEffects {
   }
 
   /** 压过水坑:两边各掀起一片泥水,外加一把水点。 */
-  private wade(dt: number, index: number, car: Vehicle, w: number): void {
+  private wade(dt: number, index: number, car: EffectCar, w: number): void {
     const wheel = car.wheelViews[w];
     if (this.drops === null || wheel === undefined) return;
     const D = DIRT_EFFECTS;
@@ -343,7 +360,7 @@ export class CarEffects {
   }
 
   /** 轮子往后掀石子:空转往正后方抛,横着滑就顺着滑的方向铲出去。 */
-  private throwStones(dt: number, index: number, car: Vehicle, w: number, slide: number): void {
+  private throwStones(dt: number, index: number, car: EffectCar, w: number, slide: number): void {
     const wheel = car.wheelViews[w];
     if (this.stones === null || wheel === undefined || car.groundSpeed + slide < 2) return;
     const rate = Math.min(DIRT_EFFECTS.stonesMax, DIRT_EFFECTS.stonesRolling * Math.min(1, car.groundSpeed / 15) + DIRT_EFFECTS.stonesPerSlide * slide);
@@ -375,7 +392,7 @@ export class CarEffects {
   }
 
   /** 蹭墙、撞墙、撞车。 */
-  private scrape(dt: number, car: Vehicle, memory: Memory): void {
+  private scrape(dt: number, car: EffectCar, memory: Memory): void {
     const along = car.wallTangentSpeed;
     const hit = car.wallNormalSpeed;
     const bump = car.bumpSpeed;
@@ -430,7 +447,7 @@ export class CarEffects {
   }
 
   /** 升挡断油、高转收油:没烧完的油在排气管口着一下。 */
-  private backfire(dt: number, index: number, car: Vehicle, input: Readonly<InputFrame>, memory: Memory): void {
+  private backfire(dt: number, index: number, car: EffectCar, input: Readonly<InputFrame>, memory: Memory): void {
     const { gear, rpm } = car.gearbox;
     memory.rest = Math.max(0, memory.rest - dt);
     const revs = rpm / GEARBOX.redlineRpm;

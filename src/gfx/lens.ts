@@ -3,7 +3,7 @@ import {
   type WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
-import { LENS } from '../game/tuning';
+import { CAMERA, LENS } from '../game/tuning';
 import { nightBeams } from './nightLight';
 import { SCENE_MOTION } from './sceneMotion';
 
@@ -53,10 +53,11 @@ export class LensPass extends Pass {
       tSeen: { value: this.seen.texture },
       lamps: { value: this.lamps },
       apart: { value: this.apart },
-      ghosts: { value: night ? 0.3 : 1 },
+      ghosts: { value: night ? 0.3 : rain > 0 ? 0 : 1 },
+      misty: { value: !night && rain > 0 ? 1 : 0 },
       aspect: { value: 1 },
       tUsual: { value: this.usual.texture },
-      tint: { value: night ? new Vector3(0.95, 0.98, 1) : new Vector3(1, 0.9, 0.72) },
+      tint: { value: night || rain > 0 ? new Vector3(0.95, 0.98, 1) : new Vector3(1, 0.9, 0.72) },
     }, false, FINISH_VERTEX);
     this.quad = new FullScreenQuad(this.finish);
   }
@@ -73,7 +74,8 @@ export class LensPass extends Pass {
     this.time = now;
     this.watched = this.stale ? 0 : this.watched + this.stepped;
     this.stale = false;
-    if (this.night) this.aimHeadlights(camera);
+    // 雨天没有太阳,赛车都开着大灯:水雾里先看见的就是那两点光。
+    if (this.night || this.rain > 0) this.aimHeadlights(camera, this.night ? LENS.headlight : LENS.rainHeadlight);
     else this.aimSun(camera);
     set(this.probe, 'tDepth', depth);
     set(this.probe, 'aspect', camera.aspect);
@@ -112,8 +114,9 @@ export class LensPass extends Pass {
     (this.lamps[0] as Vector4).set(this.at.x, this.at.y, ahead && this.rain === 0 ? LENS.sun * onScreen(this.at) : 0, 1);
   }
 
-  private aimHeadlights(camera: PerspectiveCamera): void {
+  private aimHeadlights(camera: PerspectiveCamera, strength: number = LENS.headlight): void {
     this.eye.setFromMatrixPosition(camera.matrixWorld);
+    const zoom = Math.tan((CAMERA.fovBase * Math.PI) / 360) * (camera.projectionMatrix.elements[5] ?? 1);
     for (let i = 0; i < LAMPS; i++) {
       const o = i * 8;
       const x = nightBeams[o] ?? 0;
@@ -127,9 +130,11 @@ export class LensPass extends Pass {
       const dy = this.eye.y - y;
       const dz = this.eye.z - z;
       const away = Math.max(1, Math.hypot(dx, dy, dz));
+      // 长焦把灯拉近了,晃眼的程度也跟着近。
+      const looks = away / Math.max(1, zoom);
       // 正对着灯才晃眼,偏开十几度就弱下去了。
       const facing = Math.max(0, (dx * ax + dy * ay + dz * az) / away);
-      const glare = power > 0 ? LENS.headlight * facing ** 12 * Math.min(1, LENS.headlightReach / away) : 0;
+      const glare = power > 0 ? strength * facing ** 12 * Math.min(1, LENS.headlightReach / looks) : 0;
       this.at.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
       const ahead = this.at.z < -camera.near;
       this.at.applyMatrix4(camera.projectionMatrix);
@@ -227,6 +232,7 @@ const FINISH = /* glsl */ `
   uniform float aspect;
   uniform vec2 apart[${LAMPS}];
   uniform float ghosts;
+  uniform float misty;
   uniform vec3 tint;
   varying vec2 vUv;
   flat varying float gain;
@@ -241,6 +247,8 @@ const FINISH = /* glsl */ `
 
   vec3 star(vec2 d) {
     float r = length(d);
+    // 水汽把灯散成紧紧的一小团,没有星芒。
+    if (misty > 0.5) return tint * (exp(-r * 34.0) * 0.9 + exp(-r * 12.0) * 0.16);
     float a = atan(d.y, d.x);
     // 星芒:光圈有几条边就有几道,长短略有不同。
     float spikes = pow(abs(cos(a * 4.0 + 0.3)), 90.0) * (0.6 + 0.4 * sin(a * 3.0 + 1.0));

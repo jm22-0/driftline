@@ -206,19 +206,24 @@ if ( rayState.x > 0.0 ) {
     if ( rayWet > 0.0 && vViewPosition.z < ${f(RAYS.roadRange * 2)} ) {
       // 潮湿的路面盖着一层水膜,低洼处厚、凸起处露出石子。水膜是平的,所以倒影比沥青自己的清楚得多。
       float patchy = rayGrid( rayAt.xz * 0.35 ) * 0.65 + rayGrid( rayAt.xz * 1.7 ) * 0.35;
-      float film = smoothstep( 0.75 - rayWet * 0.6, 1.0 - rayWet * 0.45, patchy );
+      float pooled = smoothstep( 0.75 - rayWet * 0.6, 1.0 - rayWet * 0.45, patchy );
+      float film = rainCover( pooled, rayWet, dot( nonPerturbedNormal, geometryViewDir ) );
       vec3 rayDir = normalize( reflect( - geometryViewDir, normalize( mix( nonPerturbedNormal, geometryNormal, ${f(RAYS.filmGrain)} ) + rainRipple ) ) * mat3( viewMatrix ) );
       rayDir.y = abs( rayDir.y );
       // 水膜只追车,不走护墙那棵树:路面上弹起来的光线几乎都打不到墙(按生成赛道量过,不到百分之一),
       // 走一趟却要读几十次贴图,雨天整条路都在读。倒影贴图里本来就有墙。
       vec4 traced = rayTrace( rayAt + vec3( 0.0, 0.01, 0.0 ), rayDir, false, rayRange );
+      // 只有积起来的水才照得出清楚的车;薄薄一层水膜底下的石子把倒影打散了,只剩天光。全照清楚就成了冰面。
+      // 倒影和车隔着一样远的雾和水汽,也要一样淡。
+      float clearly = ( 0.3 + 0.55 * pooled ) * exp( - 0.012 * vViewPosition.z * rayWet );
+      traced *= clearly;
       if ( traced.a < 1.0 ) {
         // 水面的细波把灯上下拉长,横着几乎不动:沿俯仰方向取几次平均。
         vec3 smear = vec3( 0.0 );
         // 每个像素错开一点,几个取样点才连成一条光带;跟着路面走,不会闪。
         float shift = fract( sin( dot( floor( rayAt.xz * 90.0 ), vec2( 12.99, 78.23 ) ) ) * 4375.85 ) - 0.5;
         for ( int i = -3; i <= 3; i ++ ) smear += min( texture( rayProbe, rayDir + vec3( 0.0, ( float( i ) + shift ) * ${f(RAYS.filmSmear)}, 0.0 ) ).rgb, vec3( ${f(RAYS.filmPeak)} ) );
-        traced.rgb = smear / 7.0;
+        traced.rgb += ( 1.0 - traced.a ) * smear / 7.0;
       }
       float graze = 1.0 - saturate( rayFace );
       reflectedLight.indirectSpecular += traced.rgb * film * ( 0.02 + 0.98 * graze * graze * graze * graze * graze ) * ${f(RAYS.filmShare)};
