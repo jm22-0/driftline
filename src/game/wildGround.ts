@@ -10,6 +10,35 @@ export const GROUND_CELL = 9;
 /** 地形往赛道外面伸多远(米)。 */
 export const GROUND_MARGIN = 720;
 
+/** 和地形网格对齐的一张高度表。 */
+export interface GroundGrid {
+  readonly minX: number;
+  readonly minZ: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly heights: Float64Array;
+}
+
+/** 所在三角面上的高度,和画出来的网同一种切法。 */
+export function gridHeight(grid: GroundGrid, x: number, z: number): number {
+  const gx = clamp((x - grid.minX) / GROUND_CELL, 0, grid.cols - 1e-6);
+  const gz = clamp((z - grid.minZ) / GROUND_CELL, 0, grid.rows - 1e-6);
+  const ix = Math.floor(gx);
+  const iz = Math.floor(gz);
+  const u = gx - ix;
+  const v = gz - iz;
+  const i = iz * (grid.cols + 1) + ix;
+  const h = grid.heights;
+  const b = h[i + 1] as number;
+  const c = h[i + grid.cols + 1] as number;
+  if (u + v <= 1) {
+    const a = h[i] as number;
+    return a + u * (b - a) + v * (c - a);
+  }
+  const d = h[i + grid.cols + 2] as number;
+  return d + (1 - u) * (c - d) + (1 - v) * (b - d);
+}
+
 /** 每隔几行取一个路心来定路外的高度:挨着的几行几乎一样高,全取只是慢。 */
 const STRIDE = 3;
 
@@ -33,7 +62,7 @@ export function hillside(layout: TrackLayout, row: number, steep: number): numbe
  * 赛段周围的地,一张 9 米的网。附近几段路按远近加权定高度 —— 只认最近的一段的话,两段路中间会裂出一道
  * 和高差一样高的悬崖。
  */
-export class WildGround {
+export class WildGround implements GroundGrid {
   readonly minX: number;
   readonly minZ: number;
   readonly cols: number;
@@ -94,24 +123,8 @@ export class WildGround {
     }
   }
 
-  /** 所在三角面上的高度,和画出来的网同一种切法。 */
   heightAt(x: number, z: number): number {
-    const gx = clamp((x - this.minX) / GROUND_CELL, 0, this.cols - 1e-6);
-    const gz = clamp((z - this.minZ) / GROUND_CELL, 0, this.rows - 1e-6);
-    const ix = Math.floor(gx);
-    const iz = Math.floor(gz);
-    const u = gx - ix;
-    const v = gz - iz;
-    const i = iz * (this.cols + 1) + ix;
-    const h = this.heights;
-    const b = h[i + 1] as number;
-    const c = h[i + this.cols + 1] as number;
-    if (u + v <= 1) {
-      const a = h[i] as number;
-      return a + u * (b - a) + v * (c - a);
-    }
-    const d = h[i + this.cols + 2] as number;
-    return d + (1 - u) * (c - d) + (1 - v) * (b - d);
+    return gridHeight(this, x, z);
   }
 }
 

@@ -5,9 +5,10 @@ import type { GroundHit, GroundQuery } from './groundQuery';
 import { type PitLane, pitLaneWidthAt, pitRowIndex, pitWallAtRow } from './pitLane';
 import { TerrainNoise } from './terrainNoise';
 import type { TrackLayout, TrackSample, TrackShape } from './trackLayout';
-import { hillside, type Obstacle, ObstacleMap, type VergeSurface, WildGround } from './wildGround';
+import { hillside, type Obstacle, ObstacleMap, type VergeSurface, WildGround, gridHeight, type GroundGrid } from './wildGround';
 import { planTireWalls, tireWallShare } from './tireWalls';
-import { LOOSE_GROUND, RALLY, TIRE_WALL, TRACK } from './tuning';
+import { kerbProfile, kerbShare } from './kerb';
+import { KERB, LOOSE_GROUND, RALLY, TIRE_WALL, TRACK } from './tuning';
 
 const normalScratch = new Float32Array(3);
 
@@ -147,6 +148,7 @@ export class Course implements GroundQuery {
   readonly wild: WildGround | null;
   private verge: VergeSurface | null = null;
   private solid: ObstacleMap | null = null;
+  private relief: GroundGrid | null = null;
 
   constructor(layout: TrackLayout, rng: Rng, pit: PitLane | null = null) {
     this.layout = layout;
@@ -266,6 +268,11 @@ export class Course implements GroundQuery {
     this.verge = verge;
   }
 
+  /** 护墙外的土坡(`embankments.ts`)。规划看台和楼要用到赛道,所以造好之后才铺。 */
+  layRelief(relief: GroundGrid): void {
+    this.relief = relief;
+  }
+
   /** 路外的树、石头、木头垛。 */
   layObstacles(items: readonly Obstacle[]): void {
     this.solid = new ObstacleMap(items);
@@ -307,7 +314,8 @@ export class Course implements GroundQuery {
       this.outerHalfWidth + this.shape.terrainFlattenRadius,
       lateral,
     );
-    return blend <= 0 ? trackY : trackY + (this.terrain.heightAt(x, z) - trackY) * blend;
+    const base = blend <= 0 ? trackY : trackY + (this.terrain.heightAt(x, z) - trackY) * blend;
+    return this.relief === null || lateral < this.outerHalfWidth ? base : base + gridHeight(this.relief, x, z);
   }
 
   /** 以指定段为最近段求压平后的地面高度。`row < 0` 时就是裸地形。 */
@@ -353,6 +361,7 @@ export class Course implements GroundQuery {
    * 全程不分配对象 —— 它在每帧路径上,而且贴地阴影一帧要问二十几次。
    */
   sample(x: number, z: number, out: GroundHit): void {
+    out.kerb = 0;
     const bestRow = this.nearestRow(x, z);
     const bestT = this.nearestT;
 
@@ -435,6 +444,7 @@ export class Course implements GroundQuery {
     out.inPit = false;
     out.loose = openToPit && lateral > 0 ? 0 : this.looseAt(bestRow, bestT, lateral);
     out.packed = this.gravel ? 1 : 0;
+    out.kerb = this.kerbHeight(x, z, bestRow, bestT, lateral);
     this.fillFromRibbon(x, z, bestRow, bestT, lateral, out);
   }
 
@@ -487,6 +497,29 @@ export class Course implements GroundQuery {
     const paved =
       this.halfWidth + lerp(TRACK.pavedMargin, TRACK.kerbWidth + TRACK.kerbMargin, smoothstep(0.45, 0.55, kerb));
     return clamp((Math.abs(lateral) - paved) / LOOSE_GROUND.edgeBlend, 0, 1);
+  }
+
+  /** `row` 行这一侧有没有抬起来的路缘。进出维修区的引道要横着开过去,那几行没有。 */
+  kerbAt(row: number, side: number): number {
+    const pit = this.pit;
+    if (side > 0 && pit !== null) {
+      const before = (row - 1 + this.rows) % this.rows;
+      if ((pitRowIndex(pit, row) >= 0 && !pitWallAtRow(pit, row)) || (pitRowIndex(pit, before) >= 0 && !pitWallAtRow(pit, before))) return 0;
+    }
+    return this.kerbs[row] ?? 0;
+  }
+
+  /**
+   * `lateral` 是按起始那一行的朝向量的,急弯里到段尾会差十几厘米 —— 一米宽的路缘经不起,
+   * 所以两行各量一次再插值,和画出来的对齐。
+   */
+  private kerbHeight(x: number, z: number, row: number, t: number, lateral: number): number {
+    if (this.gravel || Math.abs(lateral) < this.halfWidth - 0.5) return 0;
+    const b = this.layout.samples[(row + 1) % this.rows];
+    if (b === undefined) return 0;
+    const beyond = Math.abs(lerp(lateral, (z - b.z) * b.tangentX - (x - b.x) * b.tangentZ, t)) - this.halfWidth;
+    if (beyond <= 0 || beyond >= KERB.foot) return 0;
+    return kerbProfile(beyond) * kerbShare(lerp(this.kerbAt(row, lateral), this.kerbAt((row + 1) % this.rows, lateral), t));
   }
 
   /** 维修道外缘在段内 `t` 处的横向位置。没有维修道时返回 0,不在维修道那几行时就是条带外缘。 */

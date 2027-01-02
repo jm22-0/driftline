@@ -27,6 +27,7 @@ import { createBrakeBoards } from './brakeBoards';
 import { createPitEntry } from './pitEntry';
 import { createTrackLettering } from './trackLettering';
 import { createStartFacilities } from './startFacilities';
+import { raisedKerbs } from './kerbMesh';
 import { landscapeSteps } from './landscape';
 import { createSurroundings, planSurroundings } from './surroundings';
 import { createTrackBridge } from './trackBridge';
@@ -259,6 +260,28 @@ function createRibbon(course: Course, rng: Rng, palette: Palette, pit: PitLane |
   mesh.name = 'track-ribbon';
   // 见 `applyTrackDamp()`:所有沥青路面都要打这个标记,少一块就会干在雨里。
   mesh.userData['roadSurface'] = true;
+  mesh.receiveShadow = true;
+  mesh.add(createKerbs(course, rubber, material));
+  return mesh;
+}
+
+/** 抬起来的路缘,搭在条带上:材质是条带那一份,红白条就自动落在上面。 */
+function createKerbs(course: Course, rubber: { offset: Float32Array; strength: Float32Array }, material: MeshStandardMaterial): Mesh {
+  const raised = raisedKerbs(course);
+  const count = raised.kerb.length;
+  const rubbers = new Float32Array(count * 2);
+  raised.rows.forEach((row, i) => rubbers.set([rubber.offset[row] ?? 0, rubber.strength[row] ?? 0], i * 2));
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(raised.positions, 3));
+  geometry.setAttribute('normal', new BufferAttribute(raised.normals, 3));
+  geometry.setAttribute('uv', new BufferAttribute(raised.uvs, 2));
+  geometry.setAttribute('kerb', new BufferAttribute(raised.kerb, 1));
+  geometry.setAttribute('rubber', new BufferAttribute(rubbers, 2));
+  geometry.setAttribute('color', new BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+  geometry.setAttribute('marking', new BufferAttribute(new Float32Array(count).fill(1), 1));
+  const mesh = new Mesh(geometry, material);
+  // 不打 `roadSurface`:材质就是条带那份,条带湿了它跟着湿;两个都打会被改两遍。
+  mesh.name = 'raised-kerbs';
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -745,13 +768,13 @@ float puddleMask = 0.0;
   kerbColor = mix(kerbColor, uMarkShoulder, 0.22 * smoothstep(0.4, 0.8, wearNoise(vec2(arc * 0.6, side * 3.0) + 9.0)));
   kerbColor *= 1.0 - 0.55 * kerbBlack;
   /*
-   * 红白条是一块块混凝土,往外翘、横着一道道棱。几何上是平的(抬起来要动物理),
-   * 所以棱和坡只做进法线;块和块、块和路面之间的缝是黑的。
+   * 红白条是一块块混凝土,往外翘、横着一道道棱。坡是真抬起来的(见 kerbMesh.ts),
+   * 棱太细,只做进法线;块和块、块和路面之间的缝是黑的。
    */
   float ribFade = 1.0 - smoothstep(0.06, 0.2, footprint);
   float kerbOnly = kerbBand * kerbOn;
   float rib = 0.5 + 0.5 * cos(arc * ${f((Math.PI * 2) / 0.3)});
-  roadRelief = mix(roadRelief, kerbAcross * 0.05 + rib * 0.012 * ribFade + chip * 0.002, kerbOnly);
+  roadRelief = mix(roadRelief, rib * 0.012 * ribFade + chip * 0.002, kerbOnly);
   roadMask = max(roadMask, kerbOnly);
   kerbColor *= mix(1.0, 0.8 + 0.28 * rib, ribFade);
   float blockGap = abs(fract(arc / uMarkKerbStripe + 0.5) - 0.5) * uMarkKerbStripe;

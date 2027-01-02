@@ -6,6 +6,7 @@ import { Atmosphere } from '../gfx/atmosphere';
 import { createGround } from '../gfx/ground';
 import { type Palette, createPalette } from '../gfx/palette';
 import { createTerrainMesh } from '../gfx/terrainMesh';
+import { planEmbankments } from '../gfx/embankments';
 import { steelAt } from '../gfx/barriers';
 import { rallyMeshSteps } from '../gfx/rallyStage';
 import { trackMeshSteps } from '../gfx/trackMesh';
@@ -161,6 +162,7 @@ function* partSteps(rng: Rng, kind: CourseKind, dark: boolean, wet: number): Ste
   const course = new Course(track, rng.fork(), pitLane);
   course.barren = rain > 0 && palette.themeName === '火山';
   if (!rally) course.layRails((row, side) => steelAt(course, pitLane, palette.themeName, row, side));
+  if (!rally) course.layRelief(planEmbankments(course, pitLane));
   yield;
   const terrain = createTerrainMesh(course, rng.fork(), palette);
   if (rally) terrain.traverse((part) => (part.userData['soil'] = true));

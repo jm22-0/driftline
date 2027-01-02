@@ -91,9 +91,9 @@ function floraFor(theme: string, stage = false, barren = false): Flora {
     return { belt: 0.6, grove: 0.46, conifer: 0.2, leaf: [0.1, 0.115, 0.04], scale: 1.0, needles: ['spruce'], leaves: ['olive', 'jacaranda', 'olive'] };
   }
   if (theme === '火山') {
-    return { belt: 0.75, grove: 0.4, conifer: 0.7, leaf: [0.04, 0.068, 0.032], scale: 1.25, needles: ['spruce', 'fir'], leaves: ['ash', 'olive'] };
+    return { belt: 0.85, grove: 0.28, conifer: 0.7, leaf: [0.04, 0.068, 0.032], scale: 1.25, needles: ['spruce', 'fir'], leaves: ['ash', 'olive'] };
   }
-  return { belt: 0.85, grove: 0.36, conifer: 0.6, leaf: [0.046, 0.09, 0.036], scale: 1.4, needles: ['fir', 'spruce'], leaves: ['ash', 'jacaranda', 'ash'] };
+  return { belt: 0.92, grove: 0.2, conifer: 0.6, leaf: [0.046, 0.09, 0.036], scale: 1.4, needles: ['fir', 'spruce'], leaves: ['ash', 'jacaranda', 'ash'] };
 }
 
 /**

@@ -3,6 +3,7 @@ import type { InputFrame } from '../core/input';
 import { FIXED_DT } from '../core/loop';
 import { clamp, damp, lerp, normalize01, smoothstep } from '../core/mathx';
 import { gravelBump, gravelEdge } from './gravelBump';
+import { kerbRib } from './kerb';
 import { type GroundHit, type GroundQuery, createGroundHit } from './groundQuery';
 import type { Hull } from './carContact';
 import { type BodyState, type ChassisSpec, type Physics, createBodyState } from './physics';
@@ -24,6 +25,7 @@ import {
   LOOSE_GROUND,
   RALLY,
   RALLY_ROAD,
+  KERB,
   RALLY_ROAD_SURFACE,
   SCENERY,
   RAIL,
@@ -253,6 +255,8 @@ export class Vehicle {
   looseShare = 0;
   /** 脚下是压实的砂石路(拉力赛段)。 */
   onGravel = false;
+  /** 几成轮子压在路缘上(0..1)。只给声音和手柄用。 */
+  kerbShare = 0;
   /** 这一步 ABS 有没有出手。 */
   absActive = false;
   /**
@@ -594,6 +598,7 @@ export class Vehicle {
     this.gripSaturation = 0;
     this.lateralGripAccel = 0;
     this.looseShare = 0;
+    this.kerbShare = 0;
     this.absActive = false;
     this.wallImpact = 0;
     this.wallNormalSpeed = 0;
@@ -677,6 +682,7 @@ export class Vehicle {
     const maxLength = this.spec.suspensionRest;
     const upComponent = chassisUp.y;
 
+    let onKerb = 0;
     // 阶段 1: 几何采样、悬挂压缩与法向力计算
     for (let i = 0; i < this.wheels.length; i++) {
       const wheel = this.wheels[i]!;
@@ -703,6 +709,13 @@ export class Vehicle {
         distance -= bump;
         bumpRate = clamp((bump - wheel.bump) / dt, -RALLY_ROAD_SURFACE.maxRate, RALLY_ROAD_SURFACE.maxRate);
         wheel.bump = bump;
+      } else if (this.hit.kerb > 0 || wheel.bump !== 0) {
+        const share = this.hit.kerb / KERB.height;
+        const bump = this.hit.kerb + kerbRib(this.hit.arc) * share;
+        distance -= bump;
+        bumpRate = clamp((bump - wheel.bump) / dt, -KERB.maxRate, KERB.maxRate);
+        wheel.bump = bump;
+        onKerb += share;
       }
 
       if (!(distance < maxLength)) {
@@ -1197,6 +1210,7 @@ export class Vehicle {
 
     this.grounded = groundedCount > 0;
     this.looseShare = (contexts[0].loose + contexts[1].loose + contexts[2].loose + contexts[3].loose) / 4;
+    this.kerbShare = onKerb / 4;
     this.onGravel = contexts[0].packed + contexts[1].packed + contexts[2].packed + contexts[3].packed > 0;
     this.gripSaturation = saturation;
     this.lateralGripAccel = Math.abs(totalLateralForce) / this.spec.mass;

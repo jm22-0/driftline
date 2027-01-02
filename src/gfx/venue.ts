@@ -1,5 +1,7 @@
 import { BufferGeometry, CylinderGeometry, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import { buildingHash } from '../core/hash';
+import { EMBANKMENT } from '../game/tuning';
+import { bankShare } from './embankments';
 import type { Course } from '../game/course';
 import { BOARD_DESIGNS, boardPixels } from './crowd';
 import { FACE, Pile, rod, type Tint } from './pile';
@@ -93,6 +95,8 @@ export function planVenue(course: Course, buildings: readonly Box[], zones: read
     const nz = s.tangentX * side;
     // 局部 +z 朝外,+x 顺着护墙。
     const box: VenueItem = { kind, key: row * 2 + (side > 0 ? 1 : 0), x: s.x - s.tangentZ * out, z: s.z + s.tangentX * out, yaw: Math.atan2(nx, nz), w: size.w, d: size.d, h: size.h };
+    // 一圈全是帐篷和牌子的话,赛道像夹在两道墙里:成段的坡留给草地和树。
+    if (kind !== 'wheel' && bankShare(box.x, box.z) > EMBANKMENT.keepClear) return false;
     if (taken.some((t) => gapTo(box, t.x, t.z) < t.r)) return false;
     for (const [x, z] of outline(box)) {
       if (course.surfaceEdgeDistance(x, z) < CLEAR) return false;
