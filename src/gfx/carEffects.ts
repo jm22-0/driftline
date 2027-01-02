@@ -57,6 +57,7 @@ export class CarEffects {
   /** 玩家的轮子这一步压进多深的水坑,0..1。给声音用。 */
   splash = 0;
   private readonly gravel: boolean;
+  private readonly slurry: readonly [number, number, number];
   /** 热浪:屏幕上的 x、y(0..1)、半径(画面高的几分之几)、强度。强度 0 = 没有。 */
   readonly haze: readonly Vector4[] = Array.from({ length: HAZE_SPOTS }, () => new Vector4());
 
@@ -79,12 +80,20 @@ export class CarEffects {
     soil: Soil | null = null,
   ) {
     this.gravel = soil !== null;
+    // 泥浆溅起来是薄薄一片,透着光,比路面亮得多。
+    const [mr, mg, mb] = soil?.road ?? dust;
+    this.slurry = [mr * 3.2, mg * 2.9, mb * 2.3];
     const raining = soil !== null && damp > CAR_EFFECTS.sprayDamp;
     this.smoke.lightFrom(sun);
     const [r, g, b] = dust;
-    this.marks = new SkidMarks(styles.length * 4, CAR_EFFECTS.marks, soil === null ? null : trackMaterial(soil, raining));
+    this.marks = soil === null
+      ? new SkidMarks(styles.length * 4, CAR_EFFECTS.marks)
+      : new SkidMarks(styles.length * 4, CAR_EFFECTS.marks, trackMaterial(soil, raining), {
+          across: [[-1, 0], [-0.8, 1], [-0.56, 0.05], [0.56, 0.05], [0.8, 1], [1, 0]],
+          height: DIRT_EFFECTS.berm[raining ? 1 : 0],
+        });
     this.clods = soil === null ? null : new Clods(DIRT_EFFECTS.clods, soil, raining);
-    this.drops = raining ? new SparkField(DIRT_EFFECTS.drops, [r * 0.3 + 0.34, g * 0.3 + 0.36, b * 0.3 + 0.38]) : null;
+    this.drops = raining ? new SparkField(DIRT_EFFECTS.drops, [mr * 1.5, mg * 1.35, mb * 1.15]) : null;
     this.stones = this.gravel ? new SparkField(DIRT_EFFECTS.stones, [r * 0.72, g * 0.7, b * 0.68]) : null;
     this.memory = styles.map(() => ({ gear: 0, throttle: 0, flame: 0, rest: 0, impact: 0, budget: new Float32Array(4) }));
     this.group.name = 'car-effects';
@@ -153,7 +162,7 @@ export class CarEffects {
           ? DIRT_EFFECTS.rut + DIRT_EFFECTS.rutSlide * smoothstep(1, 6, slide)
           : 0
         : paved * smoothstep(markFrom, markFull, slide) * (car.inPit ? 0.4 : 1) * 0.62;
-      this.marks.mark(index * 4 + w, at.x, at.y + 0.012, at.z, sx, sz, this.gravel ? DIRT_EFFECTS.rutHalf : 0.115, ink, 1 - wheel.packed);
+      this.marks.mark(index * 4 + w, at.x, at.y + 0.012, at.z, sx, sz, this.gravel ? (this.drops === null ? DIRT_EFFECTS.rutHalf : DIRT_EFFECTS.rutHalfWet) : 0.115, ink, 1 - wheel.packed);
       if (this.gravel && near && wheel.grounded) {
         this.throwStones(dt, index, car, w, slide);
         this.dig(dt, car, w, slide);
@@ -314,11 +323,11 @@ export class CarEffects {
       puff.from = 0.18;
       puff.to = 0.95;
       puff.life = 0.45 + 0.3 * this.random(74);
-      puff.alpha = 0.22 + 0.26 * deep;
+      puff.alpha = 0.4 + 0.4 * deep;
       // 泥水:土色里掺天光。
-      puff.r = this.dust[0] * 0.7 + 0.72;
-      puff.g = this.dust[1] * 0.7 + 0.74;
-      puff.b = this.dust[2] * 0.7 + 0.76;
+      puff.r = this.slurry[0];
+      puff.g = this.slurry[1];
+      puff.b = this.slurry[2];
       puff.rise = -9;
       this.smoke.emit(puff, this.random(75) * 6.283);
       for (let k = 0; k < D.splashDrops; k++) {

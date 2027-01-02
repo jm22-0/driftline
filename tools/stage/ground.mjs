@@ -3,7 +3,7 @@
 import sharp from 'sharp';
 
 const [from, to] = process.argv.slice(2);
-for (const name of ['sandy_gravel_02', 'rocky_trail', 'brown_mud_dry', 'rock_face_03']) {
+for (const name of ['sandy_gravel_02', 'rocky_trail', 'brown_mud_dry', 'rock_face_03', 'muddy_tracks', 'brown_mud_03']) {
   const one = (kind) => sharp(`${from}/${name}_${kind}.jpg`).resize(1024, 1024);
   await one('diff').webp({ quality: 78 }).toFile(`${to}/${name}-color.webp`);
   await one('nor_gl').webp({ quality: 82, smartSubsample: true }).toFile(`${to}/${name}-normal.webp`);

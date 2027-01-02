@@ -14,6 +14,7 @@ import {
   Vector4,
   type WebGLRenderer,
 } from 'three';
+import { hash } from '../core/hash';
 import { nightPuff } from './nightLight';
 import { puffTexture } from './carSmoke';
 
@@ -411,7 +412,14 @@ export class SparkField {
 
 /** 相邻两段胎印的最短间距(米)。 */
 const MARK_STEP = 0.4;
-const TRAIL = 9;
+const TRAIL = 10;
+
+/** 印子的横截面:(横向 -1..1, 多高)。压实的最高乘 `height` 米。 */
+export interface TrackShape {
+  readonly across: readonly (readonly [number, number])[];
+  readonly height: number;
+}
+const FLAT: TrackShape = { across: [[-1, 0], [1, 0]], height: 0 };
 
 /** 胎印:每个轮子一条,滑得狠就黑。环形复用,跑久了最早的先消失。 */
 export class SkidMarks {
@@ -428,16 +436,24 @@ export class SkidMarks {
   private readonly trail: Float32Array;
   /** 每个轮子一共印了多长(米):胎纹要沿着它连续。 */
   private readonly run: Float32Array;
+  private readonly faces: number;
   private readonly at: BufferAttribute;
   private readonly inkAt: BufferAttribute;
 
-  constructor(wheels: number, private readonly capacity: number, dirt: Material | null = null) {
-    this.position = new Float32Array(capacity * 12);
-    this.ink = new Float32Array(capacity * 16);
+  constructor(wheels: number, private readonly capacity: number, dirt: Material | null = null, private readonly shape = FLAT) {
+    this.position = new Float32Array(capacity * shape.across.length * 6);
+    this.ink = new Float32Array(capacity * shape.across.length * 8);
     this.run = new Float32Array(wheels);
     this.trail = new Float32Array(wheels * TRAIL);
-    const index = new Uint32Array(capacity * 6);
-    for (let i = 0; i < capacity; i++) index.set([0, 1, 2, 2, 1, 3].map((k) => k + i * 4), i * 6);
+    const wide = shape.across.length;
+    this.faces = (wide - 1) * 6;
+    const index = new Uint32Array(capacity * this.faces);
+    for (let i = 0; i < capacity; i++) {
+      for (let k = 0; k < wide - 1; k++) {
+        const a = i * wide * 2 + k;
+        index.set([a, a + 1, a + wide, a + wide, a + 1, a + wide + 1], i * this.faces + k * 6);
+      }
+    }
     const geometry = new BufferGeometry();
     this.at = dynamic(geometry, 'position', this.position, 3);
     this.inkAt = dynamic(geometry, 'ink', this.ink, 4);
@@ -510,19 +526,34 @@ export class SkidMarks {
         const start = this.run[wheel] as number;
         // 隔一段归零,免得数大了胎纹发抖;差的正好是整数个花纹。
         this.run[wheel] = start + far > 172 ? start + far - 172 : start + far;
-        for (let k = 0; k < 6; k++) this.position[i * 12 + k] = trail[t + k] as number;
-        put(this.position, i * 12 + 6, lx, y, lz);
-        put(this.position, i * 12 + 9, rx, y, rz);
-        for (let k = 0; k < 4; k++) {
-          this.ink[i * 16 + k * 4 + 3] = k < 2 ? (trail[t + 8] as number) : turf;
-          put(this.ink, i * 16 + k * 4, k < 2 ? before : ink, k % 2 === 0 ? -1 : 1, k < 2 ? start : start + far);
+        const wide = this.shape.across.length;
+        for (let end = 0; end < 2; end++) {
+          const old = end === 0;
+          const press = old ? before : ink;
+          const lump = old ? (trail[t + 9] as number) : this.laid;
+          for (let k = 0; k < wide; k++) {
+            const [side, high] = this.shape.across[k] as readonly [number, number];
+            const u = (side + 1) / 2;
+            const o = i * wide * 2 + end * wide + k;
+            // 挤起来的土一坨一坨的,不是一道等高的棱。
+            const lift = high * this.shape.height * press * (0.35 + 1.1 * hash(lump, k));
+            const ax = old ? (trail[t] as number) : lx;
+            const ay = old ? (trail[t + 1] as number) : y;
+            const az = old ? (trail[t + 2] as number) : lz;
+            const bx = old ? (trail[t + 3] as number) : rx;
+            const bz = old ? (trail[t + 5] as number) : rz;
+            put(this.position, o * 3, ax + (bx - ax) * u, ay + lift, az + (bz - az) * u);
+            put(this.ink, o * 4, press, side, old ? start : start + far);
+            this.ink[o * 4 + 3] = old ? (trail[t + 8] as number) : turf;
+          }
         }
-        this.at.addUpdateRange(i * 12, 12);
-        this.inkAt.addUpdateRange(i * 16, 16);
+        trail[t + 9] = this.laid;
+        this.at.addUpdateRange(i * wide * 6, wide * 6);
+        this.inkAt.addUpdateRange(i * wide * 8, wide * 8);
         this.at.needsUpdate = true;
         this.inkAt.needsUpdate = true;
         this.drawn = this.laid;
-        this.mesh.geometry.setDrawRange(0, Math.min(this.laid, this.capacity) * 6);
+        this.mesh.geometry.setDrawRange(0, Math.min(this.laid, this.capacity) * this.faces);
       }
     }
     put(trail, t, lx, y, lz);
@@ -537,14 +568,14 @@ export class SkidMarks {
     if (this.drawn <= this.laid) return;
     for (let k = this.laid; k < Math.min(this.drawn, this.laid + this.capacity); k++) {
       const i = k % this.capacity;
-      this.ink.fill(0, i * 16, i * 16 + 16);
+      this.ink.fill(0, i * this.shape.across.length * 8, (i + 1) * this.shape.across.length * 8);
     }
     this.drawn = this.laid;
     // 整张重传。要写成一段而不是清空:同一帧里接着印的新段会追加自己那一小段,清空的话就只传它。
     this.inkAt.clearUpdateRanges();
     this.inkAt.addUpdateRange(0, this.ink.length);
     this.inkAt.needsUpdate = true;
-    this.mesh.geometry.setDrawRange(0, Math.min(this.laid, this.capacity) * 6);
+    this.mesh.geometry.setDrawRange(0, Math.min(this.laid, this.capacity) * this.faces);
   }
 
   clear(): void {

@@ -24,7 +24,7 @@ const v3 = (c: Rgb): string => `vec3(${c.map(f).join(', ')})`;
  * 受光、接影子、进车灯,和路面用同一套着色器。顶点的 `ink` = (压得多重, 横向 -1..1, 沿辙走了几米, 是不是草地)。
  */
 export function trackMaterial(soil: Soil, raining: boolean): MeshStandardMaterial {
-  const D = DIRT_EFFECTS;
+  const half = raining ? DIRT_EFFECTS.rutHalfWet : DIRT_EFFECTS.rutHalf;
   const material = new MeshStandardMaterial({
     roughness: 1,
     metalness: 0,
@@ -58,18 +58,18 @@ float trackLug(vec2 p) {
 }
 // 离原来的路面多高(米)。p = (横向, 沿辙) 米。
 float trackHeight(vec2 p) {
-  float side = abs(p.x) / ${f(D.rutHalf)} + (wearNoise(p * vec2(9.0, 5.0)) - 0.5) * 0.16;
+  float side = abs(p.x) / ${f(half)} + (wearNoise(p * vec2(9.0, 5.0)) - 0.5) * 0.16;
   float bed = 1.0 - smoothstep(0.46, 0.7, side);
   float bank = smoothstep(0.5, 0.74, side) * (1.0 - smoothstep(0.78, 1.0, side));
   float lumps = wearNoise(p * 26.0) * 0.6 + wearNoise(p * 61.0) * 0.4;
-  float deep = mix(0.012, 0.045, vInk.x);
+  float deep = mix(${raining ? '0.03, 0.07' : '0.012, 0.045'}, vInk.x);
   return -deep * bed + deep * 1.1 * bank * (0.2 + 1.3 * lumps) * (1.0 - 0.6 * vInk.w) - 0.007 * bed * trackLug(p) * (1.0 - trackSmear) + 0.012 * bed * trackSmear * lumps;
 }`,
       )
       .replace(
         '#include <map_fragment>',
         /* glsl */ `
-  vec2 trackAt = vec2(vInk.y * ${f(D.rutHalf)}, vInk.z);
+  vec2 trackAt = vec2(vInk.y * ${f(half)}, vInk.z);
   // 滚过去印得出胎块,滑过去就抹平了。
   trackSmear = smoothstep(0.34, 0.6, vInk.x);
   float trackSide = abs(vInk.y) + (wearNoise(trackAt * vec2(9.0, 5.0)) - 0.5) * 0.16;
@@ -85,11 +85,13 @@ float trackHeight(vec2 p) {
   float trackCrumb = trackBank * smoothstep(0.42, 0.66, trackLump + 0.22 * trackSmear) * mix(1.0, 0.25 + 0.6 * trackSmear, vInk.w);
   diffuseColor = vec4(trackTone, trackPress * max(trackBed * mix(mix(0.62, 0.42, vInk.w), 0.92, trackSmear), trackCrumb));
 #ifdef RAIN_ROAD
-  diffuseColor.rgb *= 0.52;
-  rainPool = trackBed * (0.5 + 0.4 * vInk.x) - trackBank;
+  // 稠泥:整条都盖得严,垄是湿亮的,辙底汪着浑水。
+  diffuseColor.rgb = ${v3(soil.road)} * vec3(0.8, 0.63, 0.42) * mix(0.42, 1.1, trackBank) * (0.7 + 0.6 * trackLump);
+  diffuseColor.a = trackPress * (1.0 - smoothstep(0.82, 1.0, trackSide + 0.25 * (trackLump - 0.5)));
+  rainPool = trackBed * (0.55 + 0.5 * vInk.x) - trackBank - 0.5 * (trackLump - 0.5);
 #endif`,
       )
-      .replace('#include <roughnessmap_fragment>', raining ? 'float roughnessFactor = 0.5;' : 'float roughnessFactor = mix(0.97, 0.84, trackBed);')
+      .replace('#include <roughnessmap_fragment>', raining ? 'float roughnessFactor = mix(0.42, 0.3, trackBank);' : 'float roughnessFactor = mix(0.97, 0.84, trackBed);')
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
@@ -115,7 +117,7 @@ float trackHeight(vec2 p) {
   }`,
       )
       // 土不反光:掠射角下整条会泛白。
-      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nmaterial.specularColor *= ${raining ? '0.7' : '0.3'};\nmaterial.specularColorBlended *= ${raining ? '0.7' : '0.3'};`);
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nmaterial.specularColor *= ${raining ? '0.7' : '0.3'};\nmaterial.specularColorBlended *= ${raining ? '0.7' : '0.3'};${raining ? '\nmaterial.diffuseColor = mix(material.diffuseColor, material.diffuseColor * 1.9 + vec3(0.02, 0.014, 0.007), rainFilm);' : ''}`);
   };
   material.customProgramCacheKey = () => `driftline-dirt-track-${JSON.stringify(soil)}-${String(raining)}`;
   if (raining) {
@@ -152,7 +154,7 @@ export class Clods {
       at.setXYZ(i, place.x, place.y * 0.72, place.z);
     }
     geometry.computeVertexNormals();
-    const material = new MeshStandardMaterial({ color: new Color(...soil.road).multiplyScalar(raining ? 0.45 : 0.7), roughness: raining ? 0.55 : 1, flatShading: true });
+    const material = new MeshStandardMaterial({ color: raining ? new Color(soil.road[0] * 0.75, soil.road[1] * 0.6, soil.road[2] * 0.4) : new Color(...soil.road).multiplyScalar(0.7), roughness: raining ? 0.35 : 1, flatShading: true });
     this.mesh = new InstancedMesh(geometry, material, count);
     this.mesh.name = 'dirt-clods';
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);

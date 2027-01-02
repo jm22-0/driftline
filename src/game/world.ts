@@ -1401,8 +1401,8 @@ export class World {
     const coarse = new StateTape(Math.ceil(history / REWIND.particleEvery) + 1);
     const { effects, debris, smokes } = this;
     if (effects !== null) {
-      fine.add(effects, ['group', 'smoke', 'flames', 'sparks', 'stones', 'drops', 'clods', 'marks', 'haze', 'styles', 'dust']);
-      fine.add(effects.marks, ['mesh', 'position', 'ink', 'at', 'inkAt', 'drawn']);
+      fine.add(effects, ['group', 'smoke', 'flames', 'sparks', 'stones', 'drops', 'clods', 'marks', 'haze', 'styles', 'dust', 'slurry']);
+      fine.add(effects.marks, ['mesh', 'position', 'ink', 'at', 'inkAt', 'drawn', 'shape', 'faces']);
       for (const field of [effects.smoke, effects.flames, effects.sparks]) coarse.add(field, ['points', 'attributes']);
       if (effects.stones !== null) coarse.add(effects.stones, ['points', 'attributes', 'stone']);
       if (effects.drops !== null) coarse.add(effects.drops, ['points', 'attributes', 'stone']);
